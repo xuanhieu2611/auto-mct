@@ -3,7 +3,7 @@ const { readFileSync } = require('node:fs');
 const { test } = require('node:test');
 const { runInNewContext } = require('node:vm');
 
-const source = readFileSync(`${__dirname}/auto-train.js`, 'utf8');
+const source = readFileSync(`${__dirname}/../../tools/legacy/auto-train.js`, 'utf8');
 
 function trainer() {
   let now = 0;

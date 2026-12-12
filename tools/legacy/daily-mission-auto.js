@@ -37,23 +37,38 @@ function startMissionBot(mode = 'daily') {
   };
   stop.onclick = () => finish('Stopped by user.');
   const click = (element, message) => { lastAction = Date.now(); log(message); element.click(); };
-  function clickCatchTarget(name) {
+  function clickSceneEntity(entity, label) {
     const scene = window.vlcm?.scene;
     const canvas = document.querySelector('#game');
-    const self = scene?.list?.find(e => e.isSelf);
-    if (!scene?.list || !canvas || !self || !scene.r) return finish('Cannot see characters for a catch objective.');
-    const matches = scene.list.filter(e => !e.isSelf && !e.dead && (e.name || '').includes(name));
-    if (!matches.length) return null;
-    matches.sort((a, b) => Math.hypot(a.px - self.px, a.py - self.py) - Math.hypot(b.px - self.px, b.py - self.py));
-    const target = matches[0];
-    const x = Math.round(target.px - scene.r._camX);
-    const y = Math.round(target.py - 50 - scene.r._camY);
+    if (!scene?.r || !canvas || !entity) return false;
+    const x = Math.round(entity.px - scene.r._camX);
+    const y = Math.round(entity.py - 50 - scene.r._camY);
     const opts = {bubbles: true, cancelable: true, clientX: x, clientY: y, button: 0, buttons: 1, pointerId: 1, pointerType: 'mouse', view: window};
     lastAction = Date.now();
-    log(`Clicking ${name}.`);
+    log(label);
     canvas.dispatchEvent(new PointerEvent('pointerdown', opts));
     canvas.dispatchEvent(new PointerEvent('pointerup', {...opts, buttons: 0}));
     canvas.dispatchEvent(new MouseEvent('click', opts));
+    return true;
+  }
+  function clickCatchTarget(name) {
+    const scene = window.vlcm?.scene;
+    const self = scene?.list?.find(e => e.isSelf);
+    if (!scene?.list || !self) return finish('Cannot see characters for a catch objective.');
+    const matches = scene.list.filter(e => !e.isSelf && !e.dead && (e.name || '').includes(name));
+    if (!matches.length) return null;
+    matches.sort((a, b) => Math.hypot(a.px - self.px, a.py - self.py) - Math.hypot(b.px - self.px, b.py - self.py));
+    return clickSceneEntity(matches[0], `Clicking ${name}.`) ? undefined : null;
+  }
+  function nearestNpc() {
+    const scene = window.vlcm?.scene;
+    const self = scene?.list?.find(e => e.isSelf);
+    if (!scene?.list || !self) return null;
+    const npcs = scene.list.filter(e => e.kind === 2 && !e.dead && e !== self);
+    npcs.sort((a, b) => Math.hypot(a.tx - self.tx, a.ty - self.ty) - Math.hypot(b.tx - self.tx, b.ty - self.ty));
+    const npc = npcs[0];
+    if (!npc || Math.hypot(npc.tx - self.tx, npc.ty - self.ty) > 8) return null;
+    return npc;
   }
   function travelTo(link, key, label) {
     const now = Date.now();
@@ -89,6 +104,16 @@ function startMissionBot(mode = 'daily') {
       if (Date.now() - lastAction < 3500) return;
       if (round < initialRound) return finish('Mission count reset unexpectedly.');
 
+      const collectLine = [...quest.querySelectorAll('.tt-line')].find(e => text(e.querySelector('.q-label')) === 'Thu thập');
+      const collectItem = text(collectLine?.querySelector('.q-link.q-go'));
+      const buy = document.querySelector('.it-prompt-ok');
+      if (visible(buy) && text(buy) === 'Đồng ý') {
+        const body = text(document.querySelector('.it-prompt-body'));
+        const need = text(collectLine).match(/\((\d+)\s*\/\s*(\d+)\)/)?.[2];
+        const qty = document.querySelector('.it-prompt-input')?.value;
+        if (!collectItem || !body.includes(collectItem) || qty !== need) return finish(`Unexpected purchase prompt: ${body}`);
+        return click(buy, `Buying ${qty} ${collectItem}.`);
+      }
       const confirm = buttons().find(b => text(b) === 'Đồng ý');
       if (confirm) {
         const dialog = confirm.closest('[role="dialog"], .modal, .dialog, .confirm') || confirm.parentElement?.parentElement;
@@ -122,6 +147,8 @@ function startMissionBot(mode = 'daily') {
       const accept = buttons().find(b => text(b).includes(config.name) && /\(nhận\)/.test(text(b)));
       if (accept && q.includes('Chưa nhận')) return click(accept, `Accepting mission ${round}/${config.limit}.`);
       if (q.includes('Có thể trả')) {
+        const shopClose = document.querySelector('.it-window.it-shop .it-close');
+        if (visible(shopClose)) return click(shopClose, 'Closing the shop before turn-in.');
         const link = [...quest.querySelectorAll('.tt-line')].find(e => text(e).includes('Trả nhiệm vụ'))?.querySelector('.q-link.q-go');
         if (!link) return finish('Cannot find the turn-in link.');
         const key = `${round}:return`;
@@ -134,6 +161,19 @@ function startMissionBot(mode = 'daily') {
         return travelTo(link, key, `Travelling to mission NPC for ${round}/${config.limit}.`);
       }
       if (q.includes('Chưa xong')) {
+        if (collectLine) {
+          if (!collectItem) return finish('Cannot read the collection item.');
+          const shopCell = [...document.querySelectorAll('.it-shop-cell')].find(e => visible(e) && text(e.querySelector('.it-shop-name')) === collectItem);
+          if (shopCell) return click(shopCell, `Selecting ${collectItem} in the shop.`);
+          const trade = [...document.querySelectorAll('.npc-btn-text')].find(e => visible(e) && text(e).includes('Giao dịch'));
+          if (trade) return click(trade.closest('button') || trade, `Trading with the merchant for ${collectItem}.`);
+          if (visible(document.querySelector('.npc-dialog'))) return finish('The NPC dialog has no trade option.');
+          const merchant = nearestNpc();
+          if (merchant) return clickSceneEntity(merchant, `Clicking merchant ${(merchant.name || '').trim()}.`);
+          const collectLink = collectLine.querySelector('.q-link.q-go');
+          if (!collectLink) return finish(`Cannot find the link for ${collectItem}.`);
+          return travelTo(collectLink, `${round}:collect:${collectItem}`, `Travelling to buy ${collectItem}.`);
+        }
         const catchLine = [...quest.querySelectorAll('.tt-line')].find(e => text(e.querySelector('.q-label')) === 'Bắt');
         if (catchLine) {
           const catchLink = catchLine.querySelector('.q-link.q-go');

@@ -1,5 +1,17 @@
 # XP farming experiments
 
+## Level 86 farming comparison
+
+Recorded on 2026-12-08 UTC using the character's EXP counter with Tự Đánh active. Each sample lasted about 5 minutes and 4 seconds. Party, buffs, and other conditions were not controlled.
+
+| Map | Channel | Monsters | EXP gained | EXP/min | EXP/hour |
+|---|---:|---|---:|---:|---:|
+| Viên Nguyệt | 5 | Not recorded | 4,165,884 | 822,255 | 49.34 million |
+| Cổ Mộ | 5 | Not recorded | 3,734,305 | 737,915 | 44.27 million |
+| Cổ Mộ Mật Thất 3 | 3 | Level 78 (user-reported) | 5,123,840 | 1,012,397 | 60.74 million |
+
+Cổ Mộ Mật Thất 3 was approximately 23% faster than Viên Nguyệt and 37% faster than Cổ Mộ in these short samples. Differences cannot be attributed to the map alone.
+
 ## Tự Đánh baseline
 
 Recorded on 2026-11-17. The character was farming enemies using Tự Đánh.

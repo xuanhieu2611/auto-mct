@@ -2,7 +2,7 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const vm = require('node:vm');
 
-const load = import('./extension/game/native-upgrade.mjs');
+const load = import('../../extension/game/native-upgrade.mjs');
 const target = { tabId: 7, documentId: 'doc-game', characterId: 42, origin: 'https://h5.mongchiton.vn' };
 
 async function setup({

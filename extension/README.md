@@ -19,20 +19,14 @@ To compare actual values, click **Read learned skills** and choose a skill. The 
 
 On a supported client, pick a learned skill, click **Preview real upgrade**, and check the name, current and next levels, and exact đồng cost. The desktop sender path displays **Desktop menu-free** in the preview. Click **Approve real upgrade once** within 30 seconds or cancel it. The extension rechecks the same skill, character, tab, action path, and cost before submitting. It will not use Võ Công Đơn. By default the chân khí cost must be zero. For a single test, select the skill and check **Allow less than 1.000 chân khí for this test only** before opening the preview. You can approve an exact cost of 1 to 999 only if the extension confirms the balance. The option resets as soon as you prepare that preview. If the desktop build is unknown or the connection has closed, it stops without falling back to menu clicks.
 
-Keep the tab visible with Võ công and game dialogs closed. If the new level and charges can't be verified, check them yourself before trying again. For a test that uses chân khí, verification includes that deduction. No retry is sent. This path has been tested with fixtures, not with a real upgrade. The publisher's rules for extension-assisted actions have not been verified.
+Keep the tab visible with Võ công and game dialogs closed. If the new level and charges can't be verified, check them yourself before trying again. For a test that uses chân khí, verification includes that deduction. No retry is sent. User-run live tests reported verified one-shot desktop upgrades. See the [client findings](../docs/findings/game-client.md) for the results and limits. The publisher's rules for extension-assisted actions have not been verified.
 
 ## Automatically upgrade new training notices
 
 Reload the extension, open the companion on your active game tab, and click **Start auto-upgrade**. The initial scan shows ready candidates without upgrading them. After that, a new **Độ luyện ... đã đạt tối đa** notice can trigger a single menu-free upgrade if the named skill still meets the level and balance checks and costs exactly zero chân khí. The manual test allowance never applies here. The watcher does not poll the skill list, open Võ công, or retry an unverified result.
 
-Keep the side panel and the game tab visible. Use **Stop auto-upgrade** to stop new actions. Closing the panel, hiding or leaving the game tab, or reloading ends the session. An already submitted upgrade cannot be undone. Don't run the standalone `skill-upgrader.js` at the same time. If the watcher pauses, inspect the status before restarting. The publisher's rules on unattended upgrades have not been verified.
+Keep the side panel and the game tab visible. Use **Stop auto-upgrade** to stop new actions. Closing the panel, hiding or leaving the game tab, or reloading ends the session. An already submitted upgrade cannot be undone. Don't run the [standalone skill upgrader](../tools/legacy/README.md#skill-upgrader) at the same time. If the watcher pauses, inspect the status before restarting. The watcher passed a Chrome fixture; live notification-driven operation has not yet been verified. The publisher's rules on unattended upgrades have not been verified.
 
 ## Checks
 
-From the repo root:
-
-```sh
-node --test *.test.js
-```
-
-`companion.test.js` covers the demo runner and read-only probe. `native-upgrade.test.js` covers one-shot callback and desktop submissions, the build and connection checks, stale or cancelled approvals, and missing verification. `notification-upgrades.test.js` covers the observer, startup scan, zero-cost rules, duplicate notices, and stopping. See [the source trace](../docs/tasks/001-feasibility.md) for the assumptions behind the probe and [Task 001](../docs/tasks/001-menu-free-skill-upgrade.md) for the self-hosted upgrade milestone. Passing the demo does not complete that milestone.
+From the repo root, run `npm run check` and `npm test`. The [extension tests](../tests/extension/) cover read-only inspection, one-shot approvals, verification, and the notification watcher. See [development and verification](../docs/development.md) for the workflow and [Task 001](../docs/tasks/001-menu-free-skill-upgrade.md) for the original self-hosted milestone.

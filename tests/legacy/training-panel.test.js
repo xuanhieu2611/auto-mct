@@ -3,7 +3,7 @@ const { readFileSync } = require('node:fs');
 const { test } = require('node:test');
 const { runInNewContext } = require('node:vm');
 
-const source = readFileSync(`${__dirname}/training-panel.js`, 'utf8');
+const source = readFileSync(`${__dirname}/../../tools/legacy/training-panel.js`, 'utf8');
 
 async function fixture({ native = false, acknowledge = true } = {}) {
   let now = 0, toggleCalls = 0, pendingReply, launches = 0;

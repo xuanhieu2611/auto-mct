@@ -1,6 +1,6 @@
 # Task 001: Source trace
 
-Status: static trace complete and live desktop read-only probe reported by the user. No upgrade was sent; verification of an action is still pending.
+Historical source trace and desktop feasibility notes. The initial probe was read-only. Later user-run one-shot upgrades are recorded below and summarized with their limitations in the [client findings](../findings/game-client.md).
 
 Upstream: `zhaduchanhzz/Vo-lam-chi-mong-Offline` at commit `c1f38282bf2d18868fffe0cd448fbe3ee4e3debd`, mirrored H5 build `7c1bebf98598`.
 
@@ -13,7 +13,7 @@ Upstream: `zhaduchanhzz/Vo-lam-chi-mong-Offline` at commit `c1f38282bf2d18868fff
 
 ## Live desktop probe
 
-The extension found the game object, skill definitions, learned skill levels, upgrade records, character level, and đồng balance. The touch layout was inactive, and the expected upgrade callback was not exposed. This is consistent with the touch-only panel reference in the mirrored build, but it does not prove the live implementation is identical. The user subsequently reported that the read-only skill preview matched the game panel. This is a supervised spot check, not verification of all skill types or eligibility rules. No upgrade was submitted. The desktop action path remains unverified. The extension now has a one-shot approval flow for clients that expose the normal action. Fixture tests confirm the guard and verification behavior, but no real upgrade has been submitted. The callback route stays disabled in the previously tested desktop layout; see the separate desktop sender route below.
+The extension found the game object, skill definitions, learned skill levels, upgrade records, character level, and đồng balance. The touch layout was inactive, and the expected upgrade callback was not exposed. This is consistent with the touch-only panel reference in the mirrored build, but it does not prove the live implementation is identical. The user subsequently reported that the read-only skill preview matched the game panel. This is a supervised spot check, not verification of all skill types or eligibility rules. No upgrade was submitted during this probe. The usual callback remained unavailable in the tested desktop layout; see the separate desktop sender route below.
 
 ## Desktop menu-free candidate
 
@@ -21,7 +21,7 @@ Read-only check on live H5 build `0d9fd47ae15f`: the skill panel callback, `game
 
 Extension `0.1.4` implements this as an experimental, explicitly approved desktop route pinned to `0d9fd47ae15f`. It requires the existing connection to be open, checks that Võ công is closed, and does not retry if the new level and balance cannot be verified. Fixture tests covered the desktop route. In a user-run live test, the extension reported a verified Thoát Bào Liệt Giáp upgrade from level 70 to 71. The pre-upgrade snapshot still showed level 70 until refreshed. The user opened Võ công to check between attempts and could not independently confirm whether it was closed throughout the successful attempt. The implementation only submits when its menu guard detects no visible Võ công panel; record the guard state directly in a future supervised run if independent evidence is needed.
 
-A subsequent live test reported a verified Chiến Ý Kích Ngang upgrade to level 51, including the expected deduction of 13 chân khí. This verified the optional nonzero-cost path for that skill. The one-time test ceiling was subsequently raised to strictly below 1000; higher costs have not yet been verified live.
+A subsequent live test reported a verified Chiến Ý Kích Ngang upgrade to level 51, including the expected deduction of 13 chân khí. This verified the optional nonzero-cost path for that skill. The one-time test ceiling was subsequently raised to strictly below 1,000. The user reported that the raised limit worked smoothly, without recording the exact cost of that test.
 
 ## Local action check
 

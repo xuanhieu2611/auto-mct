@@ -3,10 +3,10 @@ const assert = require('node:assert/strict');
 const vm = require('node:vm');
 
 const load = Promise.all([
-  import('./extension/game/demo-adapter.mjs'),
-  import('./extension/game/inspect.mjs'),
-  import('./extension/routines/skill-upgrade.mjs'),
-  import('./extension/runner/upgrade-runner.mjs'),
+  import('../../extension/game/demo-adapter.mjs'),
+  import('../../extension/game/inspect.mjs'),
+  import('../../extension/routines/skill-upgrade.mjs'),
+  import('../../extension/runner/upgrade-runner.mjs'),
 ]);
 
 async function setup(override = {}) {

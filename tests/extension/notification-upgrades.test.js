@@ -4,7 +4,7 @@ const { readFileSync } = require('node:fs');
 const vm = require('node:vm');
 
 const tick = () => new Promise(resolve => setImmediate(resolve));
-const load = import('./extension/runner/notification-upgrades.mjs');
+const load = import('../../extension/runner/notification-upgrades.mjs');
 const target = { tabId: 1, documentId: 'game', characterId: 42, origin: 'https://h5.mongchiton.vn' };
 const first = { id: 100, name: 'Chiến Ý', level: 50, need: 51, copper: 400, chi: 0, details: 'available' };
 const second = { ...first, id: 200, name: 'Thoát Bào' };
@@ -163,7 +163,7 @@ test('DOM watcher ignores existing notices and disconnects when the tab is hidde
       disconnect() { disconnected++; }
     },
   };
-  vm.runInNewContext(readFileSync('extension/game/skill-notices.js', 'utf8'), context);
+  vm.runInNewContext(readFileSync(`${__dirname}/../../extension/game/skill-notices.js`, 'utf8'), context);
   onConnect({ name: 'mct-skill-notices', postMessage(message) { messages.push({ ...message }); }, onDisconnect: { addListener() {} } });
   onMutations([{ target: old, addedNodes: [old, next] }]);
   onMutations([{ target: next, addedNodes: [notice('Just trained')] }]);
