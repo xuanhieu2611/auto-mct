@@ -1,0 +1,12 @@
+{
+  "manifest_version": 3,
+  "name": "Mộng Chí Tôn Companion",
+  "version": "0.1.7",
+  "description": "Skill previews, manual upgrades, and opt-in notification auto-upgrade on supported clients.",
+  "minimum_chrome_version": "116",
+  "permissions": ["activeTab", "scripting", "sidePanel"],
+  "optional_host_permissions": ["https://h5.mongchiton.vn/*"],
+  "action": { "default_title": "Open Mộng Chí Tôn Companion" },
+  "background": { "service_worker": "background.js" },
+  "side_panel": { "default_path": "side-panel/index.html" }
+}

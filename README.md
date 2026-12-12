@@ -1,5 +1,7 @@
 # Mission bot
 
+The [Chrome companion developer preview](extension/README.md) adds skill previews, one-shot upgrades, and opt-in auto-upgrade for new training notices on supported clients. It does not replace the scripts below.
+
 `daily-mission-auto.js` supports daily and weekly missions in the existing game tab. It runs locally in that tab; closing or reloading the tab stops it. Use the on-screen Stop button to stop it, and inspect the game before using Continue after a pause.
 
 Select the game tab with `chrome-devtools-axi pages` and `selectpage <id>` if needed. With Chrome remote debugging enabled, start the daily bot as before:

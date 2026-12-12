@@ -1,0 +1,71 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Mộng Chí Tôn Companion</title>
+  <link rel="stylesheet" href="panel.css">
+  <script type="module" src="panel.mjs"></script>
+</head>
+<body>
+  <header>
+    <h1>Mộng Chí Tôn Companion</h1>
+    <p>Developer preview · Auto-upgrade is opt-in</p>
+  </header>
+  <main>
+    <section aria-labelledby="demo-heading">
+      <h2 id="demo-heading">Skill upgrade demo</h2>
+      <p>Try a single upgrade on a fake character. Nothing here changes the real game.</p>
+      <output id="status" aria-live="polite">Run a dry run to preview the demo skill.</output>
+      <div class="controls">
+        <button id="dry-run">Dry run</button>
+        <button id="approve" disabled>Approve demo upgrade</button>
+        <button id="stop" disabled>Take over</button>
+        <button id="reset">Reset demo</button>
+      </div>
+    </section>
+    <section aria-labelledby="check-heading">
+      <h2 id="check-heading">Game compatibility</h2>
+      <p>Read skills without opening the game menu. The checks below do not send game commands.</p>
+      <button id="inspect">Check active game tab</button>
+      <button id="read-skills">Read learned skills</button>
+      <p id="inspect-status" role="status"></p>
+      <button id="allow-h5" hidden>Allow access to H5 site</button>
+      <ul id="capabilities" hidden></ul>
+      <div id="skill-preview" hidden>
+        <h3>Skill preview (read-only)</h3>
+        <p id="skill-snapshot-note"></p>
+        <label for="learned-skill">Learned skill</label>
+        <select id="learned-skill"></select>
+        <dl id="skill-values"></dl>
+        <p id="skill-detail-note" role="status"></p>
+        <div id="native-controls" hidden>
+          <p id="native-status" role="status"></p>
+          <label><input type="checkbox" id="allow-test-chi"> <span id="test-chi-label"></span></label>
+          <div class="controls">
+            <button id="prepare-native" disabled>Preview real upgrade</button>
+            <button id="approve-native" hidden>Approve real upgrade once</button>
+            <button id="cancel-native" hidden>Cancel approval</button>
+          </div>
+        </div>
+      </div>
+    </section>
+    <section aria-labelledby="auto-heading">
+      <h2 id="auto-heading">Notification auto-upgrade</h2>
+      <p>While this panel is open, new notices can trigger one menu-free upgrade at a time. Upgrades may cost đồng, but never chân khí or Võ Công Đơn.</p>
+      <div class="controls">
+        <button id="start-auto">Start auto-upgrade</button>
+        <button id="stop-auto" disabled>Stop auto-upgrade</button>
+      </div>
+      <p id="auto-status" role="status">Auto-upgrade is off.</p>
+      <p id="auto-ready" hidden></p>
+    </section>
+    <section aria-labelledby="log-heading">
+      <h2 id="log-heading">Run log</h2>
+      <pre id="log">No demo actions yet.</pre>
+      <button id="copy" disabled>Copy run log</button>
+      <span id="copy-status" role="status"></span>
+    </section>
+  </main>
+</body>
+</html>
