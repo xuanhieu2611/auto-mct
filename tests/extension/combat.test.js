@@ -18,9 +18,13 @@ function fixture(combatPage, origin = 'http://localhost:3100') {
   const submissions = [];
   const definitions = new Map();
   const requests = [];
+  const routes = [];
+  let halts = 0;
   const player = { pkPeace: true, hp: 100, maxHp: 100, tx: 10, ty: 10 };
-  const scene = { main: player, list: [], chars: new Map(), target: null };
-  const known = (id, mode = 1, flags = 0) => ({ def: { id, name: `Skill ${id}`, mode, flags }, mpCost: 1, cdEnd: 0, sentAt: -300 });
+  const scene = { main: player, list: [], chars: new Map(), target: null, grid: { nearestWalkable: (tx, ty) => [tx, ty] } };
+  const known = (id, mode = 1, flags = 0) => ({ def: { id, name: `Skill ${id}`, mode, flags, range: 4 }, mpCost: 1, cdEnd: 0, sentAt: -300 });
+  // Like H5's euclidean reach check, in tiles.
+  const inReach = (actor, range) => (actor.tx - player.tx) ** 2 + (actor.ty - player.ty) ** 2 <= range ** 2;
   // Skill ID -> buff duration the server applies on cast. Unlisted support casts add nothing.
   const buffDurations = new Map();
   const buffs = { selfId: 3, own: [] };
@@ -31,6 +35,33 @@ function fixture(combatPage, origin = 'http://localhost:3100') {
   const game = {
     nowMs: time, sceneId: 1, self: { id: 3 }, canAct: true, auto: { state: { isStart: false } }, buffStore: buffs,
     skills: { model: { mp: 100 } }, setTarget(actor) { scene.target = actor; }, canAttack: actor => !actor.dead,
+    route: null,
+    // A diagonal-then-straight tile path, like an open-field A* route.
+    findRoute(tx, ty) {
+      const path = [player.tx, player.ty];
+      let x = player.tx;
+      let y = player.ty;
+      while (x !== tx || y !== ty) {
+        x += Math.sign(tx - x);
+        y += Math.sign(ty - y);
+        path.push(x, y);
+      }
+      return path;
+    },
+    startRoute(route) {
+      routes.push(route);
+      game.route = route;
+      player.path = route;
+      player.moving = true;
+      bus.emit('self:walk', { tay: false });
+    },
+    // H5 trims the route to the current tile and sends a stop.
+    haltHere() {
+      if (!player.path || player.path !== game.route) return;
+      halts++;
+      game.route = player.path = null;
+      player.moving = false;
+    },
     skillBar: {
       bar: [{ known: known(1) }, { itemId: 7 }, { known: known(3, 0, 4) }, { known: known(4, 0) }, { known: known(5, 2) }],
       pending: () => Boolean(pending),
@@ -44,7 +75,7 @@ function fixture(combatPage, origin = 'http://localhost:3100') {
           return;
         }
         attempts.push([scene.target.id, skill.def.id]);
-        if (Math.abs(scene.target.tx - player.tx) > 4) {
+        if (game.holdCasts || !inReach(scene.target, skill.def.range)) {
           bus.emit('self:walk', { tay: false });
           pending = skill;
         } else skill.sentAt = time;
@@ -61,10 +92,7 @@ function fixture(combatPage, origin = 'http://localhost:3100') {
       if (drop.unreachable) return;
       this.want = id;
       if (player.tx === drop.tx && player.ty === drop.ty) this.arrived();
-      else if (!drop.stalled) {
-        player.moving = true;
-        bus.emit('self:walk', { tay: false });
-      }
+      else if (!drop.stalled) game.startRoute(drop.route ?? game.findRoute(drop.tx, drop.ty));
     },
     arrived() {
       const drop = this.items.get(this.want);
@@ -97,7 +125,7 @@ function fixture(combatPage, origin = 'http://localhost:3100') {
       ground.items.set(id, drop);
       return drop;
     },
-    arriveLoot(tx) { player.tx = tx; player.moving = false; ground.arrived(); },
+    arriveLoot(tx) { player.tx = tx; player.moving = false; game.route = player.path = null; ground.arrived(); },
     addMonster(id, tx, ty = 10, overrides = {}) {
       const actor = { id, kind: 3, mobType: 0, hp: 100, tx, ty, ...overrides };
       scene.list.push(actor);
@@ -105,6 +133,15 @@ function fixture(combatPage, origin = 'http://localhost:3100') {
       return actor;
     },
     arrive(tx) { player.tx = tx; pending.sentAt = time; pending = null; },
+    // Walk n tiles along the current route; the walk ends at its last tile.
+    walk(n = Infinity) {
+      const route = game.route;
+      const at = route.findIndex((v, i) => i % 2 === 0 && v === player.tx && route[i + 1] === player.ty) / 2;
+      const next = Math.min(at + n, route.length / 2 - 1);
+      [player.tx, player.ty] = [route[next * 2], route[next * 2 + 1]];
+      if (next === route.length / 2 - 1) { player.moving = false; game.route = player.path = null; }
+    },
+    get halts() { return halts; },
     saveProgress() { invoke('status', origin, 3, 'trial'); },
     event(name, data) { listeners.get(name)?.(data); },
     equip(slot, id, overrides = {}) {
@@ -113,7 +150,7 @@ function fixture(combatPage, origin = 'http://localhost:3100') {
       return skill;
     },
     setBuff, buffDurations, buffs,
-    game, player, scene, attempts, ground, picks, submissions, definitions, requests, dom, bus, gameEvents,
+    game, player, scene, attempts, routes, ground, picks, submissions, definitions, requests, dom, bus, gameEvents,
   };
 }
 
@@ -122,7 +159,7 @@ const loadPage = import('../../extension/game/combat-page.mjs');
 test('rotates available attack skills without waiting for damage and retains the current monster', async () => {
   const t = fixture((await loadPage).combatPage);
   const target = t.addMonster(11, 13);
-  t.game.skillBar.bar[9] = { known: { def: { id: 10, mode: 1 }, mpCost: 0, cdEnd: 0, sentAt: -300 } };
+  t.game.skillBar.bar[9] = { known: { def: { id: 10, mode: 1, range: 4 }, mpCost: 0, cdEnd: 0, sentAt: -300 } };
   assert.equal(t.command('start').active, true);
   t.step();
   t.addMonster(12, 11);
@@ -136,22 +173,104 @@ test('rotates available attack skills without waiting for damage and retains the
   assert.equal(t.command('status').casts, 4);
 });
 
-test('uses the anchored square and lets a single queued cast walk into range', async () => {
+test('uses the anchored square and walks to a tile inside skill range before casting', async () => {
   const t = fixture((await loadPage).combatPage);
   t.addMonster(10, 31);
   t.addMonster(11, 30, 30);
   t.addMonster(12, 11, 10, { kind: 2 });
   t.command('start');
   t.step();
-  t.player.moving = true;
   t.step(160);
-  assert.deepEqual(t.attempts, [[11, 1]]);
-  assert.equal(t.command('status').casts, 0);
-  t.arrive(28);
-  t.player.moving = false;
+  assert.deepEqual(t.attempts, [], 'no cast is queued for the client to chase');
+  assert.equal(t.routes.length, 1);
+  assert.deepEqual(t.routes[0].slice(-2), [28, 28], 'stops a tile inside the 4-tile range');
+  assert.match(t.command('status').message, /Approaching/);
+  t.walk();
   t.step();
-  assert.equal(t.command('status').casts, 2);
+  t.step();
   assert.deepEqual(t.attempts, [[11, 1], [11, 3]]);
+  assert.equal(t.command('status').casts, 2);
+});
+
+test('a target that leaves the area mid-approach is dropped, never followed out', async () => {
+  const t = fixture((await loadPage).combatPage);
+  const runner = t.addMonster(11, 28);
+  const other = t.addMonster(12, 10, 30);
+  t.command('start');
+  t.step();
+  assert.deepEqual(t.routes[0].slice(-2), [25, 10]);
+  t.walk(5);
+  runner.tx = 31;
+  t.step();
+  assert.equal(t.routes.length, 2, 'switches straight to the next target inside the area');
+  assert.deepEqual(t.routes[1].slice(0, 2), [15, 10]);
+  assert.deepEqual(t.routes[1].slice(-2), [10, 27]);
+  t.walk(2);
+  other.ty = 31;
+  t.step();
+  assert.equal(t.halts, 1, 'halts when no target is left inside the area');
+  assert.equal(t.player.moving, false);
+  assert.deepEqual([t.player.tx, t.player.ty], [13, 12]);
+  assert.match(t.command('status').message, /Waiting/);
+  assert.deepEqual(t.attempts, []);
+});
+
+test('re-plans toward a target moving inside the area at most every 400 ms', async () => {
+  const t = fixture((await loadPage).combatPage);
+  const target = t.addMonster(11, 28);
+  t.command('start');
+  t.step();
+  t.walk(2);
+  target.tx = 26;
+  t.step();
+  assert.equal(t.routes.length, 1);
+  t.step(400);
+  assert.equal(t.routes.length, 2);
+  assert.deepEqual(t.routes[1].slice(-2), [23, 10]);
+  t.step(400);
+  assert.equal(t.routes.length, 2, 'a target that stopped moving keeps the current route');
+});
+
+test('skips a target whose only route leaves the area', async () => {
+  const t = fixture((await loadPage).combatPage);
+  t.addMonster(11, 28);
+  t.addMonster(12, 10, 29);
+  const straight = t.game.findRoute;
+  t.game.findRoute = (tx, ty) => tx === 28 ? [10, 10, 20, 31, 25, 10] : straight(tx, ty);
+  t.command('start');
+  t.step();
+  assert.deepEqual(t.routes, []);
+  t.step();
+  assert.deepEqual(t.routes[0].slice(-2), [10, 26]);
+  assert.equal(t.command('status').active, true);
+});
+
+test('halts any route that would cross the boundary, including pickups and client approaches', async () => {
+  const { combatPage } = await loadPage;
+  let t = fixture(combatPage);
+  t.addMonster(11, 12);
+  t.drop(101, -1, 29, { route: [10, 10, 20, 31, 29, 10] });
+  t.startLoot(lootSettings(['money']));
+  t.step();
+  assert.deepEqual([t.picks, t.halts, t.ground.want], [[101], 1, 0]);
+  assert.deepEqual([t.player.tx, t.player.ty], [10, 10]);
+  t.step();
+  assert.equal(t.attempts.length, 1, 'fights on without retrying the drop');
+  assert.deepEqual(t.picks, [101]);
+
+  t = fixture(combatPage);
+  t.addMonster(11, 13);
+  t.game.holdCasts = true;
+  t.command('start');
+  t.step();
+  t.game.startRoute(t.game.findRoute(33, 10)); // H5 re-paths a queued cast toward its target.
+  t.step();
+  assert.equal(t.halts, 1);
+  assert.equal(t.command('status').active, true);
+
+  t = fixture(combatPage);
+  delete t.game.haltHere;
+  assert.match(t.command('start').message, /Combat controls/);
 });
 
 test('trains in PK mode without selecting nearby non-monster actors', async () => {
@@ -268,6 +387,9 @@ test('training range defaults to 20 tiles and bounds targets, loot, and movement
   t = fixture(combatPage);
   t.addMonster(11, 35);
   t.command('start', 'trial', 'monsters', null, 30);
+  t.step();
+  assert.deepEqual(t.routes[0].slice(-2), [32, 10]);
+  t.walk();
   t.step();
   assert.deepEqual(t.attempts, [[11, 1]]);
 
@@ -471,7 +593,8 @@ test('stops a stalled approach rather than submitting more attacks', async () =>
   t.player.moving = true;
   for (let i = 0; i < 10; i++) { t.step(1000); t.saveProgress(); }
   assert.match(t.command('status').message, /Could not reach the target/);
-  assert.equal(t.attempts.length, 1);
+  assert.equal(t.routes.length, 1);
+  assert.equal(t.attempts.length, 0);
 });
 
 const lootSettings = (categories, rules = {}) => ({ categories, minLevel: 0, minQuality: 0, ownSect: false, ...rules });
@@ -566,12 +689,15 @@ test('finishes a queued attack before looting and skips drops beyond the trainin
   t.addMonster(11, 30);
   t.startLoot(lootSettings(['money']));
   t.step();
+  t.walk();
+  t.game.holdCasts = true; // H5 can hold a cast briefly while finishing a step.
+  t.step();
   t.drop(101, -1, 29);
   t.drop(102, -1, 31);
-  t.player.tx = 30;
   t.step();
   assert.deepEqual(t.picks, []);
-  t.arrive(30);
+  t.game.holdCasts = false;
+  t.arrive(27);
   t.step();
   assert.deepEqual(t.picks, [101]);
   assert.equal(t.command('status').casts, 1);

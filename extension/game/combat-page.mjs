@@ -45,11 +45,22 @@ export function combatPage(command, origin, characterId, runId, settings = {}) {
   const visible = selector => [...document.querySelectorAll(selector)].some(el => el.getClientRects().length > 0
     && getComputedStyle(el).visibility !== 'hidden');
   const distance = (x, y, a) => Math.max(Math.abs(a.tx - x), Math.abs(a.ty - y));
+  const inArea = (x, y) => Math.max(Math.abs(x - anchorX), Math.abs(y - anchorY)) <= radius;
+  // H5 routes are flat [tx0, ty0, tx1, ty1, ...] tile lists.
+  function routeInArea(route) {
+    for (let i = 0; i + 1 < route.length; i += 2) if (!inArea(route[i], route[i + 1])) return false;
+    return true;
+  }
+  // Same reach test as H5's queued cast: world units (25 per tile) against the skill's range.
+  const worldX = actor => Number.isFinite(actor.px) ? actor.px : actor.tx * 25;
+  const worldY = actor => Number.isFinite(actor.py) ? actor.py : actor.ty * 25;
   const tiedToCharacter = () => Number.isSafeInteger(characterId) && characterId > 0 && game?.self?.id === characterId;
   if (!tiedToCharacter() || !player || !Number.isSafeInteger(sceneId) || !finite(anchorX) || !finite(anchorY)
     || !Array.isArray(hotbar?.bar) || typeof hotbar.cast !== 'function' || typeof hotbar.pending !== 'function'
     || !Array.isArray(scene.list) || typeof scene.chars?.get !== 'function'
     || typeof game.setTarget !== 'function' || typeof game.canAttack !== 'function'
+    || typeof game.findRoute !== 'function' || typeof game.startRoute !== 'function' || typeof game.haltHere !== 'function'
+    || typeof scene.grid?.nearestWalkable !== 'function'
     || typeof game.canAct !== 'boolean' || typeof game.auto?.state?.isStart !== 'boolean'
     || !Array.isArray(buffs?.own) || buffs.selfId !== characterId) {
     return report('Combat controls are unavailable. Enter the game and try again.');
@@ -91,7 +102,7 @@ export function combatPage(command, origin, characterId, runId, settings = {}) {
       const known = hotbar.bar[i]?.known;
       const def = known?.def;
       const kind = attackSkill(def) ? 'attack' : buffSkills.has(def?.id) ? 'buff' : healSkills.has(def?.id) ? 'heal' : '';
-      if (!kind || !Number.isSafeInteger(def.id) || def.id <= 0
+      if (!kind || !Number.isSafeInteger(def.id) || def.id <= 0 || (kind === 'attack' && !finite(def.range))
         || !finite(known.mpCost) || !finite(known.cdEnd) || !Number.isFinite(known.sentAt)) continue;
       result.push({ slot: i, known, kind });
     }
@@ -149,7 +160,11 @@ export function combatPage(command, origin, characterId, runId, settings = {}) {
   let confirming = null;
   let healAfter = 0;
   let aggressor = null;
+  let approach = null;
+  let walking = false;
   const attempted = new WeakSet();
+  // Targets we can't reach without leaving the area, skipped until the time stored here.
+  const blocked = new WeakMap();
   const requested = new Set();
   let timer;
 
@@ -192,10 +207,10 @@ export function combatPage(command, origin, characterId, runId, settings = {}) {
     const slot = Number(event.target?.closest?.('.skill-slot[data-slot]')?.dataset?.slot);
     if (Number.isInteger(slot) && slot >= 1 && slot <= 10 && isAttackSlot(slot - 1)) manualAttack();
   }
-  // The client labels click-to-move and keyboard movement as `tay`; normal queued
-  // casts and pickups can emit this event too, but don't set that manual flag.
+  // The client labels click-to-move and keyboard movement as `tay`; our approach walks,
+  // queued casts, and pickups emit this event too, but don't set that manual flag.
   function onWalk(event) {
-    if (event?.tay === true || (!casting && !queued && !pickup)) manualMove();
+    if (event?.tay === true || (!casting && !queued && !pickup && !walking)) manualMove();
   }
   function onPad(event) {
     if (event?.kind === 'attack' || event?.kind === 'skill') manualAttack();
@@ -219,14 +234,15 @@ export function combatPage(command, origin, characterId, runId, settings = {}) {
     if (actor?.kind === 1 && attackable(actor)) aggressor = actor;
   }
 
-  function pick() {
-    if (aggressor && !attackable(aggressor)) aggressor = null;
+  function pick(at) {
+    const reachable = actor => !(blocked.get(actor) > at);
+    if (aggressor && !(attackable(aggressor) && reachable(aggressor))) aggressor = null;
     if (aggressor) return aggressor;
-    if (valid(target)) return target;
+    if (valid(target) && reachable(target)) return target;
     let nearest = null;
     let closest = Infinity;
     for (const actor of scene.list) {
-      if (!valid(actor)) continue;
+      if (!valid(actor) || !reachable(actor)) continue;
       const d = distance(player.tx, player.ty, actor);
       if (d < closest) { nearest = actor; closest = d; }
     }
@@ -329,6 +345,59 @@ export function combatPage(command, origin, characterId, runId, settings = {}) {
     }
   }
 
+  const inReach = (def, actor) => (worldX(actor) - worldX(player)) ** 2 + (worldY(actor) - worldY(player)) ** 2
+    <= (def.range * 25) ** 2;
+
+  // Like H5's own skill approach, walk until a tile inside the skill's range, but only on a
+  // route that stays in the area. The offline Tự Đánh also walks only to targets inside it.
+  function routeTo(actor, def) {
+    const end = scene.grid.nearestWalkable(actor.tx, actor.ty);
+    const path = end && game.findRoute(end[0], end[1]);
+    if (!Array.isArray(path) || path.length < 2 || path.length % 2) return null;
+    const stand = Math.max(def.range - 1, 1);
+    let last = path.length / 2 - 1;
+    for (let i = 0; i <= last; i++) {
+      if ((path[i * 2] - actor.tx) ** 2 + (path[i * 2 + 1] - actor.ty) ** 2 <= stand ** 2) { last = i; break; }
+    }
+    const route = path.slice(0, (last + 1) * 2);
+    return routeInArea(route) ? route : null;
+  }
+
+  function approachTo(actor, def, at) {
+    message = `Approaching ${actor.name || targetLabel}…`;
+    if (approach?.actor === actor && player.moving
+      && (at < approach.at + 400 || (approach.tx === actor.tx && approach.ty === actor.ty))) return;
+    const route = routeTo(actor, def);
+    if (route && route.length < 4 && player.moving) return;
+    if (!route || route.length < 4) {
+      blocked.set(actor, at + 3000);
+      approach = null;
+      if (player.moving) game.haltHere();
+      return;
+    }
+    walking = true;
+    try { game.startRoute(route); }
+    finally { walking = false; }
+    if (game.route !== route) return stop('The client did not start walking.');
+    approach = { actor, tx: actor.tx, ty: actor.ty, at };
+  }
+
+  // Halt any route that would cross the boundary, whoever started it. H5 stops at the current tile.
+  function keepInArea(at) {
+    if (!player.moving || !Array.isArray(game.route) || routeInArea(game.route)) return false;
+    game.haltHere();
+    if (Array.isArray(game.route) && !routeInArea(game.route)) {
+      stop('Could not stop at the training area boundary.');
+      return true;
+    }
+    approach = null;
+    if (pickup) {
+      releasePickup();
+      lootAfter = at + 1500;
+    }
+    return true;
+  }
+
   function tick() {
     const at = now();
     if (at >= expires) return stop('Panel disconnected. Training stopped.');
@@ -353,8 +422,9 @@ export function combatPage(command, origin, characterId, runId, settings = {}) {
     // A sent buff that never shows up is an ambiguous outcome; don't keep paying MP for it.
     if (confirming && buffLeft(confirming.id, at) >= buffLeadMs) confirming = null;
     else if (confirming && at >= confirming.until) return stop(`${confirming.name} did not apply its buff.`);
-    if (pickupBusy(at)) return;
-    if (hotbar.pending() || moving) {
+    keepInArea(at);
+    if (!active || pickupBusy(at)) return;
+    if (hotbar.pending() || (moving && !approach)) {
       message = moving && !hotbar.pending() ? 'Moving…' : `Approaching ${target?.name || 'target'}…`;
       return;
     }
@@ -364,12 +434,14 @@ export function combatPage(command, origin, characterId, runId, settings = {}) {
       retryAt = at + 200;
     }
     if (game.canAct !== true || at < retryAt) return;
-    const boost = support(at);
-    if (boost) {
-      message = `Casting ${boost.known.def.name || 'support skill'}…`;
-      return cast(boost, at);
+    if (!moving) {
+      const boost = support(at);
+      if (boost) {
+        message = `Casting ${boost.known.def.name || 'support skill'}…`;
+        return cast(boost, at);
+      }
     }
-    if (loot && at >= lootAfter && ground.want === 0) {
+    if (!moving && loot && at >= lootAfter && ground.want === 0) {
       const drop = pickDrop();
       if (drop) {
         attempted.add(drop);
@@ -377,12 +449,14 @@ export function combatPage(command, origin, characterId, runId, settings = {}) {
         pickup = { drop, sentAt: ground.sentAt, until: at + walkMs, sent: false };
         ground.goPick(drop.id);
         waitingSince = at;
-        if (pickupBusy(at) || player.moving || game.route) return;
+        if (keepInArea(at) || pickupBusy(at) || player.moving || game.route) return;
       }
     }
 
-    target = pick();
+    target = pick(at);
     if (!target) {
+      if (approach && player.moving) game.haltHere();
+      approach = null;
       message = `Waiting for ${targetLabel}s…`;
       if (at - waitingSince >= 15000) stop(`No nearby ${targetLabel}s.`);
       return;
@@ -397,7 +471,11 @@ export function combatPage(command, origin, characterId, runId, settings = {}) {
     const affordable = equipped.filter(({ known }) => known.mpCost <= model.mp);
     if (!affordable.length) return stop('Not enough MP.');
     const action = affordable.find(entry => entry.slot >= cursor && ready(entry)) ?? affordable.find(ready);
+    // Approach for the skill that's ready, or the next one in rotation while all are cooling down.
+    const { def } = (action ?? affordable.find(entry => entry.slot >= cursor) ?? affordable[0]).known;
+    if (!inReach(def, target)) return approachTo(target, def, at);
     if (!action) return;
+    approach = null;
     cursor = (action.slot + 1) % 10;
     cast(action, at);
   }
