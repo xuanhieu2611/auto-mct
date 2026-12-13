@@ -1,4 +1,4 @@
-export function createCombatRun(adapter, onState) {
+export function createCombatRun(adapter, onState, onStarted = () => {}) {
   let session = null;
   let state = { phase: 'off', message: '', casts: 0 };
   const update = patch => { state = { ...state, ...patch }; onState(state); };
@@ -56,6 +56,7 @@ export function createCombatRun(adapter, onState) {
         s.started = true;
         if (s.stopping) return stopPage(s);
         update({ phase: 'on', message: result.message, casts: result.casts });
+        onStarted(result, target);
         monitor(s);
       } catch {
         if (s.target) {

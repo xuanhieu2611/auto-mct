@@ -52,6 +52,30 @@ The [VLCM-Offline drop logic](https://github.com/zhaduchanhzz/Vo-lam-chi-mong-Of
 
 Filtered pickup uses the client's item definitions and skips items it can't yet classify. Categories are inferred from H5 item kinds and medicine metadata, not the offline server's private drop tables. With all categories selected and no equipment rules, item metadata isn't needed. The H5 pickup path was traced in the client and tested with fixtures, not yet with a live pickup.
 
+## Walk back to a saved spot
+
+Use this after a death sends you back to Tương Dương. You'll need to revive yourself first.
+
+1. On the spot you want to come back to, click **Return to spot → Remember this spot**. Starting **Tự Đánh** also saves its starting spot. The spot belongs to that character and server. It stays saved after you close the panel, until Chrome restarts.
+2. Later, on the same character, click **Go back**. The panel asks the game's own auto-travel (`travel:to`) to walk to that exact tile. This is the same route finder used by the world map's walk and the underlined task links. It crosses maps only through portals, and the game's **Tự tìm đường** banner shows progress. It never uses the paid world-map flight.
+3. When the game reports arrival, the panel checks the map and tile. It reports arrival only on the saved map within 2 tiles. Otherwise it says how far away the character stopped.
+
+**Stop trip**, the in-game **Hủy**, moving yourself, dying, a server position correction, a stuck portal, or a stalled walk ends the trip. The trip is not retried. Closing the panel or hiding the game tab also cancels it. A trip that runs over 10 minutes is cancelled too. The start is refused while Tự Đánh, the game's built-in Tự Đánh, another auto-travel, or the standalone scripts are running.
+
+### Cổ Mộ Mật Thất
+
+No portal leads into Cổ Mộ Mật Thất 1–5. Players enter through **Truyền Tống** in Tương Dương: choose **Cổ Mộ Mật Thất**, then the floor. Floors 1 and 2 are free; others may cost đồng. For a spot on one of those floors, **Go back** does the same thing:
+
+1. It walks up to Truyền Tống with the game's auto-travel.
+2. It talks to the NPC with the game's normal NPC click. It reads your saved floor's entry from the NPC's menu: name, level range, open state, and exact đồng cost. The in-game dialog stays closed, and nothing is sent yet.
+3. Like the in-game Cổ Mộ panel, a free floor goes straight on. For a floor that costs đồng, the panel shows the floor, level range, cost, and your đồng. Click **Approve teleport** within 30 seconds, or **Cancel**. A closed floor, too low a level, or not enough đồng stops the trip first.
+4. It reads the menu again. It sends one teleport only if the cost and requirements are unchanged. A free floor must still be free. It uses the client's own sender, the same one the in-game Cổ Mộ Mật Thất panel calls after its cost prompt. It then waits for the new map. A refusal or an unconfirmed teleport stops the trip, and nothing is retried. **Stop trip** can't undo a teleport that was already sent.
+5. On the floor, it walks to the saved tile.
+
+If you're already on the saved floor, it just walks. Any other map without a walking route is refused. If the game offers to walk to a teleport NPC instead, that detour is cancelled.
+
+Only live build `0d9fd47ae15f` and compatible localhost instances are supported. A static trace of the live script found the same `travel:to` handler, its `travel:started` and `travel:ended` events, and portal-only stepping. It also found the NPC menu's `npc:menu-open` event and its teleport sender. Node and isolated-Chrome fixtures passed, including the paid teleport. User-run live tests (2026-12-12) reported that walking back and the free Cổ Mộ Mật Thất teleport work. A floor that costs đồng hasn't been tested live.
+
 ## Checks
 
 From the repo root, run `npm run check` and `npm test`. The [extension tests](../tests/extension/) cover skill upgrades, notification watching, and combat rotation and stops. See [development and verification](../docs/development.md) for the workflow and [Task 001](../docs/tasks/001-menu-free-skill-upgrade.md) for the original self-hosted milestone.

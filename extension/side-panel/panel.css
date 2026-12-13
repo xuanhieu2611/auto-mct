@@ -151,6 +151,9 @@ button:active:not(:disabled) { transform: scale(.98); }
 .loot-options { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); column-gap: .5rem; }
 .loot-options input[type='number'] { display: block; width: 100%; margin-block-start: .3rem; padding: .375rem .5rem; }
 .equip-filters:disabled { opacity: .5; }
+.spot-row { display: flex; align-items: flex-end; justify-content: space-between; flex-wrap: wrap; gap: .5rem .75rem; margin-block-start: .875rem; }
+.spot-value { min-width: 0; }
+.spot-value strong { display: block; margin-block-start: .2rem; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
 .manual-section { padding: 1.125rem 0 1rem; }
 #manual-hint { margin-block-start: .375rem; }
 .message { display: block; font-size: .8125rem; overflow-wrap: anywhere; }

@@ -110,6 +110,44 @@
         <div class="auto-tally"><span>Casts sent</span><strong id="training-count">0</strong></div>
       </section>
 
+      <section class="training-card" aria-labelledby="travel-heading">
+        <div class="section-head">
+          <h2 id="travel-heading">Return to spot</h2>
+          <span id="travel-state" class="state" data-mode="off">Off</span>
+        </div>
+        <p class="auto-caption muted">Walks back with the game’s own auto-travel. Starting Tự Đánh also remembers its spot.</p>
+        <p class="muted spending-note">Cổ Mộ Mật Thất is entered through an NPC teleport. A floor that costs đồng needs your approval each time.</p>
+        <div class="spot-row">
+          <div class="spot-value">
+            <span class="field-label">Saved spot</span>
+            <strong id="travel-spot" lang="vi">None yet</strong>
+          </div>
+          <button id="remember-spot" class="button-small">Remember this spot</button>
+        </div>
+        <div class="auto-action">
+          <button id="start-travel" disabled><span class="action-icon play-icon" aria-hidden="true"></span>Go back</button>
+          <button id="stop-travel" class="button-stop" disabled hidden>
+            <span class="action-icon stop-icon" aria-hidden="true"></span>Stop trip
+          </button>
+        </div>
+        <p id="travel-status" class="message" role="status" tabindex="-1"></p>
+        <section id="travel-quote" class="quote" aria-labelledby="travel-quote-name" tabindex="-1" hidden>
+          <div class="section-head">
+            <h3 id="travel-quote-name" lang="vi"></h3>
+            <span id="travel-quote-level" class="quote-level"></span>
+          </div>
+          <dl class="quote-cost">
+            <div><dt>Teleport cost (đồng)</dt><dd id="travel-quote-cost"></dd></div>
+            <div><dt>Your đồng</dt><dd id="travel-quote-copper"></dd></div>
+          </dl>
+          <p class="muted">From Truyền Tống · Expires in 30s · Can’t be undone</p>
+          <div class="controls">
+            <button id="approve-travel" class="button-primary">Approve teleport</button>
+            <button id="cancel-travel">Cancel</button>
+          </div>
+        </section>
+      </section>
+
       <section class="manual-section" aria-labelledby="manual-heading">
         <div class="section-head">
           <h2 id="manual-heading">Manual upgrade</h2>

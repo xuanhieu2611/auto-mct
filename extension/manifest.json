@@ -1,10 +1,10 @@
 {
   "manifest_version": 3,
   "name": "Mộng Chí Tôn Companion",
-  "version": "0.2.1",
-  "description": "Skill previews, menu-free upgrades, and a custom Tự Đánh trial.",
+  "version": "0.3.0",
+  "description": "Skill previews, menu-free upgrades, a custom Tự Đánh trial, and walking back to a saved spot.",
   "minimum_chrome_version": "116",
-  "permissions": ["activeTab", "scripting", "sidePanel"],
+  "permissions": ["activeTab", "scripting", "sidePanel", "storage"],
   "optional_host_permissions": ["https://h5.mongchiton.vn/*"],
   "action": { "default_title": "Open Mộng Chí Tôn Companion" },
   "background": { "service_worker": "background.js" },
