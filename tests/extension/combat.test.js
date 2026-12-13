@@ -475,6 +475,20 @@ test('loot is off by default and the nearest eligible drop takes priority when e
   assert.deepEqual(t.picks, [102, farther.id]);
 });
 
+test('picks up drops anywhere in the training area and allows walk time by distance', async () => {
+  const t = fixture((await loadPage).combatPage);
+  t.addMonster(11, 26);
+  t.drop(101, -1, 25, { stalled: true });
+  t.startLoot(lootSettings(['money']));
+  t.step();
+  assert.deepEqual(t.picks, [101], 'a drop 15 tiles away is in range');
+  play(t, 1000 + 80 + 3500);
+  assert.equal(t.ground.want, 101, 'still walking after the old 2.8 s limit');
+  play(t, 1000 + 80 + 5000);
+  assert.equal(t.ground.want, 0, 'released once the distance-based limit passes');
+  assert.equal(t.command('status').active, true);
+});
+
 test('filters categories with the H5 item definitions and never guesses missing types', async () => {
   const sample = new Map([['money', [-1]], ['equip', [201, { kind: 2 }]], ['task', [202, { kind: 13 }]],
     ['drug', [203, { kind: 3, drugType: 17 }]], ['material', [204, { kind: 9 }]], ['other', [205, { kind: 5 }]]]);

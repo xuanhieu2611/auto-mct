@@ -34,7 +34,9 @@ export function combatPage(command, origin, characterId, runId, targetMode = 'mo
   const store = game?.items?.store;
   const { tx: anchorX, ty: anchorY } = player ?? {};
   const radius = 20;
-  const lootDetour = 6;
+  // Like the offline server's auto-pick: any drop in the training area, nearest first.
+  // Walk time is allowed per tile (the offline server uses 170 ms) before giving up on a drop.
+  const pickupMsPerTile = 250;
   const leaseMs = 2000;
   const finite = (value, min = 0) => Number.isFinite(value) && value >= min;
   const visible = selector => [...document.querySelectorAll(selector)].some(el => el.getClientRects().length > 0
@@ -245,7 +247,7 @@ export function combatPage(command, origin, characterId, runId, targetMode = 'mo
         || attempted.has(drop) || !finite(drop.tx) || !finite(drop.ty)
         || distance(anchorX, anchorY, drop) > radius) continue;
       const d = distance(player.tx, player.ty, drop);
-      if (d > lootDetour || d >= closest || ground.waitLeft(drop.id) !== 0 || ground.justSent(drop.id)) continue;
+      if (d >= closest || ground.waitLeft(drop.id) !== 0 || ground.justSent(drop.id)) continue;
       if (drop.item === -1) {
         if (!wanted.has('money')) continue;
       } else {
@@ -368,7 +370,8 @@ export function combatPage(command, origin, characterId, runId, targetMode = 'mo
       const drop = pickDrop();
       if (drop) {
         attempted.add(drop);
-        pickup = { drop, sentAt: ground.sentAt, until: at + 2800, sent: false };
+        const walkMs = 1000 + distance(player.tx, player.ty, drop) * pickupMsPerTile;
+        pickup = { drop, sentAt: ground.sentAt, until: at + walkMs, sent: false };
         ground.goPick(drop.id);
         waitingSince = at;
         if (pickupBusy(at) || player.moving || game.route) return;
