@@ -191,6 +191,62 @@ test('all-target mode picks the nearest attackable actor without monster priorit
   assert.equal(t.scene.target, monster);
 });
 
+test('fights back against a player who attacks us in all-target mode', async () => {
+  const t = fixture((await loadPage).combatPage);
+  const monster = t.addMonster(11, 11);
+  const first = t.addMonster(20, 12, 10, { kind: 1, name: 'Ke Xau' });
+  const second = t.addMonster(21, 12, 10, { kind: 1 });
+  t.command('start', 'trial', 'all');
+  t.step();
+  assert.equal(t.scene.target, monster);
+  t.bus.emit('combat:swing', { attackerId: 20, targetId: 3 });
+  t.step();
+  assert.equal(t.scene.target, first);
+  assert.deepEqual(t.attempts.at(-1), [20, 3]);
+  assert.match(t.command('status').message, /Fighting back Ke Xau/);
+  t.bus.emit('combat:hit', { attackerId: 21, targetId: 3, dmg: 5 });
+  t.step(300);
+  assert.equal(t.scene.target, first, 'keeps the first attacker while it is valid');
+  first.dead = true;
+  t.step(300);
+  assert.equal(t.scene.target, monster, 'a later hit was not remembered');
+  t.bus.emit('combat:hit', { attackerId: 21, targetId: 3, dmg: 5 });
+  t.step(300);
+  assert.equal(t.scene.target, second);
+});
+
+test('monster mode never fights back against players', async () => {
+  const t = fixture((await loadPage).combatPage);
+  const monster = t.addMonster(11, 11);
+  t.addMonster(20, 12, 10, { kind: 1 });
+  t.command('start');
+  t.step();
+  t.bus.emit('combat:swing', { attackerId: 20, targetId: 3 });
+  t.bus.emit('combat:hit', { attackerId: 20, targetId: 3, dmg: 5 });
+  t.step(300);
+  assert.equal(t.scene.target, monster);
+  assert.ok(t.attempts.every(([target]) => target === 11));
+});
+
+test('ignores hits on others, monster attackers, and players we cannot or should not reach', async () => {
+  const t = fixture((await loadPage).combatPage);
+  const monster = t.addMonster(10, 10);
+  t.addMonster(12, 12, 10, { kind: 3, mobType: 2 });
+  t.addMonster(20, 12, 10, { kind: 1 });
+  t.addMonster(21, 12, 10, { kind: 1, safe: true });
+  t.addMonster(22, 40, 10, { kind: 1 });
+  t.game.canAttack = actor => !actor.dead && !actor.safe;
+  t.command('start', 'trial', 'all');
+  t.step();
+  for (const event of [{ attackerId: 20, targetId: 11 }, { attackerId: 12, targetId: 3 },
+    { attackerId: 21, targetId: 3 }, { attackerId: 22, targetId: 3 }, { attackerId: 3, targetId: 3 }]) {
+    t.bus.emit('combat:hit', event);
+    t.step(300);
+    assert.equal(t.scene.target, monster, JSON.stringify(event));
+  }
+  assert.equal(t.command('status').active, true);
+});
+
 test('blocks invalid modes rather than silently broadening targeting', async () => {
   const t = fixture((await loadPage).combatPage);
   t.addMonster(11, 11);

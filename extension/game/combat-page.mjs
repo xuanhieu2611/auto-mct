@@ -143,6 +143,7 @@ export function combatPage(command, origin, characterId, runId, targetMode = 'mo
   let lootAfter = 0;
   let confirming = null;
   let healAfter = 0;
+  let aggressor = null;
   const attempted = new WeakSet();
   const requested = new Set();
   let timer;
@@ -166,6 +167,8 @@ export function combatPage(command, origin, characterId, runId, targetMode = 'mo
       bus.off('self:walk', onWalk);
       bus.off('self:jump', manualMove);
       bus.off('pad:act', onPad);
+      bus.off('combat:swing', onAttacked);
+      bus.off('combat:hit', onAttacked);
     }
     window.removeEventListener('pagehide', pageHidden);
     document.removeEventListener('visibilitychange', visibility);
@@ -195,14 +198,25 @@ export function combatPage(command, origin, characterId, runId, targetMode = 'mo
   }
   const pageHidden = () => stop('The game tab is no longer visible.');
   const visibility = () => { if (document.visibilityState !== 'visible') pageHidden(); };
-  const valid = actor => !!actor && actor !== player && Number.isSafeInteger(actor.id)
+  const attackable = actor => !!actor && actor !== player && Number.isSafeInteger(actor.id)
     && actor.id > 0 && actor.id !== characterId
-    && (!monstersOnly || (actor.kind === 3 && actor.mobType === 0))
     && !actor.dead && !actor.noHit && finite(actor.hp, 1)
     && finite(actor.tx) && finite(actor.ty) && scene.chars.get(actor.id) === actor
     && distance(anchorX, anchorY, actor) <= radius && game.canAttack(actor);
+  const valid = actor => attackable(actor) && (!monstersOnly || (actor.kind === 3 && actor.mobType === 0));
+  // In all-target mode, players who attack us take priority. game.canAttack still applies the PK rules.
+  const eligible = actor => actor === aggressor ? attackable(actor) : valid(actor);
+
+  // H5 emits combat:swing when an attack starts and combat:hit when it lands; both name the attacker.
+  function onAttacked(event) {
+    if (monstersOnly || event?.targetId !== characterId || event.attackerId === characterId || attackable(aggressor)) return;
+    const actor = scene.chars.get(event.attackerId);
+    if (actor?.kind === 1 && attackable(actor)) aggressor = actor;
+  }
 
   function pick() {
+    if (aggressor && !attackable(aggressor)) aggressor = null;
+    if (aggressor) return aggressor;
     if (valid(target)) return target;
     let nearest = null;
     let closest = Infinity;
@@ -368,9 +382,9 @@ export function combatPage(command, origin, characterId, runId, targetMode = 'mo
       return;
     }
     waitingSince = at;
-    message = `Fighting ${target.name || targetLabel}`;
+    message = target === aggressor ? `Fighting back ${target.name || 'attacker'}` : `Fighting ${target.name || targetLabel}`;
     if (scene.target !== target) game.setTarget(target);
-    if (scene.target !== target || !valid(target)) return stop(`Could not select the ${targetLabel}.`);
+    if (scene.target !== target || !eligible(target)) return stop(`Could not select the ${targetLabel}.`);
 
     const equipped = skills();
     if (!equipped.length) return stop('No attack skills on the hotbar.');
@@ -397,6 +411,8 @@ export function combatPage(command, origin, characterId, runId, targetMode = 'mo
     bus.on('self:walk', onWalk);
     bus.on('self:jump', manualMove);
     bus.on('pad:act', onPad);
+    bus.on('combat:swing', onAttacked);
+    bus.on('combat:hit', onAttacked);
   }
   window.addEventListener('pagehide', pageHidden);
   document.addEventListener('visibilitychange', visibility);
