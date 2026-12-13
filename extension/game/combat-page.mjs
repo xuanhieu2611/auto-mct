@@ -23,7 +23,8 @@ export function combatPage(command, origin, characterId, runId, targetMode = 'mo
   }
 
   const client = window.vlcm;
-  const { game, scene } = client ?? {};
+  const { game, scene, bus } = client ?? {};
+  const hasInputEvents = typeof bus?.on === 'function' && typeof bus.off === 'function';
   const player = scene?.main;
   const hotbar = game?.skillBar;
   const sceneId = game?.sceneId;
@@ -67,12 +68,16 @@ export function combatPage(command, origin, characterId, runId, targetMode = 'mo
     return report('Pickup controls or item filters are unavailable in this game tab.');
   }
 
+  const attackSkill = def => def?.mode === 1 || (def?.mode === 0 && (def.flags & 4) !== 0);
+  const motionKeys = new Set(['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight']);
+  const typing = element => !!element?.closest?.('input, textarea, select, [contenteditable]:not([contenteditable=false])');
+
   function skills() {
     const result = [];
     for (let i = 0; i < 10; i++) {
       const known = hotbar.bar[i]?.known;
       const def = known?.def;
-      if (!Number.isSafeInteger(def?.id) || def.id <= 0 || (def.mode !== 1 && !(def.mode === 0 && (def.flags & 4)))
+      if (!Number.isSafeInteger(def?.id) || def.id <= 0 || !attackSkill(def)
         || !finite(known.mpCost) || !finite(known.cdEnd) || !Number.isFinite(known.sentAt)) continue;
       result.push({ slot: i, known });
     }
@@ -86,11 +91,10 @@ export function combatPage(command, origin, characterId, runId, targetMode = 'mo
     if (document.visibilityState !== 'visible') return 'The game tab is no longer visible.';
     if (client.socket?.open !== true) return 'The game connection closed.';
     if (player.dead || !finite(player.maxHp, 1) || !finite(player.hp, 1) || player.hp / player.maxHp < 0.4) return 'Health is too low.';
-    if (game.auto.state.isStart !== false || game.autoAttack || visible('.af-tip')) return 'Turn off the game’s built-in Tự Đánh first.';
+    if (game.auto.state.isStart !== false || visible('.af-tip')) return 'Turn off the game’s built-in Tự Đánh first.';
     if (window.__autoTrain || window.__skillUpgrader || window.__missionBot || window.__dailyMissionBot) return 'Stop the standalone automation first.';
     if (!finite(player.tx) || !finite(player.ty) || distance(anchorX, anchorY, player) > radius) return 'Left the training area.';
-    if (document.activeElement?.matches('input, textarea, select, [contenteditable=true]')
-      || visible('[role="dialog"], .it-prompt, .npc-dialog, .modal, .confirm')) return 'Close the game dialog or input first.';
+    if (visible('[aria-modal="true"], .it-prompt, .npc-dialog, .modal, .confirm')) return 'Close the game dialog first.';
     if (!finite(model?.mp) || !finite(game.nowMs)) return 'Combat state is unavailable.';
     if (loot && (ground !== game.items?.ground || (needsDefs && store !== game.items?.store))) return 'Pickup state changed.';
     return '';
@@ -99,7 +103,7 @@ export function combatPage(command, origin, characterId, runId, targetMode = 'mo
   const initial = guard();
   if (initial) return report(initial);
   if (!skills().length) return report('Put an attack skill on keys 1–0 first.');
-  if (hotbar.pending() || player.moving || player.jumping || game.keyWalking || game.route
+  if (hotbar.pending() || player.moving || player.jumping || game.autoAttack || game.keyWalking || game.stickHeld || game.route
     || (loot && ground.want !== 0)) return report('Stop moving and finish the current action first.');
 
   const started = now();
@@ -110,6 +114,7 @@ export function combatPage(command, origin, characterId, runId, targetMode = 'mo
   let cursor = 0;
   let target = null;
   let queued = null;
+  let casting = false;
   let waitingSince = started;
   let movingSince = null;
   let lastX = player.tx;
@@ -135,12 +140,39 @@ export function combatPage(command, origin, characterId, runId, targetMode = 'mo
     releasePickup();
     message = reason;
     clearInterval(timer);
-    window.removeEventListener('pointerdown', manual, true);
-    window.removeEventListener('keydown', manual, true);
+    window.removeEventListener('click', manualClick, true);
+    window.removeEventListener('keydown', manualKey, true);
+    if (hasInputEvents) {
+      bus.off('self:walk', onWalk);
+      bus.off('self:jump', manualMove);
+      bus.off('pad:act', onPad);
+    }
     window.removeEventListener('pagehide', pageHidden);
     document.removeEventListener('visibilitychange', visibility);
   }
-  const manual = event => { if (event.isTrusted) stop('Manual input. Training stopped.'); };
+  const manualMove = () => stop('Manual movement. Training stopped.');
+  const manualAttack = () => stop('Manual attack. Training stopped.');
+  const isAttackSlot = i => attackSkill(hotbar.bar[i]?.known?.def);
+  function manualKey(event) {
+    if (!event.isTrusted || event.altKey || event.metaKey || event.ctrlKey
+      || typing(event.target) || typing(document.activeElement)) return;
+    if (motionKeys.has(event.code)) manualMove();
+    else if (/^Digit[0-9]$/.test(event.code) && isAttackSlot((Number(event.code.slice(-1)) + 9) % 10)) manualAttack();
+  }
+  function manualClick(event) {
+    if (!event.isTrusted || event.button !== 0) return;
+    const slot = Number(event.target?.closest?.('.skill-slot[data-slot]')?.dataset?.slot);
+    if (Number.isInteger(slot) && slot >= 1 && slot <= 10 && isAttackSlot(slot - 1)) manualAttack();
+  }
+  // The client labels click-to-move and keyboard movement as `tay`; normal queued
+  // casts and pickups can emit this event too, but don't set that manual flag.
+  function onWalk(event) {
+    if (event?.tay === true || (!casting && !queued && !pickup)) manualMove();
+  }
+  function onPad(event) {
+    if (event?.kind === 'attack' || event?.kind === 'skill') manualAttack();
+    else if (event?.kind === 'jump') manualMove();
+  }
   const pageHidden = () => stop('The game tab is no longer visible.');
   const visibility = () => { if (document.visibilityState !== 'visible') pageHidden(); };
   const valid = actor => !!actor && actor !== player && Number.isSafeInteger(actor.id)
@@ -234,7 +266,9 @@ export function combatPage(command, origin, characterId, runId, targetMode = 'mo
     if (at - started >= 120000) return stop('Two-minute trial complete.');
     const reason = guard();
     if (reason) return stop(reason);
-    const moving = player.moving || player.jumping || game.keyWalking || game.route;
+    if (game.autoAttack || (!queued && hotbar.pending())) return manualAttack();
+    if (game.keyWalking || player.jumping) return manualMove();
+    const moving = player.moving || game.route;
     if (moving || hotbar.pending()) {
       if (movingSince === null || player.tx !== lastX || player.ty !== lastY) movingSince = at;
       if (at - movingSince >= 8000) return stop('Could not reach the target.');
@@ -293,7 +327,9 @@ export function combatPage(command, origin, characterId, runId, targetMode = 'mo
     const sentAt = known.sentAt;
     cursor = (slot + 1) % 10;
     // Same skill routine as the hotbar, without selecting a new default attack or using quick items.
-    hotbar.cast(known);
+    casting = true;
+    try { hotbar.cast(known); }
+    finally { casting = false; }
     if (known.sentAt > sentAt) { casts++; rejected = 0; }
     else if (hotbar.pending()) queued = { known, sentAt };
     else {
@@ -311,8 +347,13 @@ export function combatPage(command, origin, characterId, runId, targetMode = 'mo
       else expires = now() + leaseMs;
     },
   };
-  window.addEventListener('pointerdown', manual, true);
-  window.addEventListener('keydown', manual, true);
+  window.addEventListener('click', manualClick, true);
+  window.addEventListener('keydown', manualKey, true);
+  if (hasInputEvents) {
+    bus.on('self:walk', onWalk);
+    bus.on('self:jump', manualMove);
+    bus.on('pad:act', onPad);
+  }
   window.addEventListener('pagehide', pageHidden);
   document.addEventListener('visibilitychange', visibility);
   timer = setInterval(() => {

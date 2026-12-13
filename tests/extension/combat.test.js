@@ -7,6 +7,12 @@ function fixture(combatPage, origin = 'http://localhost:3100') {
   let tick;
   let pending = null;
   const listeners = new Map();
+  const gameEvents = new Map();
+  const bus = {
+    on: (name, fn) => gameEvents.set(name, fn),
+    off: (name, fn) => { if (gameEvents.get(name) === fn) gameEvents.delete(name); },
+    emit: (name, payload) => gameEvents.get(name)?.(payload),
+  };
   const attempts = [];
   const picks = [];
   const submissions = [];
@@ -23,8 +29,10 @@ function fixture(combatPage, origin = 'http://localhost:3100') {
       pending: () => Boolean(pending),
       cast(skill) {
         attempts.push([scene.target.id, skill.def.id]);
-        if (Math.abs(scene.target.tx - player.tx) > 4) pending = skill;
-        else skill.sentAt = time;
+        if (Math.abs(scene.target.tx - player.tx) > 4) {
+          bus.emit('self:walk', { tay: false });
+          pending = skill;
+        } else skill.sentAt = time;
       },
     },
   };
@@ -38,7 +46,10 @@ function fixture(combatPage, origin = 'http://localhost:3100') {
       if (drop.unreachable) return;
       this.want = id;
       if (player.tx === drop.tx && player.ty === drop.ty) this.arrived();
-      else player.moving = !drop.stalled;
+      else if (!drop.stalled) {
+        player.moving = true;
+        bus.emit('self:walk', { tay: false });
+      }
     },
     arrived() {
       const drop = this.items.get(this.want);
@@ -55,9 +66,10 @@ function fixture(combatPage, origin = 'http://localhost:3100') {
     scripts: [], visibilityState: 'visible', querySelectorAll: () => [],
     addEventListener: (name, fn) => listeners.set(name, fn), removeEventListener: name => listeners.delete(name),
   };
-  const win = { vlcm: { game, scene, socket: { open: true } }, addEventListener: dom.addEventListener, removeEventListener: dom.removeEventListener };
+  const win = { vlcm: { game, scene, bus, socket: { open: true } }, addEventListener: dom.addEventListener, removeEventListener: dom.removeEventListener };
   const invoke = runInNewContext(`(${combatPage.toString()})`, {
     window: win, document: dom, location: { origin, pathname: '/choi/' },
+    getComputedStyle: () => ({ visibility: 'visible' }),
     performance: { now: () => time, getEntriesByName: () => [] },
     setInterval: fn => { tick = fn; return 1; }, clearInterval: () => { tick = null; },
   });
@@ -80,7 +92,7 @@ function fixture(combatPage, origin = 'http://localhost:3100') {
     arrive(tx) { player.tx = tx; pending.sentAt = time; pending = null; },
     saveProgress() { invoke('status', origin, 3, 'trial'); },
     event(name, data) { listeners.get(name)?.(data); },
-    game, player, scene, attempts, ground, picks, submissions, definitions, requests, dom,
+    game, player, scene, attempts, ground, picks, submissions, definitions, requests, dom, bus, gameEvents,
   };
 }
 
@@ -194,10 +206,62 @@ test('does not start on an unknown live build or alongside the built-in mode', a
   assert.equal(t.command('start').active, true);
 });
 
-test('manual input, Stop, stale leases, and hidden tabs prevent new casts', async () => {
+test('bag and profile shortcuts, UI clicks, and chat typing do not interrupt training', async () => {
+  const t = fixture((await loadPage).combatPage);
+  t.addMonster(11, 12);
+  t.command('start');
+  t.step();
+  for (const code of ['KeyB', 'KeyC', 'KeyM', 'Escape', 'Digit2', 'Digit9']) t.event('keydown', { isTrusted: true, code });
+  t.event('keydown', { isTrusted: true, code: 'Digit1', ctrlKey: true });
+  t.event('keydown', { isTrusted: false, code: 'Digit1' });
+  t.event('click', { isTrusted: true, button: 0, target: { closest: () => null } });
+  t.dom.activeElement = { closest: () => ({}) };
+  t.event('keydown', { isTrusted: true, code: 'Digit1' });
+  t.event('keydown', { isTrusted: true, code: 'ArrowLeft' });
+  t.step();
+  assert.equal(t.command('status').active, true);
+  assert.equal(t.attempts.length, 2);
+  t.dom.querySelectorAll = selector => selector.includes('.it-prompt') ? [{ getClientRects: () => [1] }] : [];
+  t.step();
+  assert.match(t.command('status').message, /dialog/);
+});
+
+test('movement and attacks yield immediately or on the next client-state check', async () => {
+  const cases = [
+    [t => t.event('keydown', { isTrusted: true, code: 'ArrowLeft' }), /Manual movement/],
+    [t => t.bus.emit('self:walk', { tay: true }), /Manual movement/],
+    [t => t.bus.emit('self:walk', { tay: false }), /Manual movement/],
+    [t => t.event('keydown', { isTrusted: true, code: 'Digit1' }), /Manual attack/],
+    [t => t.event('click', { isTrusted: true, button: 0, target: { closest: () => ({ dataset: { slot: '3' } }) } }), /Manual attack/],
+    [t => t.bus.emit('pad:act', { kind: 'attack' }), /Manual attack/],
+    [t => { t.game.autoAttack = true; }, /Manual attack/],
+  ];
+  for (const [action, message] of cases) {
+    const t = fixture((await loadPage).combatPage);
+    t.addMonster(11, 12);
+    t.command('start');
+    t.step();
+    action(t);
+    t.step(300);
+    assert.match(t.command('status').message, message);
+    assert.equal(t.attempts.length, 1);
+    assert.equal(t.gameEvents.size, 0, 'all game listeners are removed on stop');
+  }
+});
+
+test('click-to-move takes over an already queued approach', async () => {
+  const t = fixture((await loadPage).combatPage);
+  t.addMonster(11, 17);
+  t.command('start');
+  t.step();
+  assert.equal(t.command('status').active, true);
+  t.bus.emit('self:walk', { tay: true });
+  assert.match(t.command('status').message, /Manual movement/);
+});
+
+test('Stop, stale leases, and hidden tabs prevent new casts', async () => {
   const { combatPage } = await loadPage;
   const cases = [
-    t => t.event('keydown', { isTrusted: true }),
     t => t.command('stop'),
     t => t.step(2000),
     t => { t.dom.visibilityState = 'hidden'; t.event('visibilitychange'); },
