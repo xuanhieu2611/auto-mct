@@ -1,6 +1,9 @@
+// Allow for Chrome batching background timers about once a minute.
+export const COMBAT_LEASE_MS = 75_000;
+
 // Runs in the existing game's main world. Keep this function self-contained for Chrome scripting.
 export function combatPage(command, origin, characterId, runId, settings = {}) {
-  const { targetMode = 'monsters', loot = null, range = 20 } = settings ?? {};
+  const { targetMode = 'monsters', loot = null, range = 20, revive = false, leaseMs = 2000 } = settings ?? {};
   const key = Symbol.for('auto-mct.combat-run');
   const now = () => performance.now();
   const report = (message, casts = 0) => ({ active: false, message, casts });
@@ -40,10 +43,9 @@ export function combatPage(command, origin, characterId, runId, settings = {}) {
   // Like the offline server's auto-pick: any drop in the training area, nearest first.
   // Walk time is allowed per tile (the offline server uses 170 ms) before giving up on a drop.
   const pickupMsPerTile = 250;
-  const leaseMs = 2000;
   const finite = (value, min = 0) => Number.isFinite(value) && value >= min;
-  const visible = selector => [...document.querySelectorAll(selector)].some(el => el.getClientRects().length > 0
-    && getComputedStyle(el).visibility !== 'hidden');
+  const isVisible = el => el.getClientRects().length > 0 && getComputedStyle(el).visibility === 'visible';
+  const visible = selector => [...document.querySelectorAll(selector)].some(isVisible);
   const distance = (x, y, a) => Math.max(Math.abs(a.tx - x), Math.abs(a.ty - y));
   const inArea = (x, y) => Math.max(Math.abs(x - anchorX), Math.abs(y - anchorY)) <= radius;
   // H5 routes are flat [tx0, ty0, tx1, ty1, ...] tile lists.
@@ -117,14 +119,14 @@ export function combatPage(command, origin, characterId, runId, settings = {}) {
     return entry.endAt > 0 ? entry.endAt - at : Infinity;
   }
 
+  const validHealth = () => finite(player.maxHp, 1) && finite(player.hp, 1);
+
   function guard() {
     if (window.vlcm !== client || !tiedToCharacter() || scene !== client.scene || player !== scene.main
       || hotbar !== game.skillBar || model !== game.skills?.model || buffs !== game.buffStore || buffs.selfId !== characterId
       || game.sceneId !== sceneId || game.loading) return 'The game or map changed.';
     if (location.origin !== origin || !['/choi', '/choi/'].includes(location.pathname)) return 'The game page changed.';
-    if (document.visibilityState !== 'visible') return 'The game tab is no longer visible.';
     if (client.socket?.open !== true) return 'The game connection closed.';
-    if (player.dead || !finite(player.maxHp, 1) || !finite(player.hp, 1) || player.hp / player.maxHp < 0.4) return 'Health is too low.';
     if (game.auto.state.isStart !== false || visible('.af-tip')) return 'Turn off the game’s built-in Tự Đánh first.';
     if (window.__autoTrain || window.__skillUpgrader || window.__missionBot || window.__dailyMissionBot) return 'Stop the standalone automation first.';
     if (!finite(player.tx) || !finite(player.ty) || distance(anchorX, anchorY, player) > radius) return 'Left the training area.';
@@ -134,14 +136,16 @@ export function combatPage(command, origin, characterId, runId, settings = {}) {
     return '';
   }
 
+  if (document.visibilityState !== 'visible') return report('Open the game tab to start training.');
   const initial = guard();
   if (initial) return report(initial);
+  if (player.dead) return report('Revive your character before starting training.');
+  if (!validHealth()) return report('Character health is unavailable.');
   if (!skills().length) return report('Put an attack skill on keys 1–0 first.');
   if (hotbar.pending() || player.moving || player.jumping || game.autoAttack || game.keyWalking || game.stickHeld || game.route
     || (loot && ground.want !== 0)) return report('Stop moving and finish the current action first.');
 
-  const started = now();
-  let expires = started + leaseMs;
+  let expires = now() + leaseMs;
   let active = true;
   let message = `Looking for ${targetLabel}s…`;
   let casts = 0;
@@ -149,7 +153,6 @@ export function combatPage(command, origin, characterId, runId, settings = {}) {
   let target = null;
   let queued = null;
   let casting = false;
-  let waitingSince = started;
   let movingSince = null;
   let lastX = player.tx;
   let lastY = player.ty;
@@ -162,11 +165,13 @@ export function combatPage(command, origin, characterId, runId, settings = {}) {
   let aggressor = null;
   let approach = null;
   let walking = false;
+  let death = null;
   const attempted = new WeakSet();
   // Targets we can't reach without leaving the area, skipped until the time stored here.
   const blocked = new WeakMap();
   const requested = new Set();
   let timer;
+  let lastTick = now();
 
   function releasePickup() {
     // goPick queues the drop ID for H5's arrival handler. Release only our own queued pick;
@@ -191,7 +196,6 @@ export function combatPage(command, origin, characterId, runId, settings = {}) {
       bus.off('combat:hit', onAttacked);
     }
     window.removeEventListener('pagehide', pageHidden);
-    document.removeEventListener('visibilitychange', visibility);
   }
   const manualMove = () => stop('Manual movement. Training stopped.');
   const manualAttack = () => stop('Manual attack. Training stopped.');
@@ -204,6 +208,16 @@ export function combatPage(command, origin, characterId, runId, settings = {}) {
   }
   function manualClick(event) {
     if (!event.isTrusted || event.button !== 0) return;
+    if (player.dead && event.target?.closest?.('.pk-revive, .pb-revive')) {
+      const here = event.target.closest('.pk-revive:not(.is-cisha) button.pk-rv-here');
+      if (here && !here.disabled && !here.classList.contains('is-off')) {
+        beginDeath(now());
+        if (!death.submitted) markReviveRequested(now());
+      } else if (event.target.closest('.pk-rv-town, .pb-revive-town')) {
+        stop('Returning to town. Training stopped.');
+      }
+      return;
+    }
     const slot = Number(event.target?.closest?.('.skill-slot[data-slot]')?.dataset?.slot);
     if (Number.isInteger(slot) && slot >= 1 && slot <= 10 && isAttackSlot(slot - 1)) manualAttack();
   }
@@ -216,8 +230,7 @@ export function combatPage(command, origin, characterId, runId, settings = {}) {
     if (event?.kind === 'attack' || event?.kind === 'skill') manualAttack();
     else if (event?.kind === 'jump') manualMove();
   }
-  const pageHidden = () => stop('The game tab is no longer visible.');
-  const visibility = () => { if (document.visibilityState !== 'visible') pageHidden(); };
+  const pageHidden = () => stop('The game page was closed or navigated away from.');
   const attackable = actor => !!actor && actor !== player && Number.isSafeInteger(actor.id)
     && actor.id > 0 && actor.id !== characterId
     && !actor.dead && !actor.noHit && finite(actor.hp, 1)
@@ -398,18 +411,82 @@ export function combatPage(command, origin, characterId, runId, settings = {}) {
     return true;
   }
 
+  function beginDeath(at) {
+    if (death) return;
+    releasePickup();
+    death = { tx: player.tx, ty: player.ty, until: at + 5000, submitted: false };
+    target = aggressor = queued = confirming = approach = null;
+    movingSince = null;
+    rejected = 0;
+  }
+
+  function markReviveRequested(at) {
+    death.submitted = true;
+    death.until = at + 5000;
+    message = 'Waiting for in-place revival…';
+  }
+
+  function handleDeath(at) {
+    beginDeath(at);
+    if (death.submitted) {
+      if (at >= death.until) stop('In-place revive was not confirmed.');
+      return;
+    }
+    if (revive !== true) {
+      message = 'Character died. Waiting for you to revive at this spot…';
+      return;
+    }
+    if (at >= death.until) return stop('No supported revive prompt appeared.');
+    message = 'Waiting for the Hồi sinh prompt…';
+    // Normal field revive: the client enables this button only if a rose is available
+    // or the server marks the revive free. Other modes can use different items or rules.
+    const prompts = [...document.querySelectorAll('.pk-revive, .pb-revive')].filter(isVisible);
+    if (!prompts.length) return;
+    if (prompts.length !== 1 || !prompts[0].matches('.pk-revive:not(.is-cisha)')) {
+      return stop('This mode does not support automatic Hoa Hồng revival.');
+    }
+    const here = prompts[0].querySelector('button.pk-rv-here');
+    if (!here || !isVisible(here)) return stop('The in-place revive button is unavailable.');
+    if (here.disabled || here.classList.contains('is-off')) return stop('No Hoa Hồng available. Use the game’s revive choices.');
+    if (player.tx !== death.tx || player.ty !== death.ty) return stop('The character moved before revival.');
+    markReviveRequested(at);
+    here.click();
+  }
+
   function tick() {
     const at = now();
     if (at >= expires) return stop('Panel disconnected. Training stopped.');
-    if (at - started >= 120000) return stop('Two-minute trial complete.');
     const reason = guard();
     if (reason) return stop(reason);
+    if (player.dead) return handleDeath(at);
+    if (death) {
+      if (!death.submitted || player.tx !== death.tx || player.ty !== death.ty || at >= death.until) {
+        return stop('In-place revive was not confirmed.');
+      }
+      if (!validHealth() || game.canAct !== true) return;
+      death = null;
+    }
+    if (!validHealth()) return stop('Character health is unavailable.');
     if (game.autoAttack || (!queued && hotbar.pending())) return manualAttack();
     if (game.keyWalking || player.jumping) return manualMove();
     const moving = player.moving || game.route;
     if (moving || hotbar.pending()) {
       if (movingSince === null || player.tx !== lastX || player.ty !== lastY) movingSince = at;
-      if (at - movingSince >= 8000) return stop('Could not reach the target.');
+      if (at - movingSince >= 8000) {
+        // A stalled route is a failed approach, not a failed session. Do not submit
+        // another action while the client still owns a queued cast.
+        if (hotbar.pending()) {
+          message = 'Waiting for the queued cast…';
+          return;
+        }
+        if (approach) blocked.set(approach.actor, at + 3000);
+        game.haltHere();
+        approach = null;
+        releasePickup();
+        movingSince = at;
+        message = 'Route stalled. Looking for another target…';
+        return;
+      }
     } else movingSince = null;
     lastX = player.tx;
     lastY = player.ty;
@@ -448,7 +525,6 @@ export function combatPage(command, origin, characterId, runId, settings = {}) {
         const walkMs = 1000 + distance(player.tx, player.ty, drop) * pickupMsPerTile;
         pickup = { drop, sentAt: ground.sentAt, until: at + walkMs, sent: false };
         ground.goPick(drop.id);
-        waitingSince = at;
         if (keepInArea(at) || pickupBusy(at) || player.moving || game.route) return;
       }
     }
@@ -458,10 +534,8 @@ export function combatPage(command, origin, characterId, runId, settings = {}) {
       if (approach && player.moving) game.haltHere();
       approach = null;
       message = `Waiting for ${targetLabel}s…`;
-      if (at - waitingSince >= 15000) stop(`No nearby ${targetLabel}s.`);
       return;
     }
-    waitingSince = at;
     message = target === aggressor ? `Fighting back ${target.name || 'attacker'}` : `Fighting ${target.name || targetLabel}`;
     if (scene.target !== target) game.setTarget(target);
     if (scene.target !== target || !eligible(target)) return stop(`Could not select the ${targetLabel}.`);
@@ -469,7 +543,12 @@ export function combatPage(command, origin, characterId, runId, settings = {}) {
     const equipped = skills();
     if (!equipped.length) return stop('No attack skills on the hotbar.');
     const affordable = equipped.filter(({ known }) => known.mpCost <= model.mp);
-    if (!affordable.length) return stop('Not enough MP.');
+    if (!affordable.length) {
+      if (approach && moving) game.haltHere();
+      approach = null;
+      message = 'Waiting for MP to recover…';
+      return;
+    }
     const action = affordable.find(entry => entry.slot >= cursor && ready(entry)) ?? affordable.find(ready);
     // Approach for the skill that's ready, or the next one in rotation while all are cooling down.
     const { def } = (action ?? affordable.find(entry => entry.slot >= cursor) ?? affordable[0]).known;
@@ -480,13 +559,22 @@ export function combatPage(command, origin, characterId, runId, settings = {}) {
     cast(action, at);
   }
 
+  function runTick() {
+    lastTick = now();
+    try { tick(); }
+    catch { stop('Combat state changed. Training stopped.'); }
+  }
+
   const status = () => ({ active, message, casts });
   window[key] = {
     runId, stop, status,
     renew() {
       if (!active) return;
-      if (now() >= expires) stop('Panel disconnected. Training stopped.');
-      else expires = now() + leaseMs;
+      const at = now();
+      if (at >= expires) return stop('Panel disconnected. Training stopped.');
+      expires = at + leaseMs;
+      // A panel check can advance training if Chrome delayed the hidden game's timer.
+      if (document.visibilityState === 'hidden' && at - lastTick >= 400) runTick();
     },
   };
   window.addEventListener('click', manualClick, true);
@@ -499,11 +587,7 @@ export function combatPage(command, origin, characterId, runId, settings = {}) {
     bus.on('combat:hit', onAttacked);
   }
   window.addEventListener('pagehide', pageHidden);
-  document.addEventListener('visibilitychange', visibility);
-  timer = setInterval(() => {
-    try { tick(); }
-    catch { stop('Combat state changed. Training stopped.'); }
-  }, 80);
+  timer = setInterval(runTick, 80);
   // The panel can remember the training spot to walk back to.
   const info = scene.info;
   const spot = info?.id === sceneId && Number.isSafeInteger(anchorX) && Number.isSafeInteger(anchorY)

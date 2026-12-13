@@ -145,7 +145,7 @@ button:active:not(:disabled) { transform: scale(.98); }
   border-radius: 1rem;
   background: var(--surface);
 }
-.training-loot-toggle { margin-block-start: .5rem; }
+.training-option { margin-block-start: .5rem; }
 .loot-filters, .equip-filters { min-inline-size: 0; margin: 0; padding: .25rem .625rem; border: 1px solid var(--line); border-radius: var(--radius); }
 .equip-filters { margin-block: .25rem; }
 .loot-options { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); column-gap: .5rem; }

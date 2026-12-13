@@ -36,7 +36,7 @@ export function createNotificationUpgrades({ readGame, watch, upgrades, onState,
         if (received !== null && now() - received >= 10000) continue;
         s.current = name;
         update({ message: `Checking ${name}…` });
-        const { target, result } = await readGame();
+        const { target, result } = await readGame(s.target);
         if (s.stopped) break;
         if (!sameTarget(s.target, target)) { stop('Auto-upgrade stopped: the game tab or character changed.'); break; }
         const snapshot = result?.skillSnapshot;
@@ -119,7 +119,7 @@ export function createNotificationUpgrades({ readGame, watch, upgrades, onState,
         });
         if (s.stopped) { s.close(); return; }
         for (const name of ready) if (!s.queue.has(normalize(name))) s.queue.set(normalize(name), null);
-        update({ ready, message: 'Watching for training notices. Keep this panel and the game visible.' });
+        update({ ready, message: 'Watching for training notices. You can switch tabs; keep the game and panel open.' });
       } catch {
         if (!s.stopped) stop('Could not watch this tab. Check it under Tools & demo.');
       } finally {

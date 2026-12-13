@@ -1,3 +1,5 @@
+import { COMBAT_LEASE_MS } from '../game/combat-page.mjs';
+
 export function createCombatRun(adapter, onState, onStarted = () => {}) {
   let session = null;
   let state = { phase: 'off', message: '', casts: 0 };
@@ -22,8 +24,9 @@ export function createCombatRun(adapter, onState, onStarted = () => {}) {
       const result = await adapter.command(s.target, s.id, 'stop');
       finish(s, reason ?? result.message, result.casts);
     } catch {
-      // Remaining lease expires on its own; no more casts can be authorized.
-      s.timer = setTimeout(() => finish(s, 'Game disconnected. Training stopped.'), 2000);
+      // No more renewals will be sent. Don't report Stop as complete until the lease expires.
+      update({ message: 'Could not reach the game. Waiting for training to stop…' });
+      s.timer = setTimeout(() => finish(s, 'Game disconnected. Training stopped.'), COMBAT_LEASE_MS);
     }
   }
   function monitor(s) {

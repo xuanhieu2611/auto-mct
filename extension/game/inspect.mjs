@@ -60,6 +60,18 @@ export function inspectGamePage(expectedOrigin, includeSkills) {
   return report;
 }
 
+// Automatic upgrades re-read the original document, never whichever tab is active now.
+export async function inspectPinnedSkills(api, target) {
+  const [reply] = await api.scripting.executeScript({
+    target: { tabId: target.tabId, documentIds: [target.documentId] },
+    world: 'MAIN', func: inspectGamePage, args: [target.origin, true],
+  });
+  if (reply?.documentId !== target.documentId || reply.result?.skillSnapshot?.characterId !== target.characterId) {
+    return { target: null };
+  }
+  return { target, result: reply.result };
+}
+
 export async function inspectActiveTab(api, includeSkills = false) {
   const [tab] = await api.tabs.query({ active: true, currentWindow: true });
   if (tab?.id == null) return { message: 'Chrome did not return an active tab. Focus the game tab and try again.' };

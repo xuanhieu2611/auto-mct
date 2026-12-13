@@ -54,8 +54,11 @@ export function readOrUpgradeSkill(origin, characterId, skillId, approved, pinne
   if (!uint(approved.expires) || Date.now() >= approved.expires) return blocked('The approval expired. Nothing was sent.');
   if (!route || route !== approved.route) return blocked('The menu-free action is no longer available. Nothing was sent.');
   const visible = selector => [...document.querySelectorAll(selector)].some(element => element.getClientRects().length > 0);
-  if (document.visibilityState !== 'visible' || game.xserver?.onHost || panel?.panelOpen || visible('.skill-panel')) {
-    return blocked('Keep the regular game tab visible with the skill menu closed.');
+  if (approved.automatic !== true && document.visibilityState !== 'visible') {
+    return blocked('Keep the game tab visible for manual upgrades.');
+  }
+  if (game.xserver?.onHost || panel?.panelOpen || visible('.skill-panel')) {
+    return blocked('Use the regular game with the skill menu closed.');
   }
   if (visible('[role="dialog"], .it-prompt, .npc-dialog, .modal, .dialog, .confirm')) {
     return blocked('A game dialog is open. Nothing was sent.');
@@ -124,7 +127,7 @@ export function createNativeUpgrade(api, { sleep = wait, now = Date.now } = {}) 
       busy = true;
       cancelled = false;
       try {
-        if (!target?.documentId || !target.characterId || !(await stillActive(target))) {
+        if (!target?.documentId || !target.characterId || (!automatic && !(await stillActive(target)))) {
           return blocked('Read learned skills again on the intended character.');
         }
         const reply = await run(target, skillId);
@@ -150,8 +153,7 @@ export function createNativeUpgrade(api, { sleep = wait, now = Date.now } = {}) 
       busy = true;
       cancelled = false;
       try {
-        const active = await stillActive(target);
-        if (!active || approval !== pending || now() >= expires) {
+        if ((!automatic && !(await stillActive(target))) || approval !== pending || now() >= expires) {
           return blocked('The approval expired, was cancelled, or is no longer on the active game tab. Nothing was sent.');
         }
         approval = null;

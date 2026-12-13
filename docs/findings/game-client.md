@@ -14,6 +14,12 @@
 
 The [original source trace](../tasks/001-feasibility.md) links to the specific upstream client and server files and records how the desktop path was investigated.
 
+## Field death and revival
+
+[VLCM-Offline's death handler](https://github.com/zhaduchanhzz/Vo-lam-chi-mong-Offline/blob/c1f38282bf2d18868fffe0cd448fbe3ee4e3debd/mongchiton-runtime/server/src/gameplay/death.cjs) uses one Hoa Hồng to revive at the death tile at level 30 or above, allows a free revive below level 30, and sends normal field deaths to Tương Dương after **30 seconds** if no choice is made. This is the offline server's timer, not a measurement of live H5.
+
+Static inspection of the offline client and live build `0d9fd47ae15f` found the same normal field dialog (`.pk-revive`), with **Hồi sinh** enabled when the death notice reports roses or a free revive. Special modes can use different items or rules. The trainer uses only the enabled, visible normal-field button and lets the game handle the request. No live consumable spend has been tested.
+
 ## What we actually verified
 
 | Evidence | Result | Limit |

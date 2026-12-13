@@ -117,8 +117,18 @@ function fixture(combatPage, origin = 'http://localhost:3100') {
     setInterval: fn => { tick = fn; return 1; }, clearInterval: () => { tick = null; },
   });
   return {
-    step(ms = 80) { time += ms; game.nowMs = time; tick?.(); },
-    command: (command, id = 'trial', targetMode, loot, range) => invoke(command, origin, 3, id, { targetMode, loot, range }),
+    step(ms = 80, runTimer = true) { time += ms; game.nowMs = time; if (runTimer) tick?.(); },
+    command: (command, id = 'trial', targetMode, loot, range, revive, leaseMs) => invoke(command, origin, 3, id, { targetMode, loot, range, revive, leaseMs }),
+    startRevive(loot) { return this.command('start', 'trial', 'monsters', loot, 20, true); },
+    revivePrompt({ disabled = false, special = false, hidden = false, onClick = () => {} } = {}) {
+      let clicks = 0;
+      const rects = () => hidden ? [] : [{}];
+      const button = { disabled, classList: { contains: () => false }, getClientRects: rects,
+        click() { clicks++; onClick(); } };
+      const prompt = { getClientRects: rects, matches: () => !special, querySelector: () => button };
+      dom.querySelectorAll = selector => selector === '.pk-revive, .pb-revive' ? [prompt] : [];
+      return () => clicks;
+    },
     startLoot(loot, targetMode = 'monsters') { return this.command('start', 'trial', targetMode, loot); },
     drop(id, item, tx = 10, overrides = {}) {
       const drop = { id, item, tx, ty: 10, quality: 1, ...overrides };
@@ -155,6 +165,131 @@ function fixture(combatPage, origin = 'http://localhost:3100') {
 }
 
 const loadPage = import('../../extension/game/combat-page.mjs');
+
+test('opt-in training continues at low HP and resumes only after an in-place revive', async () => {
+  const t = fixture((await loadPage).combatPage);
+  t.addMonster(11, 13);
+  assert.equal(t.startRevive().active, true);
+  t.player.hp = 30;
+  t.step();
+  assert.deepEqual(t.attempts, [[11, 1]]);
+  Object.assign(t.player, { hp: 0, dead: true });
+  t.game.canAct = false;
+  t.step();
+  assert.match(t.command('status').message, /Waiting for the Hồi sinh prompt/);
+  const clicks = t.revivePrompt();
+  t.step();
+  t.step();
+  assert.equal(clicks(), 1);
+  assert.equal(t.attempts.length, 1);
+  Object.assign(t.player, { hp: 100, dead: false });
+  t.step();
+  assert.equal(t.attempts.length, 1);
+  t.addMonster(12, 11);
+  t.game.canAct = true;
+  t.step();
+  assert.deepEqual(t.attempts.at(-1), [12, 3]);
+  Object.assign(t.player, { hp: 0, dead: true });
+  t.step();
+  assert.equal(clicks(), 2, 'a later death gets its own attempt');
+});
+
+test('without auto-revive, training waits for a manual in-place revive and resumes', async () => {
+  const { combatPage } = await loadPage;
+  const t = fixture(combatPage);
+  const clicks = t.revivePrompt();
+  assert.equal(t.command('start').active, true);
+  Object.assign(t.player, { hp: 0, dead: true });
+  play(t, 7000);
+  assert.match(t.command('status').message, /Waiting for you to revive/);
+  assert.equal(clicks(), 0);
+  assert.equal(t.attempts.length, 0);
+  assert.equal(t.command('status').active, true);
+  const here = { disabled: false, classList: { contains: () => false } };
+  t.event('click', { isTrusted: true, button: 0, target: { closest: selector => selector.includes('button.pk-rv-here') ? here : {} } });
+  Object.assign(t.player, { hp: 100, dead: false });
+  t.addMonster(11, 11);
+  t.step();
+  assert.deepEqual(t.attempts, [[11, 1]]);
+});
+
+test('cannot start while dead, and waiting for a manual revive stops on a map change', async () => {
+  const { combatPage } = await loadPage;
+  const t = fixture(combatPage);
+  assert.equal(t.command('start').active, true);
+  Object.assign(t.player, { hp: 0, dead: true });
+  t.step();
+  t.game.sceneId++;
+  t.step();
+  assert.match(t.command('status').message, /map changed/);
+  assert.match(t.startRevive().message, /Revive your character/);
+});
+
+test('training can start and keep casting at low HP without auto-revive', async () => {
+  const t = fixture((await loadPage).combatPage);
+  t.addMonster(11, 13);
+  t.player.hp = 39;
+  assert.equal(t.command('start').active, true);
+  t.step();
+  t.player.hp = 1;
+  t.step();
+  assert.equal(t.command('status').active, true);
+  assert.deepEqual(t.attempts, [[11, 1], [11, 3]]);
+});
+
+test('revive stops on disabled or special prompts, and ignores hidden prompts', async () => {
+  const { combatPage } = await loadPage;
+  for (const [options, message] of [
+    [{ disabled: true }, /No Hoa Hồng/],
+    [{ special: true }, /does not support/],
+    [{ hidden: true }, /No supported revive prompt/],
+  ]) {
+    const t = fixture(combatPage);
+    const clicks = t.revivePrompt(options);
+    t.startRevive();
+    Object.assign(t.player, { hp: 0, dead: true });
+    t.step();
+    for (let i = 0; i < 5; i++) { t.saveProgress(); t.step(1000); }
+    assert.equal(t.command('status').active, false);
+    assert.match(t.command('status').message, message);
+    assert.equal(clicks(), 0);
+  }
+});
+
+test('revive never retries an unconfirmed request or resumes at a different spot', async () => {
+  const { combatPage } = await loadPage;
+  for (const outcome of ['timeout', 'moved', 'new map']) {
+    const t = fixture(combatPage);
+    const clicks = t.revivePrompt();
+    t.startRevive();
+    Object.assign(t.player, { hp: 0, dead: true });
+    t.step();
+    if (outcome === 'moved') Object.assign(t.player, { hp: 100, dead: false, tx: 11 });
+    if (outcome === 'new map') t.game.sceneId++;
+    for (let i = 0; i < 5; i++) { t.saveProgress(); t.step(1000); }
+    assert.equal(t.command('status').active, false);
+    assert.equal(clicks(), 1);
+    assert.equal(t.attempts.length, 0);
+  }
+});
+
+test('choosing town or Stop while waiting prevents any automatic revive', async () => {
+  const { combatPage } = await loadPage;
+  for (const cancel of [
+    t => t.command('stop'),
+    t => t.event('click', { isTrusted: true, button: 0, target: { closest: selector => selector.includes('button.pk-rv-here') ? null : {} } }),
+  ]) {
+    const t = fixture(combatPage);
+    t.startRevive();
+    Object.assign(t.player, { hp: 0, dead: true });
+    t.step();
+    const clicks = t.revivePrompt();
+    cancel(t);
+    t.step();
+    assert.equal(t.command('status').active, false);
+    assert.equal(clicks(), 0);
+  }
+});
 
 test('rotates available attack skills without waiting for damage and retains the current monster', async () => {
   const t = fixture((await loadPage).combatPage);
@@ -419,8 +554,13 @@ test('obeys cooldown, action lock and MP; never tries quick items or unlisted su
   assert.deepEqual(t.attempts, [[11, 3]]);
   t.game.skills.model.mp = 0;
   t.step();
-  assert.match(t.command('status').message, /Not enough MP/);
+  play(t, 22000);
+  assert.match(t.command('status').message, /Waiting for MP/);
+  assert.equal(t.command('status').active, true);
   assert.equal(t.attempts.length, 1);
+  t.game.skills.model.mp = 1;
+  t.step();
+  assert.equal(t.attempts.length, 2);
 });
 
 function play(t, until) {
@@ -527,9 +667,29 @@ test('bag and profile shortcuts, UI clicks, and chat typing do not interrupt tra
   t.step();
   assert.equal(t.command('status').active, true);
   assert.equal(t.attempts.length, 2);
-  t.dom.querySelectorAll = selector => selector.includes('.it-prompt') ? [{ getClientRects: () => [1] }] : [];
+});
+
+test('character and skill panels leave training on, but confirmation prompts stop it', async () => {
+  const t = fixture((await loadPage).combatPage);
+  t.addMonster(11, 12);
+  const open = new Set(['.cp-char', '.skill-panel']);
+  t.dom.querySelectorAll = selector => selector.split(', ').filter(part => open.has(part))
+    .map(() => ({ getClientRects: () => [{}] }));
+  assert.equal(t.command('start').active, true);
   t.step();
+  assert.equal(t.attempts.length, 1);
+  t.game.canAct = false;
+  t.step();
+  assert.equal(t.command('status').active, true);
+  assert.equal(t.attempts.length, 1);
+  t.game.canAct = true;
+  t.step();
+  assert.equal(t.attempts.length, 2);
+  open.add('.it-prompt');
+  t.step();
+  assert.equal(t.command('status').active, false);
   assert.match(t.command('status').message, /dialog/);
+  assert.equal(t.attempts.length, 2);
 });
 
 test('movement and attacks yield immediately or on the next client-state check', async () => {
@@ -570,7 +730,7 @@ test('Stop, stale leases, and hidden tabs prevent new casts', async () => {
   const cases = [
     t => t.command('stop'),
     t => t.step(2000),
-    t => { t.dom.visibilityState = 'hidden'; t.event('visibilitychange'); },
+    t => t.event('pagehide'),
   ];
   for (const stop of cases) {
     const t = fixture(combatPage);
@@ -585,16 +745,66 @@ test('Stop, stale leases, and hidden tabs prevent new casts', async () => {
   }
 });
 
-test('stops a stalled approach rather than submitting more attacks', async () => {
+test('background training survives delayed timers but stops without a panel heartbeat', async () => {
+  const { combatPage, COMBAT_LEASE_MS } = await loadPage;
+  const t = fixture(combatPage);
+  t.addMonster(11, 12);
+  assert.equal(t.command('start', 'trial', undefined, undefined, undefined, undefined, COMBAT_LEASE_MS).active, true);
+  t.step();
+  t.dom.visibilityState = 'hidden';
+  t.step(60_000, false);
+  assert.equal(t.command('status').active, true);
+  assert.equal(t.attempts.length, 2, 'the heartbeat can drive a throttled page');
+  assert.equal(t.command('status').casts, 2, 'a second poll does not double-tick');
+  t.step(COMBAT_LEASE_MS);
+  assert.match(t.command('status').message, /Panel disconnected/);
+  assert.equal(t.attempts.length, 2);
+});
+
+test('only Start requires the game to be the active tab, and commands stay on the original document', async () => {
+  const { createCombatAdapter } = await import('../../extension/game/combat-adapter.mjs');
+  const target = { tabId: 7, origin: 'http://localhost:3100', documentId: 'game-doc', characterId: 4 };
+  const injections = [];
+  let doc = target.documentId;
+  const adapter = createCombatAdapter({
+    tabs: { query: async () => [{ id: 8, url: 'https://example.com/' }] },
+    scripting: { executeScript: async request => {
+      injections.push(request);
+      return [{ documentId: doc, result: { active: request.args[0] === 'status' } }];
+    } },
+  });
+  await assert.rejects(adapter.command(target, 'run', 'start'), /no longer active/);
+  assert.equal((await adapter.command(target, 'run', 'status')).active, true);
+  assert.equal((await adapter.command(target, 'run', 'stop')).active, false);
+  assert.deepEqual(injections.map(request => request.target), Array(2).fill({ tabId: 7, documentIds: ['game-doc'] }));
+  doc = 'other-doc';
+  await assert.rejects(adapter.command(target, 'run', 'status'), /document changed/);
+});
+
+test('halts a stalled approach and retargets without stopping training', async () => {
   const t = fixture((await loadPage).combatPage);
   t.addMonster(11, 28);
   t.command('start');
-  t.step();
-  t.player.moving = true;
-  for (let i = 0; i < 10; i++) { t.step(1000); t.saveProgress(); }
-  assert.match(t.command('status').message, /Could not reach the target/);
+  play(t, 10000);
+  assert.equal(t.halts, 1);
   assert.equal(t.routes.length, 1);
   assert.equal(t.attempts.length, 0);
+  assert.equal(t.command('status').active, true);
+  t.addMonster(12, 11);
+  t.step();
+  assert.deepEqual(t.attempts, [[12, 1]]);
+});
+
+test('keeps waiting past two minutes without targets, then attacks a new monster', async () => {
+  const t = fixture((await loadPage).combatPage);
+  t.command('start');
+  play(t, 130000);
+  assert.equal(t.command('status').active, true);
+  assert.match(t.command('status').message, /Waiting for monsters/);
+  assert.deepEqual(t.attempts, []);
+  t.addMonster(11, 11);
+  t.step();
+  assert.deepEqual(t.attempts, [[11, 1]]);
 });
 
 const lootSettings = (categories, rules = {}) => ({ categories, minLevel: 0, minQuality: 0, ownSect: false, ...rules });

@@ -16,7 +16,8 @@ async function fixture({ skills = [first, second], backlog = false, prepare, sub
   const prepared = [];
   const game = { target, result: { skillSnapshot: { skills, characterLevel: 60, copper: 2000 } } };
   const controller = createNotificationUpgrades({
-    readGame: async () => {
+    readGame: async pinned => {
+      assert.deepEqual(pinned, reads ? target : undefined);
       reads++;
       // Unless a test opts in, skills are still training at start and become ready via notices.
       if (reads > 1 || backlog) return game;
@@ -168,7 +169,7 @@ test('uncertain outcome stops immediately without retrying or sending the next n
   assert.match(f.controller.getState().message, /No retry/);
 });
 
-test('DOM watcher ignores existing notices and disconnects when the tab is hidden', () => {
+test('DOM watcher ignores existing notices, watches in the background, and stops on pagehide', () => {
   const handlers = {};
   const messages = [];
   let onConnect, onMutations, disconnected = 0;
@@ -177,8 +178,8 @@ test('DOM watcher ignores existing notices and disconnects when the tab is hidde
   const old = notice('Already ready');
   const next = notice('Just trained');
   const document = { visibilityState: 'visible', documentElement: {}, querySelectorAll: () => [old],
-    addEventListener(name, callback) { handlers[name] = callback; }, removeEventListener() {} };
-  const context = { document, window: { addEventListener() {}, removeEventListener() {} },
+  };
+  const context = { document, window: { addEventListener(name, fn) { handlers[name] = fn; }, removeEventListener() {} },
     chrome: { runtime: { onConnect: { addListener(fn) { onConnect = fn; } } } },
     MutationObserver: class {
       constructor(fn) { onMutations = fn; }
@@ -188,11 +189,12 @@ test('DOM watcher ignores existing notices and disconnects when the tab is hidde
   };
   vm.runInNewContext(readFileSync(`${__dirname}/../../extension/game/skill-notices.js`, 'utf8'), context);
   onConnect({ name: 'mct-skill-notices', postMessage(message) { messages.push({ ...message }); }, onDisconnect: { addListener() {} } });
+  document.visibilityState = 'hidden';
   onMutations([{ target: old, addedNodes: [old, next] }]);
   onMutations([{ target: next, addedNodes: [notice('Just trained')] }]);
-  document.visibilityState = 'hidden';
-  handlers.visibilitychange();
+  assert.equal(disconnected, 0);
+  assert.deepEqual(messages, [{ type: 'ready' }, { type: 'notice', name: 'Just trained' }]);
+  handlers.pagehide();
   assert.equal(disconnected, 1);
-  assert.deepEqual(messages, [{ type: 'ready' }, { type: 'notice', name: 'Just trained' },
-    { type: 'stopped', reason: 'The game tab was hidden or navigated away.' }]);
+  assert.deepEqual(messages.at(-1), { type: 'stopped', reason: 'The game page was closed or navigated away from.' });
 });

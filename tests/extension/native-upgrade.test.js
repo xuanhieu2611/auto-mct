@@ -105,6 +105,19 @@ test('auto-upgrade verifies the intended level despite racing loot rewards, but 
   assert.equal(manual.submitted(), 1);
 });
 
+test('automatic upgrades use the original document when another tab is active, but still block dialogs', async () => {
+  for (const dialogOpen of [false, true]) {
+    const f = await setup();
+    f.switchTab();
+    f.run('document.visibilityState = "hidden"');
+    assert.equal((await f.action.prepare(target, 100)).kind, 'blocked');
+    assert.equal((await f.action.prepare(target, 100, { automatic: true })).kind, 'preview');
+    if (dialogOpen) f.run('document.querySelectorAll = selector => selector.includes(".it-prompt") ? [{ getClientRects: () => [1] }] : []');
+    assert.equal((await f.action.submit()).kind, dialogOpen ? 'blocked' : 'verified');
+    assert.equal(f.submitted(), dialogOpen ? 0 : 1);
+  }
+});
+
 test('auto-upgrade still blocks nonzero chân khí, changed costs, and insufficient đồng', async () => {
   const positiveChi = await setup({ chiCost: 1 });
   assert.equal((await positiveChi.action.prepare(target, 100, { automatic: true, allowTestChi: true })).kind, 'blocked');

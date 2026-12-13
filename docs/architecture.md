@@ -9,7 +9,7 @@ Auto MCT is a Manifest V3 Chrome extension. The original H5 client still renders
 | [`extension/manifest.json`](../extension/manifest.json), `background.js` | Permissions and opening the side panel from the toolbar. They do not run gameplay jobs. |
 | [`extension/side-panel/`](../extension/side-panel/) | `panel.mjs` mounts the sections and lets only one of training, a trip, or a manual upgrade control the character. `demo-panel.mjs` owns the simulated flow; `skill-panel.mjs` coordinates the real upgrade controls and their shared runner; `combat-panel.mjs` and `travel-panel.mjs` drive Tự Đánh and Return to spot; `skill-preview.mjs` renders the learned-skill snapshot. |
 | [`extension/routines/`](../extension/routines/) | Pure game rules: eligibility, an exact preview, unchanged-cost checks, and result verification. No browser APIs. |
-| [`extension/runner/`](../extension/runner/) | Approval and task sequencing. Manual and automatic live runs share the native upgrade controller; the demo has its own fake adapter. `combat-run.mjs` leases one Tự Đánh trial; `return-trip.mjs` chains the walk, NPC price check, approval, and teleport legs of a trip. |
+| [`extension/runner/`](../extension/runner/) | Approval and task sequencing. Manual and automatic live runs share the native upgrade controller; the demo has its own fake adapter. `combat-run.mjs` keeps one Tự Đánh session tied to the open panel; `return-trip.mjs` chains the walk, NPC price check, approval, and teleport legs of a trip. |
 | [`extension/game/`](../extension/game/) | Supported-origin checks, read-only snapshots, notification transport, fixture adapter, and authorized client actions. This is where build-specific knowledge lives. |
 
 ## Skill upgrade flow

@@ -8,7 +8,7 @@ Auto MCT is an unofficial Chrome companion for [Mộng Chí Tôn H5](https://h5.
 - **Assist:** Preview and approve one menu-free skill upgrade on a supported client. User-run tests verified both a normal upgrade and a test upgrade that used chân khí.
 - **Automate:** Start a notification watcher that only upgrades a skill when a new training notice arrives and its verified chân khí cost is zero. It verifies each result and stops on uncertainty. This flow has browser fixture coverage; a live notification-driven run has not been recorded.
 
-- **Tự Đánh trial:** Rotate hotbar attacks for up to two minutes, recast known buffs as they run out, and heal below 80% HP. Target only monsters by default, or opt in to any target the game allows. In any-target mode, players who attack you are fought back first. Optional auto-pickup has item-category and equipment filters. Tested in a Chrome fixture.
+- **Tự Đánh:** Rotate hotbar attacks, recast known buffs as they run out, and heal below 80% HP. Target only monsters by default, or opt in to any target the game allows. In any-target mode, players who attack you are fought back first. Optional auto-pickup has item-category and equipment filters. Tested in a Chrome fixture.
 - **Return to spot:** Save a spot, or let Tự Đánh save its starting spot. After a death sends you to Tương Dương, walk back there with the game's own portal-only auto-travel. For Cổ Mộ Mật Thất, it walks to Truyền Tống and teleports to the floor, then walks to the tile. Free floors go straight in; a floor that costs đồng waits for you to approve its exact cost. Walking back and the free floors were confirmed in user-run live tests; a priced floor has only fixture coverage.
 
 Mission tools are still standalone scripts. The publisher's automation rules have not been verified.
@@ -19,7 +19,7 @@ Mission tools are still standalone scripts. The publisher's automation rules hav
 2. Choose **Load unpacked** and select [`extension/`](extension/). There is no build or install step.
 3. Open the game and sign in normally. Click **Mộng Chí Tôn Companion** in the toolbar and start with **Read skills**. For a simulated upgrade, open **Tools & demo**.
 
-See the [extension guide](extension/README.md) for upgrades, permissions, the [Tự Đánh trial](extension/README.md#try-custom-tự-đánh), and [walking back to a saved spot](extension/README.md#walk-back-to-a-saved-spot).
+See the [extension guide](extension/README.md) for upgrades, permissions, the [Tự Đánh](extension/README.md#try-custom-tự-đánh), and [walking back to a saved spot](extension/README.md#walk-back-to-a-saved-spot).
 
 ## Repository layout
 

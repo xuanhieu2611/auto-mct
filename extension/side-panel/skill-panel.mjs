@@ -1,4 +1,4 @@
-import { inspectActiveTab, requestH5Access } from '../game/inspect.mjs';
+import { inspectActiveTab, inspectPinnedSkills, requestH5Access } from '../game/inspect.mjs';
 import { createNativeUpgrade } from '../game/native-upgrade.mjs';
 import { watchSkillNotices } from '../game/watch-skill-notices.mjs';
 import { createNotificationUpgrades } from '../runner/notification-upgrades.mjs';
@@ -43,7 +43,7 @@ export function mountSkillPanel({ document, window, api, trainingBusy, onControl
   let nativeBusy = false;
   let checkingGame = false;
   const notificationUpgrades = createNotificationUpgrades({
-    readGame: () => inspectActiveTab(api, true),
+    readGame: target => target ? inspectPinnedSkills(api, target) : inspectActiveTab(api, true),
     watch: (target, handlers) => watchSkillNotices(api, target, handlers),
     upgrades: nativeUpgrade,
     onState: renderAuto,

@@ -51,22 +51,17 @@
       if (stopped) return;
       stopped = true;
       observer.disconnect();
-      document.removeEventListener('visibilitychange', onVisibility);
       window.removeEventListener('pagehide', onLeave);
       watching = false;
     }
     function onLeave() {
       cleanup();
-      try { port.postMessage({ type: 'stopped', reason: 'The game tab was hidden or navigated away.' }); } catch { /* panel already closed */ }
-    }
-    function onVisibility() {
-      if (document.visibilityState !== 'visible') onLeave();
+      try { port.postMessage({ type: 'stopped', reason: 'The game page was closed or navigated away from.' }); } catch { /* panel already closed */ }
     }
 
     // Do not emit notifications that predate Start.
     for (const existing of document.querySelectorAll(selector)) check(existing, false);
     port.onDisconnect.addListener(cleanup);
-    document.addEventListener('visibilitychange', onVisibility);
     window.addEventListener('pagehide', onLeave);
     observer.observe(document.documentElement, { subtree: true, childList: true, characterData: true });
     port.postMessage({ type: 'ready' });
