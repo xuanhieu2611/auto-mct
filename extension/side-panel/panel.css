@@ -160,7 +160,7 @@ button:active:not(:disabled) { transform: scale(.98); }
 .access-button { margin-block-start: .5rem; }
 .skill-preview { margin-block-start: .875rem; }
 .field-label { display: block; color: var(--muted); font-size: .75rem; font-weight: 600; }
-select { display: block; width: 100%; margin-block-start: .3rem; padding: .375rem .5rem; }
+select, #training-range { display: block; width: 100%; margin-block-start: .3rem; padding: .375rem .5rem; }
 .skill-values, .quote-cost { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .5rem; }
 .skill-values:not(:empty) { margin-block-start: .75rem; }
 .skill-values > div { padding: .45rem .6rem; border: 1px solid var(--line); border-radius: var(--radius); }

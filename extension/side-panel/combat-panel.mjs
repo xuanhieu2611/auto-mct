@@ -6,6 +6,7 @@ export function mountCombatPanel({ document, window, api, skillBusy, onChange })
   const stop = document.getElementById('stop-training');
   const targetMode = document.getElementById('training-target-mode');
   const targetNote = document.getElementById('training-target-note');
+  const range = document.getElementById('training-range');
   const lootToggle = document.getElementById('training-loot');
   const lootFilters = document.getElementById('training-loot-filters');
   const lootOptions = [...lootFilters.querySelectorAll('.loot-options input[type=checkbox]')];
@@ -28,7 +29,7 @@ export function mountCombatPanel({ document, window, api, skillBusy, onChange })
     lootFilters.hidden = !lootToggle.checked || busy();
     lootFilters.disabled = lootFilters.hidden || locked;
     lootNote.hidden = selected.length > 0;
-    lootToggle.disabled = targetMode.disabled = locked;
+    lootToggle.disabled = targetMode.disabled = range.disabled = locked;
     start.disabled = locked || (lootToggle.checked && !selected.length);
     targetNote.hidden = targetMode.value !== 'all';
     if (targetNote.hidden) targetMode.removeAttribute('aria-describedby');
@@ -48,7 +49,7 @@ export function mountCombatPanel({ document, window, api, skillBusy, onChange })
     onChange();
   }
   start.addEventListener('click', event => {
-    if (start.disabled || start.hidden || event.detail >= 2) return;
+    if (start.disabled || start.hidden || event.detail >= 2 || !range.reportValidity()) return;
     let loot = null;
     if (lootToggle.checked) {
       if (!equipFilters.disabled && !lootLevel.reportValidity()) return;
@@ -59,7 +60,7 @@ export function mountCombatPanel({ document, window, api, skillBusy, onChange })
         ownSect: !equipFilters.disabled && lootSect.checked,
       };
     }
-    void runner.start(targetMode.value, loot);
+    void runner.start({ targetMode: targetMode.value, loot, range: Number(range.value) });
   });
   targetMode.addEventListener('change', sync);
   lootToggle.addEventListener('change', sync);

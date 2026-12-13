@@ -41,7 +41,7 @@ export function createCombatRun(adapter, onState) {
   return {
     getState: () => state,
     stop,
-    async start(targetMode = 'monsters', loot = null) {
+    async start(settings = {}) {
       if (session) return;
       const s = { id: crypto.randomUUID(), started: false, stopping: false };
       session = s;
@@ -51,7 +51,7 @@ export function createCombatRun(adapter, onState) {
         if (s.stopping) return finish(s, 'Cancelled.');
         if (!target) return finish(s, needsH5Access ? 'Use Read skills to allow H5 access first.' : message);
         s.target = target;
-        const result = await adapter.command(target, s.id, 'start', targetMode, loot);
+        const result = await adapter.command(target, s.id, 'start', settings);
         if (!result.active) return finish(s, result.message);
         s.started = true;
         if (s.stopping) return stopPage(s);

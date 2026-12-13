@@ -1,5 +1,6 @@
 // Runs in the existing game's main world. Keep this function self-contained for Chrome scripting.
-export function combatPage(command, origin, characterId, runId, targetMode = 'monsters', loot = null) {
+export function combatPage(command, origin, characterId, runId, settings = {}) {
+  const { targetMode = 'monsters', loot = null, range = 20 } = settings ?? {};
   const key = Symbol.for('auto-mct.combat-run');
   const now = () => performance.now();
   const report = (message, casts = 0) => ({ active: false, message, casts });
@@ -12,6 +13,8 @@ export function combatPage(command, origin, characterId, runId, targetMode = 'mo
     return previous.status();
   }
   if (targetMode !== 'monsters' && targetMode !== 'all') return report('Choose a training target mode.');
+  // Same bounds as the game's own Tự Đánh range setting (afkRangeCount).
+  if (!Number.isSafeInteger(range) || range < 1 || range > 100) return report('Choose a training range from 1 to 100 tiles.');
   const monstersOnly = targetMode === 'monsters';
   const targetLabel = monstersOnly ? 'monster' : 'target';
   if (previous?.status().active) return report('Training is already running in this tab.');
@@ -33,7 +36,7 @@ export function combatPage(command, origin, characterId, runId, targetMode = 'mo
   const ground = game?.items?.ground;
   const store = game?.items?.store;
   const { tx: anchorX, ty: anchorY } = player ?? {};
-  const radius = 20;
+  const radius = range;
   // Like the offline server's auto-pick: any drop in the training area, nearest first.
   // Walk time is allowed per tile (the offline server uses 170 ms) before giving up on a drop.
   const pickupMsPerTile = 250;

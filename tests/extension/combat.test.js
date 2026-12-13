@@ -90,7 +90,7 @@ function fixture(combatPage, origin = 'http://localhost:3100') {
   });
   return {
     step(ms = 80) { time += ms; game.nowMs = time; tick?.(); },
-    command: (command, id = 'trial', targetMode, loot) => invoke(command, origin, 3, id, targetMode, loot),
+    command: (command, id = 'trial', targetMode, loot, range) => invoke(command, origin, 3, id, { targetMode, loot, range }),
     startLoot(loot, targetMode = 'monsters') { return this.command('start', 'trial', targetMode, loot); },
     drop(id, item, tx = 10, overrides = {}) {
       const drop = { id, item, tx, ty: 10, quality: 1, ...overrides };
@@ -245,6 +245,35 @@ test('ignores hits on others, monster attackers, and players we cannot or should
     assert.equal(t.scene.target, monster, JSON.stringify(event));
   }
   assert.equal(t.command('status').active, true);
+});
+
+test('training range defaults to 20 tiles and bounds targets, loot, and movement', async () => {
+  const { combatPage } = await loadPage;
+  let t = fixture(combatPage);
+  t.addMonster(11, 35);
+  t.command('start');
+  t.step();
+  assert.deepEqual(t.attempts, [], 'a monster 25 tiles away is outside the default area');
+
+  t = fixture(combatPage);
+  t.addMonster(11, 35);
+  t.drop(101, -1, 16);
+  t.command('start', 'trial', 'monsters', lootSettings(['money']), 5);
+  t.step();
+  assert.deepEqual([t.attempts, t.picks], [[], []], 'a 5-tile area skips both');
+  t.player.tx = 16;
+  t.step();
+  assert.match(t.command('status').message, /Left the training area/);
+
+  t = fixture(combatPage);
+  t.addMonster(11, 35);
+  t.command('start', 'trial', 'monsters', null, 30);
+  t.step();
+  assert.deepEqual(t.attempts, [[11, 1]]);
+
+  for (const range of [0, 101, 2.5, '20', null]) {
+    assert.match(fixture(combatPage).command('start', 'trial', 'monsters', null, range).message, /training range/, String(range));
+  }
 });
 
 test('blocks invalid modes rather than silently broadening targeting', async () => {
