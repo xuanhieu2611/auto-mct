@@ -247,19 +247,24 @@ export function combatPage(command, origin, characterId, runId, settings = {}) {
     if (actor?.kind === 1 && attackable(actor)) aggressor = actor;
   }
 
-  function pick(at) {
+  function pick(at, readyAttacks) {
     const reachable = actor => !(blocked.get(actor) > at);
     if (aggressor && !(attackable(aggressor) && reachable(aggressor))) aggressor = null;
     if (aggressor) return aggressor;
-    if (valid(target) && reachable(target)) return target;
+    const canHitNow = actor => readyAttacks.some(({ known }) => inReach(known.def, actor));
+    const current = valid(target) && reachable(target) ? target : null;
+    if (current && (!readyAttacks.length || canHitNow(current))) return current;
     let nearest = null;
     let closest = Infinity;
+    let nearestInRange = null;
+    let closestInRange = Infinity;
     for (const actor of scene.list) {
-      if (!valid(actor) || !reachable(actor)) continue;
+      if (actor === current || !valid(actor) || !reachable(actor)) continue;
       const d = distance(player.tx, player.ty, actor);
       if (d < closest) { nearest = actor; closest = d; }
+      if (d < closestInRange && canHitNow(actor)) { nearestInRange = actor; closestInRange = d; }
     }
-    return nearest;
+    return nearestInRange ?? current ?? nearest;
   }
 
   function lootCategory(def) {
@@ -529,7 +534,10 @@ export function combatPage(command, origin, characterId, runId, settings = {}) {
       }
     }
 
-    target = pick(at);
+    const equipped = skills();
+    const affordable = equipped.filter(({ known }) => known.mpCost <= model.mp);
+    const readyAttacks = affordable.filter(ready);
+    target = pick(at, readyAttacks);
     if (!target) {
       if (approach && player.moving) game.haltHere();
       approach = null;
@@ -540,20 +548,22 @@ export function combatPage(command, origin, characterId, runId, settings = {}) {
     if (scene.target !== target) game.setTarget(target);
     if (scene.target !== target || !eligible(target)) return stop(`Could not select the ${targetLabel}.`);
 
-    const equipped = skills();
     if (!equipped.length) return stop('No attack skills on the hotbar.');
-    const affordable = equipped.filter(({ known }) => known.mpCost <= model.mp);
     if (!affordable.length) {
       if (approach && moving) game.haltHere();
       approach = null;
       message = 'Waiting for MP to recover…';
       return;
     }
-    const action = affordable.find(entry => entry.slot >= cursor && ready(entry)) ?? affordable.find(ready);
-    // Approach for the skill that's ready, or the next one in rotation while all are cooling down.
-    const { def } = (action ?? affordable.find(entry => entry.slot >= cursor) ?? affordable[0]).known;
-    if (!inReach(def, target)) return approachTo(target, def, at);
-    if (!action) return;
+    const nextInRotation = entries => entries.find(entry => entry.slot >= cursor) ?? entries[0];
+    const action = nextInRotation(readyAttacks.filter(({ known }) => inReach(known.def, target)));
+    if (!action) {
+      // With no immediate shot, keep the existing approach and cooldown behavior.
+      const { def } = nextInRotation(readyAttacks.length ? readyAttacks : affordable).known;
+      if (!inReach(def, target)) approachTo(target, def, at);
+      return;
+    }
+    if (approach && moving) game.haltHere();
     approach = null;
     cursor = (action.slot + 1) % 10;
     cast(action, at);

@@ -308,6 +308,48 @@ test('rotates available attack skills without waiting for damage and retains the
   assert.equal(t.command('status').casts, 4);
 });
 
+test('fires a ready, affordable ranged attack instead of walking for the next short-range skill', async () => {
+  const t = fixture((await loadPage).combatPage);
+  t.game.skillBar.bar[2].known.def.range = 16;
+  const monster = t.addMonster(11, 20);
+  assert.equal(t.command('start').active, true);
+  t.step();
+  assert.deepEqual(t.attempts, [[11, 3]]);
+  assert.deepEqual(t.routes, []);
+  monster.tx = 13;
+  t.step();
+  assert.deepEqual(t.attempts, [[11, 3], [11, 1]], 'rotation continues after the ranged cast');
+});
+
+test('drops an active chase for an immediate shot, but not when all affordable attacks are cooling down', async () => {
+  const t = fixture((await loadPage).combatPage);
+  const chased = t.addMonster(11, 20);
+  t.command('start');
+  t.step();
+  assert.equal(t.routes.length, 1);
+  const nearby = t.addMonster(12, 12);
+  t.game.skillBar.bar[0].known.cdEnd = 1300;
+  t.game.skillBar.bar[2].known.mpCost = 101;
+  t.step();
+  assert.equal(t.scene.target, chased);
+  assert.deepEqual(t.attempts, []);
+  t.step(200);
+  assert.equal(t.scene.target, nearby);
+  assert.equal(t.halts, 1);
+  assert.deepEqual(t.attempts, [[12, 1]]);
+  assert.equal(t.routes.length, 1, 'no new walk is needed for the shot');
+});
+
+test('prefers an immediately hittable new target even if another is closer in tile distance', async () => {
+  const t = fixture((await loadPage).combatPage);
+  t.addMonster(11, 13, 13); // Four-tile skills cannot hit this diagonal.
+  t.addMonster(12, 14);
+  t.command('start');
+  t.step();
+  assert.deepEqual(t.attempts, [[12, 1]]);
+  assert.deepEqual(t.routes, []);
+});
+
 test('uses the anchored square and walks to a tile inside skill range before casting', async () => {
   const t = fixture((await loadPage).combatPage);
   t.addMonster(10, 31);
@@ -467,6 +509,18 @@ test('fights back against a player who attacks us in all-target mode', async () 
   t.bus.emit('combat:hit', { attackerId: 21, targetId: 3, dmg: 5 });
   t.step(300);
   assert.equal(t.scene.target, second);
+});
+
+test('all-target mode still approaches an aggressor over a monster it could hit immediately', async () => {
+  const t = fixture((await loadPage).combatPage);
+  t.addMonster(11, 11);
+  const aggressor = t.addMonster(20, 20, 10, { kind: 1 });
+  t.command('start', 'trial', 'all');
+  t.bus.emit('combat:swing', { attackerId: 20, targetId: 3 });
+  t.step();
+  assert.equal(t.scene.target, aggressor);
+  assert.equal(t.routes.length, 1);
+  assert.deepEqual(t.attempts, []);
 });
 
 test('monster mode never fights back against players', async () => {
