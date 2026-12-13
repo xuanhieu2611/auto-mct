@@ -21,13 +21,28 @@ function fixture(combatPage, origin = 'http://localhost:3100') {
   const player = { pkPeace: true, hp: 100, maxHp: 100, tx: 10, ty: 10 };
   const scene = { main: player, list: [], chars: new Map(), target: null };
   const known = (id, mode = 1, flags = 0) => ({ def: { id, name: `Skill ${id}`, mode, flags }, mpCost: 1, cdEnd: 0, sentAt: -300 });
+  // Skill ID -> buff duration the server applies on cast. Unlisted support casts add nothing.
+  const buffDurations = new Map();
+  const buffs = { selfId: 3, own: [] };
+  const setBuff = (id, ms) => {
+    buffs.own = buffs.own.filter(buff => buff.id !== id);
+    buffs.own.push({ id, endAt: time + ms });
+  };
   const game = {
-    nowMs: time, sceneId: 1, self: { id: 3 }, canAct: true, auto: { state: { isStart: false } },
+    nowMs: time, sceneId: 1, self: { id: 3 }, canAct: true, auto: { state: { isStart: false } }, buffStore: buffs,
     skills: { model: { mp: 100 } }, setTarget(actor) { scene.target = actor; }, canAttack: actor => !actor.dead,
     skillBar: {
       bar: [{ known: known(1) }, { itemId: 7 }, { known: known(3, 0, 4) }, { known: known(4, 0) }, { known: known(5, 2) }],
       pending: () => Boolean(pending),
       cast(skill) {
+        const { mode, flags } = skill.def;
+        if (mode !== 1 && (mode !== 0 || (flags & 4) === 0)) {
+          // H5 sends non-attack skills at once with target 0, i.e. on the caster.
+          attempts.push([0, skill.def.id]);
+          skill.sentAt = time;
+          if (buffDurations.has(skill.def.id)) setBuff(skill.def.id, buffDurations.get(skill.def.id));
+          return;
+        }
         attempts.push([scene.target.id, skill.def.id]);
         if (Math.abs(scene.target.tx - player.tx) > 4) {
           bus.emit('self:walk', { tay: false });
@@ -92,6 +107,12 @@ function fixture(combatPage, origin = 'http://localhost:3100') {
     arrive(tx) { player.tx = tx; pending.sentAt = time; pending = null; },
     saveProgress() { invoke('status', origin, 3, 'trial'); },
     event(name, data) { listeners.get(name)?.(data); },
+    equip(slot, id, overrides = {}) {
+      const skill = { ...known(id, 0, 3), ...overrides };
+      game.skillBar.bar[slot] = { known: skill };
+      return skill;
+    },
+    setBuff, buffDurations, buffs,
     game, player, scene, attempts, ground, picks, submissions, definitions, requests, dom, bus, gameEvents,
   };
 }
@@ -178,7 +199,7 @@ test('blocks invalid modes rather than silently broadening targeting', async () 
   assert.deepEqual(t.attempts, []);
 });
 
-test('obeys cooldown, action lock and MP; never tries quick items or buffs', async () => {
+test('obeys cooldown, action lock and MP; never tries quick items or unlisted support skills', async () => {
   const t = fixture((await loadPage).combatPage);
   t.addMonster(11, 11);
   t.game.skillBar.bar[0].known.cdEnd = 1400;
@@ -193,6 +214,84 @@ test('obeys cooldown, action lock and MP; never tries quick items or buffs', asy
   t.step();
   assert.match(t.command('status').message, /Not enough MP/);
   assert.equal(t.attempts.length, 1);
+});
+
+function play(t, until) {
+  while (t.game.nowMs < until) { t.step(500); t.saveProgress(); }
+}
+const castsOf = (t, id) => t.attempts.filter(([, skill]) => skill === id).length;
+
+test('keeps listed buffs up on self and recasts only when they are about to expire', async () => {
+  const t = fixture((await loadPage).combatPage);
+  t.addMonster(11, 11);
+  t.buffDurations.set(52008, 58000).set(52009, 55000);
+  t.equip(6, 52008);
+  t.equip(7, 52009);
+  t.setBuff(52009, 30000);
+  t.command('start');
+  t.step();
+  assert.deepEqual(t.attempts, [[0, 52008]]);
+  t.step();
+  t.step();
+  assert.deepEqual(t.attempts.slice(1), [[11, 1], [11, 3]]);
+  t.event('keydown', { isTrusted: true, code: 'Digit7' });
+  play(t, 20000);
+  assert.equal(t.command('status').active, true, 'pressing a support key is not a manual attack');
+  assert.deepEqual([castsOf(t, 52008), castsOf(t, 52009)], [1, 0]);
+  play(t, 30000);
+  assert.deepEqual([castsOf(t, 52008), castsOf(t, 52009)], [1, 1]);
+  play(t, 60000);
+  assert.deepEqual([castsOf(t, 52008), castsOf(t, 52009)], [2, 1]);
+  assert.equal(t.command('status').active, true);
+});
+
+test('heals on self below 80% HP before attacking, then waits for HP to update', async () => {
+  const t = fixture((await loadPage).combatPage);
+  t.addMonster(11, 11);
+  const single = t.equip(8, 52006);
+  t.equip(9, 52007);
+  t.player.hp = 85;
+  t.command('start');
+  t.step();
+  assert.deepEqual(t.attempts, [[11, 1]]);
+  t.player.hp = 70;
+  t.step();
+  assert.deepEqual(t.attempts.at(-1), [0, 52006]);
+  single.cdEnd = t.game.nowMs + 5000;
+  t.step();
+  assert.deepEqual(t.attempts.at(-1), [11, 3]);
+  t.step(1000);
+  t.saveProgress();
+  assert.deepEqual(t.attempts.at(-1), [0, 52007]);
+  t.player.hp = 100;
+  t.step(1000);
+  assert.deepEqual(t.attempts.at(-1), [11, 1]);
+  assert.equal(t.command('status').casts, 5);
+});
+
+test('stops when a cast buff never appears instead of paying for it again', async () => {
+  const t = fixture((await loadPage).combatPage);
+  t.addMonster(11, 11);
+  t.equip(6, 58001);
+  t.command('start');
+  t.step();
+  assert.deepEqual(t.attempts, [[0, 58001]]);
+  play(t, 5000);
+  assert.match(t.command('status').message, /Skill 58001 did not apply its buff/);
+  assert.equal(castsOf(t, 58001), 1);
+});
+
+test('requires the client buff state for this character', async () => {
+  const t = fixture((await loadPage).combatPage);
+  t.addMonster(11, 11);
+  t.buffs.selfId = 4;
+  assert.match(t.command('start').message, /Combat controls/);
+  t.buffs.selfId = 3;
+  t.command('start');
+  t.step();
+  t.game.buffStore = { selfId: 3, own: [] };
+  t.step();
+  assert.match(t.command('status').message, /game or map changed/);
 });
 
 test('does not start on an unknown live build or alongside the built-in mode', async () => {

@@ -29,6 +29,7 @@ export function combatPage(command, origin, characterId, runId, targetMode = 'mo
   const hotbar = game?.skillBar;
   const sceneId = game?.sceneId;
   const model = game?.skills?.model;
+  const buffs = game?.buffStore;
   const ground = game?.items?.ground;
   const store = game?.items?.store;
   const { tx: anchorX, ty: anchorY } = player ?? {};
@@ -44,7 +45,8 @@ export function combatPage(command, origin, characterId, runId, targetMode = 'mo
     || !Array.isArray(hotbar?.bar) || typeof hotbar.cast !== 'function' || typeof hotbar.pending !== 'function'
     || !Array.isArray(scene.list) || typeof scene.chars?.get !== 'function'
     || typeof game.setTarget !== 'function' || typeof game.canAttack !== 'function'
-    || typeof game.canAct !== 'boolean' || typeof game.auto?.state?.isStart !== 'boolean') {
+    || typeof game.canAct !== 'boolean' || typeof game.auto?.state?.isStart !== 'boolean'
+    || !Array.isArray(buffs?.own) || buffs.selfId !== characterId) {
     return report('Combat controls are unavailable. Enter the game and try again.');
   }
 
@@ -69,24 +71,40 @@ export function combatPage(command, origin, characterId, runId, targetMode = 'mo
   }
 
   const attackSkill = def => def?.mode === 1 || (def?.mode === 0 && (def.flags & 4) !== 0);
+  // A self buff's ID matches its skill ID (live check of 52008 and 52009). Heals leave no buff,
+  // so they're cast by HP instead of recast on cooldown. Support skills cast on self, not the target.
+  const buffSkills = new Set([52008, 52009, 58001, 58002]);
+  const healSkills = new Set([52006, 52007]);
+  const buffLeadMs = 5000;
+  const healBelow = 0.8;
   const motionKeys = new Set(['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight']);
   const typing = element => !!element?.closest?.('input, textarea, select, [contenteditable]:not([contenteditable=false])');
 
-  function skills() {
+  function equipped() {
     const result = [];
     for (let i = 0; i < 10; i++) {
       const known = hotbar.bar[i]?.known;
       const def = known?.def;
-      if (!Number.isSafeInteger(def?.id) || def.id <= 0 || !attackSkill(def)
+      const kind = attackSkill(def) ? 'attack' : buffSkills.has(def?.id) ? 'buff' : healSkills.has(def?.id) ? 'heal' : '';
+      if (!kind || !Number.isSafeInteger(def.id) || def.id <= 0
         || !finite(known.mpCost) || !finite(known.cdEnd) || !Number.isFinite(known.sentAt)) continue;
-      result.push({ slot: i, known });
+      result.push({ slot: i, known, kind });
     }
     return result;
+  }
+  const skills = () => equipped().filter(entry => entry.kind === 'attack');
+  const ready = ({ known }) => known.cdEnd <= game.nowMs && game.nowMs - known.sentAt >= 300;
+
+  function buffLeft(id, at) {
+    const entry = buffs.own.find(buff => buff?.id === id);
+    if (!entry) return 0;
+    return entry.endAt > 0 ? entry.endAt - at : Infinity;
   }
 
   function guard() {
     if (window.vlcm !== client || !tiedToCharacter() || scene !== client.scene || player !== scene.main
-      || hotbar !== game.skillBar || model !== game.skills?.model || game.sceneId !== sceneId || game.loading) return 'The game or map changed.';
+      || hotbar !== game.skillBar || model !== game.skills?.model || buffs !== game.buffStore || buffs.selfId !== characterId
+      || game.sceneId !== sceneId || game.loading) return 'The game or map changed.';
     if (location.origin !== origin || !['/choi', '/choi/'].includes(location.pathname)) return 'The game page changed.';
     if (document.visibilityState !== 'visible') return 'The game tab is no longer visible.';
     if (client.socket?.open !== true) return 'The game connection closed.';
@@ -123,6 +141,8 @@ export function combatPage(command, origin, characterId, runId, targetMode = 'mo
   let rejected = 0;
   let pickup = null;
   let lootAfter = 0;
+  let confirming = null;
+  let healAfter = 0;
   const attempted = new WeakSet();
   const requested = new Set();
   let timer;
@@ -260,6 +280,36 @@ export function combatPage(command, origin, characterId, runId, targetMode = 'mo
     return true;
   }
 
+  function support(at) {
+    const hurt = player.hp / player.maxHp < healBelow && at >= healAfter;
+    const due = ({ kind, known }) => kind === 'heal' ? hurt
+      : kind === 'buff' && confirming?.id !== known.def.id && buffLeft(known.def.id, at) < buffLeadMs;
+    const usable = equipped().filter(entry => entry.known.mpCost <= model.mp && ready(entry) && due(entry));
+    return usable.find(entry => entry.kind === 'heal') ?? usable[0];
+  }
+
+  function sent({ kind, known }, at) {
+    casts++;
+    rejected = 0;
+    if (kind === 'buff') confirming = { id: known.def.id, name: known.def.name || 'The buff', until: at + 3000 };
+    if (kind === 'heal') healAfter = at + 1000;
+  }
+
+  function cast(entry, at) {
+    const { known } = entry;
+    const sentAt = known.sentAt;
+    // Same skill routine as the hotbar, without selecting a new default attack or using quick items.
+    casting = true;
+    try { hotbar.cast(known); }
+    finally { casting = false; }
+    if (known.sentAt > sentAt) sent(entry, at);
+    else if (hotbar.pending()) queued = { entry, sentAt };
+    else {
+      if (++rejected >= 6) return stop('The client did not accept the skills.');
+      retryAt = at + 200;
+    }
+  }
+
   function tick() {
     const at = now();
     if (at >= expires) return stop('Panel disconnected. Training stopped.');
@@ -277,11 +327,13 @@ export function combatPage(command, origin, characterId, runId, targetMode = 'mo
     lastY = player.ty;
 
     // A submitted cast advances sentAt; damage, hit animations, and HP deltas are not gates.
-    if (queued && queued.known.sentAt > queued.sentAt) {
-      casts++;
-      rejected = 0;
+    if (queued && queued.entry.known.sentAt > queued.sentAt) {
+      sent(queued.entry, at);
       queued = null;
     }
+    // A sent buff that never shows up is an ambiguous outcome; don't keep paying MP for it.
+    if (confirming && buffLeft(confirming.id, at) >= buffLeadMs) confirming = null;
+    else if (confirming && at >= confirming.until) return stop(`${confirming.name} did not apply its buff.`);
     if (pickupBusy(at)) return;
     if (hotbar.pending() || moving) {
       message = moving && !hotbar.pending() ? 'Moving…' : `Approaching ${target?.name || 'target'}…`;
@@ -293,6 +345,11 @@ export function combatPage(command, origin, characterId, runId, targetMode = 'mo
       retryAt = at + 200;
     }
     if (game.canAct !== true || at < retryAt) return;
+    const boost = support(at);
+    if (boost) {
+      message = `Casting ${boost.known.def.name || 'support skill'}…`;
+      return cast(boost, at);
+    }
     if (loot && at >= lootAfter && ground.want === 0) {
       const drop = pickDrop();
       if (drop) {
@@ -319,23 +376,10 @@ export function combatPage(command, origin, characterId, runId, targetMode = 'mo
     if (!equipped.length) return stop('No attack skills on the hotbar.');
     const affordable = equipped.filter(({ known }) => known.mpCost <= model.mp);
     if (!affordable.length) return stop('Not enough MP.');
-    const ready = ({ known }) => known.cdEnd <= game.nowMs && game.nowMs - known.sentAt >= 300;
     const action = affordable.find(entry => entry.slot >= cursor && ready(entry)) ?? affordable.find(ready);
     if (!action) return;
-
-    const { slot, known } = action;
-    const sentAt = known.sentAt;
-    cursor = (slot + 1) % 10;
-    // Same skill routine as the hotbar, without selecting a new default attack or using quick items.
-    casting = true;
-    try { hotbar.cast(known); }
-    finally { casting = false; }
-    if (known.sentAt > sentAt) { casts++; rejected = 0; }
-    else if (hotbar.pending()) queued = { known, sentAt };
-    else {
-      if (++rejected >= 6) return stop('The client did not accept the attack skills.');
-      retryAt = at + 200;
-    }
+    cursor = (action.slot + 1) % 10;
+    cast(action, at);
   }
 
   const status = () => ({ active, message, casts });

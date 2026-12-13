@@ -8,7 +8,7 @@ Auto MCT is an unofficial Chrome companion for [Mộng Chí Tôn H5](https://h5.
 - **Assist:** Preview and approve one menu-free skill upgrade on a supported client. User-run tests verified both a normal upgrade and a test upgrade that used chân khí.
 - **Automate:** Start a notification watcher that only upgrades a skill when a new training notice arrives and its verified chân khí cost is zero. It verifies each result and stops on uncertainty. This flow has browser fixture coverage; a live notification-driven run has not been recorded.
 
-- **Tự Đánh trial:** Rotate hotbar attacks for up to two minutes. Target only monsters by default, or opt in to any target the game allows. Optional auto-pickup has item-category and equipment filters. Tested in a Chrome fixture.
+- **Tự Đánh trial:** Rotate hotbar attacks for up to two minutes, recast known buffs as they run out, and heal below 80% HP. Target only monsters by default, or opt in to any target the game allows. Optional auto-pickup has item-category and equipment filters. Tested in a Chrome fixture.
 
 Mission tools are still standalone scripts. The publisher's automation rules have not been verified.
 

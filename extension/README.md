@@ -29,13 +29,22 @@ Keep the side panel and the game tab visible. Use **Stop auto-upgrade** to stop 
 
 ## Try custom Tự Đánh
 
-1. Turn off the game's built-in **Tự Đánh** and any other automation, then put attack skills on hotbar keys **1–0**.
+1. Turn off the game's built-in **Tự Đánh** and any other automation, then put attack skills on hotbar keys **1–0**. Any of the support skills below on the hotbar are used automatically.
 2. Choose **Chỉ đánh quái** (default, only normal monsters) or **Mọi mục tiêu** (any valid target the game allows, including players). The mode is fixed for each trial and does not change your in-game PK setting. The game's PK rules still apply to AoE damage in either mode.
 3. Optionally check **Nhặt đồ**. Select any of **Đồng**, **Trang bị**, **Nhiệm vụ**, **Thuốc**, **Nguyên liệu**, and **Khác**. Equipment can be filtered by minimum required level, minimum quality, and whether it matches your sect or has no sect requirement. Pickup is off by default and the settings are fixed during a trial.
 4. Click **Start training** and keep the panel and game tab visible. For up to two minutes, the trainer keeps its current target until it falls or becomes invalid, then picks the nearest eligible one within 20 tiles on each axis from the starting spot.
 5. Click **Stop training**, move, or use an attack to take over. Opening your bag or profile and typing in chat don't stop training. An already queued cast, ongoing walk, or submitted pickup may finish. The trial also stops on low HP, insufficient MP, a blocking game dialog, stalled movement, a map change, or loss of the game tab. It never uses items from your inventory or upgrades skills during training.
 
 The loop follows the [offline server's rotation and range policy](https://github.com/zhaduchanhzz/Vo-lam-chi-mong-Offline/blob/c1f38282bf2d18868fffe0cd448fbe3ee4e3debd/mongchiton-runtime/server/src/gameplay/auto.cjs), but uses the browser client's normal skill routine for walking and casting. It doesn't wait for damage between casts. **Casts sent** counts client submissions, not hits or kills. The Chrome fixture passed; live performance, slot 1 AoE approach, and all-target selection against real players are still unverified. The trial supports the inspected H5 build `0d9fd47ae15f` and compatible localhost instances. If Chrome has withheld live site access, use **Read skills** → **Allow H5 access** first.
+
+### How buffs and heals work
+
+Support skills cast on yourself, ahead of the next attack, and never select a target.
+
+- **Buffs:** Chiến Ý Kích Ngang, Võ Thần Lâm Thể, Phá Huyết Cuồng Sát, and Ngưng Huyết Ly Hồn are recast when their buff is missing or has less than 5 seconds left. The trainer reads the remaining time from the client's own buff list, where each buff shares its skill's ID. If a cast buff doesn't appear within 3 seconds, training stops instead of paying for it again.
+- **Heals:** Cách Không Độ Khí and Từ Hàng Phổ Độ are cast only while HP is below 80%, at most once per second so HP can update. The separate 40% safety stop still applies.
+
+Skills are recognized by ID, not by slot. Other non-attack skills on the hotbar are ignored. A support skill is skipped while it's on cooldown or costs more MP than you have.
 
 ### How pickup works
 
