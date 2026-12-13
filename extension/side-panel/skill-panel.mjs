@@ -82,7 +82,7 @@ export function mountSkillPanel({ document, window, api, trainingBusy, onControl
     const candidates = byId('auto-ready');
     candidates.hidden = !active || !ready.length;
     if (candidates.hidden) candidates.open = false;
-    byId('auto-ready-summary').textContent = `${vnNumber.format(ready.length)} ready at start (not upgraded)`;
+    byId('auto-ready-summary').textContent = `${vnNumber.format(ready.length)} ready at start`;
     byId('auto-ready-list').textContent = `${ready.slice(0, 6).join(', ')}${ready.length > 6 ? ` +${ready.length - 6} more` : ''}`;
     renderNativeControls();
   }

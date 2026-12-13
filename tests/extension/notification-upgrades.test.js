@@ -9,14 +9,20 @@ const target = { tabId: 1, documentId: 'game', characterId: 42, origin: 'https:/
 const first = { id: 100, name: 'Chiến Ý', level: 50, need: 51, copper: 400, chi: 0, details: 'available' };
 const second = { ...first, id: 200, name: 'Thoát Bào' };
 
-async function fixture({ skills = [first, second], prepare, submit } = {}) {
+async function fixture({ skills = [first, second], backlog = false, prepare, submit } = {}) {
   const { createNotificationUpgrades } = await load;
   let handlers;
   let reads = 0, submits = 0, closed = 0, cleared = 0, time = 1000;
   const prepared = [];
   const game = { target, result: { skillSnapshot: { skills, characterLevel: 60, copper: 2000 } } };
   const controller = createNotificationUpgrades({
-    readGame: async () => { reads++; return game; },
+    readGame: async () => {
+      reads++;
+      // Unless a test opts in, skills are still training at start and become ready via notices.
+      if (reads > 1 || backlog) return game;
+      const untrained = skills.map(skill => ({ ...skill, chi: skill.chi + 1 }));
+      return { ...game, result: { skillSnapshot: { ...game.result.skillSnapshot, skills: untrained } } };
+    },
     watch: async (watchTarget, callbacks) => {
       assert.deepEqual(watchTarget, target);
       handlers = callbacks;
@@ -42,15 +48,32 @@ async function fixture({ skills = [first, second], prepare, submit } = {}) {
     prepared, notice: name => handlers.onNotice(name), disconnect: () => handlers.onStop('The game tab disconnected.'), advance: ms => { time += ms; } };
 }
 
-test('initial read-only scan lists ready skills without upgrading the backlog or polling', async () => {
-  const f = await fixture({ skills: [first, { ...second, chi: 13 }] });
+test('skills fully trained at start are upgraded once through the same checks', async () => {
+  const f = await fixture({ skills: [first, { ...second, chi: 13 }], backlog: true });
   await f.controller.start();
   assert.deepEqual(f.controller.getState().ready, ['Chiến Ý']);
+  f.notice(first.name);
   await tick();
-  assert.equal(f.reads(), 1);
-  assert.equal(f.submits(), 0);
+  assert.equal(f.reads(), 2, 'the backlog skill is re-read before submitting');
+  assert.deepEqual(f.prepared, [100]);
+  assert.equal(f.submits(), 1);
+  assert.equal(f.controller.getState().completed, 1);
   f.controller.stop();
   assert.equal(f.closed(), 1);
+});
+
+test('backlog skills are not dropped as stale while earlier upgrades run', async () => {
+  let resolve;
+  const pending = new Promise(done => { resolve = done; });
+  let calls = 0;
+  const f = await fixture({ backlog: true, submit: () => (++calls === 1 ? pending : { kind: 'verified' }) });
+  await f.controller.start();
+  await tick();
+  f.advance(30000);
+  resolve({ kind: 'verified' });
+  await tick();
+  assert.deepEqual(f.prepared, [100, 200]);
+  assert.equal(f.submits(), 2);
 });
 
 test('new notices upgrade the exact skill once and deduplicate repeated notices', async () => {

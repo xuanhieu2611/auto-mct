@@ -29,7 +29,7 @@ Manual preview + approval       New training notification
                  Read back level and balances
 ```
 
-- The isolated content script watches the DOM with a `MutationObserver`. It baselines existing notices and reports new notices to the side panel through a port bound to the game document. It doesn't send game actions. There is no idle skill-list polling; a submitted action has a bounded read-back window.
+- The isolated content script watches the DOM with a `MutationObserver`. It baselines existing notices, because the runner queues skills already fully trained at start from the skill snapshot, and reports new notices to the side panel through a port bound to the game document. It doesn't send game actions. There is no idle skill-list polling; a submitted action has a bounded read-back window.
 - Read-only probes and the action adapter use Chrome's main-world scripting because the existing H5 client state lives there. The separate action path is pinned on desktop to the inspected build and uses the client's existing sender. It does not open another connection or replay a capture.
 - The side panel shares a live action controller between modes and only sends one skill upgrade at a time. Automatic mode is opt-in, shows the initial candidates without upgrading them, and requires zero chân khí. A one-time manual override allows an exact cost under 1,000. Neither route uses Võ Công Đơn.
 - An unsupported action route, stale preview, ambiguous skill, unexpected menu or dialog, or an unverified result should block or pause the job. Stop prevents new actions but cannot undo a submitted one. Closing the panel, hiding the game tab, or navigating away ends the watcher session. It doesn't resume on its own.

@@ -6,7 +6,7 @@ Auto MCT is a personal companion to the original browser game, not a replacement
 - **Assist:** Approve a specific action, like one skill upgrade, without navigating the in-game menus.
 - **Automate:** Start a bounded routine, see what it is waiting for, and take over without a blind retry.
 
-The first shipped slice is skill upgrades. It includes explicit previews, a manual test allowance, and an opt-in watcher for new training notices. User-run one-shot tests succeeded. The watcher passed an isolated Chrome fixture; supervise its first real notice and record the result.
+The first shipped slice is skill upgrades. It includes explicit previews, a manual test allowance, and an opt-in watcher for fully trained skills and new training notices. User-run one-shot tests succeeded. The watcher passed an isolated Chrome fixture; supervise its first real notice and record the result.
 
 ## Next slice: finish the current daily combat mission
 

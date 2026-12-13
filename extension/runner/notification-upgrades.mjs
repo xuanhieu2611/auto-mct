@@ -32,7 +32,8 @@ export function createNotificationUpgrades({ readGame, watch, upgrades, onState,
       while (!s.stopped && s.queue.size) {
         const [name, received] = s.queue.entries().next().value;
         s.queue.delete(name);
-        if (now() - received >= 10000) continue;
+        // Skills already fully trained at start have no notice time; every entry is re-read below.
+        if (received !== null && now() - received >= 10000) continue;
         s.current = name;
         update({ message: `Checking ${name}…` });
         const { target, result } = await readGame();
@@ -107,14 +108,18 @@ export function createNotificationUpgrades({ readGame, watch, upgrades, onState,
             const name = normalize(value);
             const at = now();
             if (!name || s.current === name || s.queue.has(name) || at - (s.recent.get(name) ?? -Infinity) < 10000) return;
-            if (s.queue.size >= 10) { stop('Auto-upgrade paused: too many notices arrived at once.'); return; }
+            if ([...s.queue.values()].filter(received => received !== null).length >= 10) {
+              stop('Auto-upgrade paused: too many notices arrived at once.');
+              return;
+            }
             s.queue.set(name, at);
             void drain(s);
           },
           onStop(reason) { if (session === s) stop(reason); },
         });
         if (s.stopped) { s.close(); return; }
-        update({ ready, message: 'Watching for new training notices. Keep this panel and the game visible.' });
+        for (const name of ready) if (!s.queue.has(normalize(name))) s.queue.set(normalize(name), null);
+        update({ ready, message: 'Watching for training notices. Keep this panel and the game visible.' });
       } catch {
         if (!s.stopped) stop('Could not watch this tab. Check it under Tools & demo.');
       } finally {
