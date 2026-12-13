@@ -102,7 +102,7 @@ button, select, summary { -webkit-tap-highlight-color: transparent; }
 }
 .auto-tally strong { color: var(--text); font-size: 1rem; font-variant-numeric: tabular-nums; }
 
-button, select {
+button, select, input[type='number'] {
   min-height: 2.5rem;
   min-width: 0;
   max-width: 100%;
@@ -145,6 +145,12 @@ button:active:not(:disabled) { transform: scale(.98); }
   border-radius: 1rem;
   background: var(--surface);
 }
+.training-loot-toggle { margin-block-start: .5rem; }
+.loot-filters, .equip-filters { min-inline-size: 0; margin: 0; padding: .25rem .625rem; border: 1px solid var(--line); border-radius: var(--radius); }
+.equip-filters { margin-block: .25rem; }
+.loot-options { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); column-gap: .5rem; }
+.loot-options input[type='number'] { display: block; width: 100%; margin-block-start: .3rem; padding: .375rem .5rem; }
+.equip-filters:disabled { opacity: .5; }
 .manual-section { padding: 1.125rem 0 1rem; }
 #manual-hint { margin-block-start: .375rem; }
 .message { display: block; font-size: .8125rem; overflow-wrap: anywhere; }

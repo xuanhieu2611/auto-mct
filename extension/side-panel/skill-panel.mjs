@@ -54,16 +54,17 @@ export function mountSkillPanel({ document, window, api, trainingBusy, onControl
     return active || stopping;
   }
 
-  const isBusy = () => checkingGame || nativeBusy || Boolean(nativePlan) || nativeUpgrade.locked || autoOwnsTab();
+  const isBusy = () => checkingGame || nativeBusy || Boolean(nativePlan);
 
   function syncTabControls() {
-    const busy = checkingGame || nativeBusy || autoOwnsTab() || trainingBusy();
-    prepareNative.disabled = prepareNative.hidden || busy;
+    const busy = checkingGame || nativeBusy || autoOwnsTab();
+    const manualBusy = busy || trainingBusy();
+    prepareNative.disabled = prepareNative.hidden || manualBusy;
     allowTestChi.disabled = prepareNative.disabled;
     const { active, stopping } = notificationUpgrades.getState();
     const focused = document.activeElement;
-    readSkills.disabled = inspect.disabled = allowH5.disabled = busy;
-    skillSelect.disabled = busy || !skillSnapshot?.skills.length;
+    readSkills.disabled = inspect.disabled = allowH5.disabled = manualBusy;
+    skillSelect.disabled = manualBusy || !skillSnapshot?.skills.length;
     startAuto.disabled = busy || Boolean(nativePlan) || nativeUpgrade.locked;
     startAuto.hidden = active || stopping;
     stopAuto.disabled = !active;

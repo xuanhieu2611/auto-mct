@@ -53,7 +53,7 @@ export function createNotificationUpgrades({ readGame, watch, upgrades, onState,
         }
         const key = `${skill.id}:${skill.level}`;
         if (s.attempted.has(key)) continue;
-        const prepared = await upgrades.prepare(s.target, skill.id);
+        const prepared = await upgrades.prepare(s.target, skill.id, { automatic: true });
         if (s.stopped) break;
         const plan = prepared.plan;
         if (prepared.kind !== 'preview' || plan?.chiCost !== 0 || plan.skillId !== skill.id || plan.level !== skill.level

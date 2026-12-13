@@ -23,7 +23,7 @@ Keep the tab visible with Võ công and game dialogs closed. If the new level an
 
 ## Automatically upgrade new training notices
 
-Reload the extension, open the companion on your active game tab, and click **Start auto-upgrade**. The initial scan shows ready candidates without upgrading them. After that, a new **Độ luyện ... đã đạt tối đa** notice can trigger a single menu-free upgrade if the named skill still meets the level and balance checks and costs exactly zero chân khí. The manual test allowance never applies here. The watcher does not poll the skill list, open Võ công, or retry an unverified result.
+Reload the extension, open the companion on your active game tab, and click **Start auto-upgrade**. The initial scan shows ready candidates without upgrading them. After that, a new **Độ luyện ... đã đạt tối đa** notice can trigger a single menu-free upgrade if the named skill still meets the level and balance checks and costs exactly zero chân khí. The manual test allowance never applies here. The watcher does not poll the skill list, open Võ công, or retry an unverified result. Custom Tự Đánh can keep casting and picking up loot during automatic upgrades. The watcher rechecks the current cost and available đồng before submitting, then verifies that the intended skill gained exactly one level. It does not measure the net đồng deduction because combat and loot can change the balance. Manual approvals still require stopping training and verify the exact deduction.
 
 Keep the side panel and the game tab visible. Use **Stop auto-upgrade** to stop new actions. Closing the panel, hiding or leaving the game tab, or reloading ends the session. An already submitted upgrade cannot be undone. Don't run the [standalone skill upgrader](../tools/legacy/README.md#skill-upgrader) at the same time. If the watcher pauses, inspect the status before restarting. The watcher passed a Chrome fixture; live notification-driven operation has not yet been verified. The publisher's rules on unattended upgrades have not been verified.
 
@@ -31,10 +31,17 @@ Keep the side panel and the game tab visible. Use **Stop auto-upgrade** to stop 
 
 1. Turn off the game's built-in **Tự Đánh** and any other automation, then put attack skills on hotbar keys **1–0**.
 2. Choose **Chỉ đánh quái** (default, only normal monsters) or **Mọi mục tiêu** (any valid target the game allows, including players). The mode is fixed for each trial and does not change your in-game PK setting. The game's PK rules still apply to AoE damage in either mode.
-3. Click **Start training** in the **Tự Đánh** card and keep the panel and game tab visible. For up to two minutes, the trainer keeps its current target until it falls or becomes invalid, then picks the nearest eligible one within 20 tiles on each axis from the starting spot.
-4. Click **Stop training** or play manually to take over. An already queued client cast may finish. The trial also stops on low HP, insufficient MP, stalled movement, a map change, or loss of the game tab. It won't use items, loot, or upgrade skills during training.
+3. Optionally check **Nhặt đồ**. Select any of **Đồng**, **Trang bị**, **Nhiệm vụ**, **Thuốc**, **Nguyên liệu**, and **Khác**. Equipment can be filtered by minimum required level, minimum quality, and whether it matches your sect or has no sect requirement. Pickup is off by default and the settings are fixed during a trial.
+4. Click **Start training** and keep the panel and game tab visible. For up to two minutes, the trainer keeps its current target until it falls or becomes invalid, then picks the nearest eligible one within 20 tiles on each axis from the starting spot.
+5. Click **Stop training** or play manually to take over. An already queued cast, ongoing walk, or submitted pickup may finish. The trial also stops on low HP, insufficient MP, stalled movement, a map change, or loss of the game tab. It never uses items from your inventory or upgrades skills during training.
 
 The loop follows the [offline server's rotation and range policy](https://github.com/zhaduchanhzz/Vo-lam-chi-mong-Offline/blob/c1f38282bf2d18868fffe0cd448fbe3ee4e3debd/mongchiton-runtime/server/src/gameplay/auto.cjs), but uses the browser client's normal skill routine for walking and casting. It doesn't wait for damage between casts. **Casts sent** counts client submissions, not hits or kills. The Chrome fixture passed; live performance, slot 1 AoE approach, and all-target selection against real players are still unverified. The trial supports the inspected H5 build `0d9fd47ae15f` and compatible localhost instances. If Chrome has withheld live site access, use **Read skills** → **Allow H5 access** first.
+
+### How pickup works
+
+The [VLCM-Offline drop logic](https://github.com/zhaduchanhzz/Vo-lam-chi-mong-Offline/blob/c1f38282bf2d18868fffe0cd448fbe3ee4e3debd/mongchiton-runtime/server/src/gameplay/drops.cjs) checks loot before its next attack. The extension does the same after any queued cast finishes. It uses H5's normal click-to-pick action for the nearest eligible drop, within six tiles of you and still inside the training area. It skips known protected drops and doesn't repeatedly try a denied or unreachable drop. H5 doesn't expose drop ownership in advance, so an item can still be refused by the server.
+
+Filtered pickup uses the client's item definitions and skips items it can't yet classify. Categories are inferred from H5 item kinds and medicine metadata, not the offline server's private drop tables. With all categories selected and no equipment rules, item metadata isn't needed. The H5 pickup path was traced in the client and tested with fixtures, not yet with a live pickup.
 
 ## Checks
 

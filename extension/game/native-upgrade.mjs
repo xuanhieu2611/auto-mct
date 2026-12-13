@@ -1,5 +1,5 @@
 import { isGameUrl } from './inspect.mjs';
-import { previewUpgrade, TEST_CHI_LIMIT, verifyUpgrade } from '../routines/skill-upgrade.mjs';
+import { previewUpgrade, TEST_CHI_LIMIT, verifyAutomaticUpgrade, verifyUpgrade } from '../routines/skill-upgrade.mjs';
 
 // This desktop action contract was checked against this exact public H5 bundle.
 const desktopMain = 'https://cdn-mct.tepaylink.vn/h5/v/0d9fd47ae15f/src/main.js';
@@ -64,12 +64,13 @@ export function readOrUpgradeSkill(origin, characterId, skillId, approved, pinne
     || copper < row.copper || characterLevel < row.need
     || approved.skillId !== skillId || approved.name !== skill.name || approved.level !== skill.level
     || approved.nextLevel !== skill.level + 1 || approved.requiredCharacterLevel !== row.need
-    || approved.copperCost !== row.copper || approved.copper !== copper || approved.characterLevel !== characterLevel) {
+    || approved.copperCost !== row.copper
+    || (approved.automatic !== true && (approved.copper !== copper || approved.characterLevel !== characterLevel))) {
     return blocked('The skill, balance, or cost changed. Prepare a new preview.');
   }
   const chiCost = skill.remainingTraining;
   if (!uint(chiCost) || chiCost !== approved.chiCost || (chiCost > 0 && (
-    approved.allowTestChi !== true || !uint(testChiLimit) || chiCost >= testChiLimit
+    approved.automatic === true || approved.allowTestChi !== true || !uint(testChiLimit) || chiCost >= testChiLimit
     || chi === null || chi < chiCost || chi !== approved.chiBefore
   ))) return blocked('The chân khí cost or balance is outside the approved preview. Nothing was sent.');
   try {
@@ -115,8 +116,10 @@ export function createNativeUpgrade(api, { sleep = wait, now = Date.now } = {}) 
   return {
     get locked() { return locked; },
     clear() { approval = null; if (busy) cancelled = true; },
-    async prepare(target, skillId, { allowTestChi = false } = {}) {
+    async prepare(target, skillId, { allowTestChi = false, automatic = false } = {}) {
       if (busy || locked) return blocked('The previous action is active or needs manual verification.');
+      automatic = automatic === true;
+      allowTestChi = !automatic && allowTestChi === true;
       approval = null;
       busy = true;
       cancelled = false;
@@ -130,7 +133,7 @@ export function createNativeUpgrade(api, { sleep = wait, now = Date.now } = {}) 
         if (!reply.route) return blocked('Menu-free upgrades are not supported in this tab or the game connection is closed.');
         const preview = previewUpgrade(reply.state, { allowTestChi });
         if (!preview.ok) return blocked(preview.reason);
-        approval = { target, plan: preview.plan, route: reply.route, allowTestChi, expires: now() + 30000 };
+        approval = { target, plan: preview.plan, route: reply.route, allowTestChi, automatic, expires: now() + 30000 };
         return { kind: 'preview', plan: { ...preview.plan }, route: reply.route };
       } catch {
         return blocked('Could not prepare the upgrade. Nothing was sent.');
@@ -141,7 +144,8 @@ export function createNativeUpgrade(api, { sleep = wait, now = Date.now } = {}) 
     async submit() {
       if (busy || locked || !approval) return blocked('Prepare a new upgrade preview first.');
       const pending = approval;
-      const { target, plan, route, allowTestChi, expires } = pending;
+      const { target, plan, route, allowTestChi, automatic, expires } = pending;
+      const verify = automatic ? verifyAutomaticUpgrade : verifyUpgrade;
       let attempting = false;
       busy = true;
       cancelled = false;
@@ -152,7 +156,7 @@ export function createNativeUpgrade(api, { sleep = wait, now = Date.now } = {}) 
         }
         approval = null;
         attempting = true;
-        const reply = await run(target, plan.skillId, { ...plan, expires, route, allowTestChi });
+        const reply = await run(target, plan.skillId, { ...plan, expires, route, allowTestChi, automatic });
         if (reply.kind === 'blocked') return blocked(reply.reason);
         if (reply.kind === 'submitted') {
           // Observe only. Never repeat the upgrade, even if the server response is late.
@@ -161,7 +165,7 @@ export function createNativeUpgrade(api, { sleep = wait, now = Date.now } = {}) 
             if (cancelled) break;
             const observed = await run(target, plan.skillId);
             if (cancelled || observed.kind === 'blocked') break;
-            if (verifyUpgrade(plan, observed.state)) return { kind: 'verified', plan };
+            if (verify(plan, observed.state)) return { kind: 'verified', plan };
           }
         }
       } catch {

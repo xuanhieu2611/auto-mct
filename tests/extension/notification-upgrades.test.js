@@ -27,7 +27,7 @@ async function fixture({ skills = [first, second], prepare, submit } = {}) {
       clear() { cleared++; },
       async prepare(upgradeTarget, id, options) {
         assert.deepEqual(upgradeTarget, target);
-        assert.equal(options, undefined, 'automatic path must not set a chân khí override');
+        assert.deepEqual(options, { automatic: true }, 'automatic path must not set a chân khí override');
         prepared.push(id);
         if (prepare) return prepare(id);
         const { name, level, copper } = skills.find(skill => skill.id === id);

@@ -8,6 +8,10 @@ function fixture(combatPage, origin = 'http://localhost:3100') {
   let pending = null;
   const listeners = new Map();
   const attempts = [];
+  const picks = [];
+  const submissions = [];
+  const definitions = new Map();
+  const requests = [];
   const player = { pkPeace: true, hp: 100, maxHp: 100, tx: 10, ty: 10 };
   const scene = { main: player, list: [], chars: new Map(), target: null };
   const known = (id, mode = 1, flags = 0) => ({ def: { id, name: `Skill ${id}`, mode, flags }, mpCost: 1, cdEnd: 0, sentAt: -300 });
@@ -24,6 +28,29 @@ function fixture(combatPage, origin = 'http://localhost:3100') {
       },
     },
   };
+  const ground = {
+    items: new Map(), want: 0, sentId: 0, sentAt: 0,
+    waitLeft: id => ground.items.get(id)?.wait ?? 0,
+    justSent: id => ground.sentId === id && time - ground.sentAt < 1000,
+    goPick(id) {
+      const drop = this.items.get(id);
+      picks.push(id);
+      if (drop.unreachable) return;
+      this.want = id;
+      if (player.tx === drop.tx && player.ty === drop.ty) this.arrived();
+      else player.moving = !drop.stalled;
+    },
+    arrived() {
+      const drop = this.items.get(this.want);
+      if (drop?.tx !== player.tx || drop?.ty !== player.ty) return;
+      this.want = 0;
+      if (this.waitLeft(drop.id) || this.justSent(drop.id)) return;
+      this.sentAt = time;
+      this.sentId = drop.id;
+      submissions.push(drop.id);
+    },
+  };
+  game.items = { ground, store: { party: 2, def: id => definitions.get(id), askDefs: ids => requests.push(...ids) } };
   const dom = {
     scripts: [], visibilityState: 'visible', querySelectorAll: () => [],
     addEventListener: (name, fn) => listeners.set(name, fn), removeEventListener: name => listeners.delete(name),
@@ -36,7 +63,14 @@ function fixture(combatPage, origin = 'http://localhost:3100') {
   });
   return {
     step(ms = 80) { time += ms; game.nowMs = time; tick?.(); },
-    command: (command, id = 'trial', targetMode) => invoke(command, origin, 3, id, targetMode),
+    command: (command, id = 'trial', targetMode, loot) => invoke(command, origin, 3, id, targetMode, loot),
+    startLoot(loot, targetMode = 'monsters') { return this.command('start', 'trial', targetMode, loot); },
+    drop(id, item, tx = 10, overrides = {}) {
+      const drop = { id, item, tx, ty: 10, quality: 1, ...overrides };
+      ground.items.set(id, drop);
+      return drop;
+    },
+    arriveLoot(tx) { player.tx = tx; player.moving = false; ground.arrived(); },
     addMonster(id, tx, ty = 10, overrides = {}) {
       const actor = { id, kind: 3, mobType: 0, hp: 100, tx, ty, ...overrides };
       scene.list.push(actor);
@@ -46,7 +80,7 @@ function fixture(combatPage, origin = 'http://localhost:3100') {
     arrive(tx) { player.tx = tx; pending.sentAt = time; pending = null; },
     saveProgress() { invoke('status', origin, 3, 'trial'); },
     event(name, data) { listeners.get(name)?.(data); },
-    game, player, scene, attempts, dom,
+    game, player, scene, attempts, ground, picks, submissions, definitions, requests, dom,
   };
 }
 
@@ -190,6 +224,134 @@ test('stops a stalled approach rather than submitting more attacks', async () =>
   for (let i = 0; i < 10; i++) { t.step(1000); t.saveProgress(); }
   assert.match(t.command('status').message, /Could not reach the target/);
   assert.equal(t.attempts.length, 1);
+});
+
+const lootSettings = (categories, rules = {}) => ({ categories, minLevel: 0, minQuality: 0, ownSect: false, ...rules });
+const everyCategory = ['money', 'equip', 'task', 'drug', 'material', 'other'];
+
+test('loot is off by default and the nearest eligible drop takes priority when enabled', async () => {
+  const t = fixture((await loadPage).combatPage);
+  t.addMonster(11, 12);
+  const farther = t.drop(101, -1, 13);
+  const nearest = t.drop(102, 201, 11);
+  t.drop(103, -1, 10, { wait: 20 });
+  t.drop(104, 210, 17);
+  t.command('start');
+  t.step();
+  assert.deepEqual(t.picks, []);
+  assert.equal(t.attempts.length, 1);
+  t.command('stop');
+  assert.equal(t.startLoot(lootSettings(everyCategory), 'all').active, true);
+  t.step();
+  assert.deepEqual(t.picks, [102]);
+  t.step(160);
+  assert.equal(t.attempts.length, 1, 'no attacks during pickup movement');
+  t.arriveLoot(11);
+  t.step();
+  assert.deepEqual(t.submissions, [102]);
+  t.ground.items.delete(nearest.id);
+  t.step();
+  assert.equal(t.attempts.length, 2, 'fighting resumes after first pickup');
+  t.step(320);
+  assert.deepEqual(t.picks, [102, farther.id]);
+});
+
+test('filters categories with the H5 item definitions and never guesses missing types', async () => {
+  const sample = new Map([['money', [-1]], ['equip', [201, { kind: 2 }]], ['task', [202, { kind: 13 }]],
+    ['drug', [203, { kind: 3, drugType: 17 }]], ['material', [204, { kind: 9 }]], ['other', [205, { kind: 5 }]]]);
+  for (const category of everyCategory) {
+    const t = fixture((await loadPage).combatPage);
+    t.addMonster(11, 12);
+    t.drop(100, 999, 10);
+    for (const [kind, [id, def]] of sample) {
+      if (def) t.definitions.set(id, def);
+      t.drop(200 + everyCategory.indexOf(kind), id, category === kind ? 11 : 10);
+    }
+    assert.equal(t.startLoot(lootSettings([category])).active, true);
+    t.step();
+    assert.deepEqual(t.picks, [200 + everyCategory.indexOf(category)], category);
+    assert.deepEqual(t.requests, category === 'money' ? [] : [999]);
+  }
+  const t = fixture((await loadPage).combatPage);
+  t.addMonster(11, 12);
+  t.drop(101, 201);
+  t.startLoot(lootSettings(['equip']));
+  t.step();
+  t.step();
+  assert.deepEqual(t.picks, []);
+  assert.deepEqual(t.requests, [201]);
+  assert.ok(t.attempts.length > 0, 'keeps fighting while the client looks up metadata');
+  t.definitions.set(201, { kind: 2 });
+  t.step();
+  assert.deepEqual(t.submissions, [101]);
+});
+
+test('equipment filters use the drop quality, required level, and sect', async () => {
+  const t = fixture((await loadPage).combatPage);
+  const defs = [[201, 29, 2], [202, 30, 3], [203, 50, 2], [204, 30, 0]];
+  for (const [id, level, party] of defs) t.definitions.set(id, { kind: 2, limitGrade: level, party, quality: 4 });
+  t.drop(101, 201, 10, { quality: 4 });
+  t.drop(102, 202, 10, { quality: 4 });
+  t.drop(103, 203, 10, { quality: 2 });
+  t.drop(104, 204, 10, { quality: 3 });
+  t.startLoot(lootSettings(['equip'], { minLevel: 30, minQuality: 3, ownSect: true }));
+  t.step();
+  assert.deepEqual(t.submissions, [104]);
+});
+
+test('finishes a queued attack before looting and skips drops beyond the training boundary', async () => {
+  const t = fixture((await loadPage).combatPage);
+  t.addMonster(11, 30);
+  t.startLoot(lootSettings(['money']));
+  t.step();
+  t.drop(101, -1, 29);
+  t.drop(102, -1, 31);
+  t.player.tx = 30;
+  t.step();
+  assert.deepEqual(t.picks, []);
+  t.arrive(30);
+  t.step();
+  assert.deepEqual(t.picks, [101]);
+  assert.equal(t.command('status').casts, 1);
+  t.ground.items.delete(101);
+  t.arriveLoot(29);
+  t.step(440);
+  t.step(440);
+  assert.deepEqual(t.picks, [101]);
+});
+
+test('unreachable, stalled, denied, and unconfirmed pickups are not retried', async () => {
+  for (const outcome of ['unreachable', 'stalled', 'denied', 'unconfirmed']) {
+    const t = fixture((await loadPage).combatPage);
+    t.addMonster(11, 12);
+    const onTile = outcome === 'denied' || outcome === 'unconfirmed';
+    const drop = t.drop(101, -1, onTile ? 10 : 11, { [outcome]: true });
+    t.startLoot(lootSettings(['money']));
+    t.step();
+    if (outcome === 'denied') drop.wait = 20;
+    for (let i = 0; i < 5; i++) { t.step(1000); t.saveProgress(); }
+    assert.deepEqual(t.picks, [101], outcome);
+    assert.deepEqual(t.submissions, onTile ? [101] : [], outcome);
+    assert.equal(t.ground.want, 0, outcome);
+    assert.ok(t.attempts.length > 0, outcome);
+    assert.equal(t.command('status').active, true, outcome);
+  }
+});
+
+test('Stop releases an unsent pickup, and invalid or unknown routes fail closed', async () => {
+  const t = fixture((await loadPage).combatPage);
+  t.addMonster(11, 12);
+  t.drop(101, -1, 12);
+  assert.match(t.startLoot(lootSettings([])).message, /loot category/);
+  assert.equal(t.startLoot(lootSettings(['money'])).active, true);
+  t.step();
+  assert.equal(t.ground.want, 101);
+  t.command('stop');
+  t.arriveLoot(12);
+  assert.deepEqual(t.submissions, []);
+  delete t.game.items.ground;
+  assert.match(t.startLoot(lootSettings(['money'])).message, /Pickup controls/);
+  assert.equal(t.command('start').active, true, 'combat alone does not require pickup');
 });
 
 test('stopping while attaching cancels the pending start', async () => {

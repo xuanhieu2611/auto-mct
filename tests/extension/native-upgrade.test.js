@@ -7,7 +7,7 @@ const target = { tabId: 7, documentId: 'doc-game', characterId: 42, origin: 'htt
 
 async function setup({
   callback = true, applies = true, desktop = false, matchedBuild = desktop, queue = true,
-  chiCost = 0, chiBalance = 300, chiCharged = chiCost,
+  chiCost = 0, chiBalance = 300, chiCharged = chiCost, copperReward = 0,
 } = {}) {
   const { createNativeUpgrade } = await load;
   let activeId = target.tabId, time = Date.now(), submitted = 0;
@@ -31,6 +31,7 @@ async function setup({
     chiCost,
     chiBalance,
     chiCharged,
+    copperReward,
   });
   const run = js => vm.runInContext(js, context);
   run(`
@@ -44,7 +45,7 @@ async function setup({
     function applyUpgrade(id) {
       if (!applies) return;
       model.known.get(id).level++;
-      game.attr.copper -= 400;
+      game.attr.copper += copperReward - 400;
       model.zhenqi -= chiCharged;
     }
     if (callback) game.skillPanels = { ui: { model, panelOpen: false, actions: {
@@ -87,6 +88,42 @@ test('normal action is called once only after approval and confirmed by level an
   const [first, second] = await Promise.all([action.submit(), action.submit()]);
   assert.equal(first.kind, 'verified');
   assert.equal(second.kind, 'blocked');
+  assert.equal(submitted(), 1);
+});
+
+test('auto-upgrade verifies the intended level despite racing loot rewards, but manual still checks the exact debit', async () => {
+  const automatic = await setup({ copperReward: 50 });
+  assert.equal((await automatic.action.prepare(target, 100, { automatic: true })).kind, 'preview');
+  automatic.run('game.attr.copper += 15; game.attr.level++');
+  assert.equal((await automatic.action.submit()).kind, 'verified');
+  assert.equal(automatic.submitted(), 1);
+  assert.equal(automatic.run('game.attr.copper'), 2665);
+
+  const manual = await setup({ copperReward: 50 });
+  assert.equal((await manual.action.prepare(target, 100)).kind, 'preview');
+  assert.equal((await manual.action.submit()).kind, 'uncertain');
+  assert.equal(manual.submitted(), 1);
+});
+
+test('auto-upgrade still blocks nonzero chân khí, changed costs, and insufficient đồng', async () => {
+  const positiveChi = await setup({ chiCost: 1 });
+  assert.equal((await positiveChi.action.prepare(target, 100, { automatic: true, allowTestChi: true })).kind, 'blocked');
+  assert.equal(positiveChi.submitted(), 0);
+  for (const change of ['model.up.get(100).copper++', 'model.up.get(100).train--', 'game.attr.copper = 399']) {
+    const { action, run, submitted } = await setup();
+    assert.equal((await action.prepare(target, 100, { automatic: true })).kind, 'preview');
+    run(change);
+    assert.equal((await action.submit()).kind, 'blocked', change);
+    assert.equal(submitted(), 0, change);
+  }
+});
+
+test('auto-upgrade never retries if the level gain is not observed, even if the balance changed', async () => {
+  const { action, run, submitted } = await setup({ applies: false });
+  assert.equal((await action.prepare(target, 100, { automatic: true })).kind, 'preview');
+  run('game.attr.copper -= 400');
+  assert.equal((await action.submit()).kind, 'uncertain');
+  assert.equal((await action.submit()).kind, 'blocked');
   assert.equal(submitted(), 1);
 });
 

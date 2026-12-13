@@ -1,5 +1,5 @@
 // Runs in the existing game's main world. Keep this function self-contained for Chrome scripting.
-export function combatPage(command, origin, characterId, runId, targetMode = 'monsters') {
+export function combatPage(command, origin, characterId, runId, targetMode = 'monsters', loot = null) {
   const key = Symbol.for('auto-mct.combat-run');
   const now = () => performance.now();
   const report = (message, casts = 0) => ({ active: false, message, casts });
@@ -28,8 +28,11 @@ export function combatPage(command, origin, characterId, runId, targetMode = 'mo
   const hotbar = game?.skillBar;
   const sceneId = game?.sceneId;
   const model = game?.skills?.model;
+  const ground = game?.items?.ground;
+  const store = game?.items?.store;
   const { tx: anchorX, ty: anchorY } = player ?? {};
   const radius = 20;
+  const lootDetour = 6;
   const leaseMs = 2000;
   const finite = (value, min = 0) => Number.isFinite(value) && value >= min;
   const visible = selector => [...document.querySelectorAll(selector)].some(el => el.getClientRects().length > 0
@@ -42,6 +45,26 @@ export function combatPage(command, origin, characterId, runId, targetMode = 'mo
     || typeof game.setTarget !== 'function' || typeof game.canAttack !== 'function'
     || typeof game.canAct !== 'boolean' || typeof game.auto?.state?.isStart !== 'boolean') {
     return report('Combat controls are unavailable. Enter the game and try again.');
+  }
+
+  // Ground add carries item ID and quality, but not the server's drop category or owner.
+  const categories = ['money', 'equip', 'task', 'drug', 'material', 'other'];
+  if (loot !== null && (!Array.isArray(loot?.categories) || !loot.categories.length
+    || !loot.categories.every(category => categories.includes(category))
+    || !Number.isSafeInteger(loot.minLevel) || loot.minLevel < 0 || loot.minLevel > 65535
+    || ![0, 2, 3, 4].includes(loot.minQuality) || typeof loot.ownSect !== 'boolean')) {
+    return report('Choose at least one valid loot category and check the equipment filters.');
+  }
+  const wanted = new Set(loot?.categories);
+  const filterEquip = wanted.has('equip') && (loot.minLevel > 0 || loot.minQuality > 0 || loot.ownSect);
+  const wantsItems = [...wanted].some(category => category !== 'money');
+  const needsDefs = wantsItems && (wanted.size !== categories.length || filterEquip);
+  if (loot && (!Number.isSafeInteger(ground?.want) || !finite(ground.sentAt) || !finite(ground.sentId)
+    || typeof ground.items?.values !== 'function'
+    || typeof ground.items.get !== 'function' || typeof ground.goPick !== 'function'
+    || typeof ground.waitLeft !== 'function' || typeof ground.justSent !== 'function'
+    || (needsDefs && typeof store?.def !== 'function') || (filterEquip && loot.ownSect && !finite(store?.party)))) {
+    return report('Pickup controls or item filters are unavailable in this game tab.');
   }
 
   function skills() {
@@ -69,13 +92,15 @@ export function combatPage(command, origin, characterId, runId, targetMode = 'mo
     if (document.activeElement?.matches('input, textarea, select, [contenteditable=true]')
       || visible('[role="dialog"], .it-prompt, .npc-dialog, .modal, .confirm')) return 'Close the game dialog or input first.';
     if (!finite(model?.mp) || !finite(game.nowMs)) return 'Combat state is unavailable.';
+    if (loot && (ground !== game.items?.ground || (needsDefs && store !== game.items?.store))) return 'Pickup state changed.';
     return '';
   }
 
   const initial = guard();
   if (initial) return report(initial);
   if (!skills().length) return report('Put an attack skill on keys 1–0 first.');
-  if (hotbar.pending() || player.moving || player.jumping || game.keyWalking || game.route) return report('Stop moving and finish the current action first.');
+  if (hotbar.pending() || player.moving || player.jumping || game.keyWalking || game.route
+    || (loot && ground.want !== 0)) return report('Stop moving and finish the current action first.');
 
   const started = now();
   let expires = started + leaseMs;
@@ -91,11 +116,23 @@ export function combatPage(command, origin, characterId, runId, targetMode = 'mo
   let lastY = player.ty;
   let retryAt = 0;
   let rejected = 0;
+  let pickup = null;
+  let lootAfter = 0;
+  const attempted = new WeakSet();
+  const requested = new Set();
   let timer;
+
+  function releasePickup() {
+    // goPick queues the drop ID for H5's arrival handler. Release only our own queued pick;
+    // don't interrupt the player's movement or touch a pickup already submitted to the game.
+    if (pickup && ground.want === pickup.drop.id) ground.want = 0;
+    pickup = null;
+  }
 
   function stop(reason) {
     if (!active) return;
     active = false;
+    releasePickup();
     message = reason;
     clearInterval(timer);
     window.removeEventListener('pointerdown', manual, true);
@@ -125,6 +162,72 @@ export function combatPage(command, origin, characterId, runId, targetMode = 'mo
     return nearest;
   }
 
+  function lootCategory(def) {
+    if (def.kind === 2) return 'equip';
+    if (def.kind === 13) return 'task';
+    if (def.kind === 29 || [16, 17, 18, 52].includes(def.drugType)) return 'drug';
+    if ([6, 9, 23, 27, 39].includes(def.kind)) return 'material';
+    return 'other';
+  }
+
+  function pickDrop() {
+    let nearest = null;
+    let closest = Infinity;
+    const missing = [];
+    for (const drop of ground.items.values()) {
+      if (!drop || !Number.isSafeInteger(drop.id) || drop.id <= 0 || ground.items.get(drop.id) !== drop
+        || attempted.has(drop) || !finite(drop.tx) || !finite(drop.ty)
+        || distance(anchorX, anchorY, drop) > radius) continue;
+      const d = distance(player.tx, player.ty, drop);
+      if (d > lootDetour || d >= closest || ground.waitLeft(drop.id) !== 0 || ground.justSent(drop.id)) continue;
+      if (drop.item === -1) {
+        if (!wanted.has('money')) continue;
+      } else {
+        if (!wantsItems || !Number.isSafeInteger(drop.item) || drop.item <= 0) continue;
+        if (needsDefs) {
+          const def = store.def(drop.item);
+          if (!Number.isSafeInteger(def?.kind) || def.kind <= 0) {
+            if (!def && missing.length < 8 && !requested.has(drop.item) && typeof store.askDefs === 'function') {
+              requested.add(drop.item);
+              missing.push(drop.item);
+            }
+            continue;
+          }
+          const category = lootCategory(def);
+          if (!wanted.has(category)) continue;
+          if (category === 'equip' && filterEquip && (
+            (loot.minLevel && (!finite(def.limitGrade) || def.limitGrade < loot.minLevel))
+            || (loot.minQuality && (!finite(drop.quality) || drop.quality < loot.minQuality))
+            || (loot.ownSect && (!finite(def.party) || (def.party !== 0 && def.party !== store.party))))) continue;
+        }
+      }
+      nearest = drop;
+      closest = d;
+    }
+    if (missing.length) store.askDefs(missing);
+    return nearest;
+  }
+
+  function pickupBusy(at) {
+    if (!pickup) return false;
+    const { drop, sentAt } = pickup;
+    const sent = ground.sentId === drop.id && ground.sentAt !== sentAt;
+    if (sent && !pickup.sent) {
+      pickup.sent = true;
+      pickup.until = at + 900;
+    }
+    const present = ground.items.get(drop.id) === drop;
+    if (!present || ground.waitLeft(drop.id) > 0 || at >= pickup.until
+      || (!pickup.sent && ground.want !== drop.id)) {
+      releasePickup();
+      // Removal isn't proof we received it; a timed-out or denied drop should not stall combat.
+      lootAfter = at + (present ? 1500 : 300);
+      return false;
+    }
+    message = `Picking up ${drop.label || 'loot'}…`;
+    return true;
+  }
+
   function tick() {
     const at = now();
     if (at >= expires) return stop('Panel disconnected. Training stopped.');
@@ -145,8 +248,9 @@ export function combatPage(command, origin, characterId, runId, targetMode = 'mo
       rejected = 0;
       queued = null;
     }
+    if (pickupBusy(at)) return;
     if (hotbar.pending() || moving) {
-      message = `Approaching ${target?.name || 'target'}…`;
+      message = moving && !hotbar.pending() ? 'Moving…' : `Approaching ${target?.name || 'target'}…`;
       return;
     }
     if (queued) {
@@ -155,6 +259,16 @@ export function combatPage(command, origin, characterId, runId, targetMode = 'mo
       retryAt = at + 200;
     }
     if (game.canAct !== true || at < retryAt) return;
+    if (loot && at >= lootAfter && ground.want === 0) {
+      const drop = pickDrop();
+      if (drop) {
+        attempted.add(drop);
+        pickup = { drop, sentAt: ground.sentAt, until: at + 2800, sent: false };
+        ground.goPick(drop.id);
+        waitingSince = at;
+        if (pickupBusy(at) || player.moving || game.route) return;
+      }
+    }
 
     target = pick();
     if (!target) {

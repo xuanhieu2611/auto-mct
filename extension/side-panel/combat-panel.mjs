@@ -6,14 +6,30 @@ export function mountCombatPanel({ document, window, api, skillBusy, onChange })
   const stop = document.getElementById('stop-training');
   const targetMode = document.getElementById('training-target-mode');
   const targetNote = document.getElementById('training-target-note');
+  const lootToggle = document.getElementById('training-loot');
+  const lootFilters = document.getElementById('training-loot-filters');
+  const lootOptions = [...lootFilters.querySelectorAll('.loot-options input[type=checkbox]')];
+  const lootNote = document.getElementById('training-loot-note');
+  const equipFilters = document.getElementById('training-equip-filters');
+  const lootLevel = document.getElementById('training-loot-level');
+  const lootQuality = document.getElementById('training-loot-quality');
+  const lootSect = document.getElementById('training-loot-sect');
   const status = document.getElementById('training-status');
   const badge = document.getElementById('training-state');
   const count = document.getElementById('training-count');
   const format = new Intl.NumberFormat('vi-VN');
   const runner = createCombatRun(createCombatAdapter(api), render);
   const busy = () => runner.getState().phase !== 'off';
+  const categories = () => lootOptions.filter(option => option.checked).map(option => option.value);
   function sync() {
-    start.disabled = targetMode.disabled = busy() || skillBusy();
+    const locked = busy() || skillBusy();
+    const selected = categories();
+    equipFilters.disabled = !selected.includes('equip');
+    lootFilters.hidden = !lootToggle.checked || busy();
+    lootFilters.disabled = lootFilters.hidden || locked;
+    lootNote.hidden = selected.length > 0;
+    lootToggle.disabled = targetMode.disabled = locked;
+    start.disabled = locked || (lootToggle.checked && !selected.length);
     targetNote.hidden = targetMode.value !== 'all';
     if (targetNote.hidden) targetMode.removeAttribute('aria-describedby');
     else targetMode.setAttribute('aria-describedby', targetNote.id);
@@ -32,9 +48,22 @@ export function mountCombatPanel({ document, window, api, skillBusy, onChange })
     onChange();
   }
   start.addEventListener('click', event => {
-    if (!start.disabled && !start.hidden && event.detail < 2) void runner.start(targetMode.value);
+    if (start.disabled || start.hidden || event.detail >= 2) return;
+    let loot = null;
+    if (lootToggle.checked) {
+      if (!equipFilters.disabled && !lootLevel.reportValidity()) return;
+      loot = {
+        categories: categories(),
+        minLevel: equipFilters.disabled ? 0 : Number(lootLevel.value),
+        minQuality: equipFilters.disabled ? 0 : Number(lootQuality.value),
+        ownSect: !equipFilters.disabled && lootSect.checked,
+      };
+    }
+    void runner.start(targetMode.value, loot);
   });
   targetMode.addEventListener('change', sync);
+  lootToggle.addEventListener('change', sync);
+  lootFilters.addEventListener('change', sync);
   stop.addEventListener('click', () => void runner.stop());
   window.addEventListener('pagehide', () => void runner.stop());
   sync();

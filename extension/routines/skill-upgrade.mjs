@@ -36,8 +36,15 @@ export function samePreview(plan, fresh) {
   return fresh.ok && Object.entries(plan).every(([key, value]) => fresh.plan[key] === value);
 }
 
+const gainedOneLevel = (plan, state) => state?.skill?.id === plan.skillId && state.skill.level === plan.nextLevel;
+
+// Loot and combat rewards can change đồng independently while the upgrade is in flight.
+export function verifyAutomaticUpgrade(plan, state) {
+  return plan.chiCost === 0 && gainedOneLevel(plan, state);
+}
+
 export function verifyUpgrade(plan, state) {
-  return state?.skill?.id === plan.skillId && state.skill.level === plan.nextLevel
+  return gainedOneLevel(plan, state)
     && state.copper === plan.copper - plan.copperCost
     && (plan.chiCost === 0 || state.chi === plan.chiBefore - plan.chiCost);
 }

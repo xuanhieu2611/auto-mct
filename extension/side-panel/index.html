@@ -62,6 +62,38 @@
           </select>
           <p id="training-target-note" class="message muted" hidden>Includes players when PK rules allow.</p>
         </div>
+        <label class="check-label training-loot-toggle" lang="vi">
+          <input id="training-loot" type="checkbox" aria-controls="training-loot-filters"> Nhặt đồ
+        </label>
+        <fieldset id="training-loot-filters" class="loot-filters" lang="vi" hidden disabled>
+          <legend class="field-label">Loại vật phẩm</legend>
+          <div class="loot-options">
+            <label class="check-label"><input type="checkbox" value="money" checked> Đồng</label>
+            <label class="check-label"><input type="checkbox" value="equip" checked> Trang bị</label>
+            <label class="check-label"><input type="checkbox" value="task" checked> Nhiệm vụ</label>
+            <label class="check-label"><input type="checkbox" value="drug" checked> Thuốc</label>
+            <label class="check-label"><input type="checkbox" value="material" checked> Nguyên liệu</label>
+            <label class="check-label"><input type="checkbox" value="other" checked> Khác</label>
+          </div>
+          <fieldset id="training-equip-filters" class="equip-filters">
+            <legend class="field-label">Lọc trang bị</legend>
+            <div class="loot-options">
+              <label class="field-label">Cấp tối thiểu
+                <input id="training-loot-level" type="number" min="0" max="65535" step="1" value="0">
+              </label>
+              <label class="field-label">Phẩm chất
+                <select id="training-loot-quality">
+                  <option value="0">Tất cả</option>
+                  <option value="2">Lam trở lên</option>
+                  <option value="3">Lục trở lên</option>
+                  <option value="4">Tím trở lên</option>
+                </select>
+              </label>
+            </div>
+            <label class="check-label"><input id="training-loot-sect" type="checkbox"> Cùng môn phái hoặc không giới hạn</label>
+          </fieldset>
+          <p id="training-loot-note" class="message muted" role="status" hidden>Chọn ít nhất một loại vật phẩm.</p>
+        </fieldset>
         <div class="auto-action">
           <button id="start-training"><span class="action-icon play-icon" aria-hidden="true"></span>Start training</button>
           <button id="stop-training" class="button-stop" disabled hidden>

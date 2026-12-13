@@ -7,6 +7,7 @@ The primary product is the Chrome extension in `extension/`, for the original br
 ## Engineering rules
 
 - Keep routine decisions separate from game adapters, run coordination, and side-panel rendering. See [architecture](docs/architecture.md).
+- Prioritize speed and throughput. Run independent routines in parallel by default, and don't pause one just to make another routine's bookkeeping easier. Only serialize actions that genuinely compete for the same client control or must wait for a prerequisite. For example, verify an automatic upgrade by its skill level while training and loot continue; don't pause them to measure a net đồng deduction.
 - Treat unexpected dialogs, unknown costs or objectives, and ambiguous outcomes as reasons to stop. Never blindly confirm dialogs, sell items, make real-money purchases, or collect credentials. Keep a visible stop control. Stop cannot undo an already submitted action.
 - Keep automatic skill upgrades opt-in, notification-driven, one at a time, and at zero chân khí. The bounded manual test allowance does not apply to auto-upgrade. Do not fall back to hidden menu clicks or retry an uncertain upgrade.
 - Run `npm run check` and `npm test` from the root. Use fixtures and isolated Chrome for automated verification; do not inspect unrelated browser tabs. For browser work, load the Chrome DevTools AXI skill and check current CLI help.
