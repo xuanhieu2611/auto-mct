@@ -504,5 +504,10 @@ export function combatPage(command, origin, characterId, runId, settings = {}) {
     try { tick(); }
     catch { stop('Combat state changed. Training stopped.'); }
   }, 80);
-  return status();
+  // The panel can remember the training spot to walk back to.
+  const info = scene.info;
+  const spot = info?.id === sceneId && Number.isSafeInteger(anchorX) && Number.isSafeInteger(anchorY)
+    ? { sceneId, sceneName: typeof info.name === 'string' ? info.name : '', tx: anchorX, ty: anchorY }
+    : null;
+  return { ...status(), spot };
 }

@@ -1,7 +1,7 @@
 import { createCombatAdapter } from '../game/combat-adapter.mjs';
 import { createCombatRun } from '../runner/combat-run.mjs';
 
-export function mountCombatPanel({ document, window, api, skillBusy, onChange }) {
+export function mountCombatPanel({ document, window, api, otherBusy, onTrainingSpot, onChange }) {
   const start = document.getElementById('start-training');
   const stop = document.getElementById('stop-training');
   const targetMode = document.getElementById('training-target-mode');
@@ -19,11 +19,12 @@ export function mountCombatPanel({ document, window, api, skillBusy, onChange })
   const badge = document.getElementById('training-state');
   const count = document.getElementById('training-count');
   const format = new Intl.NumberFormat('vi-VN');
-  const runner = createCombatRun(createCombatAdapter(api), render);
+  const runner = createCombatRun(createCombatAdapter(api), render,
+    (result, target) => { if (result.spot) onTrainingSpot(target, result.spot); });
   const busy = () => runner.getState().phase !== 'off';
   const categories = () => lootOptions.filter(option => option.checked).map(option => option.value);
   function sync() {
-    const locked = busy() || skillBusy();
+    const locked = busy() || otherBusy();
     const selected = categories();
     equipFilters.disabled = !selected.includes('equip');
     lootFilters.hidden = !lootToggle.checked || busy();

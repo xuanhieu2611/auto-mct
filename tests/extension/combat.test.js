@@ -754,3 +754,14 @@ test('stopping while attaching cancels the pending start', async () => {
   await starting;
   assert.deepEqual(states, ['starting', 'stopping', 'off']);
 });
+
+test('reports the training spot on start so the panel can walk back to it', async () => {
+  const t = fixture((await loadPage).combatPage);
+  t.addMonster(11, 13);
+  t.scene.info = { id: 1, name: 'Tuyệt Tình Cốc' };
+  assert.deepEqual(JSON.parse(JSON.stringify(t.command('start').spot)), { sceneId: 1, sceneName: 'Tuyệt Tình Cốc', tx: 10, ty: 10 });
+  const other = fixture((await loadPage).combatPage);
+  other.addMonster(11, 13);
+  other.scene.info = { id: 2, name: 'Elsewhere' };
+  assert.equal(other.command('start').spot, null, 'no spot while the scene info is for another map');
+});
