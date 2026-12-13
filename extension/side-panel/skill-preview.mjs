@@ -1,8 +1,8 @@
 const detailNotes = {
-  available: 'Compare these values with the same skill in Võ công. This is not an eligibility check.',
-  unknown: 'Some upgrade details are missing or inconsistent. Unknown costs are not zero.',
-  capped: 'The client marks this skill as capped. No next-level costs are shown.',
-  'not-supported': 'The standard skill upgrade view does not apply to this skill type.',
+  available: '',
+  unknown: 'Upgrade details unavailable. Read skills again to refresh.',
+  capped: 'Already at the level cap.',
+  'not-supported': 'This skill type cannot be upgraded here.',
 };
 
 export function createSkillPreview(document, numberFormat) {
@@ -27,8 +27,7 @@ export function createSkillPreview(document, numberFormat) {
     for (const skill of [...skills].sort((a, b) => a.name.localeCompare(b.name, 'vi') || a.id - b.id)) {
       select.add(option(`${skill.name} (#${skill.id})`, String(skill.id)));
     }
-    const charLevel = characterLevel === null ? '' : ` Character level: ${numberFormat.format(characterLevel)}.`;
-    snapshotNote.textContent = `Snapshot from ${new Date().toLocaleTimeString()}.${charLevel} Click Read learned skills to refresh.`;
+    snapshotNote.textContent = characterLevel === null ? '' : `Character level ${numberFormat.format(characterLevel)}`;
   }
 
   function showDetails(skill) {
@@ -38,16 +37,18 @@ export function createSkillPreview(document, numberFormat) {
     const format = value => Number.isSafeInteger(value) ? numberFormat.format(value) : 'Unknown';
     const noNextLevel = skill.details === 'capped' || skill.details === 'not-supported';
     for (const [label, value] of [
-      ['Cấp kỹ năng (current skill level)', skill.level],
-      ['Đẳng cấp yêu cầu (required character level)', skill.need],
-      ['Tiền đồng tiêu hao (đồng cost)', skill.copper],
-      ['Chân khí tiêu hao (without Võ Công Đơn)', skill.chi],
+      ['Skill level', skill.level],
+      ['Required level', skill.need],
+      ['Đồng', skill.copper],
+      ['Chân khí', skill.chi],
     ]) {
+      const item = document.createElement('div');
       const term = document.createElement('dt');
       const definition = document.createElement('dd');
       term.textContent = label;
       definition.textContent = value === null && noNextLevel ? 'Not applicable' : format(value);
-      details.append(term, definition);
+      item.append(term, definition);
+      details.append(item);
     }
     detailNote.textContent = detailNotes[skill.details] ?? detailNotes.unknown;
   }

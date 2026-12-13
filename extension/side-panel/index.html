@@ -3,69 +3,124 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Mộng Chí Tôn Companion</title>
+  <title>Auto MCT</title>
   <link rel="stylesheet" href="panel.css">
   <script type="module" src="panel.mjs"></script>
 </head>
 <body>
-  <header>
-    <h1>Mộng Chí Tôn Companion</h1>
-    <p>Developer preview · Auto-upgrade is opt-in</p>
-  </header>
-  <main>
-    <section aria-labelledby="demo-heading">
-      <h2 id="demo-heading">Skill upgrade demo</h2>
-      <p>Try a single upgrade on a fake character. Nothing here changes the real game.</p>
-      <output id="status" aria-live="polite">Run a dry run to preview the demo skill.</output>
-      <div class="controls">
-        <button id="dry-run">Dry run</button>
-        <button id="approve" disabled>Approve demo upgrade</button>
-        <button id="stop" disabled>Take over</button>
-        <button id="reset">Reset demo</button>
+  <div class="shell">
+    <header class="masthead">
+      <span class="brand-mark" aria-hidden="true"></span>
+      <div>
+        <h1>Auto MCT</h1>
+        <p class="muted">Mộng Chí Tôn</p>
       </div>
-    </section>
-    <section aria-labelledby="check-heading">
-      <h2 id="check-heading">Game compatibility</h2>
-      <p>Read skills without opening the game menu. The checks below do not send game commands.</p>
-      <button id="inspect">Check active game tab</button>
-      <button id="read-skills">Read learned skills</button>
-      <p id="inspect-status" role="status"></p>
-      <button id="allow-h5" hidden>Allow access to H5 site</button>
-      <ul id="capabilities" hidden></ul>
-      <div id="skill-preview" hidden>
-        <h3>Skill preview (read-only)</h3>
-        <p id="skill-snapshot-note"></p>
-        <label for="learned-skill">Learned skill</label>
-        <select id="learned-skill"></select>
-        <dl id="skill-values"></dl>
-        <p id="skill-detail-note" role="status"></p>
-        <div id="native-controls" hidden>
-          <p id="native-status" role="status"></p>
-          <label><input type="checkbox" id="allow-test-chi"> <span id="test-chi-label"></span></label>
-          <div class="controls">
-            <button id="prepare-native" disabled>Preview real upgrade</button>
-            <button id="approve-native" hidden>Approve real upgrade once</button>
-            <button id="cancel-native" hidden>Cancel approval</button>
+    </header>
+
+    <main>
+      <section class="auto-card" aria-labelledby="auto-heading">
+        <div class="section-head">
+          <h2 id="auto-heading">Auto-upgrade</h2>
+          <span id="auto-state" class="state" data-mode="off">Off</span>
+        </div>
+        <p class="auto-caption muted">New training notices only.</p>
+        <ul class="limits" aria-label="Automatic upgrade costs">
+          <li>0 chân khí</li>
+          <li>No Võ Công Đơn</li>
+        </ul>
+        <p class="muted spending-note">May spend đồng.</p>
+        <div class="auto-action">
+          <button id="start-auto" class="button-primary">
+            <span class="action-icon play-icon" aria-hidden="true"></span>Start auto-upgrade
+          </button>
+          <button id="stop-auto" class="button-stop" disabled hidden>
+            <span class="action-icon stop-icon" aria-hidden="true"></span>Stop auto-upgrade
+          </button>
+        </div>
+        <p id="auto-status" class="message" role="status" tabindex="-1"></p>
+        <details id="auto-ready" class="ready-details" hidden>
+          <summary id="auto-ready-summary"></summary>
+          <p id="auto-ready-list" class="message muted"></p>
+        </details>
+        <div class="auto-tally">
+          <span>Upgraded this run</span>
+          <strong id="auto-count">0</strong>
+        </div>
+      </section>
+
+      <section class="manual-section" aria-labelledby="manual-heading">
+        <div class="section-head">
+          <h2 id="manual-heading">Manual upgrade</h2>
+          <button id="read-skills" class="button-small" aria-controls="skill-preview">Read skills</button>
+        </div>
+        <p id="manual-hint" class="muted">Preview and approve one upgrade.</p>
+        <p id="inspect-status" class="message" role="status"></p>
+        <button id="allow-h5" class="button-small access-button" hidden>Allow H5 access</button>
+        <div id="skill-preview" class="skill-preview" hidden>
+          <label class="field-label" for="learned-skill">Learned skill</label>
+          <select id="learned-skill"></select>
+          <div id="skill-facts">
+            <p id="skill-snapshot-note" class="message muted"></p>
+            <dl id="skill-values" class="skill-values"></dl>
+            <p id="skill-detail-note" class="message muted" role="status"></p>
+          </div>
+          <div id="native-controls" class="native-controls" hidden>
+            <details id="test-options" class="test-options">
+              <summary>Test options</summary>
+              <label class="check-label">
+                <input type="checkbox" id="allow-test-chi"> <span id="test-chi-label"></span>
+              </label>
+            </details>
+            <button id="prepare-native" class="preview-button" disabled>Preview upgrade</button>
+            <p id="native-status" class="message" role="status" tabindex="-1"></p>
+            <section id="native-quote" class="quote" aria-labelledby="quote-name" tabindex="-1" hidden>
+              <div class="section-head">
+                <h3 id="quote-name"></h3>
+                <span id="quote-level" class="quote-level"></span>
+              </div>
+              <dl class="quote-cost">
+                <div><dt>Đồng</dt><dd id="quote-copper"></dd></div>
+                <div><dt>Chân khí</dt><dd id="quote-chi"></dd></div>
+              </dl>
+              <p class="muted">No Võ Công Đơn · Expires in 30s</p>
+            </section>
+            <div class="controls">
+              <button id="approve-native" class="button-primary" hidden>Approve once</button>
+              <button id="cancel-native" hidden>Cancel</button>
+            </div>
           </div>
         </div>
-      </div>
-    </section>
-    <section aria-labelledby="auto-heading">
-      <h2 id="auto-heading">Notification auto-upgrade</h2>
-      <p>While this panel is open, new notices can trigger one menu-free upgrade at a time. Upgrades may cost đồng, but never chân khí or Võ Công Đơn.</p>
-      <div class="controls">
-        <button id="start-auto">Start auto-upgrade</button>
-        <button id="stop-auto" disabled>Stop auto-upgrade</button>
-      </div>
-      <p id="auto-status" role="status">Auto-upgrade is off.</p>
-      <p id="auto-ready" hidden></p>
-    </section>
-    <section aria-labelledby="log-heading">
-      <h2 id="log-heading">Run log</h2>
-      <pre id="log">No demo actions yet.</pre>
-      <button id="copy" disabled>Copy run log</button>
-      <span id="copy-status" role="status"></span>
-    </section>
-  </main>
+      </section>
+
+      <details class="toolbox">
+        <summary>Tools &amp; demo</summary>
+        <div class="toolbox-body">
+          <section aria-labelledby="check-heading">
+            <div class="section-head">
+              <h3 id="check-heading">Compatibility</h3>
+              <button id="inspect" class="button-small" aria-controls="capabilities">Check game tab</button>
+            </div>
+            <p id="compat-status" class="message" role="status"></p>
+            <ul id="capabilities" class="capabilities" hidden></ul>
+          </section>
+          <section aria-labelledby="demo-heading">
+            <h3 id="demo-heading">Skill demo <span class="muted">· Simulated</span></h3>
+            <output id="status" class="message demo-status" aria-live="polite"></output>
+            <div class="controls">
+              <button id="dry-run" class="button-small">Dry run</button>
+              <button id="approve" class="button-small" disabled>Approve demo</button>
+              <button id="stop" class="button-small" disabled>Take over</button>
+              <button id="reset" class="button-small">Reset</button>
+            </div>
+            <pre id="log"></pre>
+            <div class="controls">
+              <button id="copy" class="button-small" disabled>Copy log</button>
+              <span id="copy-status" class="message" role="status"></span>
+            </div>
+          </section>
+        </div>
+      </details>
+    </main>
+  </div>
 </body>
 </html>

@@ -13,7 +13,7 @@ export function createNotificationUpgrades({ readGame, watch, upgrades, onState,
       update({ stopping: false });
     }
   }
-  function stop(message = 'Auto-upgrade stopped. No new upgrades will be sent.') {
+  function stop(message = 'Stopped. No new upgrades will be sent.') {
     const s = session;
     if (!s || s.stopped) return;
     s.stopped = true;
@@ -69,7 +69,7 @@ export function createNotificationUpgrades({ readGame, watch, upgrades, onState,
         }
         if (outcome.kind !== 'verified') { stop(`Auto-upgrade paused: ${outcome.message}`); break; }
         s.recent.set(name, now());
-        update({ completed: state.completed + 1, message: `Verified ${name} at level ${plan.nextLevel}. Watching for new notices.` });
+        update({ completed: state.completed + 1, message: `Verified ${name} at level ${plan.nextLevel}.` });
       }
     } catch {
       if (!s.stopped) stop('Auto-upgrade paused: the game state could not be verified. No retry was sent.');
@@ -93,7 +93,7 @@ export function createNotificationUpgrades({ readGame, watch, upgrades, onState,
         if (s.stopped) return;
         const snapshot = result?.skillSnapshot;
         if (!target || !snapshot?.skills.length || !count(snapshot.characterLevel) || !count(snapshot.copper)) {
-          stop(target ? 'Could not verify the skill list or balances.' : `${message ?? 'No active game tab.'} Run the compatibility check first.`);
+          stop(target ? 'Could not verify the skill list or balances.' : `${message ?? 'No active game tab.'} Check the game tab under Tools & demo.`);
           return;
         }
         if (snapshot.legacyUpgraderActive) { stop('Stop the standalone skill upgrader before enabling this watcher.'); return; }
@@ -114,9 +114,9 @@ export function createNotificationUpgrades({ readGame, watch, upgrades, onState,
           onStop(reason) { if (session === s) stop(reason); },
         });
         if (s.stopped) { s.close(); return; }
-        update({ ready, message: 'Watching for new training notices. Existing candidates were not upgraded.' });
+        update({ ready, message: 'Watching for new training notices. Keep this panel and the game visible.' });
       } catch {
-        if (!s.stopped) stop('Could not attach to the active game tab. Run the compatibility check first.');
+        if (!s.stopped) stop('Could not watch this tab. Check it under Tools & demo.');
       } finally {
         s.starting = false;
         if (s.stopped) finish(s);

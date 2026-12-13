@@ -12,6 +12,8 @@ export function mountSkillPanel({ document, window, api }) {
   const skillSelect = byId('learned-skill');
   const nativeControls = byId('native-controls');
   const nativeStatus = byId('native-status');
+  const nativeQuote = byId('native-quote');
+  const testOptions = byId('test-options');
   const allowTestChi = byId('allow-test-chi');
   const prepareNative = byId('prepare-native');
   const approveNative = byId('approve-native');
@@ -19,6 +21,7 @@ export function mountSkillPanel({ document, window, api }) {
   const nativeUpgrade = createNativeUpgrade(api);
   const startAuto = byId('start-auto');
   const stopAuto = byId('stop-auto');
+  const autoStatus = byId('auto-status');
   const allowH5 = byId('allow-h5');
   const fields = {
     clientFound: 'Game object found',
@@ -32,11 +35,11 @@ export function mountSkillPanel({ document, window, api }) {
   };
   const vnNumber = new Intl.NumberFormat('vi-VN');
   const skillPreview = createSkillPreview(document, vnNumber);
-  byId('test-chi-label').textContent = `Allow less than ${vnNumber.format(TEST_CHI_LIMIT)} chân khí for this test only`;
+  byId('test-chi-label').textContent = `Allow up to ${vnNumber.format(TEST_CHI_LIMIT - 1)} chân khí once`;
   let skillSnapshot = null;
   let retryWithSkills = false;
   let nativeTarget = null;
-  let nativeReady = false;
+  let nativePlan = null;
   let nativeBusy = false;
   let checkingGame = false;
   const notificationUpgrades = createNotificationUpgrades({
@@ -53,17 +56,28 @@ export function mountSkillPanel({ document, window, api }) {
 
   function syncTabControls() {
     const busy = checkingGame || nativeBusy || autoOwnsTab();
-    readSkills.disabled = inspect.disabled = busy;
+    const { active, stopping } = notificationUpgrades.getState();
+    const focused = document.activeElement;
+    readSkills.disabled = inspect.disabled = allowH5.disabled = busy;
     skillSelect.disabled = busy || !skillSnapshot?.skills.length;
-    startAuto.disabled = busy || nativeReady || nativeUpgrade.locked;
-    stopAuto.disabled = !notificationUpgrades.getState().active;
+    startAuto.disabled = busy || Boolean(nativePlan) || nativeUpgrade.locked;
+    startAuto.hidden = active || stopping;
+    stopAuto.disabled = !active;
+    stopAuto.hidden = !active && !stopping;
+    if ((focused === startAuto && startAuto.hidden) || (focused === stopAuto && stopAuto.disabled)) autoStatus.focus();
   }
 
-  function renderAuto({ active, completed, message, ready }) {
-    byId('auto-status').textContent = `${message}${completed ? ` Upgraded this run: ${completed}.` : ''}`;
+  function renderAuto({ active, stopping, completed, message, ready }, initial = false) {
+    const badge = byId('auto-state');
+    badge.textContent = active ? 'On' : stopping ? 'Stopping' : 'Off';
+    badge.dataset.mode = active ? 'on' : 'off';
+    byId('auto-count').textContent = vnNumber.format(completed);
+    autoStatus.textContent = initial ? '' : message;
     const candidates = byId('auto-ready');
     candidates.hidden = !active || !ready.length;
-    candidates.textContent = ready.length ? `Already ready at start (not upgraded): ${ready.slice(0, 6).join(', ')}${ready.length > 6 ? ` and ${ready.length - 6} more` : ''}.` : '';
+    if (candidates.hidden) candidates.open = false;
+    byId('auto-ready-summary').textContent = `${vnNumber.format(ready.length)} ready at start (not upgraded)`;
+    byId('auto-ready-list').textContent = `${ready.slice(0, 6).join(', ')}${ready.length > 6 ? ` +${ready.length - 6} more` : ''}`;
     renderNativeControls();
   }
 
@@ -74,21 +88,33 @@ export function mountSkillPanel({ document, window, api }) {
   function renderNativeControls(message) {
     const skill = selectedSkill();
     nativeControls.hidden = !skill;
-    prepareNative.disabled = checkingGame || autoOwnsTab() || nativeBusy || nativeReady || nativeUpgrade.locked || !nativeTarget || skill?.details !== 'available';
+    const available = Boolean(nativeTarget) && skill?.details === 'available';
+    prepareNative.hidden = !available || Boolean(nativePlan) || nativeBusy || nativeUpgrade.locked;
+    prepareNative.disabled = prepareNative.hidden || checkingGame || autoOwnsTab();
+    testOptions.hidden = prepareNative.hidden;
     allowTestChi.disabled = prepareNative.disabled;
-    approveNative.hidden = !nativeReady;
+    byId('skill-facts').hidden = Boolean(nativePlan);
+    nativeQuote.hidden = approveNative.hidden = !nativePlan;
     approveNative.disabled = nativeBusy;
-    cancelNative.hidden = !nativeReady && !nativeBusy;
+    cancelNative.hidden = !nativePlan && !nativeBusy;
+    cancelNative.textContent = nativeBusy ? 'Stop' : 'Cancel';
+    if (nativePlan) {
+      byId('quote-name').textContent = nativePlan.name;
+      byId('quote-level').textContent = `Lv. ${vnNumber.format(nativePlan.level)} → ${vnNumber.format(nativePlan.nextLevel)}`;
+      byId('quote-copper').textContent = vnNumber.format(nativePlan.copperCost);
+      byId('quote-chi').textContent = vnNumber.format(nativePlan.chiCost);
+    }
     nativeStatus.textContent = message ?? (nativeUpgrade.locked
-      ? 'Check the previous upgrade in-game before reopening this panel. No retry was sent.'
-      : !nativeTarget ? 'Read learned skills again to prepare an upgrade.' : 'Preview an upgrade to check menu-free compatibility and the exact cost.');
+      ? 'Check the previous upgrade in-game. No retry was sent.'
+      : '');
     syncTabControls();
   }
 
   function renderSkillDetails() {
     nativeUpgrade.clear();
-    nativeReady = false;
+    nativePlan = null;
     allowTestChi.checked = false;
+    testOptions.open = false;
     renderNativeControls();
     skillPreview.showDetails(selectedSkill());
   }
@@ -96,16 +122,20 @@ export function mountSkillPanel({ document, window, api }) {
   function showSkillSnapshot(snapshot, target = null) {
     skillSnapshot = snapshot;
     nativeTarget = target;
+    byId('manual-hint').hidden = Boolean(snapshot);
     skillPreview.showSnapshot(snapshot);
     renderSkillDetails();
   }
 
+  const checkStatus = includeSkills => byId(includeSkills ? 'inspect-status' : 'compat-status');
+
   async function checkGame(includeSkills) {
-    const status = byId('inspect-status');
+    const status = checkStatus(includeSkills);
     const list = byId('capabilities');
     list.replaceChildren();
     list.hidden = true;
     allowH5.hidden = true;
+    status.after(allowH5);
     retryWithSkills = includeSkills;
     checkingGame = true;
     showSkillSnapshot(null);
@@ -115,8 +145,11 @@ export function mountSkillPanel({ document, window, api }) {
       status.textContent = message;
       allowH5.hidden = !needsH5Access;
       if (!result) return;
-      if (result.clientFound && includeSkills) {
-        showSkillSnapshot(result.skillSnapshot, target);
+      if (includeSkills) {
+        if (result.clientFound) {
+          status.textContent = '';
+          showSkillSnapshot(result.skillSnapshot, target);
+        }
         return;
       }
       for (const [key, label] of Object.entries(fields)) {
@@ -145,19 +178,19 @@ export function mountSkillPanel({ document, window, api }) {
     if (prepareNative.disabled) return;
     const spendChiForTest = allowTestChi.checked;
     allowTestChi.checked = false;
-    setNativeBusy(true, 'Checking the selected skill and the current cost…');
+    setNativeBusy(true, 'Checking cost…');
+    nativeStatus.focus();
     const result = await nativeUpgrade.prepare(nativeTarget, selectedSkill()?.id, { allowTestChi: spendChiForTest });
-    nativeReady = result.kind === 'preview';
-    const plan = result.plan;
-    setNativeBusy(false, plan
-      ? `${plan.name}: level ${plan.level} → ${plan.nextLevel} for ${vnNumber.format(plan.copperCost)} đồng, ${vnNumber.format(plan.chiCost)} chân khí, no Võ Công Đơn. ${result.route === 'desktop-client' ? 'Desktop menu-free. ' : ''}Approval expires in 30 seconds.`
-      : result.message);
+    nativePlan = result.kind === 'preview' ? result.plan : null;
+    setNativeBusy(false, nativePlan ? '' : result.message);
+    if (nativePlan && document.activeElement === nativeStatus) nativeQuote.focus();
   });
 
   approveNative.addEventListener('click', async () => {
-    if (!nativeReady || nativeBusy) return;
-    nativeReady = false;
-    setNativeBusy(true, 'Rechecking and verifying one upgrade…');
+    if (!nativePlan || nativeBusy) return;
+    nativePlan = null;
+    setNativeBusy(true, 'Verifying upgrade…');
+    nativeStatus.focus();
     const result = await nativeUpgrade.submit();
     if (result.kind === 'verified') {
       nativeTarget = null;
@@ -167,7 +200,7 @@ export function mountSkillPanel({ document, window, api }) {
         renderSkillDetails();
       }
       const chiResult = result.plan.chiCost > 0 ? ` Used ${vnNumber.format(result.plan.chiCost)} chân khí.` : '';
-      setNativeBusy(false, `Verified ${result.plan.name} at level ${result.plan.nextLevel}.${chiResult} Read learned skills again for the next upgrade cost.`);
+      setNativeBusy(false, `Verified ${result.plan.name} at level ${result.plan.nextLevel}.${chiResult}`);
     } else {
       setNativeBusy(false, result.message);
     }
@@ -175,8 +208,9 @@ export function mountSkillPanel({ document, window, api }) {
 
   cancelNative.addEventListener('click', () => {
     nativeUpgrade.clear();
-    nativeReady = false;
-    renderNativeControls(nativeBusy ? 'Stopping. An already submitted upgrade cannot be undone.' : 'Approval cancelled. Nothing was sent.');
+    nativePlan = null;
+    renderNativeControls(nativeBusy ? 'Stopping. An already submitted upgrade cannot be undone.' : 'Cancelled. Nothing was sent.');
+    nativeStatus.focus();
   });
   allowH5.addEventListener('click', async () => {
     allowH5.disabled = true;
@@ -184,9 +218,9 @@ export function mountSkillPanel({ document, window, api }) {
     renderNativeControls();
     try {
       if (await requestH5Access(api)) await checkGame(retryWithSkills);
-      else byId('inspect-status').textContent = 'Site access was not granted. Nothing was checked.';
+      else checkStatus(retryWithSkills).textContent = 'Site access was not granted.';
     } catch {
-      byId('inspect-status').textContent = 'Chrome could not grant site access. Use the extension’s Site access setting and retry.';
+      checkStatus(retryWithSkills).textContent = 'Could not grant access. Check Chrome’s Site access setting.';
     } finally {
       allowH5.disabled = false;
       checkingGame = false;
@@ -194,12 +228,12 @@ export function mountSkillPanel({ document, window, api }) {
     }
   });
 
-  startAuto.addEventListener('click', () => {
-    if (startAuto.disabled) return;
+  startAuto.addEventListener('click', event => {
+    if (startAuto.disabled || startAuto.hidden || event.detail > 1) return;
     showSkillSnapshot(null);
     void notificationUpgrades.start();
   });
   stopAuto.addEventListener('click', () => notificationUpgrades.stop());
   window.addEventListener('pagehide', () => notificationUpgrades.stop());
-  renderAuto(notificationUpgrades.getState());
+  renderAuto(notificationUpgrades.getState(), true);
 }

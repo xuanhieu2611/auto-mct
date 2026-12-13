@@ -14,7 +14,7 @@ Mission and PvE tools are still standalone scripts, not extension features. The 
 
 1. In Chrome, open `chrome://extensions` and enable **Developer mode**.
 2. Choose **Load unpacked** and select [`extension/`](extension/). There is no build or install step.
-3. Open the game and sign in normally. Click **Mộng Chí Tôn Companion** in the toolbar and start with **Check active game tab** or the simulated upgrade.
+3. Open the game and sign in normally. Click **Mộng Chí Tôn Companion** in the toolbar and start with **Read skills**. For a simulated upgrade, open **Tools & demo**.
 
 See the [extension guide](extension/README.md) for manual upgrades, test limits, permissions, and how to start or stop the watcher.
 
