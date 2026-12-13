@@ -27,6 +27,15 @@ Reload the extension, open the companion on your active game tab, and click **St
 
 Keep the side panel and the game tab visible. Use **Stop auto-upgrade** to stop new actions. Closing the panel, hiding or leaving the game tab, or reloading ends the session. An already submitted upgrade cannot be undone. Don't run the [standalone skill upgrader](../tools/legacy/README.md#skill-upgrader) at the same time. If the watcher pauses, inspect the status before restarting. The watcher passed a Chrome fixture; live notification-driven operation has not yet been verified. The publisher's rules on unattended upgrades have not been verified.
 
+## Try custom Tự Đánh
+
+1. Turn off the game's built-in **Tự Đánh** and any other automation, then put attack skills on hotbar keys **1–0**.
+2. Choose **Chỉ đánh quái** (default, only normal monsters) or **Mọi mục tiêu** (any valid target the game allows, including players). The mode is fixed for each trial and does not change your in-game PK setting. The game's PK rules still apply to AoE damage in either mode.
+3. Click **Start training** in the **Tự Đánh** card and keep the panel and game tab visible. For up to two minutes, the trainer keeps its current target until it falls or becomes invalid, then picks the nearest eligible one within 20 tiles on each axis from the starting spot.
+4. Click **Stop training** or play manually to take over. An already queued client cast may finish. The trial also stops on low HP, insufficient MP, stalled movement, a map change, or loss of the game tab. It won't use items, loot, or upgrade skills during training.
+
+The loop follows the [offline server's rotation and range policy](https://github.com/zhaduchanhzz/Vo-lam-chi-mong-Offline/blob/c1f38282bf2d18868fffe0cd448fbe3ee4e3debd/mongchiton-runtime/server/src/gameplay/auto.cjs), but uses the browser client's normal skill routine for walking and casting. It doesn't wait for damage between casts. **Casts sent** counts client submissions, not hits or kills. The Chrome fixture passed; live performance, slot 1 AoE approach, and all-target selection against real players are still unverified. The trial supports the inspected H5 build `0d9fd47ae15f` and compatible localhost instances. If Chrome has withheld live site access, use **Read skills** → **Allow H5 access** first.
+
 ## Checks
 
-From the repo root, run `npm run check` and `npm test`. The [extension tests](../tests/extension/) cover read-only inspection, one-shot approvals, verification, and the notification watcher. See [development and verification](../docs/development.md) for the workflow and [Task 001](../docs/tasks/001-menu-free-skill-upgrade.md) for the original self-hosted milestone.
+From the repo root, run `npm run check` and `npm test`. The [extension tests](../tests/extension/) cover skill upgrades, notification watching, and combat rotation and stops. See [development and verification](../docs/development.md) for the workflow and [Task 001](../docs/tasks/001-menu-free-skill-upgrade.md) for the original self-hosted milestone.

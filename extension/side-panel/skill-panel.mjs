@@ -5,7 +5,7 @@ import { createNotificationUpgrades } from '../runner/notification-upgrades.mjs'
 import { TEST_CHI_LIMIT } from '../routines/skill-upgrade.mjs';
 import { createSkillPreview } from './skill-preview.mjs';
 
-export function mountSkillPanel({ document, window, api }) {
+export function mountSkillPanel({ document, window, api, trainingBusy, onControlsChanged }) {
   const byId = id => document.getElementById(id);
   const inspect = byId('inspect');
   const readSkills = byId('read-skills');
@@ -54,8 +54,12 @@ export function mountSkillPanel({ document, window, api }) {
     return active || stopping;
   }
 
+  const isBusy = () => checkingGame || nativeBusy || Boolean(nativePlan) || nativeUpgrade.locked || autoOwnsTab();
+
   function syncTabControls() {
-    const busy = checkingGame || nativeBusy || autoOwnsTab();
+    const busy = checkingGame || nativeBusy || autoOwnsTab() || trainingBusy();
+    prepareNative.disabled = prepareNative.hidden || busy;
+    allowTestChi.disabled = prepareNative.disabled;
     const { active, stopping } = notificationUpgrades.getState();
     const focused = document.activeElement;
     readSkills.disabled = inspect.disabled = allowH5.disabled = busy;
@@ -65,6 +69,7 @@ export function mountSkillPanel({ document, window, api }) {
     stopAuto.disabled = !active;
     stopAuto.hidden = !active && !stopping;
     if ((focused === startAuto && startAuto.hidden) || (focused === stopAuto && stopAuto.disabled)) autoStatus.focus();
+    onControlsChanged();
   }
 
   function renderAuto({ active, stopping, completed, message, ready }, initial = false) {
@@ -90,9 +95,7 @@ export function mountSkillPanel({ document, window, api }) {
     nativeControls.hidden = !skill;
     const available = Boolean(nativeTarget) && skill?.details === 'available';
     prepareNative.hidden = !available || Boolean(nativePlan) || nativeBusy || nativeUpgrade.locked;
-    prepareNative.disabled = prepareNative.hidden || checkingGame || autoOwnsTab();
     testOptions.hidden = prepareNative.hidden;
-    allowTestChi.disabled = prepareNative.disabled;
     byId('skill-facts').hidden = Boolean(nativePlan);
     nativeQuote.hidden = approveNative.hidden = !nativePlan;
     approveNative.disabled = nativeBusy;
@@ -236,4 +239,5 @@ export function mountSkillPanel({ document, window, api }) {
   stopAuto.addEventListener('click', () => notificationUpgrades.stop());
   window.addEventListener('pagehide', () => notificationUpgrades.stop());
   renderAuto(notificationUpgrades.getState(), true);
+  return { isBusy, sync: syncTabControls };
 }

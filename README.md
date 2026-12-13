@@ -8,7 +8,9 @@ Auto MCT is an unofficial Chrome companion for [Mộng Chí Tôn H5](https://h5.
 - **Assist:** Preview and approve one menu-free skill upgrade on a supported client. User-run tests verified both a normal upgrade and a test upgrade that used chân khí.
 - **Automate:** Start a notification watcher that only upgrades a skill when a new training notice arrives and its verified chân khí cost is zero. It verifies each result and stops on uncertainty. This flow has browser fixture coverage; a live notification-driven run has not been recorded.
 
-Mission and PvE tools are still standalone scripts, not extension features. The publisher's automation rules have not been verified.
+- **Tự Đánh trial:** Rotate hotbar attacks for up to two minutes. Target only monsters by default, or opt in to any target the game allows. Tested in a Chrome fixture.
+
+Mission tools are still standalone scripts. The publisher's automation rules have not been verified.
 
 ## Get started
 
@@ -16,7 +18,7 @@ Mission and PvE tools are still standalone scripts, not extension features. The 
 2. Choose **Load unpacked** and select [`extension/`](extension/). There is no build or install step.
 3. Open the game and sign in normally. Click **Mộng Chí Tôn Companion** in the toolbar and start with **Read skills**. For a simulated upgrade, open **Tools & demo**.
 
-See the [extension guide](extension/README.md) for manual upgrades, test limits, permissions, and how to start or stop the watcher.
+See the [extension guide](extension/README.md) for upgrades, permissions, and the [Tự Đánh trial](extension/README.md#try-custom-tự-đánh).
 
 ## Repository layout
 

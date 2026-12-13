@@ -48,6 +48,30 @@
         </div>
       </section>
 
+      <section class="training-card" aria-labelledby="training-heading">
+        <div class="section-head">
+          <h2 id="training-heading">Tự Đánh</h2>
+          <span id="training-state" class="state" data-mode="off">Off</span>
+        </div>
+        <p class="auto-caption muted">Cycles attack skills on keys 1–0. Two-minute trial.</p>
+        <div class="auto-action">
+          <label class="field-label" for="training-target-mode">Target mode</label>
+          <select id="training-target-mode" lang="vi">
+            <option value="monsters" selected>Chỉ đánh quái</option>
+            <option value="all">Mọi mục tiêu</option>
+          </select>
+          <p id="training-target-note" class="message muted" hidden>Includes players when PK rules allow.</p>
+        </div>
+        <div class="auto-action">
+          <button id="start-training"><span class="action-icon play-icon" aria-hidden="true"></span>Start training</button>
+          <button id="stop-training" class="button-stop" disabled hidden>
+            <span class="action-icon stop-icon" aria-hidden="true"></span>Stop training
+          </button>
+        </div>
+        <p id="training-status" class="message" role="status" tabindex="-1"></p>
+        <div class="auto-tally"><span>Casts sent</span><strong id="training-count">0</strong></div>
+      </section>
+
       <section class="manual-section" aria-labelledby="manual-heading">
         <div class="section-head">
           <h2 id="manual-heading">Manual upgrade</h2>

@@ -138,6 +138,13 @@ button:active:not(:disabled) { transform: scale(.98); }
   button:active:not(:disabled) { transform: none; }
 }
 
+.training-card {
+  margin-block-start: .75rem;
+  padding: .875rem 1rem .75rem;
+  border: 1px solid var(--line);
+  border-radius: 1rem;
+  background: var(--surface);
+}
 .manual-section { padding: 1.125rem 0 1rem; }
 #manual-hint { margin-block-start: .375rem; }
 .message { display: block; font-size: .8125rem; overflow-wrap: anywhere; }
