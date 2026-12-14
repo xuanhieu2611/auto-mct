@@ -126,6 +126,8 @@ export function combatPage(command, origin, characterId, runId, settings = {}) {
 
   const validHealth = () => finite(player.maxHp, 1) && finite(player.hp, 1);
 
+  const blockingDialog = () => visible('[aria-modal="true"], .it-prompt, .npc-dialog, .modal, .confirm');
+
   function guard(limit = radius) {
     if (window.vlcm !== client || !tiedToCharacter() || scene !== client.scene || player !== scene.main
       || hotbar !== game.skillBar || model !== game.skills?.model || buffs !== game.buffStore || buffs.selfId !== characterId
@@ -135,7 +137,6 @@ export function combatPage(command, origin, characterId, runId, settings = {}) {
     if (game.auto.state.isStart !== false || visible('.af-tip')) return 'Turn off the game’s built-in Tự Đánh first.';
     if (window.__autoTrain || window.__skillUpgrader || window.__missionBot || window.__dailyMissionBot) return 'Stop the standalone automation first.';
     if (!finite(player.tx) || !finite(player.ty) || !inArea(player.tx, player.ty, limit)) return 'Left the training area.';
-    if (visible('[aria-modal="true"], .it-prompt, .npc-dialog, .modal, .confirm')) return 'Close the game dialog first.';
     if (!finite(model?.mp) || !finite(game.nowMs)) return 'Combat state is unavailable.';
     if (loot && (ground !== game.items?.ground || (needsDefs && store !== game.items?.store))) return 'Pickup state changed.';
     return '';
@@ -144,6 +145,8 @@ export function combatPage(command, origin, characterId, runId, settings = {}) {
   if (document.visibilityState !== 'visible') return report('Open the game tab to start training.');
   const initial = guard();
   if (initial) return report(initial);
+  // A running trainer does not interact with unrelated dialogs. Check them when starting or reviving.
+  if (blockingDialog()) return report('Close the game dialog first.');
   if (player.dead) return report('Revive your character before starting training.');
   if (!validHealth()) return report('Character health is unavailable.');
   if (!skills().length) return report('Put an attack skill on keys 1–0 first.');
@@ -615,6 +618,7 @@ export function combatPage(command, origin, characterId, runId, settings = {}) {
       message = 'Character died. Waiting for you to revive at this spot…';
       return;
     }
+    if (blockingDialog()) return stop('Close the game dialog before automatic revival.');
     if (at >= death.until) return stop('No supported revive prompt appeared.');
     message = 'Waiting for the Hồi sinh prompt…';
     // Normal field revive: the client enables this button only if a rose is available

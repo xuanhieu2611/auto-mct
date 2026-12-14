@@ -977,27 +977,46 @@ test('bag and profile shortcuts, UI clicks, and chat typing do not interrupt tra
   assert.equal(t.attempts.length, 2);
 });
 
-test('character and skill panels leave training on, but confirmation prompts stop it', async () => {
+test('both training modes keep casting with a pop-up open and wait if the game blocks actions', async () => {
+  const { combatPage } = await loadPage;
+  for (const oneShot of [false, true]) {
+    const t = fixture(combatPage);
+    t.addMonster(11, 12);
+    t.addMonster(12, 13);
+    const open = new Set(['.cp-char', '.skill-panel']);
+    t.dom.querySelectorAll = selector => selector.split(', ').filter(part => open.has(part))
+      .map(() => ({ getClientRects: () => [{}] }));
+    assert.equal((oneShot ? t.startOneShot() : t.command('start')).active, true);
+    t.step();
+    assert.equal(t.attempts.length, 1);
+    open.add('.it-prompt');
+    t.game.canAct = false;
+    t.step();
+    assert.equal(t.command('status').active, true);
+    assert.equal(t.attempts.length, 1);
+    t.game.canAct = true;
+    t.step();
+    assert.equal(t.command('status').active, true);
+    assert.equal(t.attempts.length, 2, 'casts again even though the pop-up is still open');
+  }
+});
+
+test('an open confirmation still blocks starting a new session and automatic revival', async () => {
   const t = fixture((await loadPage).combatPage);
-  t.addMonster(11, 12);
-  const open = new Set(['.cp-char', '.skill-panel']);
-  t.dom.querySelectorAll = selector => selector.split(', ').filter(part => open.has(part))
-    .map(() => ({ getClientRects: () => [{}] }));
-  assert.equal(t.command('start').active, true);
-  t.step();
-  assert.equal(t.attempts.length, 1);
-  t.game.canAct = false;
-  t.step();
-  assert.equal(t.command('status').active, true);
-  assert.equal(t.attempts.length, 1);
-  t.game.canAct = true;
-  t.step();
-  assert.equal(t.attempts.length, 2);
-  open.add('.it-prompt');
+  const reviveClicks = t.revivePrompt();
+  const findRevive = t.dom.querySelectorAll;
+  let popup = true;
+  t.dom.querySelectorAll = selector => popup && selector.includes('.it-prompt')
+    ? [{ getClientRects: () => [{}] }] : findRevive(selector);
+  assert.match(t.startRevive().message, /dialog/);
+  popup = false;
+  assert.equal(t.startRevive().active, true);
+  popup = true;
+  t.player.dead = true;
   t.step();
   assert.equal(t.command('status').active, false);
-  assert.match(t.command('status').message, /dialog/);
-  assert.equal(t.attempts.length, 2);
+  assert.match(t.command('status').message, /dialog before automatic revival/);
+  assert.equal(reviveClicks(), 0);
 });
 
 test('movement and attacks yield immediately or on the next client-state check', async () => {
