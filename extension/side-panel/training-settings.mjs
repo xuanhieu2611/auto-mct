@@ -1,0 +1,49 @@
+// Tự Đánh preferences saved between panel sessions. Anything missing or malformed falls back to its default.
+const KEY = 'trainingSettings';
+const CATEGORIES = ['money', 'equip', 'task', 'drug', 'material', 'other'];
+const QUALITIES = [0, 2, 3, 4];
+
+export const DEFAULT_TRAINING_SETTINGS = Object.freeze({
+  targetMode: 'monsters',
+  range: 20,
+  oneShot: false,
+  revive: false,
+  loot: Object.freeze({ enabled: false, categories: CATEGORIES, minLevel: 0, minQuality: 0, ownSect: false }),
+});
+
+const integer = (value, min, max, fallback) => (Number.isInteger(value) && value >= min && value <= max ? value : fallback);
+const flag = (value, fallback) => (typeof value === 'boolean' ? value : fallback);
+
+export function normalizeTrainingSettings(raw) {
+  const defaults = DEFAULT_TRAINING_SETTINGS;
+  const settings = raw && typeof raw === 'object' ? raw : {};
+  const loot = settings.loot && typeof settings.loot === 'object' ? settings.loot : {};
+  return {
+    targetMode: ['monsters', 'all'].includes(settings.targetMode) ? settings.targetMode : defaults.targetMode,
+    range: integer(settings.range, 1, 100, defaults.range),
+    oneShot: flag(settings.oneShot, defaults.oneShot),
+    revive: flag(settings.revive, defaults.revive),
+    loot: {
+      enabled: flag(loot.enabled, defaults.loot.enabled),
+      categories: Array.isArray(loot.categories)
+        ? CATEGORIES.filter(category => loot.categories.includes(category))
+        : [...defaults.loot.categories],
+      minLevel: integer(loot.minLevel, 0, 65535, defaults.loot.minLevel),
+      minQuality: QUALITIES.includes(loot.minQuality) ? loot.minQuality : defaults.loot.minQuality,
+      ownSect: flag(loot.ownSect, defaults.loot.ownSect),
+    },
+  };
+}
+
+export async function loadTrainingSettings(storage) {
+  try {
+    const { [KEY]: saved } = await storage.get(KEY);
+    return normalizeTrainingSettings(saved);
+  } catch {
+    return normalizeTrainingSettings();
+  }
+}
+
+export async function saveTrainingSettings(storage, settings) {
+  await storage.set({ [KEY]: normalizeTrainingSettings(settings) });
+}

@@ -46,93 +46,91 @@
           <span id="training-state" class="state" data-mode="off" role="status">Off</span>
         </div>
 
-        <div class="stat">
-          <span id="training-count" class="num cal">0</span>
-          <span class="unit">Casts sent</span>
-        </div>
-
         <button id="start-training" class="btn btn-ink btn-hero"><span class="i-play" aria-hidden="true"></span>Start</button>
         <button id="stop-training" class="btn btn-stop btn-hero" disabled hidden><span class="i-stop" aria-hidden="true"></span>Stop</button>
         <p id="training-status" class="status" role="status" tabindex="-1"></p>
 
-        <div class="opts">
-          <div class="row">
-            <span class="row-label" id="training-target-label">Target</span>
-            <label class="sel sel-wide">
-              <select id="training-target-mode" class="input" lang="vi" aria-labelledby="training-target-label">
-                <option value="monsters" selected>Chỉ đánh quái</option>
-                <option value="all">Mọi mục tiêu</option>
-              </select>
-            </label>
-            <p id="training-target-note" class="hint" hidden>Includes players when PK rules allow.</p>
-          </div>
-
-          <div class="row">
-            <span class="row-label"><label for="training-range">Range</label>
-              <button type="button" class="q" aria-expanded="false" aria-controls="training-range-note" aria-label="About training range">?</button>
-            </span>
-            <div class="stepper">
-              <button type="button" data-step="-1" aria-label="Decrease range">−</button>
-              <input id="training-range" type="number" min="1" max="100" step="1" value="20" required
-                inputmode="numeric" aria-describedby="training-range-note">
-              <span class="unit-in" aria-hidden="true">tiles</span>
-              <button type="button" data-step="1" aria-label="Increase range">+</button>
+        <details id="training-settings" class="settings">
+          <summary><span class="sr">Settings: </span><span id="training-summary" class="summary-parts"></span></summary>
+          <div class="opts">
+            <div class="row">
+              <span class="row-label" id="training-target-label">Target</span>
+              <label class="sel sel-wide">
+                <select id="training-target-mode" class="input" lang="vi" aria-labelledby="training-target-label">
+                  <option value="monsters" selected>Chỉ đánh quái</option>
+                  <option value="all">Mọi mục tiêu</option>
+                </select>
+              </label>
+              <p id="training-target-note" class="hint" hidden>Includes players when PK rules allow.</p>
             </div>
-            <p id="training-range-note" class="hint" hidden>Combat stays within this range of your starting tile. Auto-pickup can go 2 tiles farther.</p>
-          </div>
 
-          <div class="row">
-            <span class="row-label"><label for="training-one-shot">One-shot farming</label>
-              <button type="button" class="q" aria-expanded="false" aria-controls="training-one-shot-note" aria-label="About one-shot farming">?</button>
-            </span>
-            <input id="training-one-shot" class="switch" type="checkbox" role="switch" aria-describedby="training-one-shot-note">
-            <p id="training-one-shot-note" class="hint" hidden>Switches monsters after each shot. Walks between shots and stops to fire when a skill is ready.</p>
-          </div>
-
-          <div class="row" lang="vi">
-            <span class="row-label"><label for="training-revive"><span>Hồi sinh tại chỗ<small>bằng Hoa Hồng</small></span></label>
-              <button type="button" class="q" aria-expanded="false" aria-controls="training-revive-note" aria-label="About reviving">?</button>
-            </span>
-            <input id="training-revive" class="switch" type="checkbox" role="switch" aria-describedby="training-revive-note">
-            <p id="training-revive-note" class="hint" hidden lang="en">Can use one Hoa Hồng per death to revive and resume training.</p>
-          </div>
-
-          <div class="row" lang="vi">
-            <label class="row-label" for="training-loot">Nhặt đồ</label>
-            <input id="training-loot" class="switch" type="checkbox" role="switch" aria-controls="training-loot-filters">
-          </div>
-          <fieldset id="training-loot-filters" class="loot-filters" lang="vi" hidden disabled>
-            <legend class="sr">Loại vật phẩm</legend>
-            <div class="loot-options chips">
-              <label class="chip"><input type="checkbox" value="money" checked><span>Đồng</span></label>
-              <label class="chip"><input type="checkbox" value="equip" checked><span>Trang bị</span></label>
-              <label class="chip"><input type="checkbox" value="task" checked><span>Nhiệm vụ</span></label>
-              <label class="chip"><input type="checkbox" value="drug" checked><span>Thuốc</span></label>
-              <label class="chip"><input type="checkbox" value="material" checked><span>Nguyên liệu</span></label>
-              <label class="chip"><input type="checkbox" value="other" checked><span>Khác</span></label>
-            </div>
-            <fieldset id="training-equip-filters" class="equip">
-              <legend class="mini-label">Lọc trang bị</legend>
-              <div class="loot-options equip-grid">
-                <label><span class="field-lbl">Cấp tối thiểu</span>
-                  <input id="training-loot-level" class="input" type="number" min="0" max="65535" step="1" value="0" inputmode="numeric">
-                </label>
-                <label><span class="field-lbl">Phẩm chất</span>
-                  <span class="sel" data-q="0"><i class="qdot" aria-hidden="true"></i>
-                    <select id="training-loot-quality" class="input">
-                      <option value="0">Tất cả</option>
-                      <option value="2">Lam+</option>
-                      <option value="3">Lục+</option>
-                      <option value="4">Tím+</option>
-                    </select>
-                  </span>
-                </label>
+            <div class="row">
+              <span class="row-label"><label for="training-range">Range</label>
+                <button type="button" class="q" aria-expanded="false" aria-controls="training-range-note" aria-label="About training range">?</button>
+              </span>
+              <div class="stepper">
+                <button type="button" data-step="-1" aria-label="Decrease range">−</button>
+                <input id="training-range" type="number" min="1" max="100" step="1" value="20" required
+                  inputmode="numeric" aria-describedby="training-range-note">
+                <span class="unit-in" aria-hidden="true">tiles</span>
+                <button type="button" data-step="1" aria-label="Increase range">+</button>
               </div>
-              <label class="check"><input id="training-loot-sect" type="checkbox"><span>Cùng môn phái hoặc không giới hạn</span></label>
+              <p id="training-range-note" class="hint" hidden>Combat stays within this range of your starting tile. Auto-pickup can go 2 tiles farther.</p>
+            </div>
+
+            <div class="row">
+              <span class="row-label"><label for="training-one-shot">One-shot farming</label>
+                <button type="button" class="q" aria-expanded="false" aria-controls="training-one-shot-note" aria-label="About one-shot farming">?</button>
+              </span>
+              <input id="training-one-shot" class="switch" type="checkbox" role="switch" aria-describedby="training-one-shot-note">
+              <p id="training-one-shot-note" class="hint" hidden>Switches monsters after each shot. Walks between shots and stops to fire when a skill is ready.</p>
+            </div>
+
+            <div class="row" lang="vi">
+              <span class="row-label"><label for="training-revive"><span>Hồi sinh tại chỗ<small>bằng Hoa Hồng</small></span></label>
+                <button type="button" class="q" aria-expanded="false" aria-controls="training-revive-note" aria-label="About reviving">?</button>
+              </span>
+              <input id="training-revive" class="switch" type="checkbox" role="switch" aria-describedby="training-revive-note">
+              <p id="training-revive-note" class="hint" hidden lang="en">Can use one Hoa Hồng per death to revive and resume training.</p>
+            </div>
+
+            <div class="row" lang="vi">
+              <label class="row-label" for="training-loot">Nhặt đồ</label>
+              <input id="training-loot" class="switch" type="checkbox" role="switch" aria-controls="training-loot-filters">
+            </div>
+            <fieldset id="training-loot-filters" class="loot-filters" lang="vi" hidden disabled>
+              <legend class="sr">Loại vật phẩm</legend>
+              <div class="loot-options chips">
+                <label class="chip"><input type="checkbox" value="money" checked><span>Đồng</span></label>
+                <label class="chip"><input type="checkbox" value="equip" checked><span>Trang bị</span></label>
+                <label class="chip"><input type="checkbox" value="task" checked><span>Nhiệm vụ</span></label>
+                <label class="chip"><input type="checkbox" value="drug" checked><span>Thuốc</span></label>
+                <label class="chip"><input type="checkbox" value="material" checked><span>Nguyên liệu</span></label>
+                <label class="chip"><input type="checkbox" value="other" checked><span>Khác</span></label>
+              </div>
+              <fieldset id="training-equip-filters" class="equip">
+                <legend class="mini-label">Lọc trang bị</legend>
+                <div class="loot-options equip-grid">
+                  <label><span class="field-lbl">Cấp tối thiểu</span>
+                    <input id="training-loot-level" class="input" type="number" min="0" max="65535" step="1" value="0" inputmode="numeric">
+                  </label>
+                  <label><span class="field-lbl">Phẩm chất</span>
+                    <span class="sel" data-q="0"><i class="qdot" aria-hidden="true"></i>
+                      <select id="training-loot-quality" class="input">
+                        <option value="0">Tất cả</option>
+                        <option value="2">Lam+</option>
+                        <option value="3">Lục+</option>
+                        <option value="4">Tím+</option>
+                      </select>
+                    </span>
+                  </label>
+                </div>
+                <label class="check"><input id="training-loot-sect" type="checkbox"><span>Cùng môn phái hoặc không giới hạn</span></label>
+              </fieldset>
+              <p id="training-loot-note" class="hint" role="status" hidden>Chọn ít nhất một loại vật phẩm.</p>
             </fieldset>
-            <p id="training-loot-note" class="hint" role="status" hidden>Chọn ít nhất một loại vật phẩm.</p>
-          </fieldset>
-        </div>
+          </div>
+        </details>
       </section>
 
       <div class="brush" aria-hidden="true"></div>

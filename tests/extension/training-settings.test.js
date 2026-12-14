@@ -1,0 +1,51 @@
+const test = require('node:test');
+const assert = require('node:assert/strict');
+
+const load = import('../../extension/side-panel/training-settings.mjs');
+
+function memoryStorage(initial = {}) {
+  const data = { ...initial };
+  return {
+    data,
+    async get(key) { return key in data ? { [key]: data[key] } : {}; },
+    async set(values) { Object.assign(data, values); },
+  };
+}
+
+test('first run loads the defaults', async () => {
+  const { loadTrainingSettings, DEFAULT_TRAINING_SETTINGS } = await load;
+  assert.deepEqual(await loadTrainingSettings(memoryStorage()), DEFAULT_TRAINING_SETTINGS);
+});
+
+test('saved settings round-trip', async () => {
+  const { loadTrainingSettings, saveTrainingSettings } = await load;
+  const storage = memoryStorage();
+  const settings = {
+    targetMode: 'all', range: 35, oneShot: true, revive: true,
+    loot: { enabled: true, categories: ['equip', 'money'], minLevel: 40, minQuality: 3, ownSect: true },
+  };
+  await saveTrainingSettings(storage, settings);
+  assert.deepEqual(await loadTrainingSettings(storage), {
+    ...settings, loot: { ...settings.loot, categories: ['money', 'equip'] },
+  });
+});
+
+test('malformed values fall back field by field', async () => {
+  const { loadTrainingSettings, DEFAULT_TRAINING_SETTINGS } = await load;
+  const storage = memoryStorage({
+    trainingSettings: {
+      targetMode: 'players', range: 101, oneShot: 'yes', revive: true,
+      loot: { enabled: true, categories: ['equip', 'gems'], minLevel: -1, minQuality: 1, ownSect: 1 },
+    },
+  });
+  assert.deepEqual(await loadTrainingSettings(storage), {
+    ...DEFAULT_TRAINING_SETTINGS, revive: true,
+    loot: { ...DEFAULT_TRAINING_SETTINGS.loot, enabled: true, categories: ['equip'] },
+  });
+});
+
+test('a storage failure still loads the defaults', async () => {
+  const { loadTrainingSettings, DEFAULT_TRAINING_SETTINGS } = await load;
+  const storage = { async get() { throw new Error('unavailable'); } };
+  assert.deepEqual(await loadTrainingSettings(storage), DEFAULT_TRAINING_SETTINGS);
+});

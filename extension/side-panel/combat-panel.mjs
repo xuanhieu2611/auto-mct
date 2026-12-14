@@ -1,9 +1,12 @@
 import { createCombatAdapter } from '../game/combat-adapter.mjs';
 import { createCombatRun } from '../runner/combat-run.mjs';
+import { loadTrainingSettings, saveTrainingSettings } from './training-settings.mjs';
 
 export function mountCombatPanel({ document, window, api, otherBusy, onTrainingSpot, onChange }) {
   const start = document.getElementById('start-training');
   const stop = document.getElementById('stop-training');
+  const settings = document.getElementById('training-settings');
+  const summary = document.getElementById('training-summary');
   const targetMode = document.getElementById('training-target-mode');
   const targetNote = document.getElementById('training-target-note');
   const range = document.getElementById('training-range');
@@ -19,12 +22,50 @@ export function mountCombatPanel({ document, window, api, otherBusy, onTrainingS
   const lootSect = document.getElementById('training-loot-sect');
   const status = document.getElementById('training-status');
   const badge = document.getElementById('training-state');
-  const count = document.getElementById('training-count');
-  const format = new Intl.NumberFormat('vi-VN');
+  const storage = api.storage.local;
+  let loaded = false;
   const runner = createCombatRun(createCombatAdapter(api), render,
     (result, target) => { if (result.spot) onTrainingSpot(target, result.spot); });
   const busy = () => runner.getState().phase !== 'off';
   const categories = () => lootOptions.filter(option => option.checked).map(option => option.value);
+  function readSettings() {
+    return {
+      targetMode: targetMode.value, range: Number(range.value), oneShot: oneShot.checked, revive: revive.checked,
+      loot: {
+        enabled: lootToggle.checked, categories: categories(), minLevel: Number(lootLevel.value),
+        minQuality: Number(lootQuality.value), ownSect: lootSect.checked,
+      },
+    };
+  }
+  function applySettings(saved) {
+    targetMode.value = saved.targetMode;
+    range.value = saved.range;
+    oneShot.checked = saved.oneShot;
+    revive.checked = saved.revive;
+    lootToggle.checked = saved.loot.enabled;
+    for (const option of lootOptions) option.checked = saved.loot.categories.includes(option.value);
+    lootLevel.value = saved.loot.minLevel;
+    lootQuality.value = saved.loot.minQuality;
+    lootSect.checked = saved.loot.ownSect;
+    lootQuality.dispatchEvent(new Event('change', { bubbles: true }));
+  }
+  // Only what is on, so a saved setting that spends items or can hit players is never out of sight.
+  function renderSummary() {
+    const parts = [
+      [targetMode.selectedOptions[0].textContent, 'vi', targetMode.value === 'all'],
+      [`${range.value || '?'} tiles`, 'en'],
+      oneShot.checked && ['One-shot', 'en'],
+      lootToggle.checked && ['Nhặt đồ', 'vi', !categories().length],
+      revive.checked && ['Hồi sinh', 'vi', true],
+    ].filter(Boolean);
+    summary.replaceChildren(...parts.map(([text, lang, strong]) => {
+      const part = document.createElement('span');
+      part.textContent = text;
+      part.lang = lang;
+      if (strong) part.className = 'strong';
+      return part;
+    }));
+  }
   function sync() {
     const locked = busy() || otherBusy();
     const selected = categories();
@@ -33,17 +74,17 @@ export function mountCombatPanel({ document, window, api, otherBusy, onTrainingS
     lootFilters.disabled = lootFilters.hidden || locked;
     lootNote.hidden = selected.length > 0;
     revive.disabled = lootToggle.disabled = targetMode.disabled = range.disabled = oneShot.disabled = locked;
-    start.disabled = locked || (lootToggle.checked && !selected.length);
+    start.disabled = locked || !loaded || (lootToggle.checked && !selected.length);
     targetNote.hidden = targetMode.value !== 'all';
     if (targetNote.hidden) targetMode.removeAttribute('aria-describedby');
     else targetMode.setAttribute('aria-describedby', targetNote.id);
+    renderSummary();
   }
-  function render({ phase, message, casts }) {
+  function render({ phase, message }) {
     const focused = document.activeElement;
     badge.textContent = { starting: 'Starting', on: 'On', stopping: 'Stopping', off: 'Off' }[phase];
     badge.dataset.mode = phase === 'on' ? 'on' : 'off';
     if (message !== status.textContent) status.textContent = message;
-    count.textContent = format.format(casts);
     start.hidden = busy();
     stop.hidden = !busy();
     stop.disabled = phase === 'stopping';
@@ -51,11 +92,22 @@ export function mountCombatPanel({ document, window, api, otherBusy, onTrainingS
     if ((focused === start && start.hidden) || (focused === stop && (stop.hidden || stop.disabled))) status.focus();
     onChange();
   }
+  function changed() {
+    sync();
+    // An invalid number is still being typed; the next valid edit saves everything.
+    if (loaded && range.validity.valid && lootLevel.validity.valid) void saveTrainingSettings(storage, readSettings()).catch(() => {});
+  }
   start.addEventListener('click', event => {
-    if (start.disabled || start.hidden || event.detail >= 2 || !range.reportValidity()) return;
+    if (start.disabled || start.hidden || event.detail >= 2) return;
+    const invalid = [range, lootToggle.checked && !equipFilters.disabled && lootLevel]
+      .find(input => input && !input.checkValidity());
+    if (invalid) {
+      settings.open = true;
+      invalid.reportValidity();
+      return;
+    }
     let loot = null;
     if (lootToggle.checked) {
-      if (!equipFilters.disabled && !lootLevel.reportValidity()) return;
       loot = {
         categories: categories(),
         minLevel: equipFilters.disabled ? 0 : Number(lootLevel.value),
@@ -63,16 +115,23 @@ export function mountCombatPanel({ document, window, api, otherBusy, onTrainingS
         ownSect: !equipFilters.disabled && lootSect.checked,
       };
     }
+    settings.open = false;
     void runner.start({
       targetMode: targetMode.value, loot, range: Number(range.value), revive: revive.checked,
       oneShot: oneShot.checked,
     });
   });
-  targetMode.addEventListener('change', sync);
-  lootToggle.addEventListener('change', sync);
-  lootFilters.addEventListener('change', sync);
+  settings.addEventListener('change', changed);
+  settings.addEventListener('input', changed);
   stop.addEventListener('click', () => void runner.stop());
   window.addEventListener('pagehide', () => void runner.stop());
   sync();
+  void loadTrainingSettings(storage).then(saved => {
+    applySettings(saved);
+    loaded = true;
+    sync();
+    // Loot with no item type can't start, and the reason is inside the settings.
+    if (lootToggle.checked && !categories().length) settings.open = true;
+  });
   return { busy, sync };
 }
