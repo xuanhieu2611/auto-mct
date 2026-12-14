@@ -44,6 +44,7 @@ export function combatPage(command, origin, characterId, runId, settings = {}) {
   // Drops can scatter past the tile where a target died.
   const pickupRadius = radius + 2;
   // Walk time is allowed per tile (the offline server uses 170 ms) before giving up on a drop.
+  // Shots on the way restart the allowance from the remaining distance when the walk resumes closer.
   const pickupMsPerTile = 250;
   const finite = (value, min = 0) => Number.isFinite(value) && value >= min;
   const isVisible = el => el.getClientRects().length > 0 && getComputedStyle(el).visibility === 'visible';
@@ -173,7 +174,9 @@ export function combatPage(command, origin, characterId, runId, settings = {}) {
   let healAfter = 0;
   let aggressor = null;
   let approach = null;
-  let patrolRoute = null;
+  // A walk Tự Đánh started itself (a patrol leg, a loot walk, or the walk back from the pickup
+  // margin). A ready shot can cut it short, and the walk then resumes.
+  let leg = null;
   let patrolIndex = 0;
   let patrolRetryAt = 0;
   const patrolPoints = [[1, 0], [1, 1], [0, 1], [-1, 1], [-1, 0], [-1, -1], [0, -1], [1, -1]];
@@ -181,7 +184,7 @@ export function combatPage(command, origin, characterId, runId, settings = {}) {
   const nextPatrolPoint = () => { patrolIndex = (patrolIndex + 1) % patrolPoints.length; };
   const shotGraceMs = 1500;
   let shotUntil = new WeakMap();
-  let patrolStopping = false;
+  let legStopping = false;
   let recheckShot = false;
   let shotFrame = null;
   let walking = false;
@@ -269,12 +272,16 @@ export function combatPage(command, origin, characterId, runId, settings = {}) {
     if (actor?.kind === 1 && attackable(actor)) aggressor = actor;
   }
 
+  // Picking up a drop or walking back into the area. Like a patrol, a loot trip only takes shots
+  // it can fire from where it is; it never approaches or chases.
+  const looting = () => !!pickup || lootExcursion;
+
   function pick(at, readyAttacks) {
-    if (aggressor) return aggressor;
+    const canHitNow = actor => readyAttacks.some(({ known }) => inReach(known.def, actor));
+    if (aggressor && (!looting() || canHitNow(aggressor))) return aggressor;
     if (oneShot && monstersOnly && !readyAttacks.length) return null;
     const reachable = actor => !(blocked.get(actor) > at || shotUntil.get(actor) > at);
-    const canChase = actor => !oneShot || !isMonster(actor);
-    const canHitNow = actor => readyAttacks.some(({ known }) => inReach(known.def, actor));
+    const canChase = actor => !looting() && (!oneShot || !isMonster(actor));
     const current = valid(target) && reachable(target) ? target : null;
     if (current && (canHitNow(current) || (!readyAttacks.length && canChase(current)))) return current;
     let nearest = null;
@@ -358,14 +365,41 @@ export function combatPage(command, origin, characterId, runId, settings = {}) {
   }
 
   function startPickup(at) {
-    if (!loot || at < lootAfter || ground.want !== 0) return false;
+    if (!loot || looting() || at < lootAfter || ground.want !== 0) return false;
     const drop = pickDrop();
     if (!drop) return false;
     attempted.add(drop);
-    const walkMs = 1000 + distance(player.tx, player.ty, drop) * pickupMsPerTile;
-    pickup = { drop, sentAt: ground.sentAt, until: at + walkMs, sent: false };
+    approach = null;
+    const left = distance(player.tx, player.ty, drop);
+    pickup = { drop, sentAt: ground.sentAt, until: at + 1000 + left * pickupMsPerTile, left, sent: false };
     ground.goPick(drop.id);
+    followLeg();
     return keepInArea(at) || pickupBusy(at) || lootExcursion || player.moving || !!game.route;
+  }
+
+  // H5 keeps the drop queued (ground.want) until we step onto its tile, from any walk. A shot
+  // can cut the loot walk short without dropping the pick, so walk on, then back into the area.
+  function continueTrip(at) {
+    if (pickup) {
+      message = `Picking up ${pickup.drop.label || 'loot'}…`;
+      if (pickup.sent || ground.want !== pickup.drop.id || player.moving || game.route || hotbar.pending()) return true;
+      const left = distance(player.tx, player.ty, pickup.drop);
+      if (left < pickup.left) {
+        pickup.left = left;
+        pickup.until = at + 1000 + left * pickupMsPerTile;
+      }
+      ground.goPick(pickup.drop.id);
+      followLeg();
+      return true;
+    }
+    if (!lootExcursion || inArea(player.tx, player.ty)) return false;
+    returnToArea();
+    return true;
+  }
+
+  function followLeg() {
+    leg = isTileRoute(game.route) ? game.route : null;
+    if (leg) watchShotFrame();
   }
 
   function support(at) {
@@ -393,28 +427,34 @@ export function combatPage(command, origin, characterId, runId, settings = {}) {
     finally { casting = false; }
     if (known.sentAt > sentAt) {
       sent(entry, at, actor);
-      if (actor) {
+      if (actor || looting()) {
         // Keep a ready follow-up shot ahead of movement. Otherwise use the gap to walk.
         if (active && game.canAct && !aggressor && !game.autoAttack && !game.keyWalking && !game.stickHeld
           && !player.dead && !player.jumping && !player.moving && !game.route && !hotbar.pending()
-          && !patrolShotReady(at)) patrol(at, 2);
+          && !shotReady(at)) walkGap(at, actor);
         recheckShot = true;
         watchShotFrame();
       }
     } else if (hotbar.pending()) {
       queued = { entry, sentAt, actor, walk };
       if (stopRedirectedShot()) return;
-      if (actor) watchShotFrame();
+      if (actor || walk) watchShotFrame();
     } else {
       if (++rejected >= 6) return stop('The client did not accept the skills.');
       retryAt = at + 200;
     }
   }
 
+  // Walk on with a loot trip. After a one-shot, a wanted drop takes the gap before a patrol leg.
+  function walkGap(at, actor) {
+    if (continueTrip(at) || !actor) return;
+    if (!startPickup(at)) patrol(at, 2);
+  }
+
   const inReach = (def, actor) => (worldX(actor) - worldX(player)) ** 2 + (worldY(actor) - worldY(player)) ** 2
     <= (def.range * 25) ** 2;
 
-  function patrolShotReady(at) {
+  function shotReady(at) {
     const readyAttacks = skills().filter(entry => entry.known.mpCost <= model.mp && ready(entry));
     const next = readyAttacks.length && pick(at, readyAttacks);
     return !!next && readyAttacks.some(({ known }) => inReach(known.def, next));
@@ -422,13 +462,13 @@ export function combatPage(command, origin, characterId, runId, settings = {}) {
 
   // H5 can trim a walk for a queued cast if the next waypoint is already in range.
   // Use its shorter retry range conservatively, so a shot near the edge can't start a chase.
-  function canQueueOnPatrol(def, actor) {
-    if (!player.moving || player.path !== patrolRoute || !Number.isInteger(player.pi) || player.pi < 0) return false;
-    const i = Math.min(player.pi * 2, patrolRoute.length - 2);
+  function canQueueOnLeg(def, actor) {
+    if (!player.moving || player.path !== leg || !Number.isInteger(player.pi) || player.pi < 0) return false;
+    const i = Math.min(player.pi * 2, leg.length - 2);
     const x = worldX(actor), y = worldY(actor);
     const reach = (Math.max(def.range - 2, 1) * 25) ** 2;
     return (x - worldX(player)) ** 2 + (y - worldY(player)) ** 2 <= reach
-      && (x - patrolRoute[i] * 25) ** 2 + (y - patrolRoute[i + 1] * 25) ** 2 <= reach;
+      && (x - leg[i] * 25) ** 2 + (y - leg[i + 1] * 25) ** 2 <= reach;
   }
 
   // Like H5's own skill approach, walk until a tile inside the skill's range, but only on a
@@ -474,12 +514,8 @@ export function combatPage(command, origin, characterId, runId, settings = {}) {
     const path = game.findRoute(end[0], end[1]);
     if (!isTileRoute(path) || path.length < 4 || !routeInArea(path)) return false;
     // Short legs keep a walk from continuing far if the session ends mid-route.
-    const leg = path.slice(0, (steps + 1) * 2);
     message = 'Patrolling the training area…';
-    if (startWalk(leg)) {
-      patrolRoute = leg;
-      watchShotFrame();
-    }
+    if (startWalk(path.slice(0, (steps + 1) * 2))) followLeg();
     return true;
   }
 
@@ -516,32 +552,32 @@ export function combatPage(command, origin, characterId, runId, settings = {}) {
       shotFrame = null;
       if (!active || document.visibilityState !== 'visible') return;
       const at = now();
-      const sent = queued?.actor && queued.entry.known.sentAt > queued.sentAt;
-      const redirected = queued?.walk && game.route && !patrolPrefix(game.route, queued.walk);
-      const arrived = (patrolRoute || patrolStopping) && !player.moving && !game.route;
+      const sent = (queued?.actor || queued?.walk) && queued.entry.known.sentAt > queued.sentAt;
+      const redirected = queued?.walk && game.route && !legPrefix(game.route, queued.walk);
+      const arrived = (leg || legStopping) && !player.moving && !game.route;
       if (recheckShot || sent || redirected || arrived
-        || (patrolRoute && !hotbar.pending() && game.canAct && at >= retryAt && patrolShotReady(at))) runTick();
-      if (active && (patrolRoute || patrolStopping || queued?.actor || recheckShot)) watchShotFrame();
+        || (leg && !hotbar.pending() && game.canAct && at >= retryAt && shotReady(at))) runTick();
+      if (active && (leg || legStopping || queued?.actor || queued?.walk || recheckShot)) watchShotFrame();
     });
   }
 
-  function haltPatrol() {
-    if (!patrolRoute) return;
+  function haltLeg() {
+    if (!leg) return;
     game.haltHere();
-    patrolRoute = null;
-    patrolStopping = !!(player.moving || game.route);
-    if (patrolStopping) watchShotFrame();
+    leg = null;
+    legStopping = !!(player.moving || game.route);
+    if (legStopping) watchShotFrame();
   }
 
-  function patrolPrefix(route, walk) {
+  function legPrefix(route, walk) {
     if (!isTileRoute(route) || route.length > walk.length || route.length % 2) return false;
     return route.every((tile, i) => tile === walk[i]);
   }
 
   function stopRedirectedShot() {
-    if (!queued?.walk || !hotbar.pending() || !game.route || patrolPrefix(game.route, queued.walk)) return false;
+    if (!queued?.walk || !hotbar.pending() || !game.route || legPrefix(game.route, queued.walk)) return false;
     game.haltHere();
-    stop('The client tried to chase a queued patrol shot.');
+    stop('The client tried to chase a queued shot.');
     return true;
   }
 
@@ -558,7 +594,7 @@ export function combatPage(command, origin, characterId, runId, settings = {}) {
         if (!inArea(path[i], path[i + 1], pickupRadius)) break;
         if (!inArea(path[i], path[i + 1])) continue;
         movingSince = null;
-        startWalk(path.slice(0, i + 2));
+        if (startWalk(path.slice(0, i + 2))) followLeg();
         return;
       }
     }
@@ -580,8 +616,8 @@ export function combatPage(command, origin, characterId, runId, settings = {}) {
       return true;
     }
     approach = null;
-    if (patrolRoute) {
-      patrolRoute = null;
+    if (leg) {
+      leg = null;
       nextPatrolPoint();
     }
     if (pickup) {
@@ -595,8 +631,8 @@ export function combatPage(command, origin, characterId, runId, settings = {}) {
     if (death) return;
     releasePickup();
     death = { tx: player.tx, ty: player.ty, until: at + 5000, submitted: false };
-    target = aggressor = queued = confirming = approach = patrolRoute = null;
-    patrolStopping = recheckShot = false;
+    target = aggressor = queued = confirming = approach = leg = null;
+    legStopping = recheckShot = false;
     shotUntil = new WeakMap();
     movingSince = null;
     rejected = 0;
@@ -654,8 +690,8 @@ export function combatPage(command, origin, characterId, runId, settings = {}) {
     if (game.autoAttack || (!queued && hotbar.pending())) return manualAttack();
     if (game.keyWalking || player.jumping) return manualMove();
     const moving = player.moving || game.route;
-    if (!moving) patrolStopping = false;
-    if (!moving || game.route !== patrolRoute) patrolRoute = null;
+    if (!moving) legStopping = false;
+    if (!moving || game.route !== leg) leg = null;
     if (stopRedirectedShot()) return;
     if (moving || hotbar.pending()) {
       if (movingSince === null || player.tx !== lastX || player.ty !== lastY) movingSince = at;
@@ -672,8 +708,8 @@ export function combatPage(command, origin, characterId, runId, settings = {}) {
           return stop('The walk back into the training area stalled.');
         }
         approach = null;
-        if (patrolRoute) {
-          patrolRoute = null;
+        if (leg) {
+          leg = null;
           nextPatrolPoint();
         }
         releasePickup();
@@ -694,16 +730,13 @@ export function combatPage(command, origin, characterId, runId, settings = {}) {
     if (confirming && buffLeft(confirming.id, at) >= buffLeadMs) confirming = null;
     else if (confirming && at >= confirming.until) return stop(`${confirming.name} did not apply its buff.`);
     keepInArea(at);
-    if (!active || pickupBusy(at)) return;
-    if (lootExcursion) {
-      if (!inArea(player.tx, player.ty)) {
-        if (!hotbar.pending() && game.canAct) returnToArea();
-        return;
+    if (!active) return;
+    pickupBusy(at);
+    if (lootExcursion && !pickup && inArea(player.tx, player.ty)) lootExcursion = false;
+    if (hotbar.pending() || (moving && !approach && !leg)) {
+      if (hotbar.pending() || !looting()) {
+        message = moving && !hotbar.pending() ? 'Moving…' : `Approaching ${target?.name || 'target'}…`;
       }
-      lootExcursion = false;
-    }
-    if (hotbar.pending() || (moving && !approach && !patrolRoute)) {
-      message = moving && !hotbar.pending() ? 'Moving…' : `Approaching ${target?.name || 'target'}…`;
       return;
     }
     if (queued) {
@@ -712,10 +745,10 @@ export function combatPage(command, origin, characterId, runId, settings = {}) {
       retryAt = at + 200;
     }
     if (game.canAct !== true || at < retryAt) return;
-    if (!moving || patrolRoute) {
+    if (!moving || leg) {
       const boost = support(at);
       if (boost) {
-        haltPatrol();
+        haltLeg();
         if (player.moving) return;
         message = `Casting ${boost.known.def.name || 'support skill'}…`;
         return cast(boost, at);
@@ -729,17 +762,16 @@ export function combatPage(command, origin, characterId, runId, settings = {}) {
     const affordable = equipped.filter(({ known }) => known.mpCost <= model.mp);
     const readyAttacks = affordable.filter(ready);
     target = pick(at, readyAttacks);
-    if (oneShot && !target) {
-      if (approach && player.moving) game.haltHere();
-      approach = null;
-      if (patrolRoute) { message = 'Patrolling the training area…'; return; }
-      if (!moving && !startPickup(at)) patrol(at);
-      return;
-    }
     if (!target) {
       if (approach && player.moving) game.haltHere();
       approach = null;
-      message = `Waiting for ${targetLabel}s…`;
+      if (continueTrip(at)) return;
+      if (!oneShot) {
+        message = `Waiting for ${targetLabel}s…`;
+        return;
+      }
+      if (leg) { message = 'Patrolling the training area…'; return; }
+      if (!moving && !startPickup(at)) patrol(at);
       return;
     }
     message = target === aggressor ? `Fighting back ${target.name || 'attacker'}` : `Fighting ${target.name || targetLabel}`;
@@ -748,7 +780,7 @@ export function combatPage(command, origin, characterId, runId, settings = {}) {
 
     if (!equipped.length) return stop('No attack skills on the hotbar.');
     if (!affordable.length) {
-      if (target === aggressor) haltPatrol();
+      if (target === aggressor) haltLeg();
       if (approach && moving) game.haltHere();
       approach = null;
       message = 'Waiting for MP to recover…';
@@ -760,16 +792,17 @@ export function combatPage(command, origin, characterId, runId, settings = {}) {
       // With no immediate shot, keep the existing approach and cooldown behavior.
       const { def } = nextInRotation(readyAttacks.length ? readyAttacks : affordable).known;
       if (!inReach(def, target)) approachTo(target, def, at);
-      else if (target === aggressor) haltPatrol();
+      else if (target === aggressor) haltLeg();
       return;
     }
     const monster = oneShot && isMonster(target) ? target : null;
-    if (patrolRoute && monster && canQueueOnPatrol(action.known.def, target)) {
+    // Only one-shot farming patrols, so without it the only legs are loot walks.
+    if (leg && isMonster(target) && canQueueOnLeg(action.known.def, target)) {
       cursor = (action.slot + 1) % 10;
-      return cast(action, at, monster, patrolRoute);
+      return cast(action, at, monster, leg);
     }
-    if (patrolRoute) {
-      haltPatrol();
+    if (leg) {
+      haltLeg();
       // H5 can finish its current step after halting. Recheck range from the stopped tile.
       if (player.moving || !inReach(action.known.def, target)) return;
     }

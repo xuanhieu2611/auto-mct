@@ -1152,30 +1152,80 @@ test('loot is off by default and the nearest eligible drop takes priority when e
   assert.equal(t.startLoot(lootSettings(everyCategory), 'all').active, true);
   t.step();
   assert.deepEqual(t.picks, [102]);
-  t.step(160);
-  assert.equal(t.attempts.length, 1, 'no attacks during pickup movement');
+  assert.equal(t.attempts.length, 1, 'starts the loot walk before fighting');
   t.arriveLoot(11);
   t.step();
   assert.deepEqual(t.submissions, [102]);
   t.ground.items.delete(nearest.id);
   t.step();
-  assert.equal(t.attempts.length, 2, 'fighting resumes after first pickup');
   t.step(320);
   assert.deepEqual(t.picks, [102, farther.id]);
 });
 
-test('one-shot farming takes an immediate shot before starting a loot walk', async () => {
+test('fires on the way to a drop without dropping the queued pick, then walks on to it', async () => {
   const t = fixture((await loadPage).combatPage);
+  t.game.trimPatrolCasts = true;
+  t.addMonster(11, 11, 11);
+  t.addMonster(12, 18);
+  t.drop(101, -1, 14);
+  t.startLoot(lootSettings(['money']));
+  t.step();
+  assert.deepEqual(t.picks, [101]);
+  assert.deepEqual(t.attempts, [], 'starts the loot walk first');
+  t.frame();
+  assert.deepEqual(t.attempts, [[11, 1]], 'queues a shot that is safe from the next waypoint');
+  assert.deepEqual(t.game.route, [10, 10, 11, 10], 'H5 trims the walk for the queued shot');
+  assert.equal(t.ground.want, 101, 'the pick stays queued');
+  t.walk();
+  t.arrive(11);
+  t.frame();
+  assert.deepEqual(t.attempts, [[11, 1], [11, 3]], 'takes a ready follow-up before walking');
+  assert.equal(t.command('status').casts, 2);
+  assert.deepEqual(t.routes.map(route => [...route.slice(-2)]), [[14, 10], [14, 10]], 'walks on to the drop, never to the far monster');
+  t.arriveLoot(14);
+  assert.deepEqual(t.submissions, [101]);
+});
+
+test('shots on the way restart the pickup allowance only when the walk resumes closer', async () => {
+  const t = fixture((await loadPage).combatPage);
+  t.game.skillBar.bar[2].known.cdEnd = Infinity;
+  t.addMonster(11, 10, 13);
+  t.drop(101, -1, 14);
+  t.startLoot(lootSettings(['money']));
+  t.step();
+  t.step();
+  assert.deepEqual([t.attempts.length, t.halts, t.picks.length], [1, 1, 2], 'stops for the shot, then walks on');
+  t.walk(2);
+  t.step(1500);
+  t.saveProgress();
+  assert.deepEqual([t.attempts.length, t.picks.length], [2, 3]);
+  t.step(1000);
+  assert.equal(t.command('status').active, true);
+  assert.equal(t.ground.want, 101, 'still walking after the first allowance');
+  t.step(1000);
+  assert.equal(t.ground.want, 0, 'no progress since the last shot, so the new allowance ran out');
+  t.arriveLoot(14);
+  assert.deepEqual(t.submissions, [], 'an abandoned pick is not sent');
+});
+
+test('one-shot farming walks to a drop in the gap after a shot and fires on the way', async () => {
+  const t = fixture((await loadPage).combatPage);
+  t.game.trimPatrolCasts = true;
   t.addMonster(11, 12);
   t.drop(101, -1, 13);
   t.startOneShot(6, lootSettings(['money']));
   t.step();
   assert.deepEqual(t.attempts, [[11, 1]]);
-  assert.deepEqual(t.picks, []);
-  t.step();
+  assert.deepEqual(t.picks, [101], 'the drop takes the gap instead of a patrol leg');
+  t.addMonster(12, 11, 11);
+  t.frame();
+  assert.deepEqual(t.attempts, [[11, 1], [12, 3]]);
+  assert.equal(t.ground.want, 101);
   t.walk();
-  t.step();
-  assert.deepEqual(t.picks, [101]);
+  t.arrive(11);
+  t.frame();
+  assert.equal(t.command('status').casts, 2);
+  assert.deepEqual([...t.routes.at(-1).slice(-2)], [13, 10], 'walks on to the drop after the shot is sent');
 });
 
 test('picks up drops anywhere in the training area and allows walk time by distance', async () => {
@@ -1259,7 +1309,7 @@ test('finishes a queued attack before looting and skips drops beyond the pickup 
   assert.deepEqual(t.picks, [101]);
 });
 
-test('loots up to two tiles past a training corner and returns to the edge before fighting', async () => {
+test('loots up to two tiles past a training corner, fires from there, and returns to the edge', async () => {
   const t = fixture((await loadPage).combatPage);
   t.game.typedRoutes = true;
   const inside = t.addMonster(11, 16, 16);
@@ -1269,23 +1319,18 @@ test('loots up to two tiles past a training corner and returns to the edge befor
   t.command('start', 'trial', 'monsters', lootSettings(['money']), 6);
   t.step();
   assert.deepEqual(t.picks, [101]);
-  t.walk(7);
-  t.step();
-  assert.equal(t.command('status').active, true);
   t.arriveLoot(18, 18);
   t.step();
   assert.deepEqual(t.submissions, [101]);
-  assert.deepEqual(t.attempts, [], 'no casts while waiting for the pickup outside the training area');
+  assert.equal(t.scene.target, inside, 'never targets the monster outside the training area');
+  assert.deepEqual(t.attempts, [[11, 1]], 'fires from the margin while the pickup is confirmed');
   t.ground.items.delete(101);
   t.step();
+  assert.deepEqual(t.attempts, [[11, 1], [11, 3]]);
   assert.deepEqual(t.routes[1].slice(-2), Int16Array.of(16, 16), 'returns to the edge, not the starting point');
-  t.walk(1);
-  t.step();
-  assert.deepEqual(t.attempts, [], 'no casts on the way back');
   t.walk();
   t.step(400);
-  assert.equal(t.scene.target, inside);
-  assert.deepEqual(t.attempts, [[11, 1]]);
+  assert.equal(t.attempts.length, 3);
   assert.deepEqual(t.picks, [101], 'the drop nine tiles from the anchor stays out of range');
 });
 
@@ -1298,10 +1343,11 @@ test('returns to training after a denied pickup in the margin without retrying i
   t.arriveLoot(17);
   drop.wait = 10000;
   t.step();
-  assert.deepEqual(t.routes[1].slice(-2), [16, 10]);
-  t.walk();
+  assert.deepEqual(t.attempts, [[11, 1]], 'fires from the margin');
   t.step();
-  assert.deepEqual(t.attempts, [[11, 1]]);
+  assert.deepEqual(t.attempts, [[11, 1], [11, 3]]);
+  assert.deepEqual(t.routes[1].slice(-2), [16, 10], 'walks back once no shot is ready');
+  t.walk();
   drop.wait = 0;
   t.step(1600);
   assert.deepEqual(t.picks, [101]);
