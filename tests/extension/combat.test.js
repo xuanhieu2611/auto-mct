@@ -5,6 +5,8 @@ const { runInNewContext } = require('node:vm');
 function fixture(combatPage, origin = 'http://localhost:3100') {
   let time = 1000;
   let tick;
+  let frameId = 0;
+  const frames = new Map();
   let pending = null;
   const listeners = new Map();
   const gameEvents = new Map();
@@ -46,12 +48,13 @@ function fixture(combatPage, origin = 'http://localhost:3100') {
         y += Math.sign(ty - y);
         path.push(x, y);
       }
-      return path;
+      return game.typedRoutes ? Int16Array.from(path) : path;
     },
     startRoute(route) {
       routes.push(route);
       game.route = route;
       player.path = route;
+      player.pi = 1;
       player.moving = true;
       bus.emit('self:walk', { tay: false });
     },
@@ -75,7 +78,11 @@ function fixture(combatPage, origin = 'http://localhost:3100') {
           return;
         }
         attempts.push([scene.target.id, skill.def.id]);
-        if (game.holdCasts || !inReach(scene.target, skill.def.range)) {
+        if (game.holdCasts || player.moving || !inReach(scene.target, skill.def.range)) {
+          // The live hotbar cuts a patrol to its next waypoint when the shot is in range.
+          if (game.trimPatrolCasts && player.moving) {
+            game.route = player.path = game.route.slice(0, (player.pi + 1) * 2);
+          }
           bus.emit('self:walk', { tay: false });
           pending = skill;
         } else skill.sentAt = time;
@@ -115,10 +122,22 @@ function fixture(combatPage, origin = 'http://localhost:3100') {
     getComputedStyle: () => ({ visibility: 'visible' }),
     performance: { now: () => time, getEntriesByName: () => [] },
     setInterval: fn => { tick = fn; return 1; }, clearInterval: () => { tick = null; },
+    requestAnimationFrame: fn => { frames.set(++frameId, fn); return frameId; },
+    cancelAnimationFrame: id => frames.delete(id),
   });
   return {
     step(ms = 80, runTimer = true) { time += ms; game.nowMs = time; if (runTimer) tick?.(); },
-    command: (command, id = 'trial', targetMode, loot, range, revive, leaseMs) => invoke(command, origin, 3, id, { targetMode, loot, range, revive, leaseMs }),
+    frame(ms = 16) {
+      this.step(ms, false);
+      for (const id of [...frames.keys()]) {
+        const fn = frames.get(id);
+        frames.delete(id);
+        fn?.(time);
+      }
+    },
+    get frameCount() { return frames.size; },
+    command: (command, id = 'trial', targetMode, loot, range, revive, leaseMs, oneShot) => invoke(command, origin, 3, id, { targetMode, loot, range, revive, leaseMs, oneShot }),
+    startOneShot(range = 6, loot) { return this.command('start', 'trial', 'monsters', loot, range, false, undefined, true); },
     startRevive(loot) { return this.command('start', 'trial', 'monsters', loot, 20, true); },
     revivePrompt({ disabled = false, special = false, hidden = false, onClick = () => {} } = {}) {
       let clicks = 0;
@@ -135,7 +154,7 @@ function fixture(combatPage, origin = 'http://localhost:3100') {
       ground.items.set(id, drop);
       return drop;
     },
-    arriveLoot(tx) { player.tx = tx; player.moving = false; game.route = player.path = null; ground.arrived(); },
+    arriveLoot(tx, ty = player.ty) { player.tx = tx; player.ty = ty; player.moving = false; game.route = player.path = null; ground.arrived(); },
     addMonster(id, tx, ty = 10, overrides = {}) {
       const actor = { id, kind: 3, mobType: 0, hp: 100, tx, ty, ...overrides };
       scene.list.push(actor);
@@ -149,6 +168,7 @@ function fixture(combatPage, origin = 'http://localhost:3100') {
       const at = route.findIndex((v, i) => i % 2 === 0 && v === player.tx && route[i + 1] === player.ty) / 2;
       const next = Math.min(at + n, route.length / 2 - 1);
       [player.tx, player.ty] = [route[next * 2], route[next * 2 + 1]];
+      player.pi = Math.min(next + 1, route.length / 2 - 1);
       if (next === route.length / 2 - 1) { player.moving = false; game.route = player.path = null; }
     },
     get halts() { return halts; },
@@ -408,6 +428,240 @@ test('re-plans toward a target moving inside the area at most every 400 ms', asy
   assert.equal(t.routes.length, 2, 'a target that stopped moving keeps the current route');
 });
 
+test('one-shot farming chains ready shots without a forced step and retries survivors after the grace window', async () => {
+  const t = fixture((await loadPage).combatPage);
+  const first = t.addMonster(11, 11);
+  const second = t.addMonster(12, 12);
+  assert.equal(t.startOneShot().active, true);
+  t.step();
+  assert.deepEqual(t.routes, [], 'a ready shot wins over walking');
+  t.frame();
+  assert.deepEqual(t.attempts, [[11, 1], [12, 3]]);
+  assert.equal(first.hp, 100, 'did not wait for the first hit');
+  assert.deepEqual(t.routes[0], [10, 10, 11, 10, 12, 10], 'starts walking when there is no fresh shot');
+  second.dead = true;
+  t.walk();
+  t.step(1450);
+  assert.equal(t.routes.length, 2, 'patrols while all living monsters are still skipped');
+  t.walk(1);
+  t.frame(40);
+  assert.deepEqual(t.attempts, [[11, 1], [12, 3], [11, 1]], 'a surviving monster becomes eligible again');
+});
+
+test('one-shot farming lets H5 queue a safe shot during a typed patrol and resumes only after send', async () => {
+  const t = fixture((await loadPage).combatPage);
+  t.game.typedRoutes = t.game.trimPatrolCasts = true;
+  const first = t.addMonster(11, 12);
+  t.startOneShot();
+  t.step();
+  assert.deepEqual(t.routes[0], Int16Array.of(10, 10, 11, 10, 12, 10));
+  t.addMonster(12, 12);
+  t.frame();
+  assert.deepEqual(t.attempts, [[11, 1], [12, 3]], 'requests the shot while still walking');
+  assert.deepEqual(t.game.route, Int16Array.of(10, 10, 11, 10), 'H5 trims the rest of the walk');
+  assert.equal(t.command('status').casts, 1, 'the second shot is still queued');
+  t.frame();
+  assert.equal(t.routes.length, 1, 'does not replace the route during a queued cast');
+  t.walk();
+  t.arrive(11);
+  t.frame();
+  assert.equal(t.command('status').casts, 2);
+  assert.equal(first.hp, 100, 'did not wait for damage');
+  assert.equal(t.routes.length, 2, 'resumes on the first frame after the cast is sent');
+});
+
+test('one-shot farming stops if H5 redirects a queued patrol shot into a chase', async () => {
+  const t = fixture((await loadPage).combatPage);
+  t.game.trimPatrolCasts = true;
+  t.addMonster(11, 12);
+  t.startOneShot();
+  t.step();
+  t.addMonster(12, 12);
+  t.frame();
+  t.game.route = t.player.path = Int16Array.of(10, 10, 9, 10);
+  t.frame();
+  assert.equal(t.halts, 1);
+  assert.match(t.command('status').message, /tried to chase/);
+  assert.deepEqual(t.attempts, [[11, 1], [12, 3]]);
+});
+
+test('one-shot farming does not walk or start the grace window until a queued cast is sent', async () => {
+  const t = fixture((await loadPage).combatPage);
+  t.addMonster(11, 11);
+  t.addMonster(12, 12);
+  t.game.holdCasts = true;
+  t.startOneShot();
+  t.step();
+  t.step(1600);
+  assert.deepEqual(t.attempts, [[11, 1]]);
+  assert.deepEqual(t.routes, []);
+  assert.equal(t.command('status').casts, 0);
+  t.arrive(10);
+  t.game.holdCasts = false;
+  t.frame();
+  assert.deepEqual(t.attempts, [[11, 1], [12, 3]], 'the grace window begins on send, not on queue');
+  assert.equal(t.command('status').casts, 2);
+  assert.deepEqual(t.routes[0], [10, 10, 11, 10, 12, 10]);
+});
+
+test('patrol frame checks respect cooldowns and Stop cancels pending frame checks', async () => {
+  const t = fixture((await loadPage).combatPage);
+  t.addMonster(11, 12);
+  t.addMonster(12, 13);
+  t.game.skillBar.bar[2].known.cdEnd = 1400;
+  t.startOneShot();
+  t.step();
+  t.walk();
+  t.frame();
+  assert.deepEqual(t.attempts, [[11, 1]], 'neither skill is ready');
+  t.walk();
+  t.step(320);
+  assert.equal(t.frameCount, 1, 'the next shot schedules a patrol check');
+  t.command('stop');
+  assert.equal(t.frameCount, 0);
+  t.walk();
+  t.frame();
+  assert.deepEqual(t.attempts, [[11, 1], [12, 3]]);
+});
+
+test('one-shot farming patrols a loop inside the area and skips unsafe routes', async () => {
+  const t = fixture((await loadPage).combatPage);
+  const straight = t.game.findRoute;
+  t.game.findRoute = (tx, ty) => tx === 13 && ty === 10 ? [10, 10, 14, 10, 13, 10] : straight(tx, ty);
+  t.addMonster(11, 14, 10); // Just beyond training range, even when in skill range.
+  t.startOneShot(3);
+  const endpoints = [[13, 13], [10, 13], [7, 13], [7, 10], [7, 7], [10, 7], [13, 7], [13, 13]];
+  for (const end of endpoints) {
+    t.step();
+    const route = t.routes.at(-1);
+    assert.deepEqual([...route.slice(-2)], end);
+    assert.ok(route.every(v => v >= 7 && v <= 13), 'every tile stays in the training square');
+    t.walk();
+  }
+  assert.deepEqual(t.attempts, []);
+  assert.equal(t.command('status').active, true);
+});
+
+test('one-shot farming interrupts a patrol for a ready attack and resumes the same leg', async () => {
+  const t = fixture((await loadPage).combatPage);
+  const fresh = t.addMonster(11, 15);
+  const [a, , b] = t.game.skillBar.bar;
+  a.known.cdEnd = b.known.cdEnd = 1220;
+  t.startOneShot();
+  t.step();
+  t.walk(1);
+  t.step();
+  assert.deepEqual(t.attempts, []);
+  assert.equal(t.halts, 0, 'keeps walking while all skills cool down');
+  t.step();
+  assert.deepEqual(t.attempts, [[11, 1]]);
+  assert.equal(t.halts, 1);
+  assert.equal(t.player.tx, 11, 'does not finish the leg before casting');
+  t.step();
+  assert.equal(t.routes.length, 2);
+  assert.deepEqual([...t.routes[1]], [11, 10, 12, 10, 13, 10]);
+  assert.equal(fresh.hp, 100, 'does not wait for the hit to resume the walk');
+  t.walk();
+  t.step();
+  assert.deepEqual([...t.routes[2].slice(-2)], [16, 10], 'continues the same leg when there is no shot');
+});
+
+test('one-shot farming waits only for the current step and rechecks cast range after stopping', async () => {
+  const t = fixture((await loadPage).combatPage);
+  t.game.haltHere = () => {
+    t.game.route = t.player.path = [t.player.tx, t.player.ty, t.player.tx + 1, t.player.ty];
+  };
+  t.startOneShot();
+  t.step();
+  const monster = t.addMonster(11, 6);
+  t.step();
+  assert.deepEqual(t.attempts, [], 'does not queue a cast while finishing the current step');
+  assert.deepEqual(t.game.route, [10, 10, 11, 10], 'cuts the rest of the patrol');
+  t.walk();
+  t.step();
+  assert.deepEqual(t.attempts, [], 'rechecks if the target is still in range');
+  monster.tx = 7;
+  t.step();
+  t.walk();
+  // Let a fresh target come into range at the edge; halting can finish another step if needed.
+  monster.tx = 13;
+  t.step();
+  assert.deepEqual(t.attempts, [[11, 1]]);
+});
+
+test('one-shot farming still interrupts the patrol to heal and yields to manual movement', async () => {
+  const t = fixture((await loadPage).combatPage);
+  t.equip(4, 52006);
+  t.startOneShot();
+  t.step();
+  t.player.hp = 50;
+  t.step();
+  assert.equal(t.halts, 1);
+  assert.deepEqual(t.attempts, [[0, 52006]]);
+  t.step();
+  assert.equal(t.routes.length, 2);
+  t.bus.emit('self:walk', { tay: true });
+  assert.match(t.command('status').message, /Manual movement/);
+});
+
+test('one-shot farming is opt-in', async () => {
+  const t = fixture((await loadPage).combatPage);
+  assert.equal(t.command('start').active, true);
+  t.step();
+  assert.deepEqual(t.routes, [], 'normal mode does not patrol an empty area');
+});
+
+test('all-target one-shot farming does not skip or start a patrol after player attacks', async () => {
+  const t = fixture((await loadPage).combatPage);
+  t.addMonster(11, 11);
+  t.addMonster(12, 12, 10, { kind: 1 });
+  assert.equal(t.command('start', 'trial', 'all', null, 6, false, undefined, true).active, true);
+  t.step();
+  t.frame();
+  t.step(320);
+  assert.deepEqual(t.attempts, [[11, 1], [12, 3], [12, 1]], 'ordinary player targeting is retained');
+  assert.deepEqual(t.routes, []);
+});
+
+test('player retaliation can cut the patrol short after a monster shot', async () => {
+  const t = fixture((await loadPage).combatPage);
+  t.addMonster(11, 11);
+  t.addMonster(12, 12, 10, { kind: 1 });
+  t.game.skillBar.bar[2].known.cdEnd = 1200;
+  t.command('start', 'trial', 'all', null, 6, false, undefined, true);
+  t.step();
+  t.bus.emit('combat:hit', { attackerId: 12, targetId: 3 });
+  t.step(160);
+  t.step(320);
+  assert.deepEqual(t.attempts, [[11, 1], [12, 3], [12, 1]]);
+  assert.equal(t.routes.length, 1, 'the walk started in the cooldown gap');
+  assert.equal(t.halts, 1, 'halted to retaliate');
+  assert.match(t.command('status').message, /Fighting back/);
+});
+
+test('one-shot farming can use a nearby tile when patrol waypoints are blocked', async () => {
+  const t = fixture((await loadPage).combatPage);
+  t.addMonster(11, 11);
+  const straight = t.game.findRoute;
+  t.game.findRoute = (tx, ty) => tx === 11 && ty === 10 ? straight(tx, ty) : null;
+  t.startOneShot();
+  t.step();
+  t.step();
+  assert.deepEqual([...t.routes[0]], [10, 10, 11, 10]);
+});
+
+test('a blocked patrol does not prevent the next shot', async () => {
+  const t = fixture((await loadPage).combatPage);
+  t.addMonster(11, 11);
+  t.game.findRoute = () => null;
+  t.startOneShot();
+  t.step();
+  assert.deepEqual(t.routes, []);
+  t.addMonster(12, 12);
+  t.frame();
+  assert.deepEqual(t.attempts, [[11, 1], [12, 3]]);
+});
+
 test('skips a target whose only route leaves the area', async () => {
   const t = fixture((await loadPage).combatPage);
   t.addMonster(11, 28);
@@ -426,7 +680,7 @@ test('halts any route that would cross the boundary, including pickups and clien
   const { combatPage } = await loadPage;
   let t = fixture(combatPage);
   t.addMonster(11, 12);
-  t.drop(101, -1, 29, { route: [10, 10, 20, 31, 29, 10] });
+  t.drop(101, -1, 29, { route: [10, 10, 20, 33, 29, 10] });
   t.startLoot(lootSettings(['money']));
   t.step();
   assert.deepEqual([t.picks, t.halts, t.ground.want], [[101], 1, 0]);
@@ -437,6 +691,7 @@ test('halts any route that would cross the boundary, including pickups and clien
 
   t = fixture(combatPage);
   t.addMonster(11, 13);
+  t.game.typedRoutes = true;
   t.game.holdCasts = true;
   t.command('start');
   t.step();
@@ -555,7 +810,7 @@ test('ignores hits on others, monster attackers, and players we cannot or should
   assert.equal(t.command('status').active, true);
 });
 
-test('training range defaults to 20 tiles and bounds targets, loot, and movement', async () => {
+test('training range defaults to 20 tiles and bounds targets and non-pickup movement', async () => {
   const { combatPage } = await loadPage;
   let t = fixture(combatPage);
   t.addMonster(11, 35);
@@ -564,11 +819,10 @@ test('training range defaults to 20 tiles and bounds targets, loot, and movement
   assert.deepEqual(t.attempts, [], 'a monster 25 tiles away is outside the default area');
 
   t = fixture(combatPage);
-  t.addMonster(11, 35);
-  t.drop(101, -1, 16);
+  t.addMonster(11, 16);
   t.command('start', 'trial', 'monsters', lootSettings(['money']), 5);
   t.step();
-  assert.deepEqual([t.attempts, t.picks], [[], []], 'a 5-tile area skips both');
+  assert.deepEqual(t.attempts, [], 'enabling pickup does not widen the target area');
   t.player.tx = 16;
   t.step();
   assert.match(t.command('status').message, /Left the training area/);
@@ -891,6 +1145,20 @@ test('loot is off by default and the nearest eligible drop takes priority when e
   assert.deepEqual(t.picks, [102, farther.id]);
 });
 
+test('one-shot farming takes an immediate shot before starting a loot walk', async () => {
+  const t = fixture((await loadPage).combatPage);
+  t.addMonster(11, 12);
+  t.drop(101, -1, 13);
+  t.startOneShot(6, lootSettings(['money']));
+  t.step();
+  assert.deepEqual(t.attempts, [[11, 1]]);
+  assert.deepEqual(t.picks, []);
+  t.step();
+  t.walk();
+  t.step();
+  assert.deepEqual(t.picks, [101]);
+});
+
 test('picks up drops anywhere in the training area and allows walk time by distance', async () => {
   const t = fixture((await loadPage).combatPage);
   t.addMonster(11, 26);
@@ -948,7 +1216,7 @@ test('equipment filters use the drop quality, required level, and sect', async (
   assert.deepEqual(t.submissions, [104]);
 });
 
-test('finishes a queued attack before looting and skips drops beyond the training boundary', async () => {
+test('finishes a queued attack before looting and skips drops beyond the pickup boundary', async () => {
   const t = fixture((await loadPage).combatPage);
   t.addMonster(11, 30);
   t.startLoot(lootSettings(['money']));
@@ -957,7 +1225,7 @@ test('finishes a queued attack before looting and skips drops beyond the trainin
   t.game.holdCasts = true; // H5 can hold a cast briefly while finishing a step.
   t.step();
   t.drop(101, -1, 29);
-  t.drop(102, -1, 31);
+  t.drop(102, -1, 33);
   t.step();
   assert.deepEqual(t.picks, []);
   t.game.holdCasts = false;
@@ -970,6 +1238,67 @@ test('finishes a queued attack before looting and skips drops beyond the trainin
   t.step(440);
   t.step(440);
   assert.deepEqual(t.picks, [101]);
+});
+
+test('loots up to two tiles past a training corner and returns to the edge before fighting', async () => {
+  const t = fixture((await loadPage).combatPage);
+  t.game.typedRoutes = true;
+  const inside = t.addMonster(11, 16, 16);
+  t.addMonster(12, 18, 18);
+  t.drop(101, -1, 18, { ty: 18 });
+  t.drop(102, -1, 19);
+  t.command('start', 'trial', 'monsters', lootSettings(['money']), 6);
+  t.step();
+  assert.deepEqual(t.picks, [101]);
+  t.walk(7);
+  t.step();
+  assert.equal(t.command('status').active, true);
+  t.arriveLoot(18, 18);
+  t.step();
+  assert.deepEqual(t.submissions, [101]);
+  assert.deepEqual(t.attempts, [], 'no casts while waiting for the pickup outside the training area');
+  t.ground.items.delete(101);
+  t.step();
+  assert.deepEqual(t.routes[1].slice(-2), Int16Array.of(16, 16), 'returns to the edge, not the starting point');
+  t.walk(1);
+  t.step();
+  assert.deepEqual(t.attempts, [], 'no casts on the way back');
+  t.walk();
+  t.step(400);
+  assert.equal(t.scene.target, inside);
+  assert.deepEqual(t.attempts, [[11, 1]]);
+  assert.deepEqual(t.picks, [101], 'the drop nine tiles from the anchor stays out of range');
+});
+
+test('returns to training after a denied pickup in the margin without retrying it', async () => {
+  const t = fixture((await loadPage).combatPage);
+  t.addMonster(11, 16);
+  const drop = t.drop(101, -1, 17);
+  t.command('start', 'trial', 'monsters', lootSettings(['money']), 6);
+  t.step();
+  t.arriveLoot(17);
+  drop.wait = 10000;
+  t.step();
+  assert.deepEqual(t.routes[1].slice(-2), [16, 10]);
+  t.walk();
+  t.step();
+  assert.deepEqual(t.attempts, [[11, 1]]);
+  drop.wait = 0;
+  t.step(1600);
+  assert.deepEqual(t.picks, [101]);
+});
+
+test('stops if there is no route back inside the pickup boundary', async () => {
+  const t = fixture((await loadPage).combatPage);
+  t.drop(101, -1, 18);
+  t.command('start', 'trial', 'monsters', lootSettings(['money']), 6);
+  t.step();
+  t.arriveLoot(18);
+  t.ground.items.delete(101);
+  t.game.findRoute = (tx, ty) => [18, 10, 19, 10, tx, ty];
+  t.step();
+  assert.match(t.command('status').message, /No route back/);
+  assert.equal(t.routes.length, 1, 'no return walk through tiles beyond the pickup margin');
 });
 
 test('unreachable, stalled, denied, and unconfirmed pickups are not retried', async () => {

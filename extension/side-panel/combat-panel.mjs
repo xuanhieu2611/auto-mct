@@ -7,6 +7,7 @@ export function mountCombatPanel({ document, window, api, otherBusy, onTrainingS
   const targetMode = document.getElementById('training-target-mode');
   const targetNote = document.getElementById('training-target-note');
   const range = document.getElementById('training-range');
+  const oneShot = document.getElementById('training-one-shot');
   const revive = document.getElementById('training-revive');
   const lootToggle = document.getElementById('training-loot');
   const lootFilters = document.getElementById('training-loot-filters');
@@ -31,7 +32,7 @@ export function mountCombatPanel({ document, window, api, otherBusy, onTrainingS
     lootFilters.hidden = !lootToggle.checked || busy();
     lootFilters.disabled = lootFilters.hidden || locked;
     lootNote.hidden = selected.length > 0;
-    revive.disabled = lootToggle.disabled = targetMode.disabled = range.disabled = locked;
+    revive.disabled = lootToggle.disabled = targetMode.disabled = range.disabled = oneShot.disabled = locked;
     start.disabled = locked || (lootToggle.checked && !selected.length);
     targetNote.hidden = targetMode.value !== 'all';
     if (targetNote.hidden) targetMode.removeAttribute('aria-describedby');
@@ -62,7 +63,10 @@ export function mountCombatPanel({ document, window, api, otherBusy, onTrainingS
         ownSect: !equipFilters.disabled && lootSect.checked,
       };
     }
-    void runner.start({ targetMode: targetMode.value, loot, range: Number(range.value), revive: revive.checked });
+    void runner.start({
+      targetMode: targetMode.value, loot, range: Number(range.value), revive: revive.checked,
+      oneShot: oneShot.checked,
+    });
   });
   targetMode.addEventListener('change', sync);
   lootToggle.addEventListener('change', sync);

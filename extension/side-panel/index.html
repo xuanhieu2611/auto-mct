@@ -66,8 +66,12 @@
           <label class="field-label" for="training-range">Training range (tiles)</label>
           <input id="training-range" type="number" min="1" max="100" step="1" value="20" required
             aria-describedby="training-range-note">
-          <p id="training-range-note" class="message muted">Targets and loot within this many tiles of where you start.</p>
+          <p id="training-range-note" class="message muted">Combat stays within this range of your starting tile. Auto-pickup can go 2 tiles farther.</p>
         </div>
+        <label class="check-label training-option">
+          <input id="training-one-shot" type="checkbox" aria-describedby="training-one-shot-note"> One-shot farming
+        </label>
+        <p id="training-one-shot-note" class="message muted">Switches monsters after each shot. Walks between shots and stops to fire when a skill is ready.</p>
         <label class="check-label training-option" lang="vi">
           <input id="training-revive" type="checkbox" aria-describedby="training-revive-note"> Hồi sinh tại chỗ bằng Hoa Hồng
         </label>
