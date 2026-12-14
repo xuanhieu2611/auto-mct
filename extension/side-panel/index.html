@@ -24,7 +24,7 @@
     <span id="running-count" class="running-count"></span>
     <button type="button" id="running-review" class="rjump" hidden>Review cost</button>
     <button type="button" class="rstop" data-proxy="stop-training" hidden><span class="i-stop" aria-hidden="true"></span><span lang="vi">Tự Đánh</span></button>
-    <button type="button" class="rstop" data-proxy="stop-auto" hidden><span class="i-stop" aria-hidden="true"></span>Upgrade</button>
+    <button type="button" class="rstop" data-proxy="auto-upgrade" hidden><span class="i-stop" aria-hidden="true"></span>Upgrade</button>
     <button type="button" class="rstop" data-proxy="stop-travel" hidden><span class="i-stop" aria-hidden="true"></span>Trip</button>
   </div>
 
@@ -143,24 +143,13 @@
           <h2 id="auto-heading" class="cal">Auto-upgrade</h2>
           <span class="seal" aria-hidden="true"><span class="seal-face han">修</span></span>
           <button type="button" class="q" aria-expanded="false" aria-controls="auto-note" aria-label="About auto-upgrade">?</button>
-          <span id="auto-state" class="state" data-mode="off" role="status">Off</span>
+          <input id="auto-upgrade" class="switch" type="checkbox" role="switch" data-mode="off" aria-labelledby="auto-heading" aria-describedby="auto-cost">
         </div>
-        <p id="auto-note" class="hint" hidden>Fully trained skills first, then new training notices. One at a time; an uncertain upgrade is never retried.</p>
+        <p id="auto-note" class="hint" hidden>Fully trained skills first, then new training notices. One at a time, never with <span lang="vi">Võ Công Đơn</span>, and an uncertain upgrade is never retried.</p>
+        <p id="auto-cost" class="sect-sub">Spends <span lang="vi">đồng</span>, never <span lang="vi">chân khí</span>.</p>
 
-        <div class="stat">
-          <span id="auto-count" class="num cal num-sm">0</span>
-          <span class="unit">Upgraded this run</span>
-        </div>
-
-        <ul class="limits" aria-label="Automatic upgrade limits">
-          <li lang="vi">0 chân khí</li>
-          <li>No <span lang="vi">Võ Công Đơn</span></li>
-          <li class="cost">May spend <span lang="vi">đồng</span></li>
-        </ul>
-
-        <button id="start-auto" class="btn btn-ink btn-wide"><span class="i-play" aria-hidden="true"></span>Start auto-upgrade</button>
-        <button id="stop-auto" class="btn btn-stop btn-wide" disabled hidden><span class="i-stop" aria-hidden="true"></span>Stop auto-upgrade</button>
         <p id="auto-status" class="status" role="status" tabindex="-1"></p>
+        <p id="auto-count" class="status" hidden></p>
         <details id="auto-ready" class="ready-details" hidden>
           <summary id="auto-ready-summary"></summary>
           <p id="auto-ready-list" class="status"></p>

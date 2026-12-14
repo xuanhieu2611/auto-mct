@@ -31,12 +31,14 @@ export function mountUi(document) {
   const quote = byId('travel-quote');
   const review = byId('running-review');
   const proxies = [...bar.querySelectorAll('[data-proxy]')].map(button => ({ button, source: byId(button.dataset.proxy) }));
+  // A source is a stop button, or a switch whose data-mode says whether it is on, stopping, or off.
   function syncBar() {
     let running = 0;
     for (const { button, source } of proxies) {
-      button.hidden = source.hidden;
-      button.disabled = source.disabled;
-      if (!source.hidden) running++;
+      const isSwitch = source.type === 'checkbox';
+      button.hidden = isSwitch ? source.dataset.mode === 'off' : source.hidden;
+      button.disabled = isSwitch ? source.dataset.mode !== 'on' : source.disabled;
+      if (!button.hidden) running++;
     }
     review.hidden = quote.hidden;
     bar.hidden = !running && quote.hidden;
@@ -49,7 +51,7 @@ export function mountUi(document) {
   });
   const observer = new MutationObserver(syncBar);
   for (const element of [quote, ...proxies.map(({ source }) => source)]) {
-    observer.observe(element, { attributes: true, attributeFilter: ['hidden', 'disabled'] });
+    observer.observe(element, { attributes: true, attributeFilter: ['hidden', 'disabled', 'data-mode'] });
   }
   syncBar();
 }

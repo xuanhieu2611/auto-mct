@@ -148,7 +148,10 @@ h1, h2, h3, p, ul, dl, dd, pre { margin: 0; }
 .state[data-mode='on'] { color: var(--cinnabar-text); }
 .seal { flex: none; display: inline-grid; width: 1.625rem; height: 1.625rem; transform: rotate(-5deg); }
 .seal-face { display: grid; place-items: center; border-radius: 3px; font-size: 1.125rem; line-height: 1; color: var(--ink-3); box-shadow: inset 0 0 0 1px var(--line-strong); opacity: .55; }
-.sect:has(.state[data-mode='on']) .seal-face {
+.sect-head .switch { margin-inline-start: auto; }
+.sect-sub { margin-block-start: .375rem; font-size: .75rem; color: var(--ink-3); }
+.sect:has(.state[data-mode='on']) .seal-face,
+.sect:has(.switch[data-mode='on']) .seal-face {
   background: var(--cinnabar);
   color: var(--on-cinnabar);
   box-shadow: none;
@@ -199,7 +202,6 @@ h1, h2, h3, p, ul, dl, dd, pre { margin: 0; }
 /* Counters */
 .stat { display: flex; align-items: flex-end; gap: .75rem; margin: .625rem 0 1rem; }
 .num { font-size: 3.375rem; line-height: .86; font-variant-numeric: lining-nums tabular-nums; letter-spacing: -.01em; }
-.num-sm { font-size: 2.75rem; }
 .unit { padding-block-end: .2rem; font-size: .75rem; color: var(--ink-3); }
 
 .status { display: flex; align-items: center; gap: .5rem; margin-block-start: .625rem; font-size: .8125rem; color: var(--ink-2); overflow-wrap: anywhere; }
@@ -295,9 +297,6 @@ select.input { appearance: none; -webkit-appearance: none; cursor: pointer; }
 .check input { width: 1rem; height: 1rem; margin: .0625rem 0 0; accent-color: var(--jade); flex: none; }
 
 /* Auto-upgrade */
-.limits { display: flex; flex-wrap: wrap; gap: .375rem; margin: 0 0 .875rem; padding: 0; list-style: none; }
-.limits li { padding: .1875rem .5rem; border: 1px solid var(--line); border-radius: 3px; font-size: .72rem; font-weight: 500; color: var(--ink-2); }
-.limits li.cost { border-color: color-mix(in srgb, var(--cinnabar) 35%, transparent); background: var(--cinnabar-wash); color: var(--cinnabar-text); }
 .ready-details { margin-block-start: .5rem; font-size: .75rem; color: var(--ink-3); }
 .ready-details summary { cursor: pointer; }
 

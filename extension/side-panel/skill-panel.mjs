@@ -19,8 +19,7 @@ export function mountSkillPanel({ document, window, api, trainingBusy, onControl
   const approveNative = byId('approve-native');
   const cancelNative = byId('cancel-native');
   const nativeUpgrade = createNativeUpgrade(api);
-  const startAuto = byId('start-auto');
-  const stopAuto = byId('stop-auto');
+  const autoToggle = byId('auto-upgrade');
   const autoStatus = byId('auto-status');
   const allowH5 = byId('allow-h5');
   const fields = {
@@ -65,20 +64,19 @@ export function mountSkillPanel({ document, window, api, trainingBusy, onControl
     const focused = document.activeElement;
     readSkills.disabled = inspect.disabled = allowH5.disabled = manualBusy;
     skillSelect.disabled = manualBusy || !skillSnapshot?.skills.length;
-    startAuto.disabled = busy || Boolean(nativePlan) || nativeUpgrade.locked;
-    startAuto.hidden = active || stopping;
-    stopAuto.disabled = !active;
-    stopAuto.hidden = !active && !stopping;
-    if ((focused === startAuto && startAuto.hidden) || (focused === stopAuto && stopAuto.disabled)) autoStatus.focus();
+    // The switch shows whether auto-upgrade is on. While an upgrade drains after Off, it stays off and locked.
+    autoToggle.checked = active;
+    autoToggle.disabled = !active && (busy || Boolean(nativePlan) || nativeUpgrade.locked);
+    autoToggle.dataset.mode = active ? 'on' : stopping ? 'stopping' : 'off';
+    if (focused === autoToggle && autoToggle.disabled) autoStatus.focus();
     onControlsChanged();
   }
 
   function renderAuto({ active, stopping, completed, message, ready }, initial = false) {
-    const badge = byId('auto-state');
-    badge.textContent = active ? 'On' : stopping ? 'Stopping' : 'Off';
-    badge.dataset.mode = active ? 'on' : 'off';
-    byId('auto-count').textContent = vnNumber.format(completed);
-    autoStatus.textContent = initial ? '' : message;
+    const count = byId('auto-count');
+    count.hidden = !completed;
+    count.textContent = `${vnNumber.format(completed)} upgraded this run`;
+    autoStatus.textContent = initial ? '' : stopping ? 'Stopping after the current step…' : message;
     const candidates = byId('auto-ready');
     candidates.hidden = !active || !ready.length;
     if (candidates.hidden) candidates.open = false;
@@ -232,12 +230,16 @@ export function mountSkillPanel({ document, window, api, trainingBusy, onControl
     }
   });
 
-  startAuto.addEventListener('click', event => {
-    if (startAuto.disabled || startAuto.hidden || event.detail > 1) return;
-    showSkillSnapshot(null);
-    void notificationUpgrades.start();
+  autoToggle.addEventListener('change', () => {
+    if (autoToggle.checked) {
+      showSkillSnapshot(null);
+      void notificationUpgrades.start();
+    } else {
+      notificationUpgrades.stop();
+    }
+    // Re-sync in case start or stop had nothing to do.
+    syncTabControls();
   });
-  stopAuto.addEventListener('click', () => notificationUpgrades.stop());
   window.addEventListener('pagehide', () => notificationUpgrades.stop());
   renderAuto(notificationUpgrades.getState(), true);
   return { isBusy, sync: syncTabControls };
