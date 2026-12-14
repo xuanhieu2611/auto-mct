@@ -1186,7 +1186,7 @@ test('fires on the way to a drop without dropping the queued pick, then walks on
   assert.deepEqual(t.submissions, [101]);
 });
 
-test('shots on the way restart the pickup allowance only when the walk resumes closer', async () => {
+test('gives up on a drop after 3 s of walking without getting closer, not counting time spent firing', async () => {
   const t = fixture((await loadPage).combatPage);
   t.game.skillBar.bar[2].known.cdEnd = Infinity;
   t.addMonster(11, 10, 13);
@@ -1196,14 +1196,18 @@ test('shots on the way restart the pickup allowance only when the walk resumes c
   t.step();
   assert.deepEqual([t.attempts.length, t.halts, t.picks.length], [1, 1, 2], 'stops for the shot, then walks on');
   t.walk(2);
-  t.step(1500);
-  t.saveProgress();
-  assert.deepEqual([t.attempts.length, t.picks.length], [2, 3]);
-  t.step(1000);
+  t.game.haltHere();
+  t.game.canAct = false;
+  play(t, t.game.nowMs + 5000);
+  assert.equal(t.ground.want, 101, 'standing for shots does not use up the walk time');
+  t.game.canAct = true;
+  t.step();
+  assert.equal(t.picks.length, 3, 'walks on');
+  play(t, t.game.nowMs + 2500);
+  assert.equal(t.ground.want, 101);
+  play(t, t.game.nowMs + 1000);
+  assert.equal(t.ground.want, 0, 'a walk that stops getting closer is abandoned');
   assert.equal(t.command('status').active, true);
-  assert.equal(t.ground.want, 101, 'still walking after the first allowance');
-  t.step(1000);
-  assert.equal(t.ground.want, 0, 'no progress since the last shot, so the new allowance ran out');
   t.arriveLoot(14);
   assert.deepEqual(t.submissions, [], 'an abandoned pick is not sent');
 });
@@ -1228,17 +1232,61 @@ test('one-shot farming walks to a drop in the gap after a shot and fires on the 
   assert.deepEqual([...t.routes.at(-1).slice(-2)], [13, 10], 'walks on to the drop after the shot is sent');
 });
 
-test('picks up drops anywhere in the training area and allows walk time by distance', async () => {
+test('one-shot farming picks up every nearby drop before patrolling again, firing between pickups', async () => {
+  const t = fixture((await loadPage).combatPage);
+  t.drop(101, -1, 12);
+  t.drop(102, -1, 14);
+  t.drop(103, -1, 16);
+  t.startOneShot(6, lootSettings(['money']));
+  t.step();
+  assert.deepEqual(t.picks, [101]);
+  t.arriveLoot(12);
+  t.ground.items.delete(101);
+  t.addMonster(11, 12, 12);
+  t.step();
+  assert.deepEqual(t.attempts, [[11, 1]], 'fires at what is in range while the next pickup waits');
+  t.step(100);
+  assert.equal(t.routes.length, 1, 'no patrol leg between pickups');
+  t.step(300);
+  assert.deepEqual(t.picks, [101, 102]);
+  t.arriveLoot(14);
+  t.ground.items.delete(102);
+  t.step();
+  t.step(400);
+  assert.deepEqual(t.picks, [101, 102, 103]);
+  t.arriveLoot(16);
+  t.ground.items.delete(103);
+  t.step();
+  t.step(400);
+  assert.deepEqual(t.submissions, [101, 102, 103]);
+  assert.equal(t.routes.length, 4, 'patrols again once every drop is done');
+  assert.match(t.command('status').message, /Patrolling/);
+});
+
+test('a patrol leg gives way to a new drop', async () => {
+  const t = fixture((await loadPage).combatPage);
+  t.startOneShot(6, lootSettings(['money']));
+  t.step();
+  assert.equal(t.routes.length, 1);
+  t.drop(101, -1, 10, { ty: 12 });
+  t.step();
+  assert.equal(t.halts, 1);
+  t.step();
+  assert.deepEqual(t.picks, [101]);
+});
+
+test('picks up drops anywhere in the training area and lets a walk that never starts stall out', async () => {
   const t = fixture((await loadPage).combatPage);
   t.addMonster(11, 26);
   t.drop(101, -1, 25, { stalled: true });
   t.startLoot(lootSettings(['money']));
   t.step();
   assert.deepEqual(t.picks, [101], 'a drop 15 tiles away is in range');
+  play(t, 1000 + 80 + 2500);
+  assert.equal(t.ground.want, 101);
   play(t, 1000 + 80 + 3500);
-  assert.equal(t.ground.want, 101, 'still walking after the old 2.8 s limit');
-  play(t, 1000 + 80 + 5000);
-  assert.equal(t.ground.want, 0, 'released once the distance-based limit passes');
+  assert.equal(t.ground.want, 0, 'released after 3 s without a walk');
+  assert.deepEqual(t.picks, [101], 'H5 is not asked again from the same spot');
   assert.equal(t.command('status').active, true);
 });
 

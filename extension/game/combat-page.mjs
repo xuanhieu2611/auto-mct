@@ -43,9 +43,9 @@ export function combatPage(command, origin, characterId, runId, settings = {}) {
   const radius = range;
   // Drops can scatter past the tile where a target died.
   const pickupRadius = radius + 2;
-  // Walk time is allowed per tile (the offline server uses 170 ms) before giving up on a drop.
-  // Shots on the way restart the allowance from the remaining distance when the walk resumes closer.
-  const pickupMsPerTile = 250;
+  // A loot trip gives up after this much walking without getting closer to the drop. Time spent
+  // standing to fire doesn't count. Each tile takes about 170 ms on the offline server.
+  const pickupStallMs = 3000;
   const finite = (value, min = 0) => Number.isFinite(value) && value >= min;
   const isVisible = el => el.getClientRects().length > 0 && getComputedStyle(el).visibility === 'visible';
   const visible = selector => [...document.querySelectorAll(selector)].some(isVisible);
@@ -170,6 +170,9 @@ export function combatPage(command, origin, characterId, runId, settings = {}) {
   let pickup = null;
   let lootExcursion = false;
   let lootAfter = 0;
+  // Wanted drops still to try, refreshed each tick. Until they're done, Tự Đánh stays with them
+  // between pickups: no patrol, approach, or walk back from the margin, only shots from here.
+  let dropsLeft = false;
   let confirming = null;
   let healAfter = 0;
   let aggressor = null;
@@ -274,7 +277,7 @@ export function combatPage(command, origin, characterId, runId, settings = {}) {
 
   // Picking up a drop or walking back into the area. Like a patrol, a loot trip only takes shots
   // it can fire from where it is; it never approaches or chases.
-  const looting = () => !!pickup || lootExcursion;
+  const looting = () => !!pickup || lootExcursion || dropsLeft;
 
   function pick(at, readyAttacks) {
     const canHitNow = actor => readyAttacks.some(({ known }) => inReach(known.def, actor));
@@ -351,8 +354,16 @@ export function combatPage(command, origin, characterId, runId, settings = {}) {
       pickup.sent = true;
       pickup.until = at + 900;
     }
+    const left = distance(player.tx, player.ty, drop);
+    if (!pickup.sent && left < pickup.left) {
+      pickup.left = left;
+      pickup.stalledMs = 0;
+    } else if (!pickup.sent && (player.moving || game.route || pickup.stuck)) {
+      pickup.stalledMs += at - pickup.checkedAt;
+    }
+    pickup.checkedAt = at;
     const present = ground.items.get(drop.id) === drop;
-    if (!present || ground.waitLeft(drop.id) > 0 || at >= pickup.until
+    if (!present || ground.waitLeft(drop.id) > 0 || at >= pickup.until || pickup.stalledMs >= pickupStallMs
       || (!pickup.sent && ground.want !== drop.id)) {
       if (lootExcursion && player.moving) game.haltHere();
       releasePickup();
@@ -365,36 +376,39 @@ export function combatPage(command, origin, characterId, runId, settings = {}) {
   }
 
   function startPickup(at) {
-    if (!loot || looting() || at < lootAfter || ground.want !== 0) return false;
+    if (!loot || pickup || at < lootAfter || ground.want !== 0) return false;
     const drop = pickDrop();
     if (!drop) return false;
     attempted.add(drop);
     approach = null;
-    const left = distance(player.tx, player.ty, drop);
-    pickup = { drop, sentAt: ground.sentAt, until: at + 1000 + left * pickupMsPerTile, left, sent: false };
-    ground.goPick(drop.id);
-    followLeg();
+    pickup = {
+      drop, sentAt: ground.sentAt, until: Infinity, sent: false,
+      left: distance(player.tx, player.ty, drop), stalledMs: 0, checkedAt: at,
+    };
+    walkToDrop();
     return keepInArea(at) || pickupBusy(at) || lootExcursion || player.moving || !!game.route;
   }
 
   // H5 keeps the drop queued (ground.want) until we step onto its tile, from any walk. A shot
   // can cut the loot walk short without dropping the pick, so walk on, then back into the area.
-  function continueTrip(at) {
+  // If H5 didn't start a walk, wait out the stall limit instead of asking again.
+  function continueTrip() {
     if (pickup) {
       message = `Picking up ${pickup.drop.label || 'loot'}…`;
-      if (pickup.sent || ground.want !== pickup.drop.id || player.moving || game.route || hotbar.pending()) return true;
-      const left = distance(player.tx, player.ty, pickup.drop);
-      if (left < pickup.left) {
-        pickup.left = left;
-        pickup.until = at + 1000 + left * pickupMsPerTile;
-      }
-      ground.goPick(pickup.drop.id);
-      followLeg();
+      if (pickup.sent || pickup.stuck || ground.want !== pickup.drop.id || player.moving || game.route
+        || hotbar.pending()) return true;
+      walkToDrop();
       return true;
     }
-    if (!lootExcursion || inArea(player.tx, player.ty)) return false;
+    if (!lootExcursion || dropsLeft || inArea(player.tx, player.ty)) return false;
     returnToArea();
     return true;
+  }
+
+  function walkToDrop() {
+    ground.goPick(pickup.drop.id);
+    pickup.stuck = !game.route;
+    followLeg();
   }
 
   function followLeg() {
@@ -427,7 +441,7 @@ export function combatPage(command, origin, characterId, runId, settings = {}) {
     finally { casting = false; }
     if (known.sentAt > sentAt) {
       sent(entry, at, actor);
-      if (actor || looting()) {
+      if (actor || loot) {
         // Keep a ready follow-up shot ahead of movement. Otherwise use the gap to walk.
         if (active && game.canAct && !aggressor && !game.autoAttack && !game.keyWalking && !game.stickHeld
           && !player.dead && !player.jumping && !player.moving && !game.route && !hotbar.pending()
@@ -445,10 +459,11 @@ export function combatPage(command, origin, characterId, runId, settings = {}) {
     }
   }
 
-  // Walk on with a loot trip. After a one-shot, a wanted drop takes the gap before a patrol leg.
+  // Like a Moonwalk patrol, walk only in the gap after a shot. A loot trip or a wanted drop
+  // takes the gap before a patrol leg; without One-shot farming, there is no patrol.
   function walkGap(at, actor) {
-    if (continueTrip(at) || !actor) return;
-    if (!startPickup(at)) patrol(at, 2);
+    if (continueTrip() || startPickup(at) || !actor || dropsLeft) return;
+    patrol(at, 2);
   }
 
   const inReach = (def, actor) => (worldX(actor) - worldX(player)) ** 2 + (worldY(actor) - worldY(player)) ** 2
@@ -732,6 +747,7 @@ export function combatPage(command, origin, characterId, runId, settings = {}) {
     keepInArea(at);
     if (!active) return;
     pickupBusy(at);
+    dropsLeft = !!loot && !pickup && ground.want === 0 && !!pickDrop();
     if (lootExcursion && !pickup && inArea(player.tx, player.ty)) lootExcursion = false;
     if (hotbar.pending() || (moving && !approach && !leg)) {
       if (hotbar.pending() || !looting()) {
@@ -754,6 +770,7 @@ export function combatPage(command, origin, characterId, runId, settings = {}) {
         return cast(boost, at);
       }
     }
+    // Standing still never patrols, so a wanted drop goes first. The walk still fires like a leg.
     if (!oneShot && !moving && startPickup(at)) return;
 
     const equipped = skills();
@@ -765,13 +782,19 @@ export function combatPage(command, origin, characterId, runId, settings = {}) {
     if (!target) {
       if (approach && player.moving) game.haltHere();
       approach = null;
-      if (continueTrip(at)) return;
+      if (continueTrip() || (!moving && startPickup(at))) return;
+      if (dropsLeft) {
+        message = 'Picking up loot…';
+        // A patrol leg gives way to a drop that can be picked up now.
+        if (at >= lootAfter) haltLeg();
+        return;
+      }
       if (!oneShot) {
         message = `Waiting for ${targetLabel}s…`;
         return;
       }
       if (leg) { message = 'Patrolling the training area…'; return; }
-      if (!moving && !startPickup(at)) patrol(at);
+      if (!moving) patrol(at);
       return;
     }
     message = target === aggressor ? `Fighting back ${target.name || 'attacker'}` : `Fighting ${target.name || targetLabel}`;
@@ -789,7 +812,9 @@ export function combatPage(command, origin, characterId, runId, settings = {}) {
     const nextInRotation = entries => entries.find(entry => entry.slot >= cursor) ?? entries[0];
     const action = nextInRotation(readyAttacks.filter(({ known }) => inReach(known.def, target)));
     if (!action) {
-      // With no immediate shot, keep the existing approach and cooldown behavior.
+      // A gap with no immediate shot goes to a wanted drop before any approach.
+      if (!moving && startPickup(at)) return;
+      // Otherwise keep the existing approach and cooldown behavior.
       const { def } = nextInRotation(readyAttacks.length ? readyAttacks : affordable).known;
       if (!inReach(def, target)) approachTo(target, def, at);
       else if (target === aggressor) haltLeg();
