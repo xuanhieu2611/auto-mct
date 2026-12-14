@@ -40,6 +40,8 @@ export function mountTravelPanel({ document, window, api, otherBusy, onChange })
       byId('travel-quote-level').textContent = quote.levelMax > 0 ? `Level ${quote.levelMin}–${quote.levelMax}` : `Level ${quote.levelMin}+`;
       byId('travel-quote-cost').textContent = vnNumber.format(quote.cost);
       byId('travel-quote-copper').textContent = vnNumber.format(quote.copper);
+      byId('travel-quote-after').textContent = vnNumber.format(quote.copper - quote.cost);
+      byId('travel-approve-cost').textContent = vnNumber.format(quote.cost);
     }
     start.hidden = phase !== 'off';
     stop.hidden = phase === 'off' || phase === 'approval';

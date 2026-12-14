@@ -1,0 +1,55 @@
+// Presentation only: hint toggles, range stepper, quality swatch, and the running bar.
+// The bar only mirrors and forwards to each routine's own stop button, so it never decides anything.
+export function mountUi(document) {
+  const byId = id => document.getElementById(id);
+
+  for (const button of document.querySelectorAll('.q')) {
+    button.addEventListener('click', () => {
+      const open = button.getAttribute('aria-expanded') !== 'true';
+      button.setAttribute('aria-expanded', String(open));
+      byId(button.getAttribute('aria-controls')).hidden = !open;
+    });
+  }
+
+  const range = byId('training-range');
+  for (const button of document.querySelectorAll('.stepper [data-step]')) {
+    button.addEventListener('click', () => {
+      if (range.disabled) return;
+      const next = (Number.parseInt(range.value, 10) || Number(range.defaultValue)) + Number(button.dataset.step);
+      range.value = Math.min(Number(range.max), Math.max(Number(range.min), next));
+      range.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+  }
+
+  const quality = byId('training-loot-quality');
+  const swatch = quality.closest('.sel');
+  const syncQuality = () => { swatch.dataset.q = quality.value; };
+  quality.addEventListener('change', syncQuality);
+  syncQuality();
+
+  const bar = byId('running-bar');
+  const quote = byId('travel-quote');
+  const review = byId('running-review');
+  const proxies = [...bar.querySelectorAll('[data-proxy]')].map(button => ({ button, source: byId(button.dataset.proxy) }));
+  function syncBar() {
+    let running = 0;
+    for (const { button, source } of proxies) {
+      button.hidden = source.hidden;
+      button.disabled = source.disabled;
+      if (!source.hidden) running++;
+    }
+    review.hidden = quote.hidden;
+    bar.hidden = !running && quote.hidden;
+    byId('running-count').textContent = running ? `${running} running` : 'Needs approval';
+  }
+  for (const { button, source } of proxies) button.addEventListener('click', () => source.click());
+  review.addEventListener('click', () => {
+    quote.scrollIntoView({ block: 'center' });
+    quote.focus({ preventScroll: true });
+  });
+  const observer = new MutationObserver(syncBar);
+  for (const element of [quote, ...proxies.map(({ source }) => source)]) {
+    observer.observe(element, { attributes: true, attributeFilter: ['hidden', 'disabled'] });
+  }
+  syncBar();
+}

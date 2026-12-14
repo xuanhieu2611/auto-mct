@@ -2,6 +2,7 @@ import { mountCombatPanel } from './combat-panel.mjs';
 import { mountDemoPanel } from './demo-panel.mjs';
 import { mountSkillPanel } from './skill-panel.mjs';
 import { mountTravelPanel } from './travel-panel.mjs';
+import { mountUi } from './ui.mjs';
 
 mountDemoPanel(document, navigator.clipboard);
 let training;
@@ -23,3 +24,4 @@ travel = mountTravelPanel({
   otherBusy: () => skill.isBusy() || training.busy(),
   onChange: skill.sync,
 });
+mountUi(document);
