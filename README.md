@@ -9,6 +9,7 @@ Auto MCT is an unofficial Chrome companion for [Mộng Chí Tôn H5](https://h5.
 - **Automate:** Start a notification watcher that only upgrades a skill when a new training notice arrives and its verified chân khí cost is zero. It verifies each result and stops on uncertainty. This flow has browser fixture coverage; a live notification-driven run has not been recorded.
 
 - **Tự Đánh:** Rotate hotbar attacks, recast known buffs as they run out, and heal below 80% HP. Target only monsters by default, or opt in to any target the game allows. In any-target mode, players who attack you are fought back first. A players-first mode hunts any attackable player within a separate, larger player range before monsters, then walks back to the training spot. An opt-in jump closes in on a player target with Khinh công instead of walking, then keeps jumping on the spot while fighting them. Optional auto-pickup has item-category and equipment filters. Tested in a Chrome fixture.
+- **Phó bản:** Once you're inside Liên Trảm, clear every monster on the map, then the bosses one by one, then walk out to Tương Dương. A read-only **Check map** lists what the game shows first. Fixture-tested only; it hasn't run live yet.
 - **Return to spot:** Save a spot, or let Tự Đánh save its starting spot. After a death sends you to Tương Dương, walk back there with the game's own portal-only auto-travel. For Cổ Mộ Mật Thất, it walks to Truyền Tống and teleports to the floor, then walks to the tile. Free floors go straight in; a floor that costs đồng waits for you to approve its exact cost. Walking back and the free floors were confirmed in user-run live tests; a priced floor has only fixture coverage.
 
 Mission tools are still standalone scripts. The publisher's automation rules have not been verified.
@@ -32,4 +33,4 @@ See the [extension guide](extension/README.md) for upgrades, permissions, the [T
 
 For contributors, use Node.js 22+ and run `npm run check` and `npm test`. Neither command needs the live game or a dependency install.
 
-**Start here:** [Architecture](docs/architecture.md) · [Development](docs/development.md) · [VLCM-Offline and live client findings](docs/findings/game-client.md) · [Roadmap](docs/roadmap.md)
+**Start here:** [Architecture](docs/architecture.md) · [Development](docs/development.md) · [VLCM-Offline and live client findings](docs/findings/game-client.md) · [Phó bản findings](docs/findings/pho-ban.md) · [Roadmap](docs/roadmap.md)

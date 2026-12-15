@@ -181,6 +181,14 @@ function fixture(combatPage, origin = 'http://localhost:3100') {
       return invoke('start', origin, 3, 'trial', { targetMode, range, playerRange, jumpToPlayers: true });
     },
     startRevive(loot) { return this.command('start', 'trial', 'monsters', loot, 20, true); },
+    // Clearing a phó bản on a map of the given size, with no area limit.
+    startMap(map = {}, [w, h] = [160, 120]) {
+      Object.assign(scene.grid, { w, h });
+      return invoke('start', origin, 3, 'trial', {
+        targetMode: 'monsters',
+        map: { sceneId: 1, name: 'Khu Liên Trảm', bossNames: ['Quan Liên Trảm'], normals: true, elites: false, idle: 'sweep', ...map },
+      });
+    },
     revivePrompt({ disabled = false, special = false, hidden = false, onClick = () => {} } = {}) {
       let clicks = 0;
       const rects = () => hidden ? [] : [{}];
@@ -1857,4 +1865,123 @@ test('reports the training spot on start so the panel can walk back to it', asyn
   other.addMonster(11, 13);
   other.scene.info = { id: 2, name: 'Elsewhere' };
   assert.equal(other.command('start').spot, null, 'no spot while the scene info is for another map');
+});
+
+const progressOf = t => JSON.parse(JSON.stringify(t.command('status').progress));
+
+test('clearing a map fights normal monsters anywhere on it and leaves the bosses for later', async () => {
+  const t = fixture((await loadPage).combatPage);
+  const far = t.addMonster(11, 150, 100);
+  t.addMonster(12, 12, 10, { name: 'Quan Liên Trảm' });
+  t.addMonster(13, 11, 10, { mobType: 2 });
+  t.addMonster(14, 11, 11, { dead: true });
+  assert.equal(t.startMap().active, true);
+  t.step();
+  assert.deepEqual(t.attempts, [], 'bosses in reach are skipped, whether named or marked by the client');
+  assert.equal(t.scene.target, far, 'no area limit: the nearest normal monster is 140 tiles away');
+  assert.equal(t.routes.length, 1);
+  far.dead = true;
+  t.step();
+  const { idleMs, ...kills } = progressOf(t);
+  assert.deepEqual(kills, { normals: 1, elites: 0, emptySweeps: 0 }, 'an earlier corpse is not a kill');
+  assert.ok(idleMs < 200, 'idle only since the last monster in sight');
+  t.step();
+  assert.deepEqual(progressOf(t).normals, 1, 'each death counts once');
+});
+
+test('any monster the client does not mark as a boss counts as normal while clearing', async () => {
+  const t = fixture((await loadPage).combatPage);
+  t.addMonster(11, 12, 10, { mobType: 1 });
+  t.startMap();
+  t.step();
+  assert.deepEqual(t.attempts, [[11, 1]]);
+});
+
+test('a boss that attacks while clearing is fought back', async () => {
+  const t = fixture((await loadPage).combatPage);
+  const boss = t.addMonster(12, 12, 10, { mobType: 2 });
+  t.startMap();
+  t.bus.emit('combat:hit', { targetId: 3, attackerId: 12 });
+  t.step();
+  assert.deepEqual(t.attempts, [[12, 1]]);
+  boss.dead = true;
+  t.step();
+  assert.deepEqual(progressOf(t).elites, 1);
+});
+
+test('with nothing in sight, clearing sweeps the map and reports a lap that found nothing', async () => {
+  const t = fixture((await loadPage).combatPage);
+  // A 32×16 map has two waypoints, (8, 8) and (24, 8). The character starts 2 tiles from the first.
+  t.startMap({}, [32, 16]);
+  t.step();
+  assert.deepEqual(t.routes[0].slice(-2), [22, 8], 'one short leg toward the next waypoint');
+  assert.match(t.command('status').message, /Searching the map/);
+  const monster = t.addMonster(11, 22, 9);
+  t.walk();
+  t.step();
+  assert.deepEqual(t.attempts, [[11, 1]]);
+  monster.dead = true;
+  t.step();
+  assert.deepEqual(progressOf(t).emptySweeps, 0, 'a lap that saw a monster does not count');
+  assert.deepEqual(t.routes.at(-1).slice(-2), [10, 8], 'walks back toward the first waypoint');
+  t.walk();
+  t.step();
+  assert.deepEqual(t.routes.at(-1).slice(-2), [22, 8]);
+  t.walk();
+  t.step();
+  assert.deepEqual(progressOf(t).emptySweeps, 1);
+  assert.equal(t.command('status').active, true, 'the runner decides when the map is clear');
+});
+
+test('the boss phase waits in the middle of the map, then where the last boss stood', async () => {
+  const t = fixture((await loadPage).combatPage);
+  t.addMonster(11, 12);
+  t.startMap({ normals: false, elites: true, idle: 'rally' }, [40, 30]);
+  t.step();
+  assert.deepEqual(t.attempts, [], 'normal monsters are left alone');
+  assert.deepEqual(t.routes[0].slice(-2), [20, 15]);
+  t.walk();
+  t.step();
+  assert.match(t.command('status').message, /Waiting for the next boss/);
+  play(t, t.game.nowMs + 5000);
+  assert.ok(progressOf(t).idleMs >= 5000);
+  const boss = t.addMonster(12, 26, 15, { mobType: 2 });
+  t.step();
+  assert.equal(t.scene.target, boss);
+  assert.equal(progressOf(t).idleMs, 0);
+  t.walk();
+  t.step();
+  assert.deepEqual(t.attempts, [[12, 1]]);
+  boss.dead = true;
+  t.step();
+  assert.deepEqual(progressOf(t).elites, 1);
+  t.step();
+  assert.deepEqual(t.routes.at(-1).slice(-2), [26, 15], 'the next boss is expected where this one stood');
+});
+
+test('map clearing refuses another map, mixed settings, or a map with nowhere to search', async () => {
+  const { combatPage } = await loadPage;
+  const t = fixture(combatPage);
+  t.addMonster(11, 12);
+  assert.equal(t.startMap({ sceneId: 20032 }).message, 'Enter Khu Liên Trảm first.');
+  assert.equal(t.startMap({ normals: false, elites: false }).message, 'Invalid map clearing settings.');
+  assert.equal(t.startMap({ idle: 'wander' }).message, 'Invalid map clearing settings.');
+  assert.match(t.startMap({}, [0, 120]).message, /map size/);
+
+  const lost = fixture(combatPage);
+  Object.assign(lost.player, { tx: 16, ty: 15 });
+  lost.game.findRoute = () => null;
+  lost.startMap({}, [32, 16]);
+  lost.step();
+  assert.equal(lost.command('status').message, 'No route to search the rest of the map.');
+  assert.equal(lost.command('status').active, false);
+});
+
+test('a start refused while moving says it can be retried', async () => {
+  const t = fixture((await loadPage).combatPage);
+  t.player.moving = true;
+  const result = t.startMap();
+  assert.equal(result.retry, true);
+  assert.match(result.message, /Stop moving/);
+  assert.equal(t.command('start', 'other', 'all').retry, true);
 });

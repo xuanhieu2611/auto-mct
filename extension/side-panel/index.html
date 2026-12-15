@@ -24,6 +24,7 @@
     <span id="running-count" class="running-count"></span>
     <button type="button" id="running-review" class="rjump" hidden>Review cost</button>
     <button type="button" class="rstop" data-proxy="stop-training" hidden><span class="i-stop" aria-hidden="true"></span><span lang="vi">Tự Đánh</span></button>
+    <button type="button" class="rstop" data-proxy="stop-dungeon" hidden><span class="i-stop" aria-hidden="true"></span><span lang="vi">Phó bản</span></button>
     <button type="button" class="rstop" data-proxy="auto-upgrade" hidden><span class="i-stop" aria-hidden="true"></span>Upgrade</button>
     <button type="button" class="rstop" data-proxy="stop-travel" hidden><span class="i-stop" aria-hidden="true"></span>Trip</button>
   </div>
@@ -166,6 +167,33 @@
 
       <div class="brush" aria-hidden="true"></div>
 
+      <section class="sect" id="dungeon" aria-labelledby="dungeon-heading">
+        <span class="watermark han" aria-hidden="true">副</span>
+        <div class="sect-head">
+          <h2 id="dungeon-heading" class="cal" lang="vi">Phó bản</h2>
+          <span class="seal" aria-hidden="true"><span class="seal-face han">副</span></span>
+          <button type="button" class="q" aria-expanded="false" aria-controls="dungeon-note" aria-label="About phó bản">?</button>
+          <span id="dungeon-state" class="state" data-mode="off" role="status">Off</span>
+        </div>
+        <p id="dungeon-note" class="hint" hidden>Start inside the dungeon. Kills every monster, then each boss as it appears, then walks out through the gate. You enter it yourself, and nothing is bought or confirmed. <span lang="vi">Check map</span> only reads what the game shows.</p>
+
+        <div class="spot">
+          <label class="mini-label" for="dungeon-choice">Dungeon</label>
+          <span class="sel sel-wide"><select id="dungeon-choice" class="input" lang="vi"></select></span>
+        </div>
+
+        <div class="pair">
+          <button id="check-dungeon" class="btn btn-ghost">Check map</button>
+          <button id="start-dungeon" class="btn btn-ink"><span class="i-play" aria-hidden="true"></span>Start</button>
+        </div>
+        <button id="stop-dungeon" class="btn btn-stop btn-wide" disabled hidden><span class="i-stop" aria-hidden="true"></span>Stop</button>
+        <p id="dungeon-progress" class="status" lang="vi"></p>
+        <p id="dungeon-status" class="status" role="status" tabindex="-1"></p>
+        <ul id="dungeon-facts" class="capabilities" hidden></ul>
+      </section>
+
+      <div class="brush flip" aria-hidden="true"></div>
+
       <section class="sect" id="upgrade" aria-labelledby="auto-heading">
         <span class="watermark han" aria-hidden="true">修</span>
         <div class="sect-head">
@@ -185,7 +213,7 @@
         </details>
       </section>
 
-      <div class="brush flip" aria-hidden="true"></div>
+      <div class="brush" aria-hidden="true"></div>
 
       <section class="sect" id="trip" aria-labelledby="travel-heading">
         <span class="watermark han" aria-hidden="true">歸</span>

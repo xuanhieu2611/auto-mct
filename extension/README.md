@@ -70,6 +70,20 @@ In both modes, the walk to a drop and the walk back from the margin work like a 
 
 Filtered pickup uses the client's item definitions and skips items it can't yet classify. Categories are inferred from H5 item kinds and medicine metadata, not the offline server's private drop tables. With all categories selected and no equipment rules, item metadata isn't needed. The H5 pickup path was traced in the client and tested with fixtures, not yet with a live pickup.
 
+## Clear a phó bản
+
+**Phó bản** clears a dungeon you are already inside. It supports **Liên Trảm** (level 15). Entering is still up to you: the routine never talks to the entry NPC, uses a Phó Bản Lệnh, or confirms a dialog.
+
+1. Enter Liên Trảm, then click **Check map**. It only reads the game and lists the monsters in sight by name and `mobType`, how far the farthest one is, and the dungeon HUD lines. Use this for a dry run before the first real one.
+2. Click **Start**. The routine runs three phases, each shown in the panel with a running count such as **Quái 812/1200 · Boss 0/8**:
+   - **Clearing:** Tự Đánh with the whole map as its area. It fights the nearest normal monster anywhere on the map and leaves bosses alone, unless one attacks first. With nothing in sight, it walks a snake of waypoints 16 tiles apart over the map. Clearing ends at 1,200 kills, or after a full sweep finds nothing left.
+   - **Bosses:** only bosses: monsters the client marks as Tinh Anh, or any monster named Quan Liên Trảm. It waits in the middle of the map, then where the last boss stood. It ends after 8 boss kills. If no boss appears for 2 minutes, it stops inside the dungeon.
+   - **Leaving:** the game's own auto-travel walks out through the dungeon's gate to Tương Dương.
+
+A kill counts when the routine sees a monster alive, then dead, so kills from before the start don't count. Each phase is a separate Tự Đánh session with the same skill rotation, buffs, heals, and stop rules. Leaving the map stops it, and so do manual movement or attacks, the game's built-in Tự Đánh, and closing the panel. Death pauses it until you revive on the same map. It doesn't use Hoa Hồng or pick anything up. **Stop** ends the running phase and starts nothing after it.
+
+The monster and boss counts come from the user. The map, gate, and boss name come from the offline client data. All of this passed fixture tests, but nothing has run live yet. See [phó bản findings](../docs/findings/pho-ban.md) for what to check on the first supervised run.
+
 ## Walk back to a saved spot
 
 Use this after a death sends you back to Tương Dương. You'll need to revive yourself first.
