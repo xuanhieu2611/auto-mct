@@ -79,8 +79,14 @@ export function combatPage(command, origin, characterId, runId, settings = {}) {
   // in a row, a jump on the spot would most likely be refused again.
   const hopRefusalLimit = 3;
   const hopRetryMs = 10_000;
-  // A 20-tile jump takes about 2 s at normal speed.
+  // A 20-tile jump takes about 2 s at normal speed. One still in the air after this is waited out,
+  // and jumping pauses for a while after it lands.
   const leapLimitMs = 5000;
+  const jumpPauseMs = 60_000;
+  // A walk back into the area that found no route tries again after this long.
+  const returnRetryMs = 2000;
+  // A tick that throws is retried. Only errors that last this long end the session.
+  const errorLimitMs = 30_000;
   const finite = (value, min = 0) => Number.isFinite(value) && value >= min;
   const isVisible = el => el.getClientRects().length > 0 && getComputedStyle(el).visibility === 'visible';
   const visible = selector => [...document.querySelectorAll(selector)].some(isVisible);
@@ -147,6 +153,12 @@ export function combatPage(command, origin, characterId, runId, settings = {}) {
   const buffSkills = new Set([52008, 52009, 58001, 58002]);
   const healSkills = new Set([52006, 52007]);
   const buffLeadMs = 5000;
+  // The server can drop a skill cast too soon after the previous one, so a buff waits for this gap
+  // after the last cast, then this long to show up. One that doesn't is tried again later, backing
+  // off, instead of paid for on every cooldown.
+  const buffGapMs = 1000;
+  const buffConfirmMs = 5000;
+  const buffRetryMs = [10_000, 60_000, 600_000];
   const healBelow = 0.8;
   const motionKeys = new Set(['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight']);
   const typing = element => !!element?.closest?.('input, textarea, select, [contenteditable]:not([contenteditable=false])');
@@ -176,22 +188,27 @@ export function combatPage(command, origin, characterId, runId, settings = {}) {
 
   const blockingDialog = () => visible('[aria-modal="true"], .it-prompt, .npc-dialog, .modal, .confirm');
 
-  function guard(limit = radius) {
+  // Reasons to end the session: the player's own choice, or a game that is no longer the one it started in.
+  function guard() {
     if (window.vlcm !== client || !tiedToCharacter() || scene !== client.scene || player !== scene.main
       || hotbar !== game.skillBar || model !== game.skills?.model || buffs !== game.buffStore || buffs.selfId !== characterId
       || game.sceneId !== sceneId || game.loading) return 'The game or map changed.';
     if (location.origin !== origin || !['/choi', '/choi/'].includes(location.pathname)) return 'The game page changed.';
-    if (client.socket?.open !== true) return 'The game connection closed.';
     if (game.auto.state.isStart !== false || visible('.af-tip')) return 'Turn off the game’s built-in Tự Đánh first.';
     if (window.__autoTrain || window.__skillUpgrader || window.__missionBot || window.__dailyMissionBot) return 'Stop the standalone automation first.';
-    if (!finite(player.tx) || !finite(player.ty) || !inArea(player.tx, player.ty, limit)) return 'Left the training area.';
-    if (!finite(model?.mp) || !finite(game.nowMs)) return 'Combat state is unavailable.';
     if (loot && (ground !== game.items?.ground || (needsDefs && store !== game.items?.store))) return 'Pickup state changed.';
     return '';
   }
 
+  // Conditions that can clear on their own. A running session waits them out.
+  function unsettled() {
+    if (client.socket?.open !== true) return 'The game connection closed.';
+    if (!finite(player.tx) || !finite(player.ty) || !finite(model?.mp) || !finite(game.nowMs)) return 'Combat state is unavailable.';
+    return '';
+  }
+
   if (document.visibilityState !== 'visible') return report('Open the game tab to start training.');
-  const initial = guard();
+  const initial = guard() || unsettled();
   if (initial) return report(initial);
   // A running trainer does not interact with unrelated dialogs. Check them when starting or reviving.
   if (blockingDialog()) return report('Close the game dialog first.');
@@ -223,10 +240,19 @@ export function combatPage(command, origin, characterId, runId, settings = {}) {
   // between pickups: no patrol, approach, or walk back from the margin, only shots from here.
   let dropsLeft = false;
   let confirming = null;
+  // Buff ID -> failed tries in a row and when to try again.
+  const buffSkips = new Map();
+  let lastSentAt = -Infinity;
   let healAfter = 0;
   let aggressor = null;
   // Outside the training area to reach a player, or walking back from there.
   let huntOut = false;
+  // How far out something else left the character, such as a knockback, a server correction, or a
+  // walk that ran past the edge between slow background ticks. Zero once it is back inside.
+  let strayLimit = 0;
+  let returnAfter = 0;
+  let returnStalls = 0;
+  let errorSince = null;
   let approach = null;
   // A jump Tự Đánh sent toward a player, until the character lands or the client drops the flight.
   let leap = null;
@@ -305,6 +331,21 @@ export function combatPage(command, origin, characterId, runId, settings = {}) {
   }
   if (map && (!waypoints.length || !Array.isArray(middle))) return report('No walkable tiles found on this map.');
 
+  // Recoveries and other notable moments for the panel's log, oldest first. A repeat of the last
+  // entry counts up instead of adding a line.
+  const events = [];
+  function note(text) {
+    const at = Date.now();
+    const last = events.at(-1);
+    if (last?.text === text) {
+      last.count++;
+      last.at = at;
+      return;
+    }
+    events.push({ at, text, count: 1 });
+    if (events.length > 30) events.shift();
+  }
+
   function releasePickup() {
     // goPick queues the drop ID for H5's arrival handler. Release only our own queued pick;
     // don't interrupt the player's movement or touch a pickup already submitted to the game.
@@ -317,6 +358,7 @@ export function combatPage(command, origin, characterId, runId, settings = {}) {
     active = false;
     releasePickup();
     message = reason;
+    note(reason);
     clearInterval(timer);
     if (shotFrame !== null) cancelAnimationFrame(shotFrame);
     window.removeEventListener('click', manualClick, true);
@@ -449,7 +491,8 @@ export function combatPage(command, origin, characterId, runId, settings = {}) {
   // it can fire from where it is; it never approaches or chases.
   const looting = () => !!pickup || lootExcursion || dropsLeft;
   // How far from the starting tile the character may stand right now.
-  const outerLimit = () => Math.max(huntOut ? huntRadius : radius, lootExcursion ? pickupRadius : radius);
+  const outerLimit = () => Math.max(huntOut ? huntRadius : radius, lootExcursion ? pickupRadius : radius, strayLimit);
+  const reach = (x, y) => Math.max(Math.abs(x - anchorX), Math.abs(y - anchorY));
 
   function pick(at, readyAttacks) {
     const canHitNow = actor => readyAttacks.some(({ known }) => inReach(known.def, actor));
@@ -589,7 +632,7 @@ export function combatPage(command, origin, characterId, runId, settings = {}) {
   // H5 keeps the drop queued (ground.want) until we step onto its tile, from any walk. A shot
   // can cut the loot walk short without dropping the pick, so walk on, then back into the area.
   // If H5 didn't start a walk, wait out the stall limit instead of asking again.
-  function continueTrip() {
+  function continueTrip(at) {
     if (pickup) {
       message = `Picking up ${pickup.drop.label || 'loot'}…`;
       if (pickup.sent || pickup.stuck || ground.want !== pickup.drop.id || player.moving || game.route
@@ -597,8 +640,8 @@ export function combatPage(command, origin, characterId, runId, settings = {}) {
       walkToDrop();
       return true;
     }
-    if (inArea(player.tx, player.ty) || !(huntOut || (lootExcursion && !dropsLeft))) return false;
-    returnToArea();
+    if (inArea(player.tx, player.ty) || !(huntOut || strayLimit || (lootExcursion && !dropsLeft))) return false;
+    returnToArea(at);
     return true;
   }
 
@@ -616,7 +659,8 @@ export function combatPage(command, origin, characterId, runId, settings = {}) {
   function support(at) {
     const hurt = player.hp / player.maxHp < healBelow && at >= healAfter;
     const due = ({ kind, known }) => kind === 'heal' ? hurt
-      : kind === 'buff' && confirming?.id !== known.def.id && buffLeft(known.def.id, at) < buffLeadMs;
+      : kind === 'buff' && confirming?.id !== known.def.id && !(buffSkips.get(known.def.id)?.until > at)
+        && buffLeft(known.def.id, at) < buffLeadMs;
     const usable = equipped().filter(entry => entry.known.mpCost <= model.mp && ready(entry) && due(entry));
     return usable.find(entry => entry.kind === 'heal') ?? usable[0];
   }
@@ -624,9 +668,10 @@ export function combatPage(command, origin, characterId, runId, settings = {}) {
   function sent({ kind, known }, at, actor) {
     casts++;
     rejected = 0;
+    lastSentAt = at;
     // One shot won't kill a Tinh Anh, so it isn't skipped like a normal monster.
     if (actor && !isElite(actor)) shotUntil.set(actor, at + shotGraceMs);
-    if (kind === 'buff') confirming = { id: known.def.id, name: known.def.name || 'The buff', until: at + 3000 };
+    if (kind === 'buff') confirming = { id: known.def.id, name: known.def.name || 'The buff', until: at + buffConfirmMs };
     if (kind === 'heal') healAfter = at + 1000;
   }
 
@@ -652,16 +697,24 @@ export function combatPage(command, origin, characterId, runId, settings = {}) {
       queued = { entry, sentAt, actor, walk };
       if (stopRedirectedShot()) return;
       if (actor || walk) watchShotFrame();
-    } else {
-      if (++rejected >= 6) return stop('The client did not accept the skills.');
+    } else rejectedCast(at, 'The client did not accept the skills.');
+  }
+
+  // A stun or another client state can refuse casts for a while. Back off, then try again.
+  function rejectedCast(at, reason) {
+    if (++rejected < 6) {
       retryAt = at + 200;
+      return;
     }
+    rejected = 0;
+    retryAt = at + 3000;
+    note(`${reason} Trying again in 3 s.`);
   }
 
   // Like a Moonwalk patrol, walk only in the gap after a shot. A loot trip or a wanted drop
   // takes the gap before a patrol leg; without One-shot farming, there is no patrol.
   function walkGap(at, actor) {
-    if (continueTrip() || startPickup(at) || !actor || dropsLeft) return;
+    if (continueTrip(at) || startPickup(at) || !actor || dropsLeft) return;
     patrol(at, 2);
   }
 
@@ -713,7 +766,10 @@ export function combatPage(command, origin, characterId, runId, settings = {}) {
       if (player.moving) game.haltHere();
       return;
     }
-    if (!startWalk(route)) return;
+    if (!startWalk(route)) {
+      blocked.set(actor, at + 3000);
+      return;
+    }
     approach = { actor, tx: actor.tx, ty: actor.ty, at, out: !routeInArea(route) };
     if (approach.out) huntOut = true;
   }
@@ -783,7 +839,13 @@ export function combatPage(command, origin, characterId, runId, settings = {}) {
   // once if the server refuses it, short of the landing tile and the 500 ms minimum.
   function inFlight(at) {
     if (player.jumping || leaper.isFlying(player)) {
-      if (at - leap.at >= leapLimitMs) stop('The jump did not land.');
+      if (at - leap.at >= leapLimitMs && !leap.late) {
+        // A hidden tab can hold the client's flight. Wait for the landing, then walk for a while.
+        leap.late = true;
+        jumpAfter = hopAfter = at + jumpPauseMs;
+        note('A jump has not landed after 5 s. Waiting for it, then walking instead of jumping for a minute.');
+      }
+      if (leap.late) message = 'Waiting for the jump to land…';
       return true;
     }
     const refused = at - leap.at < minFlightMs || distance(leap.x, leap.y, player) > 1;
@@ -803,8 +865,11 @@ export function combatPage(command, origin, characterId, runId, settings = {}) {
     walking = true;
     try { game.startRoute(route); }
     finally { walking = false; }
-    if (game.route !== route) stop('The client did not start walking.');
-    return active;
+    if (game.route === route) return true;
+    // Each caller picks another walk or waits before asking again.
+    patrolRetryAt = Math.max(patrolRetryAt, now() + 1000);
+    note('The client did not start a walk. Trying again.');
+    return false;
   }
 
   function startPatrolLeg(end, steps) {
@@ -873,37 +938,68 @@ export function combatPage(command, origin, characterId, runId, settings = {}) {
     return route.every((tile, i) => tile === walk[i]);
   }
 
+  // H5 can turn a queued shot into a chase. Halt it each time; the cast fires from here or the client drops it.
   function stopRedirectedShot() {
     if (!queued?.walk || !hotbar.pending() || !game.route || legPrefix(game.route, queued.walk)) return false;
     game.haltHere();
-    stop('The client tried to chase a queued shot.');
+    note('The client tried to chase a queued shot. Halted the chase.');
     return true;
   }
 
-  function returnToArea() {
+  function returnToArea(at) {
     message = 'Returning to the training area…';
-    if (player.moving || game.route) return;
+    if (player.moving || game.route || at < returnAfter) return;
     const clamp = (value, anchor) => Math.min(anchor + radius, Math.max(anchor - radius, value));
     const edge = scene.grid.nearestWalkable(clamp(player.tx, anchorX), clamp(player.ty, anchorY));
-    // Try the nearby edge first. If blocked, try toward the anchor, but stop at the first tile back inside.
-    for (const end of [edge, [anchorX, anchorY]]) {
+    // Try the nearby edge first, then toward the anchor, and the other way round after a stalled
+    // walk back. Stop at the first tile back inside. A route that stays where the character may
+    // stand goes first; otherwise take the way around.
+    const ends = returnStalls % 2 ? [[anchorX, anchorY], edge] : [edge, [anchorX, anchorY]];
+    let detour = null;
+    for (const end of ends) {
       const path = end && game.findRoute(end[0], end[1]);
       if (!isTileRoute(path) || path.length < 4 || path.length % 2) continue;
+      let wide = false;
       for (let i = 0; i < path.length; i += 2) {
-        if (!inArea(path[i], path[i + 1], outerLimit())) break;
+        if (!inArea(path[i], path[i + 1], outerLimit())) wide = true;
         if (!inArea(path[i], path[i + 1])) continue;
-        movingSince = null;
-        if (startWalk(path.slice(0, i + 2))) followLeg();
-        return;
+        const route = path.slice(0, i + 2);
+        if (!wide) return walkBack(route, at);
+        detour ??= route;
+        break;
       }
     }
-    stop('No route back into the training area.');
+    if (detour) {
+      for (let i = 0; i < detour.length; i += 2) strayLimit = Math.max(strayLimit, reach(detour[i], detour[i + 1]));
+      note('Walking back into the training area the long way around.');
+      return walkBack(detour, at);
+    }
+    returnAfter = at + returnRetryMs;
+    message = 'No route back into the training area yet. Trying again…';
+    note('No route back into the training area. Trying again.');
+  }
+
+  function walkBack(route, at) {
+    movingSince = null;
+    if (startWalk(route)) followLeg();
+    else returnAfter = at + returnRetryMs;
+  }
+
+  // Something else left the character outside where it may stand. Walk back instead of stopping.
+  function strayed(at) {
+    strayLimit = reach(player.tx, player.ty);
+    note(`Ended up outside the training area at ${player.tx}, ${player.ty}. Walking back.`);
+    if (player.moving || game.route) game.haltHere();
+    releasePickup();
+    approach = leg = target = null;
+    returnAfter = Math.min(returnAfter, at);
   }
 
   // Only pickup walks, player hunts, and their return may leave the area. H5 halts at the current tile.
   function keepInArea(at) {
     if (!player.moving || !isTileRoute(game.route)) return false;
-    if (routeInArea(game.route) || (huntOut && routeInArea(game.route, huntRadius))) return false;
+    if (routeInArea(game.route) || (huntOut && routeInArea(game.route, huntRadius))
+      || (strayLimit && routeInArea(game.route, strayLimit))) return false;
     const limit = Math.max(huntOut ? huntRadius : radius,
       pickup || (lootExcursion && !inArea(player.tx, player.ty)) ? pickupRadius : radius);
     if (limit === pickupRadius && routeInArea(game.route, limit)) {
@@ -911,9 +1007,10 @@ export function combatPage(command, origin, characterId, runId, settings = {}) {
       return false;
     }
     game.haltHere();
+    // If H5 kept walking, the next tick halts it again, and a step past the edge is walked back.
     if (isTileRoute(game.route) && !routeInArea(game.route, limit)) {
-      stop('Could not stop at the training area boundary.');
-      return true;
+      message = 'Stopping at the training area boundary…';
+      note('The client kept walking past the training area boundary. Halting it.');
     }
     approach = null;
     if (leg) {
@@ -931,6 +1028,7 @@ export function combatPage(command, origin, characterId, runId, settings = {}) {
   // same settings, wherever the game stands the character up and whoever chose Hồi sinh.
   function handleDeath() {
     if (!death) {
+      note('Character died.');
       releasePickup();
       death = { requested: false, manual: false };
       target = aggressor = queued = confirming = approach = leg = leap = null;
@@ -973,21 +1071,33 @@ export function combatPage(command, origin, characterId, runId, settings = {}) {
     recheckShot = false;
     const at = now();
     if (at >= expires) return stop('Panel disconnected. Training stopped.');
-    const reason = guard(outerLimit());
+    const reason = guard();
     if (reason) return stop(reason);
+    const waiting = unsettled();
+    if (waiting) {
+      message = `${waiting} Waiting for it to recover…`;
+      note(waiting);
+      return;
+    }
     if (player.dead) return handleDeath();
     if (death) {
       if (!validHealth() || game.canAct !== true) return;
       death = null;
+      note('Revived.');
       message = `Revived. Looking for ${targetLabel}s…`;
     }
-    if (!validHealth()) return stop('Character health is unavailable.');
+    if (!validHealth()) {
+      message = 'Character health is unavailable. Waiting for it to recover…';
+      note('Character health is unavailable.');
+      return;
+    }
     if (map) tally(at);
     if (game.autoAttack || (!queued && hotbar.pending())) return manualAttack();
     if (game.keyWalking) return manualMove();
     const airborne = !!leap && inFlight(at);
     if (!active) return;
     if (!leap && (player.jumping || (jumps && leaper.isFlying(player)))) return manualMove();
+    if (!airborne && !inArea(player.tx, player.ty, outerLimit())) strayed(at);
     const moving = player.moving || game.route;
     if (moving || airborne) stillSince = null;
     else stillSince ??= at;
@@ -1005,8 +1115,11 @@ export function combatPage(command, origin, characterId, runId, settings = {}) {
         }
         if (approach) blocked.set(approach.actor, at + 3000);
         game.haltHere();
-        if (!inArea(player.tx, player.ty) && ((lootExcursion && !pickup) || (huntOut && !approach))) {
-          return stop('The walk back into the training area stalled.');
+        if (!inArea(player.tx, player.ty) && ((lootExcursion && !pickup) || (huntOut && !approach) || strayLimit)) {
+          // The next walk back starts from the other end.
+          returnStalls++;
+          returnAfter = at + 1000;
+          note('The walk back into the training area stalled. Trying another way.');
         }
         approach = null;
         if (leg) {
@@ -1027,15 +1140,25 @@ export function combatPage(command, origin, characterId, runId, settings = {}) {
       sent(queued.entry, at, queued.actor);
       queued = null;
     }
-    // A sent buff that never shows up is an ambiguous outcome; don't keep paying MP for it.
-    if (confirming && buffLeft(confirming.id, at) >= buffLeadMs) confirming = null;
-    else if (confirming && at >= confirming.until) return stop(`${confirming.name} did not apply its buff.`);
+    // A sent buff that never shows up is an ambiguous outcome; don't keep paying MP for it on every
+    // cooldown. Try it again later, waiting longer after each miss.
+    if (confirming && buffLeft(confirming.id, at) >= buffLeadMs) {
+      buffSkips.delete(confirming.id);
+      confirming = null;
+    } else if (confirming && at >= confirming.until) {
+      const fails = buffSkips.get(confirming.id)?.fails ?? 0;
+      const wait = buffRetryMs[Math.min(fails, buffRetryMs.length - 1)];
+      buffSkips.set(confirming.id, { fails: fails + 1, until: at + wait });
+      note(`${confirming.name} did not apply. Trying it again in ${wait / 1000} s.`);
+      confirming = null;
+    }
     keepInArea(at);
     if (!active) return;
     pickupBusy(at);
     dropsLeft = !!loot && !pickup && ground.want === 0 && !!pickDrop();
     if (lootExcursion && !pickup && inArea(player.tx, player.ty)) lootExcursion = false;
     if (huntOut && inArea(player.tx, player.ty) && !approach?.out && !leap) huntOut = false;
+    if (inArea(player.tx, player.ty)) strayLimit = returnStalls = 0;
     if (hotbar.pending() || (moving && !approach && !leg)) {
       if (hotbar.pending() || !looting()) {
         message = moving && !hotbar.pending() ? 'Moving…' : `Approaching ${target?.name || 'target'}…`;
@@ -1044,13 +1167,17 @@ export function combatPage(command, origin, characterId, runId, settings = {}) {
     }
     if (queued) {
       queued = null;
-      if (++rejected >= 6) return stop('The client could not cast the queued skill.');
-      retryAt = at + 200;
+      rejectedCast(at, 'The client could not cast the queued skill.');
     }
     if (game.canAct !== true || at < retryAt) return;
     if (!moving || leg) {
       const boost = support(at);
       if (boost) {
+        // Attacks hold for the rest of the gap, so a due buff isn't crowded out.
+        if (boost.kind === 'buff' && at - lastSentAt < buffGapMs) {
+          message = `Waiting to cast ${boost.known.def.name || 'support skill'}…`;
+          return;
+        }
         haltLeg();
         if (player.moving) return;
         message = `Casting ${boost.known.def.name || 'support skill'}…`;
@@ -1062,7 +1189,11 @@ export function combatPage(command, origin, characterId, runId, settings = {}) {
 
     const equipped = skills();
     if (aggressor && (!attackable(aggressor) || blocked.get(aggressor) > at)) aggressor = null;
-    if (oneShot && !equipped.length) return stop('No attack skills on the hotbar.');
+    if (!equipped.length) {
+      message = 'No attack skills on the hotbar. Put one on keys 1–0 to keep training…';
+      note('No attack skills on the hotbar.');
+      return;
+    }
     const affordable = equipped.filter(({ known }) => known.mpCost <= model.mp);
     const readyAttacks = affordable.filter(ready);
     target = pick(at, readyAttacks);
@@ -1070,7 +1201,7 @@ export function combatPage(command, origin, characterId, runId, settings = {}) {
     if (!target) {
       if (approach && player.moving) game.haltHere();
       approach = null;
-      if (continueTrip() || (!moving && startPickup(at))) return;
+      if (continueTrip(at) || (!moving && startPickup(at))) return;
       if (dropsLeft) {
         message = 'Picking up loot…';
         // A patrol leg gives way to a drop that can be picked up now.
@@ -1091,9 +1222,14 @@ export function combatPage(command, origin, characterId, runId, settings = {}) {
     }
     message = target === aggressor ? `Fighting back ${target.name || 'attacker'}` : `Fighting ${target.name || targetLabel}`;
     if (scene.target !== target) game.setTarget(target);
-    if (scene.target !== target || !eligible(target)) return stop(`Could not select the ${targetLabel}.`);
+    if (scene.target !== target || !eligible(target)) {
+      note(`Could not select ${target.name || `the ${targetLabel}`}. Skipping it for 3 s.`);
+      blocked.set(target, at + 3000);
+      if (target === aggressor) aggressor = null;
+      target = null;
+      return;
+    }
 
-    if (!equipped.length) return stop('No attack skills on the hotbar.');
     if (!affordable.length) {
       if (target === aggressor) haltLeg();
       if (approach && moving) game.haltHere();
@@ -1141,12 +1277,19 @@ export function combatPage(command, origin, characterId, runId, settings = {}) {
 
   function runTick() {
     lastTick = now();
-    try { tick(); }
-    catch { stop('Combat state changed. Training stopped.'); }
+    try {
+      tick();
+      errorSince = null;
+    } catch (error) {
+      // The client can be mid-update for a moment. Only an error that keeps coming back ends the session.
+      errorSince ??= lastTick;
+      note(`Skipped a tick after an error: ${error?.message ?? error}`);
+      if (lastTick - errorSince >= errorLimitMs) stop('Combat state changed. Training stopped.');
+    }
   }
 
   const status = () => ({
-    active, message, casts,
+    active, message, casts, events: events.map(event => ({ ...event })),
     ...(map && { progress: { ...kills, emptySweeps, idleMs: Math.max(0, now() - lastSeenAt) } }),
   });
   window[key] = {
@@ -1170,6 +1313,7 @@ export function combatPage(command, origin, characterId, runId, settings = {}) {
     bus.on('combat:hit', onAttacked);
   }
   window.addEventListener('pagehide', pageHidden);
+  note(`Started at ${anchorX}, ${anchorY}.`);
   timer = setInterval(runTick, 80);
   // The panel can remember the training spot to walk back to.
   const info = scene.info;
