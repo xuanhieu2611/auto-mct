@@ -24,7 +24,11 @@ function fixture(combatPage, origin = 'http://localhost:3100') {
   const jumps = [];
   let halts = 0;
   const player = { pkPeace: true, hp: 100, maxHp: 100, tx: 10, ty: 10 };
-  const scene = { main: player, list: [], chars: new Map(), target: null, grid: { nearestWalkable: (tx, ty) => [tx, ty] } };
+  // H5 pins party member IDs from team:state and keeps visible players' guild tags on the scene.
+  const scene = {
+    main: player, list: [], chars: new Map(), target: null, grid: { nearestWalkable: (tx, ty) => [tx, ty] },
+    pins: new Map([['team', []]]), guildTags: new Map(),
+  };
   const known = (id, mode = 1, flags = 0) => ({ def: { id, name: `Skill ${id}`, mode, flags, range: 4 }, mpCost: 1, cdEnd: 0, sentAt: -300 });
   // Like H5's euclidean reach check, in tiles.
   const inReach = (actor, range) => (actor.tx - player.tx) ** 2 + (actor.ty - player.ty) ** 2 <= range ** 2;
@@ -38,6 +42,7 @@ function fixture(combatPage, origin = 'http://localhost:3100') {
   const game = {
     nowMs: time, sceneId: 1, self: { id: 3 }, canAct: true, auto: { state: { isStart: false } }, buffStore: buffs,
     skills: { model: { mp: 100 } }, setTarget(actor) { scene.target = actor; }, canAttack: actor => !actor.dead,
+    guild: { store: { known: true, self: { id: 0, name: '' } } },
     route: null,
     // A diagonal-then-straight tile path, like an open-field A* route.
     findRoute(tx, ty) {
@@ -180,6 +185,7 @@ function fixture(combatPage, origin = 'http://localhost:3100') {
     startJumping(targetMode = 'players', range = 6, playerRange = 15) {
       return invoke('start', origin, 3, 'trial', { targetMode, range, playerRange, jumpToPlayers: true });
     },
+    startWith(settings) { return invoke('start', origin, 3, 'trial', settings); },
     startRevive(loot) { return this.command('start', 'trial', 'monsters', loot, 20, true); },
     // Clearing a phó bản on a map of the given size, with no area limit.
     startMap(map = {}, [w, h] = [160, 120]) {
@@ -939,6 +945,94 @@ test('ignores hits on others, monster attackers, and players we cannot or should
     assert.equal(t.scene.target, monster, JSON.stringify(event));
   }
   assert.equal(t.command('status').active, true);
+});
+
+// A party member (20), a guildmate (21), and a player from another guild (22).
+function friendsAndRival(t) {
+  const monster = t.addMonster(10, 10);
+  const party = t.addMonster(20, 11, 10, { kind: 1 });
+  const guildmate = t.addMonster(21, 11, 10, { kind: 1 });
+  const rival = t.addMonster(22, 12, 10, { kind: 1, name: 'Bang Khac' });
+  t.scene.pins.set('team', [3, 20]);
+  t.game.guild.store.self = { id: 9, name: 'Thien Ha' };
+  t.scene.guildTags.set(3, '[Bang hội]Thien Ha').set(21, '[Bang hội]Thien Ha').set(22, '[Bang hội]Dia Nguc');
+  return { monster, party, guildmate, rival };
+}
+
+test('PK toàn thể targeting hits party members and guildmates by default', async () => {
+  const t = fixture((await loadPage).combatPage);
+  const { party, guildmate } = friendsAndRival(t);
+  assert.equal(t.startWith({ targetMode: 'players', range: 6, playerRange: 15 }).active, true);
+  t.step();
+  assert.equal(t.scene.target, party, 'the nearest player, whoever they are');
+  party.dead = true;
+  t.step(300);
+  assert.equal(t.scene.target, guildmate);
+});
+
+test('sparing a guild or party skips only those players, even when they attack', async () => {
+  const { combatPage } = await loadPage;
+  for (const [spare, kept, hit] of [['guild', 21, 20], ['party', 20, 21]]) {
+    const t = fixture(combatPage);
+    const { monster, rival, ...friends } = friendsAndRival(t);
+    assert.equal(t.startWith({ targetMode: 'players', range: 6, playerRange: 15, spare }).active, true);
+    t.step();
+    const other = Object.values(friends).find(actor => actor.id === hit);
+    assert.equal(t.scene.target, other, `${spare}: the other friend is fair game`);
+    other.dead = true;
+    t.step(300);
+    assert.equal(t.scene.target, rival);
+    rival.dead = true;
+    t.step(300);
+    assert.equal(t.scene.target, monster);
+    t.bus.emit('combat:hit', { attackerId: kept, targetId: 3, dmg: 5 });
+    t.step(300);
+    assert.equal(t.scene.target, monster, `${spare}: does not fight back`);
+    assert.ok(t.attempts.every(([target]) => target !== kept));
+  }
+});
+
+test('a player who joins the spared party or guild mid-fight stops being a target', async () => {
+  for (const [spare, join] of [
+    ['party', t => t.scene.pins.set('team', [3, 20])],
+    ['guild', t => { t.game.guild.store.self = { id: 9, name: 'Thien Ha' }; t.scene.guildTags.set(20, '[Bang hội]Thien Ha'); }],
+  ]) {
+    const t = fixture((await loadPage).combatPage);
+    const monster = t.addMonster(11, 11);
+    const rival = t.addMonster(20, 12, 10, { kind: 1 });
+    t.startWith({ targetMode: 'all', spare });
+    t.bus.emit('combat:swing', { attackerId: 20, targetId: 3 });
+    t.step();
+    assert.equal(t.scene.target, rival);
+    join(t);
+    t.step(300);
+    assert.equal(t.scene.target, monster, spare);
+  }
+});
+
+test('sparing needs a readable list, and spares every player if it goes missing', async () => {
+  const { combatPage } = await loadPage;
+  for (const [spare, hide, message] of [
+    ['party', t => t.scene.pins.delete('team'), /party list is unavailable/],
+    ['guild', t => { t.game.guild.store.known = false; }, /guild list is unavailable/],
+    ['guild', t => { delete t.scene.guildTags; }, /guild list is unavailable/],
+  ]) {
+    const t = fixture(combatPage);
+    hide(t);
+    assert.match(t.startWith({ targetMode: 'players', range: 6, playerRange: 15, spare }).message, message);
+    assert.equal(t.startWith({ targetMode: 'all' }).active, true, 'Đánh tất cả does not need it');
+  }
+  for (const [spare, hide] of [['party', t => t.scene.pins.delete('team')], ['guild', t => { t.game.guild.store.known = false; }]]) {
+    const t = fixture(combatPage);
+    const monster = t.addMonster(11, 11);
+    t.addMonster(20, 12, 10, { kind: 1 });
+    assert.equal(t.startWith({ targetMode: 'all', spare }).active, true);
+    hide(t);
+    t.bus.emit('combat:swing', { attackerId: 20, targetId: 3 });
+    t.step();
+    assert.equal(t.scene.target, monster, spare);
+  }
+  assert.match(fixture(combatPage).startWith({ targetMode: 'all', spare: 'both' }).message, /Invalid player sparing/);
 });
 
 test('players-first mode hits a player in the area before monsters and Tinh Anh', async () => {

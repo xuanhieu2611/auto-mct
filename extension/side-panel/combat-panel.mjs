@@ -16,6 +16,8 @@ export function mountCombatPanel({ document, window, api, otherBusy, onTrainingS
   const elites = document.getElementById('training-elites');
   const jumpRow = document.getElementById('training-jump-row');
   const jumpToPlayers = document.getElementById('training-jump');
+  const spareRow = document.getElementById('training-spare-row');
+  const spare = document.getElementById('training-spare');
   const revive = document.getElementById('training-revive');
   const lootToggle = document.getElementById('training-loot');
   const lootFilters = document.getElementById('training-loot-filters');
@@ -38,7 +40,8 @@ export function mountCombatPanel({ document, window, api, otherBusy, onTrainingS
   function readSettings() {
     return {
       targetMode: targetMode.value, range: Number(range.value), playerRange: Number(playerRange.value),
-      oneShot: oneShot.checked, elites: elites.checked, jumpToPlayers: jumpToPlayers.checked, revive: revive.checked,
+      oneShot: oneShot.checked, elites: elites.checked, jumpToPlayers: jumpToPlayers.checked, spare: spare.value,
+      revive: revive.checked,
       loot: {
         enabled: lootToggle.checked, categories: categories(), minLevel: Number(lootLevel.value),
         minQuality: Number(lootQuality.value), ownSect: lootSect.checked,
@@ -52,6 +55,7 @@ export function mountCombatPanel({ document, window, api, otherBusy, onTrainingS
     oneShot.checked = saved.oneShot;
     elites.checked = saved.elites;
     jumpToPlayers.checked = saved.jumpToPlayers;
+    spare.value = saved.spare;
     revive.checked = saved.revive;
     lootToggle.checked = saved.loot.enabled;
     for (const option of lootOptions) option.checked = saved.loot.categories.includes(option.value);
@@ -66,6 +70,7 @@ export function mountCombatPanel({ document, window, api, otherBusy, onTrainingS
       [targetMode.selectedOptions[0].textContent, 'vi', targetMode.value !== 'monsters'],
       [`${range.value || '?'} tiles`, 'en'],
       targetMode.value === 'players' && [`Players ${playerRange.value || '?'} tiles`, 'en'],
+      targetMode.value !== 'monsters' && spare.value !== 'none' && [spare.selectedOptions[0].textContent, 'vi'],
       targetMode.value !== 'monsters' && jumpToPlayers.checked && ['Nhảy', 'vi'],
       elites.checked && ['Tinh Anh', 'vi'],
       oneShot.checked && ['One-shot', 'en'],
@@ -88,9 +93,9 @@ export function mountCombatPanel({ document, window, api, otherBusy, onTrainingS
     lootFilters.disabled = lootFilters.hidden || locked;
     lootNote.hidden = selected.length > 0;
     revive.disabled = lootToggle.disabled = targetMode.disabled = range.disabled = playerRange.disabled = locked;
-    oneShot.disabled = elites.disabled = jumpToPlayers.disabled = locked;
+    oneShot.disabled = elites.disabled = jumpToPlayers.disabled = spare.disabled = locked;
     playerRow.hidden = targetMode.value !== 'players';
-    jumpRow.hidden = targetMode.value === 'monsters';
+    jumpRow.hidden = spareRow.hidden = targetMode.value === 'monsters';
     playerRange.min = range.validity.valid ? range.value : 1;
     start.disabled = locked || !loaded || (lootToggle.checked && !selected.length);
     const note = targetMode.selectedOptions[0].dataset.note;
@@ -158,7 +163,7 @@ export function mountCombatPanel({ document, window, api, otherBusy, onTrainingS
     void runner.start({
       targetMode: targetMode.value, loot, range: Number(range.value), playerRange: Number(playerRange.value),
       revive: revive.checked,
-      oneShot: oneShot.checked, elites: elites.checked, jumpToPlayers: jumpToPlayers.checked,
+      oneShot: oneShot.checked, elites: elites.checked, jumpToPlayers: jumpToPlayers.checked, spare: spare.value,
     });
   });
   settings.addEventListener('change', changed);
