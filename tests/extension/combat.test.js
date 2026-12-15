@@ -21,6 +21,7 @@ function fixture(combatPage, origin = 'http://localhost:3100') {
   const definitions = new Map();
   const requests = [];
   const routes = [];
+  const jumps = [];
   let halts = 0;
   const player = { pkPeace: true, hp: 100, maxHp: 100, tx: 10, ty: 10 };
   const scene = { main: player, list: [], chars: new Map(), target: null, grid: { nearestWalkable: (tx, ty) => [tx, ty] } };
@@ -64,6 +65,41 @@ function fixture(combatPage, origin = 'http://localhost:3100') {
       halts++;
       game.route = player.path = null;
       player.moving = false;
+    },
+    // H5's Khinh công: at most 20 tiles, 20 Thể lực, and the client flies the character at once.
+    jump: {
+      state: { permit: true, free: false, pp: 100 },
+      flight: null,
+      preview(tx, ty, out) {
+        const dx = tx - player.tx, dy = ty - player.ty, d = Math.hypot(dx, dy);
+        const scale = d > 20 ? 20 / d : 1;
+        out.x = player.tx + Math.round(dx * scale);
+        out.y = player.ty + Math.round(dy * scale);
+        out.lands = out.x !== player.tx || out.y !== player.ty;
+        out.ok = out.lands && game.canAct && this.state.permit && (this.state.free || this.state.pp >= 20);
+        return out;
+      },
+      // Unlike preview, a jump on the spot goes, as from H5's jump button.
+      tryJump(tx, ty) {
+        jumps.push([tx, ty]);
+        const { x, y } = this.preview(tx, ty, {});
+        if (!game.canAct || !this.state.permit || (!this.state.free && this.state.pp < 20)) return false;
+        game.autoAttack = false;
+        game.route = player.path = null;
+        player.moving = false;
+        bus.emit('self:jump', { tx: x, ty: y, tay: false });
+        this.state.pp -= 20;
+        this.flight = { x, y };
+        player.jumping = true;
+        return true;
+      },
+      isFlying: actor => actor === player && !!game.jump.flight,
+      // Lands on the tile, or snaps back where it started when the server refuses.
+      land(refused = false) {
+        if (!refused) [player.tx, player.ty] = [this.flight.x, this.flight.y];
+        this.flight = null;
+        player.jumping = false;
+      },
     },
     skillBar: {
       bar: [{ known: known(1) }, { itemId: 7 }, { known: known(3, 0, 4) }, { known: known(4, 0) }, { known: known(5, 2) }],
@@ -141,6 +177,9 @@ function fixture(combatPage, origin = 'http://localhost:3100') {
     startPlayers(range = 6, playerRange = 15, revive = false) {
       return invoke('start', origin, 3, 'trial', { targetMode: 'players', range, playerRange, revive });
     },
+    startJumping(targetMode = 'players', range = 6, playerRange = 15) {
+      return invoke('start', origin, 3, 'trial', { targetMode, range, playerRange, jumpToPlayers: true });
+    },
     startRevive(loot) { return this.command('start', 'trial', 'monsters', loot, 20, true); },
     revivePrompt({ disabled = false, special = false, hidden = false, onClick = () => {} } = {}) {
       let clicks = 0;
@@ -183,7 +222,7 @@ function fixture(combatPage, origin = 'http://localhost:3100') {
       return skill;
     },
     setBuff, buffDurations, buffs,
-    game, player, scene, attempts, routes, ground, picks, submissions, definitions, requests, dom, bus, gameEvents,
+    game, player, scene, attempts, routes, jumps, ground, picks, submissions, definitions, requests, dom, bus, gameEvents,
   };
 }
 
@@ -1002,6 +1041,157 @@ test('players-first mode skips players the PK rules protect and still fights bac
   near.dead = true;
   t.step(300);
   assert.equal(t.scene.target, monster);
+});
+
+test('jumping to players flies into skill reach instead of walking, then fights and walks back', async () => {
+  const t = fixture((await loadPage).combatPage);
+  const monster = t.addMonster(11, 15);
+  const rival = t.addMonster(20, 24, 10, { kind: 1, name: 'Keo Quai' });
+  assert.equal(t.startJumping().active, true);
+  t.step();
+  assert.deepEqual(t.jumps, [], 'waits until the server has seen the character stand still');
+  t.step(300);
+  assert.deepEqual(t.jumps, [[21, 10]], 'aims inside the skill reach, not onto the player');
+  assert.deepEqual(t.routes, [], 'does not walk');
+  assert.equal(t.command('status').active, true, 'its own jump is not manual movement');
+  assert.match(t.command('status').message, /Jumping to Keo Quai/);
+  t.step(300);
+  assert.deepEqual(t.attempts, [], 'nothing out of reach is cast in the air');
+  t.step(300);
+  t.game.jump.land();
+  t.step();
+  assert.deepEqual(t.attempts, [[20, 1]]);
+  assert.deepEqual(t.jumps, [[21, 10], [21, 10]], 'then keeps jumping on the landing tile');
+  assert.equal(t.command('status').active, true, 'landing past the training range is allowed');
+  rival.dead = true;
+  t.step(300);
+  assert.equal(t.routes.length, 0, 'does not walk in the air');
+  t.step(300);
+  t.game.jump.land();
+  t.step();
+  assert.deepEqual([...t.routes.at(-1)].slice(-2), [16, 10], 'walks back to the first tile inside');
+  t.walk();
+  t.step();
+  assert.equal(t.scene.target, monster);
+  assert.deepEqual(t.jumps.length, 2, 'monsters are walked to');
+});
+
+test('jumping to players keeps jumping on the spot while fighting in reach, casting in the air', async () => {
+  const t = fixture((await loadPage).combatPage);
+  t.addMonster(20, 12, 10, { kind: 1, name: 'Keo Quai' });
+  t.startJumping();
+  t.step();
+  assert.deepEqual(t.attempts, [[20, 1]]);
+  assert.deepEqual(t.jumps, [], 'waits until the server has seen the character stand still');
+  t.step(300);
+  assert.deepEqual(t.attempts.at(-1), [20, 3]);
+  assert.deepEqual(t.jumps, [[10, 10]], 'jumps on the spot right after the cast');
+  assert.equal(t.command('status').active, true);
+  t.step(300);
+  assert.deepEqual(t.attempts.at(-1), [20, 1], 'a ready skill fires in the air');
+  assert.equal(t.jumps.length, 1);
+  t.step(300);
+  t.game.jump.land();
+  t.frame();
+  assert.equal(t.jumps.length, 2, 'jumps again on the landing frame, like holding Shift+click');
+  assert.deepEqual([t.player.tx, t.player.ty], [10, 10], 'never leaves the spot');
+  t.step(500);
+  t.game.jump.land();
+  t.step();
+  assert.equal(t.jumps.length, 3, 'with or without a ready skill');
+  t.step(500);
+  t.game.jump.land();
+  t.game.jump.state.pp = 39;
+  t.step(1000);
+  assert.equal(t.jumps.length, 3, 'keeps one jump of Thể lực to follow a player out of reach');
+  assert.equal(t.attempts.length > 4, true, 'keeps fighting');
+});
+
+test('jumping to players retries a refused jump on the spot, and pauses after three in a row', async () => {
+  const t = fixture((await loadPage).combatPage);
+  t.addMonster(20, 12, 10, { kind: 1 });
+  t.startJumping();
+  t.step(400);
+  assert.equal(t.jumps.length, 1);
+  for (let refusals = 1; refusals <= 3; refusals++) {
+    t.game.jump.land(true);
+    t.saveProgress();
+    t.step();
+    assert.equal(t.jumps.length, refusals, 'waits for the server after a refusal');
+    t.step(300);
+    if (refusals < 3) assert.equal(t.jumps.length, refusals + 1, 'then tries again');
+  }
+  assert.equal(t.jumps.length, 3);
+  play(t, t.game.nowMs + 9000);
+  assert.equal(t.jumps.length, 3, 'no jumps on the spot for 10 s');
+  play(t, t.game.nowMs + 1500);
+  assert.equal(t.jumps.length, 4);
+  t.game.jump.state.pp = 100;
+  t.step(500);
+  t.game.jump.land();
+  t.step();
+  assert.equal(t.jumps.length, 5, 'a landed jump clears the count');
+});
+
+test('jumping to players walks without Thể lực, halts that walk to jump once it can, and walks after a refused jump', async () => {
+  const t = fixture((await loadPage).combatPage);
+  t.addMonster(20, 24, 10, { kind: 1 });
+  t.game.jump.state.pp = 10;
+  t.startJumping();
+  t.step(400);
+  assert.equal(t.routes.length, 1, 'walks while a jump costs more than it has');
+  assert.deepEqual(t.jumps, []);
+  t.game.jump.state.pp = 100;
+  t.step();
+  assert.equal(t.halts, 1, 'stops the walk first');
+  t.step();
+  assert.deepEqual(t.jumps, []);
+  t.step(300);
+  assert.deepEqual(t.jumps, [[21, 10]]);
+  t.game.jump.land(true);
+  t.step();
+  assert.equal(t.routes.length, 2, 'walks after the server refuses the jump');
+  t.step(1000);
+  assert.equal(t.jumps.length, 1, 'does not retry the jump right away');
+  assert.equal(t.command('status').active, true);
+});
+
+test('jumping to players stops if a jump never lands and yields to a jump it did not send', async () => {
+  const { combatPage } = await loadPage;
+  let t = fixture(combatPage);
+  t.addMonster(20, 24, 10, { kind: 1 });
+  t.startJumping();
+  t.step(400);
+  assert.equal(t.jumps.length, 1);
+  play(t, t.game.nowMs + 4500);
+  assert.equal(t.command('status').active, true, 'a long flight is still in the air');
+  play(t, t.game.nowMs + 1000);
+  assert.match(t.command('status').message, /The jump did not land/);
+
+  t = fixture(combatPage);
+  t.addMonster(20, 24, 10, { kind: 1 });
+  t.startJumping();
+  t.bus.emit('self:jump', { tx: 12, ty: 12, tay: true });
+  assert.match(t.command('status').message, /Manual movement/);
+});
+
+test('jumping to players needs the client jump controls, and monster training never jumps', async () => {
+  const { combatPage } = await loadPage;
+  let t = fixture(combatPage);
+  delete t.game.jump;
+  assert.match(t.startJumping().message, /Jumping is unavailable/);
+  t = fixture(combatPage);
+  delete t.game.jump;
+  t.addMonster(11, 15);
+  assert.equal(t.startJumping('monsters').active, true);
+  t.step(400);
+  assert.equal(t.routes.length, 1, 'walks to monsters');
+  t = fixture(combatPage);
+  t.addMonster(20, 24, 10, { kind: 1 });
+  t.startPlayers();
+  t.step(400);
+  assert.deepEqual(t.jumps, [], 'off by default');
+  assert.equal(t.routes.length, 1);
 });
 
 test('training range defaults to 20 tiles and bounds targets and non-pickup movement', async () => {

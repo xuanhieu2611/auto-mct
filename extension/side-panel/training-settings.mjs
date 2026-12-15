@@ -9,6 +9,7 @@ export const DEFAULT_TRAINING_SETTINGS = Object.freeze({
   playerRange: 15,
   oneShot: false,
   elites: true,
+  jumpToPlayers: false,
   revive: false,
   loot: Object.freeze({ enabled: false, categories: CATEGORIES, minLevel: 0, minQuality: 0, ownSect: false }),
 });
@@ -26,6 +27,7 @@ export function normalizeTrainingSettings(raw) {
     playerRange: integer(settings.playerRange, 1, 100, defaults.playerRange),
     oneShot: flag(settings.oneShot, defaults.oneShot),
     elites: flag(settings.elites, defaults.elites),
+    jumpToPlayers: flag(settings.jumpToPlayers, defaults.jumpToPlayers),
     revive: flag(settings.revive, defaults.revive),
     loot: {
       enabled: flag(loot.enabled, defaults.loot.enabled),

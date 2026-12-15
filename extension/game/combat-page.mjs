@@ -5,7 +5,7 @@ export const COMBAT_LEASE_MS = 75_000;
 export function combatPage(command, origin, characterId, runId, settings = {}) {
   const {
     targetMode = 'monsters', loot = null, range = 20, playerRange = range, revive = false, oneShot = false, elites = true,
-    leaseMs = 2000,
+    jumpToPlayers = false, leaseMs = 2000,
   } = settings ?? {};
   const key = Symbol.for('auto-mct.combat-run');
   const now = () => performance.now();
@@ -28,6 +28,7 @@ export function combatPage(command, origin, characterId, runId, settings = {}) {
   }
   if (typeof oneShot !== 'boolean') return report('Invalid One-shot farming setting.');
   if (typeof elites !== 'boolean') return report('Invalid Tinh Anh setting.');
+  if (typeof jumpToPlayers !== 'boolean') return report('Invalid jump setting.');
   const targetLabel = monstersOnly ? 'monster' : 'target';
   if (previous?.status().active) return report('Training is already running in this tab.');
   if (origin === 'https://h5.mongchiton.vn') {
@@ -56,6 +57,21 @@ export function combatPage(command, origin, characterId, runId, settings = {}) {
   // A loot trip gives up after this much walking without getting closer to the drop. Time spent
   // standing to fire doesn't count. Each tile takes about 170 ms on the offline server.
   const pickupStallMs = 3000;
+  // The server checks that a jump starts on the tile it last recorded, so a jump after a walk waits
+  // until the character has stood still this long. After a landing, the next jump goes on the same
+  // frame, like holding Shift+click: the server's copy of the flight started one network delay
+  // later, and the next jump arrives one network delay after the client lands. A refused jump to a
+  // player falls back to walking for a while.
+  const jumpSettleMs = 300;
+  const jumpRetryMs = 3000;
+  // H5 flies every jump for at least 500 ms, so one that ends sooner was refused by the server.
+  const minFlightMs = 400;
+  // A chained jump can arrive just before the server lands the last one. After this many refusals
+  // in a row, a jump on the spot would most likely be refused again.
+  const hopRefusalLimit = 3;
+  const hopRetryMs = 10_000;
+  // A 20-tile jump takes about 2 s at normal speed.
+  const leapLimitMs = 5000;
   const finite = (value, min = 0) => Number.isFinite(value) && value >= min;
   const isVisible = el => el.getClientRects().length > 0 && getComputedStyle(el).visibility === 'visible';
   const visible = selector => [...document.querySelectorAll(selector)].some(isVisible);
@@ -82,6 +98,14 @@ export function combatPage(command, origin, characterId, runId, settings = {}) {
     || typeof game.canAct !== 'boolean' || typeof game.auto?.state?.isStart !== 'boolean'
     || !Array.isArray(buffs?.own) || buffs.selfId !== characterId) {
     return report('Combat controls are unavailable. Enter the game and try again.');
+  }
+  // H5's Khinh công plugin (game.jump), the same calls its jump button and treo máy use.
+  // Monster-only training never targets a player, so it never jumps.
+  const jumps = jumpToPlayers && !monstersOnly;
+  const leaper = game.jump;
+  if (jumps && (typeof leaper?.tryJump !== 'function' || typeof leaper.preview !== 'function'
+    || typeof leaper.isFlying !== 'function')) {
+    return report('Jumping is unavailable in this game build.');
   }
 
   // Ground add carries item ID and quality, but not the server's drop category or owner.
@@ -188,6 +212,13 @@ export function combatPage(command, origin, characterId, runId, settings = {}) {
   // Outside the training area to reach a player, or walking back from there.
   let huntOut = false;
   let approach = null;
+  // A jump Tự Đánh sent toward a player, until the character lands or the client drops the flight.
+  let leap = null;
+  let leaping = false;
+  let jumpAfter = 0;
+  let hopAfter = 0;
+  let hopRefusals = 0;
+  let stillSince = now();
   // A walk Tự Đánh started itself (a patrol leg, a loot walk, or the walk back from the pickup
   // margin). A ready shot can cut it short, and the walk then resumes.
   let leg = null;
@@ -230,7 +261,7 @@ export function combatPage(command, origin, characterId, runId, settings = {}) {
     window.removeEventListener('keydown', manualKey, true);
     if (hasInputEvents) {
       bus.off('self:walk', onWalk);
-      bus.off('self:jump', manualMove);
+      bus.off('self:jump', onJump);
       bus.off('pad:act', onPad);
       bus.off('combat:swing', onAttacked);
       bus.off('combat:hit', onAttacked);
@@ -259,6 +290,9 @@ export function combatPage(command, origin, characterId, runId, settings = {}) {
   // casts, and pickups emit this event too, but don't set that manual flag.
   function onWalk(event) {
     if (event?.tay === true || (!casting && !queued && !pickup && !walking)) manualMove();
+  }
+  function onJump() {
+    if (!leaping) manualMove();
   }
   function onPad(event) {
     if (event?.kind === 'attack' || event?.kind === 'skill') manualAttack();
@@ -543,6 +577,7 @@ export function combatPage(command, origin, characterId, runId, settings = {}) {
   }
 
   function approachTo(actor, def, at) {
+    if (jumpTo(actor, def, at)) return;
     message = `Approaching ${actor.name || targetLabel}…`;
     if (approach?.actor === actor && player.moving
       && (at < approach.at + 400 || (approach.tx === actor.tx && approach.ty === actor.ty))) return;
@@ -557,6 +592,87 @@ export function combatPage(command, origin, characterId, runId, settings = {}) {
     if (!startWalk(route)) return;
     approach = { actor, tx: actor.tx, ty: actor.ty, at, out: !routeInArea(route) };
     if (approach.out) huntOut = true;
+  }
+
+  // Khinh công to a tile inside the skill's reach of a player, within the same limit as walking
+  // there. The character can't cast in the air, and the offline server doesn't let players hit it.
+  // Returns false to walk instead: no Thể lực, a map without jumping, or nothing gained.
+  function jumpTo(actor, def, at) {
+    if (!jumps || !isPlayer(actor) || looting() || leg || at < jumpAfter) return false;
+    const dx = actor.tx - player.tx;
+    const dy = actor.ty - player.ty;
+    const gap = Math.hypot(dx, dy);
+    const stand = Math.max(def.range - 1, 1);
+    if (gap <= stand) return false;
+    const scale = (gap - stand) / gap;
+    // H5 shortens a jump past its 20-tile limit or onto a wall, and reports whether it can go now.
+    const landing = leaper.preview(player.tx + Math.round(dx * scale), player.ty + Math.round(dy * scale), {});
+    if (!landing?.ok || !Number.isSafeInteger(landing.x) || !Number.isSafeInteger(landing.y)
+      || !inArea(landing.x, landing.y, hunted(actor) ? huntRadius : radius)
+      || Math.hypot(actor.tx - landing.x, actor.ty - landing.y) > gap - 2) return false;
+    message = `Jumping to ${actor.name || targetLabel}…`;
+    if (player.moving || game.route) {
+      game.haltHere();
+      approach = null;
+      return true;
+    }
+    if (stillSince === null || at - stillSince < jumpSettleMs) return true;
+    if (!inArea(landing.x, landing.y)) huntOut = true;
+    leaping = true;
+    let sent = false;
+    try { sent = leaper.tryJump(landing.x, landing.y) === true; }
+    finally { leaping = false; }
+    if (!active) return true;
+    if (!sent) {
+      jumpAfter = at + jumpRetryMs;
+      return false;
+    }
+    approach = null;
+    leap = { actor, x: landing.x, y: landing.y, at };
+    watchShotFrame();
+    return true;
+  }
+
+  // Keep jumping on the spot while fighting a player in reach, like H5's own jump button. Skills
+  // still fire in the air, and a ready one goes first. One jump's Thể lực stays in reserve to follow
+  // a player who steps out of reach.
+  function hop(actor, at) {
+    if (!jumps || !isPlayer(actor) || looting() || leg || leap || player.moving || game.route || hotbar.pending()
+      || game.canAct !== true || at < hopAfter || stillSince === null || at - stillSince < jumpSettleMs) return;
+    const { state } = leaper;
+    const cost = finite(leaper.cost, 1) ? leaper.cost : 20;
+    if (state?.permit !== true || (state.free !== true && !(state.pp >= cost * 2))) return;
+    leaping = true;
+    let sent = false;
+    try { sent = leaper.tryJump(player.tx, player.ty) === true; }
+    finally { leaping = false; }
+    if (!active) return;
+    if (!sent) {
+      hopAfter = at + hopRetryMs;
+      return;
+    }
+    leap = { actor, x: player.tx, y: player.ty, at, hop: true };
+    watchShotFrame();
+  }
+
+  // Movement waits for the landing; casts at targets in reach don't. The client ends the flight at
+  // once if the server refuses it, short of the landing tile and the 500 ms minimum.
+  function inFlight(at) {
+    if (player.jumping || leaper.isFlying(player)) {
+      if (at - leap.at >= leapLimitMs) stop('The jump did not land.');
+      return true;
+    }
+    const refused = at - leap.at < minFlightMs || distance(leap.x, leap.y, player) > 1;
+    if (leap.hop) {
+      hopRefusals = refused ? hopRefusals + 1 : 0;
+      if (hopRefusals >= hopRefusalLimit) {
+        hopRefusals = 0;
+        hopAfter = at + hopRetryMs;
+      }
+    } else if (refused) jumpAfter = at + jumpRetryMs;
+    leap = null;
+    stillSince = refused ? at : -Infinity;
+    return false;
   }
 
   function startWalk(route) {
@@ -613,9 +729,10 @@ export function combatPage(command, origin, characterId, runId, settings = {}) {
       const sent = (queued?.actor || queued?.walk) && queued.entry.known.sentAt > queued.sentAt;
       const redirected = queued?.walk && game.route && !legPrefix(game.route, queued.walk);
       const arrived = (leg || legStopping) && !player.moving && !game.route;
-      if (recheckShot || sent || redirected || arrived
+      const landed = leap && !player.jumping && !leaper.isFlying(player);
+      if (recheckShot || sent || redirected || arrived || landed
         || (leg && !hotbar.pending() && game.canAct && at >= retryAt && shotReady(at))) runTick();
-      if (active && (leg || legStopping || queued?.actor || queued?.walk || recheckShot)) watchShotFrame();
+      if (active && (leg || legStopping || leap || queued?.actor || queued?.walk || recheckShot)) watchShotFrame();
     });
   }
 
@@ -692,7 +809,7 @@ export function combatPage(command, origin, characterId, runId, settings = {}) {
     if (!death) {
       releasePickup();
       death = { requested: false, manual: false };
-      target = aggressor = queued = confirming = approach = leg = null;
+      target = aggressor = queued = confirming = approach = leg = leap = null;
       legStopping = recheckShot = false;
       shotUntil = new WeakMap();
       movingSince = null;
@@ -742,8 +859,13 @@ export function combatPage(command, origin, characterId, runId, settings = {}) {
     }
     if (!validHealth()) return stop('Character health is unavailable.');
     if (game.autoAttack || (!queued && hotbar.pending())) return manualAttack();
-    if (game.keyWalking || player.jumping) return manualMove();
+    if (game.keyWalking) return manualMove();
+    const airborne = !!leap && inFlight(at);
+    if (!active) return;
+    if (!leap && (player.jumping || (jumps && leaper.isFlying(player)))) return manualMove();
     const moving = player.moving || game.route;
+    if (moving || airborne) stillSince = null;
+    else stillSince ??= at;
     if (!moving) legStopping = false;
     if (!moving || game.route !== leg) leg = null;
     if (stopRedirectedShot()) return;
@@ -788,7 +910,7 @@ export function combatPage(command, origin, characterId, runId, settings = {}) {
     pickupBusy(at);
     dropsLeft = !!loot && !pickup && ground.want === 0 && !!pickDrop();
     if (lootExcursion && !pickup && inArea(player.tx, player.ty)) lootExcursion = false;
-    if (huntOut && inArea(player.tx, player.ty) && !approach?.out) huntOut = false;
+    if (huntOut && inArea(player.tx, player.ty) && !approach?.out && !leap) huntOut = false;
     if (hotbar.pending() || (moving && !approach && !leg)) {
       if (hotbar.pending() || !looting()) {
         message = moving && !hotbar.pending() ? 'Moving…' : `Approaching ${target?.name || 'target'}…`;
@@ -811,7 +933,7 @@ export function combatPage(command, origin, characterId, runId, settings = {}) {
       }
     }
     // Standing still never patrols, so a wanted drop goes first. The walk still fires like a leg.
-    if (!oneShot && !moving && startPickup(at)) return;
+    if (!oneShot && !moving && !airborne && startPickup(at)) return;
 
     const equipped = skills();
     if (aggressor && (!attackable(aggressor) || blocked.get(aggressor) > at)) aggressor = null;
@@ -819,6 +941,7 @@ export function combatPage(command, origin, characterId, runId, settings = {}) {
     const affordable = equipped.filter(({ known }) => known.mpCost <= model.mp);
     const readyAttacks = affordable.filter(ready);
     target = pick(at, readyAttacks);
+    if (!target && airborne) return;
     if (!target) {
       if (approach && player.moving) game.haltHere();
       approach = null;
@@ -855,12 +978,19 @@ export function combatPage(command, origin, characterId, runId, settings = {}) {
     const nextInRotation = entries => entries.reduce((next, entry) => !next || waited(entry) < waited(next) ? entry : next, null);
     const action = nextInRotation(readyAttacks.filter(({ known }) => inReach(known.def, target)));
     if (!action) {
+      if (airborne) {
+        if (!leap.hop) message = `Jumping to ${leap.actor.name || targetLabel}…`;
+        return;
+      }
       // A gap with no immediate shot goes to a wanted drop before any approach.
       if (!moving && startPickup(at)) return;
       // Otherwise keep the existing approach and cooldown behavior.
       const { def } = nextInRotation(readyAttacks.length ? readyAttacks : affordable).known;
       if (!inReach(def, target)) approachTo(target, def, at);
-      else if (target === aggressor) haltLeg();
+      else {
+        if (target === aggressor) haltLeg();
+        hop(target, at);
+      }
       return;
     }
     const monster = oneShot && isMonster(target) ? target : null;
@@ -876,6 +1006,8 @@ export function combatPage(command, origin, characterId, runId, settings = {}) {
     if (approach && moving) game.haltHere();
     approach = null;
     cast(action, at, monster);
+    // Like a Moonwalk step, the jump follows the cast at once.
+    if (active && !queued) hop(target, at);
   }
 
   function runTick() {
@@ -900,7 +1032,7 @@ export function combatPage(command, origin, characterId, runId, settings = {}) {
   window.addEventListener('keydown', manualKey, true);
   if (hasInputEvents) {
     bus.on('self:walk', onWalk);
-    bus.on('self:jump', manualMove);
+    bus.on('self:jump', onJump);
     bus.on('pad:act', onPad);
     bus.on('combat:swing', onAttacked);
     bus.on('combat:hit', onAttacked);
