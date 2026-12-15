@@ -3,7 +3,9 @@ export const COMBAT_LEASE_MS = 75_000;
 
 // Runs in the existing game's main world. Keep this function self-contained for Chrome scripting.
 export function combatPage(command, origin, characterId, runId, settings = {}) {
-  const { targetMode = 'monsters', loot = null, range = 20, revive = false, oneShot = false, leaseMs = 2000 } = settings ?? {};
+  const {
+    targetMode = 'monsters', loot = null, range = 20, revive = false, oneShot = false, elites = true, leaseMs = 2000,
+  } = settings ?? {};
   const key = Symbol.for('auto-mct.combat-run');
   const now = () => performance.now();
   const report = (message, casts = 0) => ({ active: false, message, casts });
@@ -20,6 +22,7 @@ export function combatPage(command, origin, characterId, runId, settings = {}) {
   if (!Number.isSafeInteger(range) || range < 1 || range > 100) return report('Choose a training range from 1 to 100 tiles.');
   const monstersOnly = targetMode === 'monsters';
   if (typeof oneShot !== 'boolean') return report('Invalid One-shot farming setting.');
+  if (typeof elites !== 'boolean') return report('Invalid Tinh Anh setting.');
   const targetLabel = monstersOnly ? 'monster' : 'target';
   if (previous?.status().active) return report('Training is already running in this tab.');
   if (origin === 'https://h5.mongchiton.vn') {
@@ -264,7 +267,10 @@ export function combatPage(command, origin, characterId, runId, settings = {}) {
     && finite(actor.tx) && finite(actor.ty) && scene.chars.get(actor.id) === actor
     && distance(anchorX, anchorY, actor) <= radius && game.canAttack(actor);
   const isMonster = actor => actor.kind === 3;
-  const valid = actor => attackable(actor) && (!monstersOnly || (isMonster(actor) && actor.mobType === 0));
+  // Tinh Anh and named bosses: monsters with far more HP than normal ones (mobType 0).
+  const isElite = actor => isMonster(actor) && actor.mobType === 2;
+  const targeted = actor => isElite(actor) ? elites : !monstersOnly || (isMonster(actor) && actor.mobType === 0);
+  const valid = actor => attackable(actor) && targeted(actor);
   // In all-target mode, players who attack us take priority. game.canAttack still applies the PK rules.
   const eligible = actor => actor === aggressor ? attackable(actor) : valid(actor);
 
@@ -286,17 +292,24 @@ export function combatPage(command, origin, characterId, runId, settings = {}) {
     const reachable = actor => !(blocked.get(actor) > at || shotUntil.get(actor) > at);
     const canChase = actor => !looting() && (!oneShot || !isMonster(actor));
     const current = valid(target) && reachable(target) ? target : null;
-    if (current && (canHitNow(current) || (!readyAttacks.length && canChase(current)))) return current;
+    // A Tinh Anh that a ready attack can hit takes over from normal monsters and keeps every shot until
+    // it dies or leaves reach, so its large HP pool isn't left half-done. A player target is kept.
+    if (current && (isElite(current) || !isMonster(current)) && canHitNow(current)) return current;
     let nearest = null;
     let closest = Infinity;
     let nearestInRange = null;
     let closestInRange = Infinity;
+    let nearestElite = null;
+    let closestElite = Infinity;
     for (const actor of scene.list) {
       if (actor === current || !valid(actor) || !reachable(actor)) continue;
       const d = distance(player.tx, player.ty, actor);
       if (d < closest && canChase(actor)) { nearest = actor; closest = d; }
       if (d < closestInRange && canHitNow(actor)) { nearestInRange = actor; closestInRange = d; }
+      if (d < closestElite && isElite(actor) && canHitNow(actor)) { nearestElite = actor; closestElite = d; }
     }
+    if (nearestElite) return nearestElite;
+    if (current && (canHitNow(current) || (!readyAttacks.length && canChase(current)))) return current;
     return nearestInRange ?? (current && canChase(current) ? current : nearest);
   }
 
@@ -427,7 +440,8 @@ export function combatPage(command, origin, characterId, runId, settings = {}) {
   function sent({ kind, known }, at, actor) {
     casts++;
     rejected = 0;
-    if (actor) shotUntil.set(actor, at + shotGraceMs);
+    // One shot won't kill a Tinh Anh, so it isn't skipped like a normal monster.
+    if (actor && !isElite(actor)) shotUntil.set(actor, at + shotGraceMs);
     if (kind === 'buff') confirming = { id: known.def.id, name: known.def.name || 'The buff', until: at + 3000 };
     if (kind === 'heal') healAfter = at + 1000;
   }

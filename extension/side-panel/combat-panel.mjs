@@ -11,6 +11,7 @@ export function mountCombatPanel({ document, window, api, otherBusy, onTrainingS
   const targetNote = document.getElementById('training-target-note');
   const range = document.getElementById('training-range');
   const oneShot = document.getElementById('training-one-shot');
+  const elites = document.getElementById('training-elites');
   const revive = document.getElementById('training-revive');
   const lootToggle = document.getElementById('training-loot');
   const lootFilters = document.getElementById('training-loot-filters');
@@ -30,7 +31,8 @@ export function mountCombatPanel({ document, window, api, otherBusy, onTrainingS
   const categories = () => lootOptions.filter(option => option.checked).map(option => option.value);
   function readSettings() {
     return {
-      targetMode: targetMode.value, range: Number(range.value), oneShot: oneShot.checked, revive: revive.checked,
+      targetMode: targetMode.value, range: Number(range.value), oneShot: oneShot.checked, elites: elites.checked,
+      revive: revive.checked,
       loot: {
         enabled: lootToggle.checked, categories: categories(), minLevel: Number(lootLevel.value),
         minQuality: Number(lootQuality.value), ownSect: lootSect.checked,
@@ -41,6 +43,7 @@ export function mountCombatPanel({ document, window, api, otherBusy, onTrainingS
     targetMode.value = saved.targetMode;
     range.value = saved.range;
     oneShot.checked = saved.oneShot;
+    elites.checked = saved.elites;
     revive.checked = saved.revive;
     lootToggle.checked = saved.loot.enabled;
     for (const option of lootOptions) option.checked = saved.loot.categories.includes(option.value);
@@ -54,6 +57,7 @@ export function mountCombatPanel({ document, window, api, otherBusy, onTrainingS
     const parts = [
       [targetMode.selectedOptions[0].textContent, 'vi', targetMode.value === 'all'],
       [`${range.value || '?'} tiles`, 'en'],
+      elites.checked && ['Tinh Anh', 'vi'],
       oneShot.checked && ['One-shot', 'en'],
       lootToggle.checked && ['Nhặt đồ', 'vi', !categories().length],
       revive.checked && ['Hồi sinh', 'vi', true],
@@ -73,7 +77,7 @@ export function mountCombatPanel({ document, window, api, otherBusy, onTrainingS
     lootFilters.hidden = !lootToggle.checked || busy();
     lootFilters.disabled = lootFilters.hidden || locked;
     lootNote.hidden = selected.length > 0;
-    revive.disabled = lootToggle.disabled = targetMode.disabled = range.disabled = oneShot.disabled = locked;
+    revive.disabled = lootToggle.disabled = targetMode.disabled = range.disabled = oneShot.disabled = elites.disabled = locked;
     start.disabled = locked || !loaded || (lootToggle.checked && !selected.length);
     targetNote.hidden = targetMode.value !== 'all';
     if (targetNote.hidden) targetMode.removeAttribute('aria-describedby');
@@ -118,7 +122,7 @@ export function mountCombatPanel({ document, window, api, otherBusy, onTrainingS
     settings.open = false;
     void runner.start({
       targetMode: targetMode.value, loot, range: Number(range.value), revive: revive.checked,
-      oneShot: oneShot.checked,
+      oneShot: oneShot.checked, elites: elites.checked,
     });
   });
   settings.addEventListener('change', changed);

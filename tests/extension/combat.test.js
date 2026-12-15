@@ -136,7 +136,7 @@ function fixture(combatPage, origin = 'http://localhost:3100') {
       }
     },
     get frameCount() { return frames.size; },
-    command: (command, id = 'trial', targetMode, loot, range, revive, leaseMs, oneShot) => invoke(command, origin, 3, id, { targetMode, loot, range, revive, leaseMs, oneShot }),
+    command: (command, id = 'trial', targetMode, loot, range, revive, leaseMs, oneShot, elites) => invoke(command, origin, 3, id, { targetMode, loot, range, revive, leaseMs, oneShot, elites }),
     startOneShot(range = 6, loot) { return this.command('start', 'trial', 'monsters', loot, range, false, undefined, true); },
     startRevive(loot) { return this.command('start', 'trial', 'monsters', loot, 20, true); },
     revivePrompt({ disabled = false, special = false, hidden = false, onClick = () => {} } = {}) {
@@ -446,6 +446,63 @@ test('one-shot farming chains ready shots without a forced step and retries surv
   t.walk(1);
   t.frame(40);
   assert.deepEqual(t.attempts, [[11, 1], [12, 3], [11, 1]], 'a surviving monster becomes eligible again');
+});
+
+test('Tinh Anh are monsters by default, and turning them off skips them in both modes', async () => {
+  const { combatPage } = await loadPage;
+  let t = fixture(combatPage);
+  t.addMonster(11, 12, 10, { mobType: 2 });
+  t.addMonster(12, 11, 10, { mobType: 5 });
+  t.command('start');
+  t.step();
+  assert.deepEqual(t.attempts, [[11, 1]]);
+  for (const mode of ['monsters', 'all']) {
+    t = fixture(combatPage);
+    t.addMonster(11, 12, 10, { mobType: 2 });
+    t.command('start', 'trial', mode, undefined, 20, false, undefined, false, false);
+    t.step();
+    assert.deepEqual(t.attempts, [], mode);
+  }
+  assert.match(t.command('start', 'other', 'monsters', undefined, 20, false, undefined, false, 'yes').message, /Tinh Anh/);
+});
+
+test('a Tinh Anh in reach takes over from nearer monsters and keeps every shot until it dies', async () => {
+  const t = fixture((await loadPage).combatPage);
+  const near = t.addMonster(11, 11);
+  t.command('start');
+  t.step();
+  assert.equal(t.scene.target, near);
+  const elite = t.addMonster(12, 13, 10, { mobType: 2 });
+  t.addMonster(13, 10, 11);
+  t.step(300);
+  t.step(300);
+  t.step(300);
+  assert.deepEqual(t.attempts, [[11, 1], [12, 3], [12, 1], [12, 3]]);
+  elite.dead = true;
+  t.step(300);
+  assert.notEqual(t.scene.target, elite);
+  assert.equal(t.routes.length, 0, 'never walks to reach a Tinh Anh ahead of a normal target');
+});
+
+test('one-shot farming keeps firing at a Tinh Anh in reach instead of skipping it after each shot', async () => {
+  const t = fixture((await loadPage).combatPage);
+  t.addMonster(11, 11);
+  const elite = t.addMonster(12, 12, 10, { mobType: 2 });
+  t.startOneShot();
+  t.step();
+  t.frame();
+  assert.deepEqual(t.attempts, [[12, 1], [12, 3]], 'the follow-up shot goes to the same Tinh Anh');
+  // With every attack cooling down, the gap still takes a short patrol step as before.
+  t.step(300);
+  t.frame();
+  const later = t.attempts.slice(2).map(([id]) => id);
+  assert.ok(later.length && later.every(id => id === 12), 'no 1.5 s skip hands the next shot to the normal monster');
+  elite.dead = true;
+  t.walk();
+  t.arrive(t.player.tx);
+  t.step(300);
+  t.frame();
+  assert.equal(t.attempts.at(-1)[0], 11, 'normal one-shot farming resumes once it dies');
 });
 
 test('one-shot farming lets H5 queue a safe shot during a typed patrol and resumes only after send', async () => {
@@ -794,7 +851,7 @@ test('monster mode never fights back against players', async () => {
 test('ignores hits on others, monster attackers, and players we cannot or should not reach', async () => {
   const t = fixture((await loadPage).combatPage);
   const monster = t.addMonster(10, 10);
-  t.addMonster(12, 12, 10, { kind: 3, mobType: 2 });
+  t.addMonster(12, 16, 10, { kind: 3, mobType: 2 }); // Out of reach, so Tinh Anh priority doesn't apply.
   t.addMonster(20, 12, 10, { kind: 1 });
   t.addMonster(21, 12, 10, { kind: 1, safe: true });
   t.addMonster(22, 40, 10, { kind: 1 });
