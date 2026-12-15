@@ -4,7 +4,8 @@ export const COMBAT_LEASE_MS = 75_000;
 // Runs in the existing game's main world. Keep this function self-contained for Chrome scripting.
 export function combatPage(command, origin, characterId, runId, settings = {}) {
   const {
-    targetMode = 'monsters', loot = null, range = 20, revive = false, oneShot = false, elites = true, leaseMs = 2000,
+    targetMode = 'monsters', loot = null, range = 20, playerRange = range, revive = false, oneShot = false, elites = true,
+    leaseMs = 2000,
   } = settings ?? {};
   const key = Symbol.for('auto-mct.combat-run');
   const now = () => performance.now();
@@ -17,10 +18,14 @@ export function combatPage(command, origin, characterId, runId, settings = {}) {
     if (command === 'status') previous.renew();
     return previous.status();
   }
-  if (targetMode !== 'monsters' && targetMode !== 'all') return report('Choose a training target mode.');
+  if (!['monsters', 'all', 'players'].includes(targetMode)) return report('Choose a training target mode.');
   // Same bounds as the game's own Tự Đánh range setting (afkRangeCount).
   if (!Number.isSafeInteger(range) || range < 1 || range > 100) return report('Choose a training range from 1 to 100 tiles.');
   const monstersOnly = targetMode === 'monsters';
+  const playersFirst = targetMode === 'players';
+  if (playersFirst && (!Number.isSafeInteger(playerRange) || playerRange < range || playerRange > 100)) {
+    return report('Choose a player range from the training range to 100 tiles.');
+  }
   if (typeof oneShot !== 'boolean') return report('Invalid One-shot farming setting.');
   if (typeof elites !== 'boolean') return report('Invalid Tinh Anh setting.');
   const targetLabel = monstersOnly ? 'monster' : 'target';
@@ -44,6 +49,8 @@ export function combatPage(command, origin, characterId, runId, settings = {}) {
   const store = game?.items?.store;
   const { tx: anchorX, ty: anchorY } = player ?? {};
   const radius = range;
+  // Players first can leave the training area to reach a player within this range, then walks back.
+  const huntRadius = playersFirst ? playerRange : radius;
   // Drops can scatter past the tile where a target died.
   const pickupRadius = radius + 2;
   // A loot trip gives up after this much walking without getting closer to the drop. Time spent
@@ -178,6 +185,8 @@ export function combatPage(command, origin, characterId, runId, settings = {}) {
   let confirming = null;
   let healAfter = 0;
   let aggressor = null;
+  // Outside the training area to reach a player, or walking back from there.
+  let huntOut = false;
   let approach = null;
   // A walk Tự Đánh started itself (a patrol leg, a loot walk, or the walk back from the pickup
   // margin). A ready shot can cut it short, and the walk then resumes.
@@ -256,17 +265,19 @@ export function combatPage(command, origin, characterId, runId, settings = {}) {
     else if (event?.kind === 'jump') manualMove();
   }
   const pageHidden = () => stop('The game page was closed or navigated away from.');
+  const isMonster = actor => actor.kind === 3;
+  const isPlayer = actor => actor.kind === 1;
+  const hunted = actor => playersFirst && isPlayer(actor);
   const attackable = actor => !!actor && actor !== player && Number.isSafeInteger(actor.id)
     && actor.id > 0 && actor.id !== characterId
     && !actor.dead && !actor.noHit && finite(actor.hp, 1)
     && finite(actor.tx) && finite(actor.ty) && scene.chars.get(actor.id) === actor
-    && distance(anchorX, anchorY, actor) <= radius && game.canAttack(actor);
-  const isMonster = actor => actor.kind === 3;
+    && distance(anchorX, anchorY, actor) <= (hunted(actor) ? huntRadius : radius) && game.canAttack(actor);
   // Tinh Anh and named bosses: monsters with far more HP than normal ones (mobType 0).
   const isElite = actor => isMonster(actor) && actor.mobType === 2;
   const targeted = actor => isElite(actor) ? elites : !monstersOnly || (isMonster(actor) && actor.mobType === 0);
   const valid = actor => attackable(actor) && targeted(actor);
-  // In all-target mode, players who attack us take priority. game.canAttack still applies the PK rules.
+  // Outside monster mode, players who attack us take priority. game.canAttack still applies the PK rules.
   const eligible = actor => actor === aggressor ? attackable(actor) : valid(actor);
 
   // H5 emits combat:swing when an attack starts and combat:hit when it lands; both name the attacker.
@@ -279,14 +290,34 @@ export function combatPage(command, origin, characterId, runId, settings = {}) {
   // Picking up a drop or walking back into the area. Like a patrol, a loot trip only takes shots
   // it can fire from where it is; it never approaches or chases.
   const looting = () => !!pickup || lootExcursion || dropsLeft;
+  // How far from the starting tile the character may stand right now.
+  const outerLimit = () => Math.max(huntOut ? huntRadius : radius, lootExcursion ? pickupRadius : radius);
 
   function pick(at, readyAttacks) {
     const canHitNow = actor => readyAttacks.some(({ known }) => inReach(known.def, actor));
     if (aggressor && (!looting() || canHitNow(aggressor))) return aggressor;
     if (oneShot && monstersOnly && !readyAttacks.length) return null;
     const reachable = actor => !(blocked.get(actor) > at || shotUntil.get(actor) > at);
-    const canChase = actor => !looting() && (!oneShot || !isMonster(actor));
+    // Outside the training area, only a hunted player is approached; anything else waits for the walk back.
+    const outside = !inArea(player.tx, player.ty);
+    const canChase = actor => !looting() && (hunted(actor) || (!outside && (!oneShot || !isMonster(actor))));
     const current = valid(target) && reachable(target) ? target : null;
+    // Players first: any player within the player range outranks every monster, Tinh Anh included.
+    // Keep the current one, then take the nearest a ready attack can hit, then the nearest to approach.
+    if (playersFirst) {
+      if (current && isPlayer(current) && (canHitNow(current) || canChase(current))) return current;
+      let rival = null;
+      let closestRival = Infinity;
+      let rivalInRange = null;
+      let closestRivalInRange = Infinity;
+      for (const actor of scene.list) {
+        if (actor === current || !isPlayer(actor) || !valid(actor) || !reachable(actor)) continue;
+        const d = distance(player.tx, player.ty, actor);
+        if (d < closestRival && canChase(actor)) { rival = actor; closestRival = d; }
+        if (d < closestRivalInRange && canHitNow(actor)) { rivalInRange = actor; closestRivalInRange = d; }
+      }
+      if (rivalInRange || rival) return rivalInRange ?? rival;
+    }
     // A Tinh Anh that a ready attack can hit takes over from normal monsters and keeps every shot until
     // it dies or leaves reach, so its large HP pool isn't left half-done. A player target is kept.
     if (current && (isElite(current) || !isMonster(current)) && canHitNow(current)) return current;
@@ -408,7 +439,7 @@ export function combatPage(command, origin, characterId, runId, settings = {}) {
       walkToDrop();
       return true;
     }
-    if (!lootExcursion || dropsLeft || inArea(player.tx, player.ty)) return false;
+    if (inArea(player.tx, player.ty) || !(huntOut || (lootExcursion && !dropsLeft))) return false;
     returnToArea();
     return true;
   }
@@ -498,7 +529,7 @@ export function combatPage(command, origin, characterId, runId, settings = {}) {
 
   // Like H5's own skill approach, walk until a tile inside the skill's range, but only on a
   // route that stays in the area. The offline Tự Đánh also walks only to targets inside it.
-  function routeTo(actor, def) {
+  function routeTo(actor, def, limit = radius) {
     const end = scene.grid.nearestWalkable(actor.tx, actor.ty);
     const path = end && game.findRoute(end[0], end[1]);
     if (!isTileRoute(path) || path.length < 2 || path.length % 2) return null;
@@ -508,14 +539,14 @@ export function combatPage(command, origin, characterId, runId, settings = {}) {
       if ((path[i * 2] - actor.tx) ** 2 + (path[i * 2 + 1] - actor.ty) ** 2 <= stand ** 2) { last = i; break; }
     }
     const route = path.slice(0, (last + 1) * 2);
-    return routeInArea(route) ? route : null;
+    return routeInArea(route, limit) ? route : null;
   }
 
   function approachTo(actor, def, at) {
     message = `Approaching ${actor.name || targetLabel}…`;
     if (approach?.actor === actor && player.moving
       && (at < approach.at + 400 || (approach.tx === actor.tx && approach.ty === actor.ty))) return;
-    const route = routeTo(actor, def);
+    const route = routeTo(actor, def, hunted(actor) ? huntRadius : radius);
     if (route && route.length < 4 && player.moving) return;
     if (!route || route.length < 4) {
       blocked.set(actor, at + 3000);
@@ -523,7 +554,9 @@ export function combatPage(command, origin, characterId, runId, settings = {}) {
       if (player.moving) game.haltHere();
       return;
     }
-    if (startWalk(route)) approach = { actor, tx: actor.tx, ty: actor.ty, at };
+    if (!startWalk(route)) return;
+    approach = { actor, tx: actor.tx, ty: actor.ty, at, out: !routeInArea(route) };
+    if (approach.out) huntOut = true;
   }
 
   function startWalk(route) {
@@ -616,7 +649,7 @@ export function combatPage(command, origin, characterId, runId, settings = {}) {
       const path = end && game.findRoute(end[0], end[1]);
       if (!isTileRoute(path) || path.length < 4 || path.length % 2) continue;
       for (let i = 0; i < path.length; i += 2) {
-        if (!inArea(path[i], path[i + 1], pickupRadius)) break;
+        if (!inArea(path[i], path[i + 1], outerLimit())) break;
         if (!inArea(path[i], path[i + 1])) continue;
         movingSince = null;
         if (startWalk(path.slice(0, i + 2))) followLeg();
@@ -626,11 +659,12 @@ export function combatPage(command, origin, characterId, runId, settings = {}) {
     stop('No route back into the training area.');
   }
 
-  // Only pickup walks and their return may use the margin. H5 halts at the current tile.
+  // Only pickup walks, player hunts, and their return may leave the area. H5 halts at the current tile.
   function keepInArea(at) {
     if (!player.moving || !isTileRoute(game.route)) return false;
-    if (routeInArea(game.route)) return false;
-    const limit = pickup || (lootExcursion && !inArea(player.tx, player.ty)) ? pickupRadius : radius;
+    if (routeInArea(game.route) || (huntOut && routeInArea(game.route, huntRadius))) return false;
+    const limit = Math.max(huntOut ? huntRadius : radius,
+      pickup || (lootExcursion && !inArea(player.tx, player.ty)) ? pickupRadius : radius);
     if (limit === pickupRadius && routeInArea(game.route, limit)) {
       lootExcursion = true;
       return false;
@@ -698,7 +732,7 @@ export function combatPage(command, origin, characterId, runId, settings = {}) {
     recheckShot = false;
     const at = now();
     if (at >= expires) return stop('Panel disconnected. Training stopped.');
-    const reason = guard(lootExcursion ? pickupRadius : radius);
+    const reason = guard(outerLimit());
     if (reason) return stop(reason);
     if (player.dead) return handleDeath();
     if (death) {
@@ -724,7 +758,7 @@ export function combatPage(command, origin, characterId, runId, settings = {}) {
         }
         if (approach) blocked.set(approach.actor, at + 3000);
         game.haltHere();
-        if (lootExcursion && !pickup && !inArea(player.tx, player.ty)) {
+        if (!inArea(player.tx, player.ty) && ((lootExcursion && !pickup) || (huntOut && !approach))) {
           return stop('The walk back into the training area stalled.');
         }
         approach = null;
@@ -754,6 +788,7 @@ export function combatPage(command, origin, characterId, runId, settings = {}) {
     pickupBusy(at);
     dropsLeft = !!loot && !pickup && ground.want === 0 && !!pickDrop();
     if (lootExcursion && !pickup && inArea(player.tx, player.ty)) lootExcursion = false;
+    if (huntOut && inArea(player.tx, player.ty) && !approach?.out) huntOut = false;
     if (hotbar.pending() || (moving && !approach && !leg)) {
       if (hotbar.pending() || !looting()) {
         message = moving && !hotbar.pending() ? 'Moving…' : `Approaching ${target?.name || 'target'}…`;

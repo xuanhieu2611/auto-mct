@@ -11,8 +11,8 @@ export function mountUi(document) {
     });
   }
 
-  const range = byId('training-range');
   for (const button of document.querySelectorAll('.stepper [data-step]')) {
+    const range = button.closest('.stepper').querySelector('input');
     button.addEventListener('click', () => {
       if (range.disabled) return;
       const next = (Number.parseInt(range.value, 10) || Number(range.defaultValue)) + Number(button.dataset.step);

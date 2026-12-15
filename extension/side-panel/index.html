@@ -58,10 +58,11 @@
               <label class="sel sel-wide">
                 <select id="training-target-mode" class="input" lang="vi" aria-labelledby="training-target-label">
                   <option value="monsters" selected>Chỉ đánh quái</option>
-                  <option value="all">Mọi mục tiêu</option>
+                  <option value="all" data-note="Includes players when PK rules allow.">Mọi mục tiêu</option>
+                  <option value="players" data-note="Hits players within the player range before any monster. Your PK setting decides who can be hit.">Ưu tiên người chơi</option>
                 </select>
               </label>
-              <p id="training-target-note" class="hint" hidden>Includes players when PK rules allow.</p>
+              <p id="training-target-note" class="hint" hidden></p>
             </div>
 
             <div class="row" lang="vi">
@@ -83,7 +84,21 @@
                 <span class="unit-in" aria-hidden="true">tiles</span>
                 <button type="button" data-step="1" aria-label="Increase range">+</button>
               </div>
-              <p id="training-range-note" class="hint" hidden>Combat stays within this range of your starting tile. Auto-pickup can go 2 tiles farther.</p>
+              <p id="training-range-note" class="hint" hidden>Combat stays within this range of your starting tile. Auto-pickup can go 2 tiles farther, and Ưu tiên người chơi up to the player range.</p>
+            </div>
+
+            <div class="row" id="training-player-range-row" hidden>
+              <span class="row-label"><label for="training-player-range">Player range</label>
+                <button type="button" class="q" aria-expanded="false" aria-controls="training-player-range-note" aria-label="About player range">?</button>
+              </span>
+              <div class="stepper">
+                <button type="button" data-step="-1" aria-label="Decrease player range">−</button>
+                <input id="training-player-range" type="number" min="1" max="100" step="1" value="15" required
+                  inputmode="numeric" aria-describedby="training-player-range-note">
+                <span class="unit-in" aria-hidden="true">tiles</span>
+                <button type="button" data-step="1" aria-label="Increase player range">+</button>
+              </div>
+              <p id="training-player-range-note" class="hint" hidden>Players this far from your starting tile are chased, even outside the training range. Training then walks back into the range. At least the training range.</p>
             </div>
 
             <div class="row">

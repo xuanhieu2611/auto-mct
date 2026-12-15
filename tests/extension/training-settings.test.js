@@ -21,7 +21,7 @@ test('saved settings round-trip', async () => {
   const { loadTrainingSettings, saveTrainingSettings } = await load;
   const storage = memoryStorage();
   const settings = {
-    targetMode: 'all', range: 35, oneShot: true, elites: false, revive: true,
+    targetMode: 'all', range: 35, playerRange: 50, oneShot: true, elites: false, revive: true,
     loot: { enabled: true, categories: ['equip', 'money'], minLevel: 40, minQuality: 3, ownSect: true },
   };
   await saveTrainingSettings(storage, settings);
@@ -34,7 +34,7 @@ test('malformed values fall back field by field', async () => {
   const { loadTrainingSettings, DEFAULT_TRAINING_SETTINGS } = await load;
   const storage = memoryStorage({
     trainingSettings: {
-      targetMode: 'players', range: 101, oneShot: 'yes', elites: 'no', revive: true,
+      targetMode: 'pvp', range: 101, playerRange: 0, oneShot: 'yes', elites: 'no', revive: true,
       loot: { enabled: true, categories: ['equip', 'gems'], minLevel: -1, minQuality: 1, ownSect: 1 },
     },
   });

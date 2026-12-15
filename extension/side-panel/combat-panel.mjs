@@ -10,6 +10,8 @@ export function mountCombatPanel({ document, window, api, otherBusy, onTrainingS
   const targetMode = document.getElementById('training-target-mode');
   const targetNote = document.getElementById('training-target-note');
   const range = document.getElementById('training-range');
+  const playerRow = document.getElementById('training-player-range-row');
+  const playerRange = document.getElementById('training-player-range');
   const oneShot = document.getElementById('training-one-shot');
   const elites = document.getElementById('training-elites');
   const revive = document.getElementById('training-revive');
@@ -31,8 +33,8 @@ export function mountCombatPanel({ document, window, api, otherBusy, onTrainingS
   const categories = () => lootOptions.filter(option => option.checked).map(option => option.value);
   function readSettings() {
     return {
-      targetMode: targetMode.value, range: Number(range.value), oneShot: oneShot.checked, elites: elites.checked,
-      revive: revive.checked,
+      targetMode: targetMode.value, range: Number(range.value), playerRange: Number(playerRange.value),
+      oneShot: oneShot.checked, elites: elites.checked, revive: revive.checked,
       loot: {
         enabled: lootToggle.checked, categories: categories(), minLevel: Number(lootLevel.value),
         minQuality: Number(lootQuality.value), ownSect: lootSect.checked,
@@ -42,6 +44,7 @@ export function mountCombatPanel({ document, window, api, otherBusy, onTrainingS
   function applySettings(saved) {
     targetMode.value = saved.targetMode;
     range.value = saved.range;
+    playerRange.value = saved.playerRange;
     oneShot.checked = saved.oneShot;
     elites.checked = saved.elites;
     revive.checked = saved.revive;
@@ -55,8 +58,9 @@ export function mountCombatPanel({ document, window, api, otherBusy, onTrainingS
   // Only what is on, so a saved setting that spends items or can hit players is never out of sight.
   function renderSummary() {
     const parts = [
-      [targetMode.selectedOptions[0].textContent, 'vi', targetMode.value === 'all'],
+      [targetMode.selectedOptions[0].textContent, 'vi', targetMode.value !== 'monsters'],
       [`${range.value || '?'} tiles`, 'en'],
+      targetMode.value === 'players' && [`Players ${playerRange.value || '?'} tiles`, 'en'],
       elites.checked && ['Tinh Anh', 'vi'],
       oneShot.checked && ['One-shot', 'en'],
       lootToggle.checked && ['Nhặt đồ', 'vi', !categories().length],
@@ -77,9 +81,14 @@ export function mountCombatPanel({ document, window, api, otherBusy, onTrainingS
     lootFilters.hidden = !lootToggle.checked || busy();
     lootFilters.disabled = lootFilters.hidden || locked;
     lootNote.hidden = selected.length > 0;
-    revive.disabled = lootToggle.disabled = targetMode.disabled = range.disabled = oneShot.disabled = elites.disabled = locked;
+    revive.disabled = lootToggle.disabled = targetMode.disabled = range.disabled = playerRange.disabled = locked;
+    oneShot.disabled = elites.disabled = locked;
+    playerRow.hidden = targetMode.value !== 'players';
+    playerRange.min = range.validity.valid ? range.value : 1;
     start.disabled = locked || !loaded || (lootToggle.checked && !selected.length);
-    targetNote.hidden = targetMode.value !== 'all';
+    const note = targetMode.selectedOptions[0].dataset.note;
+    targetNote.textContent = note ?? '';
+    targetNote.hidden = !note;
     if (targetNote.hidden) targetMode.removeAttribute('aria-describedby');
     else targetMode.setAttribute('aria-describedby', targetNote.id);
     renderSummary();
@@ -98,12 +107,15 @@ export function mountCombatPanel({ document, window, api, otherBusy, onTrainingS
   }
   function changed() {
     sync();
-    // An invalid number is still being typed; the next valid edit saves everything.
-    if (loaded && range.validity.valid && lootLevel.validity.valid) void saveTrainingSettings(storage, readSettings()).catch(() => {});
+    // An invalid number is still being typed; the next valid edit saves everything. A player range
+    // below a raised training range still saves, and Start asks for a larger one.
+    const playerRangeTyped = playerRange.validity.valid || playerRange.validity.rangeUnderflow;
+    if (loaded && range.validity.valid && playerRangeTyped && lootLevel.validity.valid) void saveTrainingSettings(storage, readSettings()).catch(() => {});
   }
   start.addEventListener('click', event => {
     if (start.disabled || start.hidden || event.detail >= 2) return;
-    const invalid = [range, lootToggle.checked && !equipFilters.disabled && lootLevel]
+    const invalid = [range, targetMode.value === 'players' && playerRange,
+      lootToggle.checked && !equipFilters.disabled && lootLevel]
       .find(input => input && !input.checkValidity());
     if (invalid) {
       settings.open = true;
@@ -121,7 +133,8 @@ export function mountCombatPanel({ document, window, api, otherBusy, onTrainingS
     }
     settings.open = false;
     void runner.start({
-      targetMode: targetMode.value, loot, range: Number(range.value), revive: revive.checked,
+      targetMode: targetMode.value, loot, range: Number(range.value), playerRange: Number(playerRange.value),
+      revive: revive.checked,
       oneShot: oneShot.checked, elites: elites.checked,
     });
   });

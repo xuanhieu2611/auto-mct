@@ -138,6 +138,9 @@ function fixture(combatPage, origin = 'http://localhost:3100') {
     get frameCount() { return frames.size; },
     command: (command, id = 'trial', targetMode, loot, range, revive, leaseMs, oneShot, elites) => invoke(command, origin, 3, id, { targetMode, loot, range, revive, leaseMs, oneShot, elites }),
     startOneShot(range = 6, loot) { return this.command('start', 'trial', 'monsters', loot, range, false, undefined, true); },
+    startPlayers(range = 6, playerRange = 15, revive = false) {
+      return invoke('start', origin, 3, 'trial', { targetMode: 'players', range, playerRange, revive });
+    },
     startRevive(loot) { return this.command('start', 'trial', 'monsters', loot, 20, true); },
     revivePrompt({ disabled = false, special = false, hidden = false, onClick = () => {} } = {}) {
       let clicks = 0;
@@ -886,6 +889,119 @@ test('ignores hits on others, monster attackers, and players we cannot or should
     assert.equal(t.scene.target, monster, JSON.stringify(event));
   }
   assert.equal(t.command('status').active, true);
+});
+
+test('players-first mode hits a player in the area before monsters and Tinh Anh', async () => {
+  const t = fixture((await loadPage).combatPage);
+  const monster = t.addMonster(10, 10);
+  t.addMonster(11, 11, 10, { mobType: 2 });
+  const rival = t.addMonster(20, 12, 10, { kind: 1, name: 'Tranh Quai' });
+  assert.equal(t.startPlayers().active, true);
+  t.step();
+  assert.equal(t.scene.target, rival);
+  assert.deepEqual(t.attempts, [[20, 1]]);
+  assert.match(t.command('status').message, /Fighting Tranh Quai/);
+  t.step(300);
+  assert.equal(t.scene.target, rival, 'keeps the player while it is valid');
+  rival.dead = true;
+  t.step(300);
+  assert.notEqual(t.scene.target, rival);
+  assert.equal(t.scene.target.kind, 3, 'goes back to monsters once the player falls');
+  assert.ok([monster.id, 11].includes(t.scene.target.id));
+});
+
+test('players-first mode chases a player outside the training area but inside the player range, then walks back', async () => {
+  const t = fixture((await loadPage).combatPage);
+  const monster = t.addMonster(11, 15);
+  const rival = t.addMonster(20, 24, 10, { kind: 1, name: 'Keo Quai' });
+  t.addMonster(21, 26, 10, { kind: 1 }); // 16 tiles away, past the player range.
+  assert.equal(t.startPlayers(6, 15).active, true);
+  t.step();
+  assert.equal(t.scene.target, rival, 'outranks a monster in reach');
+  assert.deepEqual(t.attempts, []);
+  assert.equal(t.routes.at(-1).at(-2), 21, 'walks out until the player is in skill range');
+  t.walk();
+  t.step();
+  assert.deepEqual(t.attempts, [[20, 1]]);
+  assert.equal(t.command('status').active, true, 'standing past the training range is allowed');
+  rival.dead = true;
+  t.step(300);
+  assert.equal(t.routes.length, 2);
+  assert.deepEqual([...t.routes.at(-1)].slice(-2), [16, 10], 'stops at the first tile back inside');
+  assert.match(t.command('status').message, /Returning to the training area/);
+  assert.equal(t.attempts.length, 1, 'the monster is not chased from outside');
+  t.walk();
+  t.step();
+  assert.equal(t.scene.target, monster);
+  assert.equal(t.attempts.at(-1)[0], 11);
+});
+
+test('players-first mode revives with Hoa Hồng outside the training area, then walks back', async () => {
+  const t = fixture((await loadPage).combatPage);
+  const monster = t.addMonster(11, 15);
+  const rival = t.addMonster(20, 24, 10, { kind: 1 });
+  t.startPlayers(6, 15, true);
+  t.step();
+  t.walk();
+  t.step();
+  assert.deepEqual(t.attempts, [[20, 1]]);
+  assert.equal(t.player.tx, 21);
+  Object.assign(t.player, { hp: 0, dead: true });
+  t.game.canAct = false;
+  rival.dead = true;
+  const clicks = t.revivePrompt();
+  play(t, t.game.nowMs + 3000);
+  assert.equal(clicks(), 1, 'one Hoa Hồng revive, at the death tile outside the training area');
+  assert.equal(t.command('status').active, true);
+  Object.assign(t.player, { hp: 100, dead: false });
+  t.game.canAct = true;
+  t.step();
+  assert.equal(t.routes.length, 2);
+  assert.deepEqual([...t.routes.at(-1)].slice(-2), [16, 10], 'walks back to the first tile inside');
+  t.walk();
+  t.step();
+  assert.equal(t.scene.target, monster);
+  assert.equal(t.attempts.at(-1)[0], 11);
+});
+
+test('players-first mode stops at the player range edge', async () => {
+  const t = fixture((await loadPage).combatPage);
+  t.addMonster(20, 24, 10, { kind: 1 });
+  t.startPlayers(6, 15);
+  t.step();
+  t.player.tx = 26;
+  t.step();
+  assert.match(t.command('status').message, /Left the training area/);
+});
+
+test('player range applies only to players-first mode and must cover the training range', async () => {
+  const { combatPage } = await loadPage;
+  let t = fixture(combatPage);
+  assert.match(t.startPlayers(10, 9).message, /player range/);
+  t = fixture(combatPage);
+  t.addMonster(20, 24, 10, { kind: 1 });
+  assert.equal(t.command('start', 'trial', 'all', null, 6).active, true);
+  t.step();
+  assert.equal(t.scene.target, null, 'all-target mode keeps players to the training range');
+});
+
+test('players-first mode skips players the PK rules protect and still fights back first', async () => {
+  const t = fixture((await loadPage).combatPage);
+  const monster = t.addMonster(11, 11);
+  t.addMonster(20, 10, 10, { kind: 1, safe: true });
+  const near = t.addMonster(21, 12, 10, { kind: 1 });
+  const attacker = t.addMonster(22, 14, 10, { kind: 1 });
+  t.game.canAttack = actor => !actor.dead && !actor.safe;
+  t.command('start', 'trial', 'players', null, 6);
+  t.step();
+  assert.equal(t.scene.target, near, 'the protected player is skipped');
+  t.bus.emit('combat:hit', { attackerId: 22, targetId: 3 });
+  t.step(300);
+  assert.equal(t.scene.target, attacker, 'an attacker outranks a closer player');
+  attacker.dead = true;
+  near.dead = true;
+  t.step(300);
+  assert.equal(t.scene.target, monster);
 });
 
 test('training range defaults to 20 tiles and bounds targets and non-pickup movement', async () => {
