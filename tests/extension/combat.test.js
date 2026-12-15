@@ -186,7 +186,7 @@ function fixture(combatPage, origin = 'http://localhost:3100') {
 
 const loadPage = import('../../extension/game/combat-page.mjs');
 
-test('opt-in training continues at low HP and resumes only after an in-place revive', async () => {
+test('opt-in training continues at low HP and resumes after an automatic revive', async () => {
   const t = fixture((await loadPage).combatPage);
   t.addMonster(11, 13);
   assert.equal(t.startRevive().active, true);
@@ -195,7 +195,7 @@ test('opt-in training continues at low HP and resumes only after an in-place rev
   assert.deepEqual(t.attempts, [[11, 1]]);
   Object.assign(t.player, { hp: 0, dead: true });
   t.game.canAct = false;
-  t.step();
+  play(t, 7000);
   assert.match(t.command('status').message, /Waiting for the Hồi sinh prompt/);
   const clicks = t.revivePrompt();
   t.step();
@@ -214,19 +214,17 @@ test('opt-in training continues at low HP and resumes only after an in-place rev
   assert.equal(clicks(), 2, 'a later death gets its own attempt');
 });
 
-test('without auto-revive, training waits for a manual in-place revive and resumes', async () => {
+test('without auto-revive, training waits for a manual revive and resumes', async () => {
   const { combatPage } = await loadPage;
   const t = fixture(combatPage);
   const clicks = t.revivePrompt();
   assert.equal(t.command('start').active, true);
   Object.assign(t.player, { hp: 0, dead: true });
-  play(t, 7000);
-  assert.match(t.command('status').message, /Waiting for you to revive/);
+  play(t, 40000);
+  assert.match(t.command('status').message, /Revive here to keep training/);
   assert.equal(clicks(), 0);
   assert.equal(t.attempts.length, 0);
   assert.equal(t.command('status').active, true);
-  const here = { disabled: false, classList: { contains: () => false } };
-  t.event('click', { isTrusted: true, button: 0, target: { closest: selector => selector.includes('button.pk-rv-here') ? here : {} } });
   Object.assign(t.player, { hp: 100, dead: false });
   t.addMonster(11, 11);
   t.step();
@@ -257,12 +255,12 @@ test('training can start and keep casting at low HP without auto-revive', async 
   assert.deepEqual(t.attempts, [[11, 1], [11, 3]]);
 });
 
-test('revive stops on disabled or special prompts, and ignores hidden prompts', async () => {
+test('auto-revive leaves disabled or special prompts to the player, and waits out hidden ones', async () => {
   const { combatPage } = await loadPage;
   for (const [options, message] of [
-    [{ disabled: true }, /No Hoa Hồng/],
+    [{ disabled: true }, /No Hoa Hồng available\. Revive here/],
     [{ special: true }, /does not support/],
-    [{ hidden: true }, /No supported revive prompt/],
+    [{ hidden: true }, /Waiting for the Hồi sinh prompt/],
   ]) {
     const t = fixture(combatPage);
     const clicks = t.revivePrompt(options);
@@ -270,26 +268,33 @@ test('revive stops on disabled or special prompts, and ignores hidden prompts', 
     Object.assign(t.player, { hp: 0, dead: true });
     t.step();
     for (let i = 0; i < 5; i++) { t.saveProgress(); t.step(1000); }
-    assert.equal(t.command('status').active, false);
+    assert.equal(t.command('status').active, true);
     assert.match(t.command('status').message, message);
     assert.equal(clicks(), 0);
+    Object.assign(t.player, { hp: 100, dead: false });
+    t.addMonster(11, 11);
+    t.step();
+    assert.deepEqual(t.attempts, [[11, 1]]);
   }
 });
 
-test('revive never retries an unconfirmed request or resumes at a different spot', async () => {
+test('auto-revive asks once per death and resumes anywhere inside the training area', async () => {
   const { combatPage } = await loadPage;
-  for (const outcome of ['timeout', 'moved', 'new map']) {
+  for (const [outcome, resumes] of [['still dead', null], ['nearby', true], ['outside', false], ['new map', false]]) {
     const t = fixture(combatPage);
     const clicks = t.revivePrompt();
     t.startRevive();
+    t.addMonster(11, 14);
     Object.assign(t.player, { hp: 0, dead: true });
     t.step();
-    if (outcome === 'moved') Object.assign(t.player, { hp: 100, dead: false, tx: 11 });
-    if (outcome === 'new map') t.game.sceneId++;
     for (let i = 0; i < 5; i++) { t.saveProgress(); t.step(1000); }
-    assert.equal(t.command('status').active, false);
-    assert.equal(clicks(), 1);
-    assert.equal(t.attempts.length, 0);
+    if (outcome === 'nearby') Object.assign(t.player, { hp: 100, dead: false, tx: 11 });
+    if (outcome === 'outside') Object.assign(t.player, { hp: 100, dead: false, tx: 40 });
+    if (outcome === 'new map') t.game.sceneId++;
+    t.step();
+    assert.equal(clicks(), 1, outcome);
+    assert.equal(t.command('status').active, resumes !== false, outcome);
+    assert.equal(t.attempts.length, resumes ? 1 : 0, outcome);
   }
 });
 
@@ -326,6 +331,22 @@ test('rotates available attack skills without waiting for damage and retains the
   t.step(300);
   assert.deepEqual(t.attempts.at(-1), [12, 1]);
   assert.equal(t.command('status').casts, 4);
+});
+
+test('the rotation favors the attack that waited longest, wherever it sits on the hotbar', async () => {
+  const t = fixture((await loadPage).combatPage);
+  t.game.skillBar.bar[9] = { known: { def: { id: 10, mode: 1, range: 2 }, mpCost: 0, cdEnd: 0, sentAt: -300 } };
+  const monster = t.addMonster(11, 13);
+  assert.equal(t.command('start').active, true);
+  t.step();
+  t.step();
+  t.step(300);
+  assert.deepEqual(t.attempts, [[11, 1], [11, 3], [11, 1]], 'slot 10 is out of reach');
+  monster.tx = 12;
+  t.step(300);
+  t.step(300);
+  t.step(300);
+  assert.deepEqual(t.attempts.slice(3), [[11, 10], [11, 3], [11, 1]]);
 });
 
 test('fires a ready, affordable ranged attack instead of walking for the next short-range skill', async () => {
@@ -1071,9 +1092,12 @@ test('an open confirmation still blocks starting a new session and automatic rev
   popup = true;
   t.player.dead = true;
   t.step();
-  assert.equal(t.command('status').active, false);
-  assert.match(t.command('status').message, /dialog before automatic revival/);
+  assert.equal(t.command('status').active, true);
+  assert.match(t.command('status').message, /Close the game dialog to revive/);
   assert.equal(reviveClicks(), 0);
+  popup = false;
+  t.step();
+  assert.equal(reviveClicks(), 1);
 });
 
 test('movement and attacks yield immediately or on the next client-state check', async () => {

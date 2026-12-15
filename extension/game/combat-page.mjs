@@ -161,7 +161,6 @@ export function combatPage(command, origin, characterId, runId, settings = {}) {
   let active = true;
   let message = `Looking for ${targetLabel}s…`;
   let casts = 0;
-  let cursor = 0;
   let target = null;
   let queued = null;
   let casting = false;
@@ -189,6 +188,8 @@ export function combatPage(command, origin, characterId, runId, settings = {}) {
   const patrolSteps = 6;
   const nextPatrolPoint = () => { patrolIndex = (patrolIndex + 1) % patrolPoints.length; };
   const shotGraceMs = 1500;
+  // When each attack skill was last tried, so the rotation can favor the one that waited longest.
+  const lastTried = new WeakMap();
   let shotUntil = new WeakMap();
   let legStopping = false;
   let recheckShot = false;
@@ -239,13 +240,7 @@ export function combatPage(command, origin, characterId, runId, settings = {}) {
   function manualClick(event) {
     if (!event.isTrusted || event.button !== 0) return;
     if (player.dead && event.target?.closest?.('.pk-revive, .pb-revive')) {
-      const here = event.target.closest('.pk-revive:not(.is-cisha) button.pk-rv-here');
-      if (here && !here.disabled && !here.classList.contains('is-off')) {
-        beginDeath(now());
-        if (!death.submitted) markReviveRequested(now());
-      } else if (event.target.closest('.pk-rv-town, .pb-revive-town')) {
-        stop('Returning to town. Training stopped.');
-      }
+      if (event.target.closest('.pk-rv-town, .pb-revive-town')) stop('Returning to town. Training stopped.');
       return;
     }
     const slot = Number(event.target?.closest?.('.skill-slot[data-slot]')?.dataset?.slot);
@@ -449,6 +444,7 @@ export function combatPage(command, origin, characterId, runId, settings = {}) {
   function cast(entry, at, actor = null, walk = null) {
     const { known } = entry;
     const sentAt = known.sentAt;
+    lastTried.set(known, at);
     // Same skill routine as the hotbar, without selecting a new default attack or using quick items.
     casting = true;
     try { hotbar.cast(known); }
@@ -656,49 +652,46 @@ export function combatPage(command, origin, characterId, runId, settings = {}) {
     return true;
   }
 
-  function beginDeath(at) {
-    if (death) return;
-    releasePickup();
-    death = { tx: player.tx, ty: player.ty, until: at + 5000, submitted: false };
-    target = aggressor = queued = confirming = approach = leg = null;
-    legStopping = recheckShot = false;
-    shotUntil = new WeakMap();
-    movingSince = null;
-    rejected = 0;
-  }
-
-  function markReviveRequested(at) {
-    death.submitted = true;
-    death.until = at + 5000;
-    message = 'Waiting for in-place revival…';
-  }
-
-  function handleDeath(at) {
-    beginDeath(at);
-    if (death.submitted) {
-      if (at >= death.until) stop('In-place revive was not confirmed.');
+  // Dying pauses training. Reviving on the same map inside the training area resumes it with the
+  // same settings, wherever the game stands the character up and whoever chose Hồi sinh.
+  function handleDeath() {
+    if (!death) {
+      releasePickup();
+      death = { requested: false, manual: false };
+      target = aggressor = queued = confirming = approach = leg = null;
+      legStopping = recheckShot = false;
+      shotUntil = new WeakMap();
+      movingSince = null;
+      rejected = 0;
+    }
+    if (death.requested || death.manual) return;
+    if (revive !== true) return waitForRevive('Character died.');
+    if (blockingDialog()) {
+      message = 'Close the game dialog to revive automatically…';
       return;
     }
-    if (revive !== true) {
-      message = 'Character died. Waiting for you to revive at this spot…';
-      return;
-    }
-    if (blockingDialog()) return stop('Close the game dialog before automatic revival.');
-    if (at >= death.until) return stop('No supported revive prompt appeared.');
-    message = 'Waiting for the Hồi sinh prompt…';
     // Normal field revive: the client enables this button only if a rose is available
     // or the server marks the revive free. Other modes can use different items or rules.
     const prompts = [...document.querySelectorAll('.pk-revive, .pb-revive')].filter(isVisible);
-    if (!prompts.length) return;
+    if (!prompts.length) {
+      message = 'Waiting for the Hồi sinh prompt…';
+      return;
+    }
     if (prompts.length !== 1 || !prompts[0].matches('.pk-revive:not(.is-cisha)')) {
-      return stop('This mode does not support automatic Hoa Hồng revival.');
+      return waitForRevive('This mode does not support automatic Hoa Hồng revival.');
     }
     const here = prompts[0].querySelector('button.pk-rv-here');
-    if (!here || !isVisible(here)) return stop('The in-place revive button is unavailable.');
-    if (here.disabled || here.classList.contains('is-off')) return stop('No Hoa Hồng available. Use the game’s revive choices.');
-    if (player.tx !== death.tx || player.ty !== death.ty) return stop('The character moved before revival.');
-    markReviveRequested(at);
+    if (!here || !isVisible(here)) return waitForRevive('The in-place revive button is unavailable.');
+    if (here.disabled || here.classList.contains('is-off')) return waitForRevive('No Hoa Hồng available.');
+    // One request per death. If it doesn't take, the game's own choices and countdown stay in charge.
+    death.requested = true;
+    message = 'Reviving with Hoa Hồng…';
     here.click();
+  }
+
+  function waitForRevive(reason) {
+    death.manual = true;
+    message = `${reason} Revive here to keep training…`;
   }
 
   function tick() {
@@ -707,13 +700,11 @@ export function combatPage(command, origin, characterId, runId, settings = {}) {
     if (at >= expires) return stop('Panel disconnected. Training stopped.');
     const reason = guard(lootExcursion ? pickupRadius : radius);
     if (reason) return stop(reason);
-    if (player.dead) return handleDeath(at);
+    if (player.dead) return handleDeath();
     if (death) {
-      if (!death.submitted || player.tx !== death.tx || player.ty !== death.ty || at >= death.until) {
-        return stop('In-place revive was not confirmed.');
-      }
       if (!validHealth() || game.canAct !== true) return;
       death = null;
+      message = `Revived. Looking for ${targetLabel}s…`;
     }
     if (!validHealth()) return stop('Character health is unavailable.');
     if (game.autoAttack || (!queued && hotbar.pending())) return manualAttack();
@@ -823,7 +814,10 @@ export function combatPage(command, origin, characterId, runId, settings = {}) {
       message = 'Waiting for MP to recover…';
       return;
     }
-    const nextInRotation = entries => entries.find(entry => entry.slot >= cursor) ?? entries[0];
+    // Of the attacks that can fire, the one tried longest ago goes next, so a skill passed over
+    // for cooldown or reach isn't sent to the back of the hotbar order. Untried skills go by slot.
+    const waited = ({ known }) => lastTried.get(known) ?? -Infinity;
+    const nextInRotation = entries => entries.reduce((next, entry) => !next || waited(entry) < waited(next) ? entry : next, null);
     const action = nextInRotation(readyAttacks.filter(({ known }) => inReach(known.def, target)));
     if (!action) {
       // A gap with no immediate shot goes to a wanted drop before any approach.
@@ -837,7 +831,6 @@ export function combatPage(command, origin, characterId, runId, settings = {}) {
     const monster = oneShot && isMonster(target) ? target : null;
     // Only one-shot farming patrols, so without it the only legs are loot walks.
     if (leg && isMonster(target) && canQueueOnLeg(action.known.def, target)) {
-      cursor = (action.slot + 1) % 10;
       return cast(action, at, monster, leg);
     }
     if (leg) {
@@ -847,7 +840,6 @@ export function combatPage(command, origin, characterId, runId, settings = {}) {
     }
     if (approach && moving) game.haltHere();
     approach = null;
-    cursor = (action.slot + 1) % 10;
     cast(action, at, monster);
   }
 
