@@ -50,6 +50,10 @@
         <button id="start-training" class="btn btn-ink btn-hero"><span class="i-play" aria-hidden="true"></span>Start</button>
         <button id="stop-training" class="btn btn-stop btn-hero" disabled hidden><span class="i-stop" aria-hidden="true"></span>Stop</button>
         <p id="training-status" class="status" role="status" tabindex="-1"></p>
+        <details id="training-log" class="settings log" hidden>
+          <summary>Log</summary>
+          <ol id="training-events" class="events"></ol>
+        </details>
 
         <details id="training-settings" class="settings">
           <summary><span class="sr">Settings: </span><span id="training-summary" class="summary-parts"></span></summary>

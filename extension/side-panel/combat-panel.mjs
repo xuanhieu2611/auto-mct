@@ -26,6 +26,8 @@ export function mountCombatPanel({ document, window, api, otherBusy, onTrainingS
   const lootQuality = document.getElementById('training-loot-quality');
   const lootSect = document.getElementById('training-loot-sect');
   const status = document.getElementById('training-status');
+  const log = document.getElementById('training-log');
+  const logList = document.getElementById('training-events');
   const badge = document.getElementById('training-state');
   const storage = api.storage.local;
   let loaded = false;
@@ -98,17 +100,33 @@ export function mountCombatPanel({ document, window, api, otherBusy, onTrainingS
     else targetMode.setAttribute('aria-describedby', targetNote.id);
     renderSummary();
   }
-  function render({ phase, message }) {
+  function render({ phase, message, events }) {
     const focused = document.activeElement;
     badge.textContent = { starting: 'Starting', on: 'On', stopping: 'Stopping', off: 'Off' }[phase];
     badge.dataset.mode = phase === 'on' ? 'on' : 'off';
     if (message !== status.textContent) status.textContent = message;
+    renderEvents(events ?? []);
     start.hidden = busy();
     stop.hidden = !busy();
     stop.disabled = phase === 'stopping';
     sync();
     if ((focused === start && start.hidden) || (focused === stop && (stop.hidden || stop.disabled))) status.focus();
     onChange();
+  }
+  // Newest first, so the reason a session ended sits at the top.
+  function renderEvents(events) {
+    log.hidden = !events.length;
+    logList.replaceChildren(...events.toReversed().map(({ at, text, count }) => {
+      const item = document.createElement('li');
+      const time = document.createElement('time');
+      const when = new Date(at);
+      time.dateTime = when.toISOString();
+      time.textContent = when.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' });
+      const line = document.createElement('span');
+      line.textContent = count > 1 ? `${text} (×${count})` : text;
+      item.append(time, line);
+      return item;
+    }));
   }
   function changed() {
     sync();

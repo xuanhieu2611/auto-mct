@@ -230,7 +230,7 @@ function fixture(combatPage, origin = 'http://localhost:3100') {
       return skill;
     },
     setBuff, buffDurations, buffs,
-    game, player, scene, attempts, routes, jumps, ground, picks, submissions, definitions, requests, dom, bus, gameEvents,
+    win, game, player, scene, attempts, routes, jumps, ground, picks, submissions, definitions, requests, dom, bus, gameEvents,
   };
 }
 
@@ -328,9 +328,9 @@ test('auto-revive leaves disabled or special prompts to the player, and waits ou
   }
 });
 
-test('auto-revive asks once per death and resumes anywhere inside the training area', async () => {
+test('auto-revive asks once per death, resumes inside the area, and walks back from outside it', async () => {
   const { combatPage } = await loadPage;
-  for (const [outcome, resumes] of [['still dead', null], ['nearby', true], ['outside', false], ['new map', false]]) {
+  for (const [outcome, resumes] of [['still dead', null], ['nearby', true], ['outside', null], ['new map', false]]) {
     const t = fixture(combatPage);
     const clicks = t.revivePrompt();
     t.startRevive();
@@ -345,6 +345,7 @@ test('auto-revive asks once per death and resumes anywhere inside the training a
     assert.equal(clicks(), 1, outcome);
     assert.equal(t.command('status').active, resumes !== false, outcome);
     assert.equal(t.attempts.length, resumes ? 1 : 0, outcome);
+    if (outcome === 'outside') assert.deepEqual(t.routes.at(-1).slice(-2), [30, 10], 'walks back to the edge');
   }
 });
 
@@ -598,7 +599,7 @@ test('one-shot farming lets H5 queue a safe shot during a typed patrol and resum
   assert.equal(t.routes.length, 2, 'resumes on the first frame after the cast is sent');
 });
 
-test('one-shot farming stops if H5 redirects a queued patrol shot into a chase', async () => {
+test('one-shot farming halts H5 turning a queued patrol shot into a chase and keeps training', async () => {
   const t = fixture((await loadPage).combatPage);
   t.game.trimPatrolCasts = true;
   t.addMonster(11, 12);
@@ -609,7 +610,9 @@ test('one-shot farming stops if H5 redirects a queued patrol shot into a chase',
   t.game.route = t.player.path = Int16Array.of(10, 10, 9, 10);
   t.frame();
   assert.equal(t.halts, 1);
-  assert.match(t.command('status').message, /tried to chase/);
+  const status = t.command('status');
+  assert.equal(status.active, true);
+  assert.match(status.events.at(-1).text, /tried to chase a queued shot/);
   assert.deepEqual(t.attempts, [[11, 1], [12, 3]]);
 });
 
@@ -1011,14 +1014,23 @@ test('players-first mode revives with Hoa Hồng outside the training area, then
   assert.equal(t.attempts.at(-1)[0], 11);
 });
 
-test('players-first mode stops at the player range edge', async () => {
+test('players-first mode walks back after ending up past the player range edge', async () => {
   const t = fixture((await loadPage).combatPage);
-  t.addMonster(20, 24, 10, { kind: 1 });
+  const rival = t.addMonster(20, 24, 10, { kind: 1 });
   t.startPlayers(6, 15);
   t.step();
+  t.player.moving = false;
+  t.game.route = t.player.path = null;
   t.player.tx = 26;
+  rival.tx = 40;
   t.step();
-  assert.match(t.command('status').message, /Left the training area/);
+  const status = t.command('status');
+  assert.equal(status.active, true);
+  assert.match(status.events.find(event => /outside the training area/.test(event.text)).text, /26, 10/);
+  assert.deepEqual(t.routes.at(-1).slice(-2), [16, 10], 'walks back to the training area edge');
+  t.walk();
+  t.step();
+  assert.equal(t.command('status').active, true);
 });
 
 test('player range applies only to players-first mode and must cover the training range', async () => {
@@ -1164,7 +1176,7 @@ test('jumping to players walks without Thể lực, halts that walk to jump once
   assert.equal(t.command('status').active, true);
 });
 
-test('jumping to players stops if a jump never lands and yields to a jump it did not send', async () => {
+test('jumping to players waits out a jump that never lands and yields to a jump it did not send', async () => {
   const { combatPage } = await loadPage;
   let t = fixture(combatPage);
   t.addMonster(20, 24, 10, { kind: 1 });
@@ -1174,7 +1186,15 @@ test('jumping to players stops if a jump never lands and yields to a jump it did
   play(t, t.game.nowMs + 4500);
   assert.equal(t.command('status').active, true, 'a long flight is still in the air');
   play(t, t.game.nowMs + 1000);
-  assert.match(t.command('status').message, /The jump did not land/);
+  let status = t.command('status');
+  assert.equal(status.active, true);
+  assert.match(status.events.at(-1).text, /jump has not landed after 5 s/);
+  t.game.jump.land();
+  t.step();
+  t.step(400);
+  status = t.command('status');
+  assert.equal(status.active, true);
+  assert.equal(t.jumps.length, 1, 'walks instead of jumping for a while');
 
   t = fixture(combatPage);
   t.addMonster(20, 24, 10, { kind: 1 });
@@ -1217,7 +1237,8 @@ test('training range defaults to 20 tiles and bounds targets and non-pickup move
   assert.deepEqual(t.attempts, [], 'enabling pickup does not widen the target area');
   t.player.tx = 16;
   t.step();
-  assert.match(t.command('status').message, /Left the training area/);
+  assert.equal(t.command('status').active, true);
+  assert.deepEqual(t.routes.at(-1).slice(-2), [15, 10], 'walks back from past the pickup margin');
 
   t = fixture(combatPage);
   t.addMonster(11, 35);
@@ -1316,16 +1337,41 @@ test('heals on self below 80% HP before attacking, then waits for HP to update',
   assert.equal(t.command('status').casts, 5);
 });
 
-test('stops when a cast buff never appears instead of paying for it again', async () => {
+test('retries a cast buff that never appears later, backing off, instead of paying for it every cooldown', async () => {
   const t = fixture((await loadPage).combatPage);
   t.addMonster(11, 11);
   t.equip(6, 58001);
   t.command('start');
   t.step();
   assert.deepEqual(t.attempts, [[0, 58001]]);
-  play(t, 5000);
-  assert.match(t.command('status').message, /Skill 58001 did not apply its buff/);
+  play(t, 7000);
+  const status = t.command('status');
+  assert.equal(status.active, true);
+  assert.match(status.events.at(-1).text, /Skill 58001 did not apply\. Trying it again in 10 s/);
   assert.equal(castsOf(t, 58001), 1);
+  assert.ok(castsOf(t, 1) + castsOf(t, 3) > 0, 'keeps attacking meanwhile');
+  play(t, 17000);
+  assert.equal(castsOf(t, 58001), 2, 'tries again after 10 s');
+  t.buffDurations.set(58001, 60000);
+  play(t, 85000);
+  assert.equal(castsOf(t, 58001), 3, 'then after a minute, and it applies');
+  play(t, 142000);
+  assert.equal(castsOf(t, 58001), 4, 'a buff that applied is recast before it runs out');
+});
+
+test('waits a short gap after the last cast before casting a buff', async () => {
+  const t = fixture((await loadPage).combatPage);
+  t.addMonster(11, 11);
+  t.command('start');
+  t.step();
+  assert.deepEqual(t.attempts, [[11, 1]]);
+  t.equip(6, 58001);
+  t.buffDurations.set(58001, 60000);
+  t.step();
+  t.step();
+  assert.deepEqual(t.attempts, [[11, 1]], 'attacks hold while the buff waits');
+  t.step(1000);
+  assert.deepEqual(t.attempts.at(-1), [0, 58001]);
 });
 
 test('requires the client buff state for this character', async () => {
@@ -1796,8 +1842,9 @@ test('returns to training after a denied pickup in the margin without retrying i
   assert.deepEqual(t.picks, [101]);
 });
 
-test('stops if there is no route back inside the pickup boundary', async () => {
-  const t = fixture((await loadPage).combatPage);
+test('walks back the long way, or keeps trying, when no route back stays inside the pickup boundary', async () => {
+  const { combatPage } = await loadPage;
+  let t = fixture(combatPage);
   t.drop(101, -1, 18);
   t.command('start', 'trial', 'monsters', lootSettings(['money']), 6);
   t.step();
@@ -1805,8 +1852,133 @@ test('stops if there is no route back inside the pickup boundary', async () => {
   t.ground.items.delete(101);
   t.game.findRoute = (tx, ty) => [18, 10, 19, 10, tx, ty];
   t.step();
-  assert.match(t.command('status').message, /No route back/);
-  assert.equal(t.routes.length, 1, 'no return walk through tiles beyond the pickup margin');
+  assert.equal(t.command('status').active, true);
+  assert.deepEqual([...t.routes.at(-1)], [18, 10, 19, 10, 16, 10], 'takes the way around');
+  t.step();
+  assert.equal(t.halts, 0, 'the way around is not halted at the pickup boundary');
+
+  t = fixture(combatPage);
+  t.drop(101, -1, 18);
+  t.command('start', 'trial', 'monsters', lootSettings(['money']), 6);
+  t.step();
+  t.arriveLoot(18);
+  t.ground.items.delete(101);
+  const findRoute = t.game.findRoute;
+  t.game.findRoute = () => null;
+  t.step();
+  const status = t.command('status');
+  assert.equal(status.active, true);
+  assert.match(status.message, /No route back into the training area yet/);
+  t.game.findRoute = findRoute;
+  t.step(1000);
+  assert.equal(t.routes.length, 1, 'waits before asking again');
+  t.saveProgress();
+  t.step(1100);
+  assert.deepEqual(t.routes.at(-1).slice(-2), [16, 10]);
+});
+
+test('a stalled walk back into the training area tries again from the other end', async () => {
+  const t = fixture((await loadPage).combatPage);
+  t.drop(101, -1, 18);
+  t.command('start', 'trial', 'monsters', lootSettings(['money']), 6);
+  t.step();
+  t.arriveLoot(18);
+  t.ground.items.delete(101);
+  t.step();
+  assert.deepEqual(t.routes.at(-1).slice(-2), [16, 10]);
+  play(t, t.game.nowMs + 8500);
+  const status = t.command('status');
+  assert.equal(status.active, true);
+  assert.ok(status.events.some(event => /walk back into the training area stalled/.test(event.text)));
+  play(t, t.game.nowMs + 1500);
+  assert.equal(t.routes.length, 3);
+  assert.deepEqual(t.routes.at(-1).slice(-2), [16, 10], 'stops at the first tile inside on the way to the anchor');
+  t.walk();
+  t.step();
+  assert.equal(t.command('status').active, true);
+});
+
+test('backs off when the client keeps refusing casts, then tries again', async () => {
+  const t = fixture((await loadPage).combatPage);
+  t.addMonster(11, 11);
+  const cast = t.game.skillBar.cast;
+  t.game.skillBar.cast = () => {};
+  t.command('start');
+  for (let i = 0; i < 6; i++) t.step(200);
+  let status = t.command('status');
+  assert.equal(status.active, true);
+  assert.match(status.events.at(-1).text, /did not accept the skills\. Trying again in 3 s/);
+  t.game.skillBar.cast = cast;
+  t.step(1000);
+  assert.deepEqual(t.attempts, [], 'waits out the back-off');
+  t.saveProgress();
+  t.step(1000);
+  t.saveProgress();
+  t.step(1000);
+  status = t.command('status');
+  assert.equal(status.active, true);
+  assert.deepEqual(t.attempts, [[11, 1]]);
+});
+
+test('waits for a dropped connection, missing skills, or unreadable health instead of stopping', async () => {
+  const t = fixture((await loadPage).combatPage);
+  t.addMonster(11, 11);
+  t.command('start');
+  t.win.vlcm.socket.open = false;
+  play(t, t.game.nowMs + 3000);
+  let status = t.command('status');
+  assert.equal(status.active, true);
+  assert.match(status.message, /connection closed\. Waiting/);
+  assert.deepEqual(t.attempts, []);
+  t.win.vlcm.socket.open = true;
+  t.step();
+  assert.deepEqual(t.attempts, [[11, 1]]);
+  const bar = t.game.skillBar.bar;
+  t.game.skillBar.bar = [];
+  t.step(1000);
+  assert.match(t.command('status').message, /No attack skills/);
+  t.game.skillBar.bar = bar;
+  t.player.hp = NaN;
+  t.step(1000);
+  status = t.command('status');
+  assert.equal(status.active, true);
+  assert.match(status.message, /health is unavailable/);
+  t.player.hp = 100;
+  t.step(1000);
+  assert.equal(t.attempts.length, 2);
+});
+
+test('skips a tick that throws and stops only if errors keep coming for 30 s', async () => {
+  const t = fixture((await loadPage).combatPage);
+  t.addMonster(11, 11);
+  t.command('start');
+  const list = t.scene.list;
+  let broken = true;
+  Object.defineProperty(t.scene, 'list', { get: () => { if (broken) throw new Error('mid-update'); return list; } });
+  t.step();
+  let status = t.command('status');
+  assert.equal(status.active, true);
+  assert.match(status.events.at(-1).text, /error: mid-update/);
+  broken = false;
+  t.step();
+  assert.deepEqual(t.attempts, [[11, 1]]);
+  broken = true;
+  play(t, t.game.nowMs + 31000);
+  status = t.command('status');
+  assert.equal(status.active, false);
+  assert.match(status.message, /Combat state changed/);
+  assert.match(status.events.at(-1).text, /Combat state changed/);
+});
+
+test('logs the start and the reason a session ended', async () => {
+  const t = fixture((await loadPage).combatPage);
+  const started = t.command('start');
+  assert.match(started.events[0].text, /Started at 10, 10/);
+  t.step();
+  t.step();
+  t.command('stop');
+  const { events } = t.command('status');
+  assert.match(events.at(-1).text, /Stopped/);
 });
 
 test('unreachable, stalled, denied, and unconfirmed pickups are not retried', async () => {

@@ -217,6 +217,11 @@ h1, h2, h3, p, ul, dl, dd, pre { margin: 0; }
 .summary-parts .strong { font-weight: 600; color: var(--cinnabar-text); }
 .settings .opts { animation: fade-in 220ms var(--ease-out); }
 
+/* Training log: recoveries and the reason a session ended, newest first */
+.events { margin: 0 0 .5rem; padding: 0; list-style: none; font-size: .75rem; color: var(--ink-2); animation: fade-in 220ms var(--ease-out); }
+.events li { display: flex; gap: .5rem; padding-block: .25rem; border-top: 1px solid var(--line); overflow-wrap: anywhere; }
+.events time { flex: none; color: var(--ink-3); font-variant-numeric: tabular-nums; }
+
 /* Option rows */
 .row { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .5rem .75rem; min-height: 3.125rem; padding-block: .5rem; border-top: 1px solid var(--line); }
 .row-label { display: inline-flex; align-items: center; gap: .45rem; font-size: .875rem; font-weight: 500; color: var(--ink); }
