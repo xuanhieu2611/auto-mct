@@ -48,22 +48,26 @@ export function travelPage(command, origin, characterId, runId, spot = {}) {
 
   if (previous?.status().active) return report('A trip is already running in this tab.');
   const npcId = Number.isSafeInteger(spot?.npcId) && spot.npcId > 0 ? spot.npcId : 0;
+  // A whole map, like the world map's gate rows: the client walks through the portal and stops on arrival.
+  const anywhere = !npcId && spot?.anywhere === true;
   // The client walks up to an NPC when given its ID, or to the nearest walkable tile of a spot.
-  const destination = npcId ? { sceneId: spot.sceneId, npcId } : { sceneId: spot?.sceneId, tx: spot?.tx, ty: spot?.ty };
-  if (!Number.isSafeInteger(destination.sceneId) || destination.sceneId <= 0 || (!npcId && (!tile(destination.tx) || !tile(destination.ty)))) {
+  const destination = npcId ? { sceneId: spot.sceneId, npcId }
+    : anywhere ? { sceneId: spot.sceneId } : { sceneId: spot?.sceneId, tx: spot?.tx, ty: spot?.ty };
+  if (!Number.isSafeInteger(destination.sceneId) || destination.sceneId <= 0
+    || (!npcId && !anywhere && (!tile(destination.tx) || !tile(destination.ty)))) {
     return report('Remember a spot first.');
   }
   if (spot.origin !== origin || spot.characterId !== characterId) return report('That spot was saved for another character or server.');
   const mapName = typeof spot.sceneName === 'string' && spot.sceneName ? spot.sceneName : `map ${destination.sceneId}`;
   const label = npcId
     ? `${typeof spot.npcName === 'string' && spot.npcName ? spot.npcName : 'the NPC'} in ${mapName}`
-    : `${mapName} (${destination.tx}, ${destination.ty})`;
+    : anywhere ? mapName : `${mapName} (${destination.tx}, ${destination.ty})`;
   // The client stops within a couple of tiles of an NPC; talking works from a little further.
   const npcReach = 4;
   const arrivedNear = here => {
     if (!here || here.sceneId !== destination.sceneId) return false;
     const actor = npcId ? npcActor(npcId) : null;
-    return npcId ? actor !== null && distance(here, actor) <= npcReach : distance(here, destination) <= 1;
+    return npcId ? actor !== null && distance(here, actor) <= npcReach : anywhere || distance(here, destination) <= 1;
   };
   if (!tiedToCharacter() || typeof bus?.on !== 'function' || typeof bus.off !== 'function' || typeof bus.emit !== 'function'
     || typeof game.travelActive !== 'function' || typeof game.canAct !== 'boolean') {
@@ -79,7 +83,10 @@ export function travelPage(command, origin, characterId, runId, spot = {}) {
   if (game.auto?.state?.isStart === true) return report('Turn off the game’s built-in Tự Đánh first.');
   if (window.__autoTrain || window.__skillUpgrader || window.__missionBot || window.__dailyMissionBot) return report('Stop the standalone automation first.');
   if (game.travelActive()) return report('The game is already auto-traveling. Cancel that trip first.');
-  if (game.canAct !== true || player.moving || game.route || game.keyWalking) return report('Stop moving and finish the current action first.');
+  if (game.canAct !== true || player.moving || game.route || game.keyWalking) {
+    // A runner handing over from Tự Đánh can try again once the last walk finishes.
+    return { ...report('Stop moving and finish the current action first.'), retry: true };
+  }
   if (arrivedNear(start)) return report(`Already at ${label}.`, true);
 
   const leaseMs = 2000;
@@ -95,8 +102,10 @@ export function travelPage(command, origin, characterId, runId, spot = {}) {
   let started = null;
   let ended = null;
   let timer;
+  // The client reports a whole-map trip with tile -1.
   const ours = event => event?.sceneId === destination.sceneId
-    && (npcId ? event.npcId === npcId : event.tx === destination.tx && event.ty === destination.ty && !(event.npcId > 0));
+    && (npcId ? event.npcId === npcId : !(event.npcId > 0)
+      && (anywhere ? !(event.tx >= 0) : event.tx === destination.tx && event.ty === destination.ty));
   // The handlers only record. Stopping inside the client's emit loop could skip its other listeners.
   const onStarted = event => { if (active && !ended) started = event ?? {}; };
   const onEnded = event => { if (active && !ended) ended = event ?? {}; };
@@ -163,6 +172,10 @@ export function travelPage(command, origin, characterId, runId, spot = {}) {
     if (npcId) {
       arrived = arrivedNear(here);
       return stop(arrived ? `Arrived at ${label}.` : `The game reported arrival, but ${label} isn’t in reach.`);
+    }
+    if (anywhere) {
+      arrived = true;
+      return stop(`Arrived at ${label}.`);
     }
     const off = distance(here, destination);
     arrived = off <= 2;

@@ -5,7 +5,7 @@ export const COMBAT_LEASE_MS = 75_000;
 export function combatPage(command, origin, characterId, runId, settings = {}) {
   const {
     targetMode = 'monsters', loot = null, range = 20, playerRange = range, revive = false, oneShot = false, elites = true,
-    jumpToPlayers = false, leaseMs = 2000,
+    jumpToPlayers = false, leaseMs = 2000, map = null,
   } = settings ?? {};
   const key = Symbol.for('auto-mct.combat-run');
   const now = () => performance.now();
@@ -19,8 +19,16 @@ export function combatPage(command, origin, characterId, runId, settings = {}) {
     return previous.status();
   }
   if (!['monsters', 'all', 'players'].includes(targetMode)) return report('Choose a training target mode.');
+  // Map clearing (a phó bản): the whole map is the area, and each phase fights normal monsters or bosses.
+  if (map !== null && (targetMode !== 'monsters' || oneShot || loot !== null || jumpToPlayers
+    || !Number.isSafeInteger(map?.sceneId) || typeof map.name !== 'string' || !map.name
+    || typeof map.normals !== 'boolean' || typeof map.elites !== 'boolean' || !(map.normals || map.elites)
+    || !['sweep', 'rally'].includes(map.idle) || !Array.isArray(map.bossNames)
+    || !map.bossNames.every(name => typeof name === 'string' && name))) {
+    return report('Invalid map clearing settings.');
+  }
   // Same bounds as the game's own Tự Đánh range setting (afkRangeCount).
-  if (!Number.isSafeInteger(range) || range < 1 || range > 100) return report('Choose a training range from 1 to 100 tiles.');
+  if (!map && (!Number.isSafeInteger(range) || range < 1 || range > 100)) return report('Choose a training range from 1 to 100 tiles.');
   const monstersOnly = targetMode === 'monsters';
   const playersFirst = targetMode === 'players';
   if (playersFirst && (!Number.isSafeInteger(playerRange) || playerRange < range || playerRange > 100)) {
@@ -49,7 +57,8 @@ export function combatPage(command, origin, characterId, runId, settings = {}) {
   const ground = game?.items?.ground;
   const store = game?.items?.store;
   const { tx: anchorX, ty: anchorY } = player ?? {};
-  const radius = range;
+  const grid = scene?.grid;
+  const radius = map ? Infinity : range;
   // Players first can leave the training area to reach a player within this range, then walks back.
   const huntRadius = playersFirst ? playerRange : radius;
   // Drops can scatter past the tile where a target died.
@@ -98,6 +107,10 @@ export function combatPage(command, origin, characterId, runId, settings = {}) {
     || typeof game.canAct !== 'boolean' || typeof game.auto?.state?.isStart !== 'boolean'
     || !Array.isArray(buffs?.own) || buffs.selfId !== characterId) {
     return report('Combat controls are unavailable. Enter the game and try again.');
+  }
+  if (map && sceneId !== map.sceneId) return report(`Enter ${map.name} first.`);
+  if (map && (!Number.isSafeInteger(grid.w) || grid.w < 1 || !Number.isSafeInteger(grid.h) || grid.h < 1)) {
+    return report('The map size is unavailable.');
   }
   // H5's Khinh công plugin (game.jump), the same calls its jump button and treo máy use.
   // Monster-only training never targets a player, so it never jumps.
@@ -186,7 +199,10 @@ export function combatPage(command, origin, characterId, runId, settings = {}) {
   if (!validHealth()) return report('Character health is unavailable.');
   if (!skills().length) return report('Put an attack skill on keys 1–0 first.');
   if (hotbar.pending() || player.moving || player.jumping || game.autoAttack || game.keyWalking || game.stickHeld || game.route
-    || (loot && ground.want !== 0)) return report('Stop moving and finish the current action first.');
+    || (loot && ground.want !== 0)) {
+    // A runner switching phases can try again once the last walk or cast finishes.
+    return { ...report('Stop moving and finish the current action first.'), retry: true };
+  }
 
   let expires = now() + leaseMs;
   let active = true;
@@ -226,7 +242,10 @@ export function combatPage(command, origin, characterId, runId, settings = {}) {
   let patrolRetryAt = 0;
   const patrolPoints = [[1, 0], [1, 1], [0, 1], [-1, 1], [-1, 0], [-1, -1], [0, -1], [1, -1]];
   const patrolSteps = 6;
-  const nextPatrolPoint = () => { patrolIndex = (patrolIndex + 1) % patrolPoints.length; };
+  const nextPatrolPoint = () => {
+    if (map) nextWaypoint();
+    else patrolIndex = (patrolIndex + 1) % patrolPoints.length;
+  };
   const shotGraceMs = 1500;
   // When each attack skill was last tried, so the rotation can favor the one that waited longest.
   const lastTried = new WeakMap();
@@ -242,6 +261,49 @@ export function combatPage(command, origin, characterId, runId, settings = {}) {
   const requested = new Set();
   let timer;
   let lastTick = now();
+
+  // Map clearing. With nothing in sight, the sweep walks a snake of waypoints over the whole map,
+  // starting from the nearest one. A full lap that sees no target counts as an empty sweep.
+  // The rally waits where a boss was last seen, or at the middle of the map.
+  const sweepGap = 16;
+  const sweepSteps = 12;
+  const waypoints = [];
+  if (map) {
+    const half = Math.floor(sweepGap / 2);
+    for (let y = half, row = 0; y < grid.h + half; y += sweepGap, row++) {
+      const xs = [];
+      for (let x = half; x < grid.w + half; x += sweepGap) xs.push(Math.min(x, grid.w - 1));
+      if (row % 2) xs.reverse();
+      for (const x of xs) {
+        const end = grid.nearestWalkable(x, Math.min(y, grid.h - 1));
+        if (Array.isArray(end) && !waypoints.some(([wx, wy]) => wx === end[0] && wy === end[1])) waypoints.push(end);
+      }
+    }
+  }
+  let waypoint = waypoints.reduce((best, [x, y], i) =>
+    distance(x, y, player) < distance(waypoints[best][0], waypoints[best][1], player) ? i : best, 0);
+  const lapStart = waypoint;
+  let lapClean = true;
+  // A lap only counts once it has stood on a waypoint, not after skipping unreachable ones.
+  let lapReached = false;
+  let emptySweeps = 0;
+  const middle = map ? grid.nearestWalkable(Math.floor(grid.w / 2), Math.floor(grid.h / 2)) : null;
+  let bossSpot = null;
+  // Kills this session: a monster seen alive, then dead. Corpses from before the start don't count.
+  const kills = { normals: 0, elites: 0 };
+  const seenAlive = new WeakSet();
+  const counted = new WeakSet();
+  let lastSeenAt = now();
+  const bossNames = new Set(map?.bossNames);
+
+  function nextWaypoint() {
+    waypoint = (waypoint + 1) % waypoints.length;
+    if (waypoint !== lapStart) return;
+    if (lapClean && lapReached) emptySweeps++;
+    lapClean = true;
+    lapReached = false;
+  }
+  if (map && (!waypoints.length || !Array.isArray(middle))) return report('No walkable tiles found on this map.');
 
   function releasePickup() {
     // goPick queues the drop ID for H5's arrival handler. Release only our own queued pick;
@@ -307,18 +369,80 @@ export function combatPage(command, origin, characterId, runId, settings = {}) {
     && !actor.dead && !actor.noHit && finite(actor.hp, 1)
     && finite(actor.tx) && finite(actor.ty) && scene.chars.get(actor.id) === actor
     && distance(anchorX, anchorY, actor) <= (hunted(actor) ? huntRadius : radius) && game.canAttack(actor);
-  // Tinh Anh and named bosses: monsters with far more HP than normal ones (mobType 0).
-  const isElite = actor => isMonster(actor) && actor.mobType === 2;
-  const targeted = actor => isElite(actor) ? elites : !monstersOnly || (isMonster(actor) && actor.mobType === 0);
+  // Tinh Anh and named bosses: monsters with far more HP than normal ones (mobType 0). A map can name
+  // its bosses too, in case the client doesn't mark them.
+  const isElite = actor => isMonster(actor) && (actor.mobType === 2 || bossNames.has(actor.name));
+  // On a map being cleared, every other monster counts as normal, whatever its mobType.
+  const targeted = actor => isElite(actor) ? (map ? map.elites : elites)
+    : map ? map.normals && isMonster(actor)
+    : !monstersOnly || (isMonster(actor) && actor.mobType === 0);
   const valid = actor => attackable(actor) && targeted(actor);
   // Outside monster mode, players who attack us take priority. game.canAttack still applies the PK rules.
   const eligible = actor => actor === aggressor ? attackable(actor) : valid(actor);
 
   // H5 emits combat:swing when an attack starts and combat:hit when it lands; both name the attacker.
+  // Clearing a map, a monster the phase skips, such as a boss while clearing, is fought back instead.
   function onAttacked(event) {
-    if (monstersOnly || event?.targetId !== characterId || event.attackerId === characterId || attackable(aggressor)) return;
+    if ((monstersOnly && !map) || event?.targetId !== characterId || event.attackerId === characterId
+      || attackable(aggressor)) return;
     const actor = scene.chars.get(event.attackerId);
-    if (actor?.kind === 1 && attackable(actor)) aggressor = actor;
+    if (actor?.kind === (map ? 3 : 1) && attackable(actor)) aggressor = actor;
+  }
+
+  // A targeted monster in sight keeps the sweep from counting as empty.
+  function tally(at) {
+    for (const actor of scene.list) {
+      if (!isMonster(actor)) continue;
+      if (!actor.dead) {
+        seenAlive.add(actor);
+        if (isElite(actor) && finite(actor.tx) && finite(actor.ty)) bossSpot = [actor.tx, actor.ty];
+        if (valid(actor)) {
+          lastSeenAt = at;
+          lapClean = false;
+        }
+      } else if (seenAlive.has(actor) && !counted.has(actor)) {
+        counted.add(actor);
+        kills[isElite(actor) ? 'elites' : 'normals']++;
+      }
+    }
+  }
+
+  function search(at, moving) {
+    if (map.idle === 'rally') {
+      const end = grid.nearestWalkable(...(bossSpot ?? middle)) ?? middle;
+      if (distance(end[0], end[1], player) <= 2) {
+        message = 'Waiting for the next boss…';
+        return;
+      }
+      message = 'Walking to the boss spot…';
+      if (moving || at < patrolRetryAt) return;
+      if (!walkToward(end)) {
+        patrolRetryAt = at + 1000;
+        message = 'No route to the boss spot…';
+      }
+      return;
+    }
+    message = 'Searching the map for monsters…';
+    if (moving || at < patrolRetryAt) return;
+    for (let tries = 0; tries < waypoints.length; tries++) {
+      const end = waypoints[waypoint];
+      const here = distance(end[0], end[1], player) <= 2;
+      if (here) lapReached = true;
+      else if (walkToward(end)) return;
+      // Reached, or no route there. An empty lap is for the runner to judge.
+      const empty = emptySweeps;
+      nextWaypoint();
+      if (emptySweeps !== empty) return;
+    }
+    stop('No route to search the rest of the map.');
+  }
+
+  // Short legs, so a stopped session doesn't keep walking far. A ready shot cuts a leg short.
+  function walkToward([tx, ty]) {
+    const path = game.findRoute(tx, ty);
+    if (!isTileRoute(path) || path.length < 4 || path.length % 2) return false;
+    if (startWalk(path.slice(0, (sweepSteps + 1) * 2))) followLeg();
+    return true;
   }
 
   // Picking up a drop or walking back into the area. Like a patrol, a loot trip only takes shots
@@ -858,6 +982,7 @@ export function combatPage(command, origin, characterId, runId, settings = {}) {
       message = `Revived. Looking for ${targetLabel}s…`;
     }
     if (!validHealth()) return stop('Character health is unavailable.');
+    if (map) tally(at);
     if (game.autoAttack || (!queued && hotbar.pending())) return manualAttack();
     if (game.keyWalking) return manualMove();
     const airborne = !!leap && inFlight(at);
@@ -952,6 +1077,10 @@ export function combatPage(command, origin, characterId, runId, settings = {}) {
         if (at >= lootAfter) haltLeg();
         return;
       }
+      if (map) {
+        if (leg) return;
+        return search(at, moving);
+      }
       if (!oneShot) {
         message = `Waiting for ${targetLabel}s…`;
         return;
@@ -1016,7 +1145,10 @@ export function combatPage(command, origin, characterId, runId, settings = {}) {
     catch { stop('Combat state changed. Training stopped.'); }
   }
 
-  const status = () => ({ active, message, casts });
+  const status = () => ({
+    active, message, casts,
+    ...(map && { progress: { ...kills, emptySweeps, idleMs: Math.max(0, now() - lastSeenAt) } }),
+  });
   window[key] = {
     runId, stop, status,
     renew() {

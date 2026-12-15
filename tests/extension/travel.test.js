@@ -97,6 +97,24 @@ test('asks the client to walk to the exact tile, then verifies the arrival', asy
   assert.equal(t.sent('travel:cancel').length, 0);
 });
 
+test('walks to a whole map through its gate, like the world map’s gate rows', async () => {
+  const t = fixture((await loadPage).travelPage);
+  t.arrive(20032, 80, 60, 'Khu Liên Trảm');
+  const exit = { origin, characterId: 3, sceneId: 20002, sceneName: 'Tương Dương', anywhere: true };
+  const started = t.command('start', exit);
+  assert.equal(started.active, true);
+  assert.deepEqual(plain(t.sent('travel:to')), [['travel:to', { sceneId: 20002 }]], 'no tile, range, NPC, or flight');
+  assert.match(started.message, /Walking to Tương Dương…/);
+  t.arrive(20002, 133, 20, 'Tương Dương');
+  t.end(true, 'arrived');
+  t.step();
+  assert.deepEqual(plain(t.command('status')), { active: false, message: 'Arrived at Tương Dương.', arrived: true });
+  assert.deepEqual(plain(t.command('start', exit)), { active: false, message: 'Already at Tương Dương.', arrived: true });
+  t.arrive(20032, 80, 60, 'Khu Liên Trảm');
+  t.player.moving = true;
+  assert.equal(t.command('start', exit).retry, true, 'a runner can wait out the last walk');
+});
+
 test('reports a stop away from the spot instead of claiming arrival', async () => {
   const t = fixture((await loadPage).travelPage);
   t.command('start', spot());
