@@ -348,7 +348,7 @@ select.input { appearance: none; -webkit-appearance: none; cursor: pointer; }
 .fold-row { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: .5rem .75rem; }
 .fold-note { font-size: .75rem; color: var(--ink-3); }
 .fold-body > .btn, .fold-body .controls, .fold-body > pre, .skill-preview { margin-block-start: .625rem; }
-.demo-title { margin-block-start: 1rem; padding-block-start: .875rem; border-top: 1px solid var(--line); }
+.demo-title, .split { margin-block-start: 1rem; padding-block-start: .875rem; border-top: 1px solid var(--line); }
 .controls { display: flex; align-items: center; flex-wrap: wrap; gap: .45rem; }
 .capabilities { padding-inline-start: 1.2rem; margin-block-start: .45rem; color: var(--ink-2); font-size: .8125rem; }
 .demo-status { display: block; }

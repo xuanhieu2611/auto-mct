@@ -250,6 +250,14 @@
           <summary class="cal">Tools &amp; demo</summary>
           <div class="fold-body">
             <div class="fold-row">
+              <span class="row-label"><label for="hide-broadcasts">Hide player broadcasts</label>
+                <button type="button" class="q" aria-expanded="false" aria-controls="hide-broadcasts-note" aria-label="About player broadcasts">?</button>
+              </span>
+              <input id="hide-broadcasts" class="switch" type="checkbox" role="switch" checked aria-describedby="hide-broadcasts-note">
+              <p id="hide-broadcasts-note" class="hint" hidden>Hides the yellow <span lang="vi">Chúc mừng … tpoint</span> and kill-streak lines about other players. Other game messages stay.</p>
+            </div>
+
+            <div class="fold-row split">
               <h3 id="check-heading" class="mini-label">Compatibility</h3>
               <button id="inspect" class="btn btn-ghost btn-small" aria-controls="capabilities">Check game tab</button>
             </div>

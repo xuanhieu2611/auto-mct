@@ -7,6 +7,6 @@
   "permissions": ["activeTab", "scripting", "sidePanel", "storage"],
   "optional_host_permissions": ["https://h5.mongchiton.vn/*"],
   "action": { "default_title": "Open Mộng Chí Tôn Companion" },
-  "background": { "service_worker": "background.js" },
+  "background": { "service_worker": "background.js", "type": "module" },
   "side_panel": { "default_path": "side-panel/index.html" }
 }
