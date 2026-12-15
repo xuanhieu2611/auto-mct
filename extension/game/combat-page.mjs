@@ -5,7 +5,7 @@ export const COMBAT_LEASE_MS = 75_000;
 export function combatPage(command, origin, characterId, runId, settings = {}) {
   const {
     targetMode = 'monsters', loot = null, range = 20, playerRange = range, revive = false, oneShot = false, elites = true,
-    jumpToPlayers = false, leaseMs = 2000, map = null,
+    jumpToPlayers = false, spare = 'none', leaseMs = 2000, map = null,
   } = settings ?? {};
   const key = Symbol.for('auto-mct.combat-run');
   const now = () => performance.now();
@@ -37,6 +37,9 @@ export function combatPage(command, origin, characterId, runId, settings = {}) {
   if (typeof oneShot !== 'boolean') return report('Invalid One-shot farming setting.');
   if (typeof elites !== 'boolean') return report('Invalid Tinh Anh setting.');
   if (typeof jumpToPlayers !== 'boolean') return report('Invalid jump setting.');
+  if (!['none', 'guild', 'party'].includes(spare)) return report('Invalid player sparing setting.');
+  const sparesGuild = !monstersOnly && spare === 'guild';
+  const sparesParty = !monstersOnly && spare === 'party';
   const targetLabel = monstersOnly ? 'monster' : 'target';
   if (previous?.status().active) return report('Training is already running in this tab.');
   if (origin === 'https://h5.mongchiton.vn') {
@@ -56,6 +59,7 @@ export function combatPage(command, origin, characterId, runId, settings = {}) {
   const buffs = game?.buffStore;
   const ground = game?.items?.ground;
   const store = game?.items?.store;
+  const guilds = game?.guild?.store;
   const { tx: anchorX, ty: anchorY } = player ?? {};
   const grid = scene?.grid;
   const radius = map ? Infinity : range;
@@ -114,6 +118,10 @@ export function combatPage(command, origin, characterId, runId, settings = {}) {
     || !Array.isArray(buffs?.own) || buffs.selfId !== characterId) {
     return report('Combat controls are unavailable. Enter the game and try again.');
   }
+  const partyReadable = () => Array.isArray(scene.pins?.get?.('team'));
+  const guildReadable = () => guilds?.known === true && typeof scene.guildTags?.get === 'function';
+  if (sparesParty && !partyReadable()) return report('Your party list is unavailable. Enter the game and try again.');
+  if (sparesGuild && !guildReadable()) return report('Your guild list is unavailable. Enter the game and try again.');
   if (map && sceneId !== map.sceneId) return report(`Enter ${map.name} first.`);
   if (map && (!Number.isSafeInteger(grid.w) || grid.w < 1 || !Number.isSafeInteger(grid.h) || grid.h < 1)) {
     return report('The map size is unavailable.');
@@ -406,8 +414,19 @@ export function combatPage(command, origin, characterId, runId, settings = {}) {
   const isMonster = actor => actor.kind === 3;
   const isPlayer = actor => actor.kind === 1;
   const hunted = actor => playersFirst && isPlayer(actor);
+  // A map that fixes PK to Toàn thể, such as Cổ Mộ Mật Thất 5, lets game.canAttack pass party members
+  // and guildmates, so the chosen ones are spared here. H5 pins party member IDs on the scene from
+  // team:state, and compares guild tags for its own Bang hội mode. If the list is unreadable, every
+  // player is spared.
+  const spared = actor => {
+    if (sparesParty) return !partyReadable() || scene.pins.get('team').includes(actor.id);
+    if (!sparesGuild) return false;
+    if (!guildReadable()) return true;
+    const guild = guilds.self;
+    return !!guild?.id && scene.guildTags.get(actor.id) === `[Bang hội]${guild.name}`;
+  };
   const attackable = actor => !!actor && actor !== player && Number.isSafeInteger(actor.id)
-    && actor.id > 0 && actor.id !== characterId
+    && actor.id > 0 && actor.id !== characterId && !(isPlayer(actor) && spared(actor))
     && !actor.dead && !actor.noHit && finite(actor.hp, 1)
     && finite(actor.tx) && finite(actor.ty) && scene.chars.get(actor.id) === actor
     && distance(anchorX, anchorY, actor) <= (hunted(actor) ? huntRadius : radius) && game.canAttack(actor);

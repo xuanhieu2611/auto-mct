@@ -106,6 +106,20 @@
               <p id="training-player-range-note" class="hint" hidden>Players this far from your starting tile are chased, even outside the training range. Training then walks back into the range. At least the training range.</p>
             </div>
 
+            <div class="row" id="training-spare-row" hidden>
+              <span class="row-label"><label for="training-spare">Players</label>
+                <button type="button" class="q" aria-expanded="false" aria-controls="training-spare-note" aria-label="About sparing players">?</button>
+              </span>
+              <label class="sel sel-wide">
+                <select id="training-spare" class="input" lang="vi" aria-describedby="training-spare-note">
+                  <option value="none" selected>Đánh tất cả</option>
+                  <option value="guild">Chừa bang hội</option>
+                  <option value="party">Chừa tổ đội</option>
+                </select>
+              </label>
+              <p id="training-spare-note" class="hint" hidden>Spared players are never targeted, chased, or fought back, even where PK is fixed to Toàn thể, as in Cổ Mộ. Your in-game PK mode still applies, and area attacks can still hit them.</p>
+            </div>
+
             <div class="row" id="training-jump-row" lang="vi" hidden>
               <span class="row-label"><label for="training-jump"><span>Nhảy tới người chơi<small>bằng Khinh công</small></span></label>
                 <button type="button" class="q" aria-expanded="false" aria-controls="training-jump-note" aria-label="About jumping to players">?</button>
