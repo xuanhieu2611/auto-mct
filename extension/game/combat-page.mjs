@@ -19,8 +19,9 @@ export function combatPage(command, origin, characterId, runId, settings = {}) {
     return previous.status();
   }
   if (!['monsters', 'all', 'players'].includes(targetMode)) return report('Choose a training target mode.');
-  // Map clearing (a phó bản): the whole map is the area, and each phase fights normal monsters or bosses.
-  if (map !== null && (targetMode !== 'monsters' || oneShot || loot !== null || jumpToPlayers
+  // Map clearing (a phó bản): the whole map is the area for targets and drops, and each phase fights
+  // normal monsters or bosses.
+  if (map !== null && (targetMode !== 'monsters' || jumpToPlayers
     || !Number.isSafeInteger(map?.sceneId) || typeof map.name !== 'string' || !map.name
     || typeof map.normals !== 'boolean' || typeof map.elites !== 'boolean' || !(map.normals || map.elites)
     || !['sweep', 'rally'].includes(map.idle) || !Array.isArray(map.bossNames)
@@ -272,6 +273,8 @@ export function combatPage(command, origin, characterId, runId, settings = {}) {
   // A walk Tự Đánh started itself (a patrol leg, a loot walk, or the walk back from the pickup
   // margin). A ready shot can cut it short, and the walk then resumes.
   let leg = null;
+  // The monster a one-shot leg on a map being cleared walks toward, skipped for a while if the leg stalls.
+  let legToward = null;
   let patrolIndex = 0;
   let patrolRetryAt = 0;
   const patrolPoints = [[1, 0], [1, 1], [0, 1], [-1, 1], [-1, 0], [-1, -1], [0, -1], [1, -1]];
@@ -427,9 +430,20 @@ export function combatPage(command, origin, characterId, runId, settings = {}) {
   };
   const attackable = actor => !!actor && actor !== player && Number.isSafeInteger(actor.id)
     && actor.id > 0 && actor.id !== characterId && !(isPlayer(actor) && spared(actor))
-    && !actor.dead && !actor.noHit && finite(actor.hp, 1)
+    && !actor.dead && !actor.noHit && (finite(actor.hp, 1) || downed(actor))
     && finite(actor.tx) && finite(actor.ty) && scene.chars.get(actor.id) === actor
     && distance(anchorX, anchorY, actor) <= (hunted(actor) ? huntRadius : radius) && game.canAttack(actor);
+  // A killed boss can stay at 0 HP, alive and attackable in the client, during a countdown before it
+  // goes. Live in Liên Trảm, it lasted about 10 seconds, and the user reports that hits on it then
+  // drop more items. On a map being cleared, it stays a target for up to this long.
+  const downedHitMs = 30_000;
+  const downedSince = new WeakMap();
+  function downed(actor) {
+    if (!map || actor.hp !== 0 || !isElite(actor)) return false;
+    const at = now();
+    if (!downedSince.has(actor)) downedSince.set(actor, at);
+    return at - downedSince.get(actor) < downedHitMs;
+  }
   // Tinh Anh and named bosses: monsters with far more HP than normal ones (mobType 0). A map can name
   // its bosses too, in case the client doesn't mark them.
   const isElite = actor => isMonster(actor) && (actor.mobType === 2 || bossNames.has(actor.name));
@@ -451,19 +465,20 @@ export function combatPage(command, origin, characterId, runId, settings = {}) {
   }
 
   // A targeted monster in sight keeps the sweep from counting as empty.
+  // A boss at 0 HP counts as killed, though it can still be hit until it goes.
   function tally(at) {
     for (const actor of scene.list) {
       if (!isMonster(actor)) continue;
-      if (!actor.dead) {
+      if (!actor.dead && !(isElite(actor) && actor.hp === 0)) {
         seenAlive.add(actor);
         if (isElite(actor) && finite(actor.tx) && finite(actor.ty)) bossSpot = [actor.tx, actor.ty];
-        if (valid(actor)) {
-          lastSeenAt = at;
-          lapClean = false;
-        }
       } else if (seenAlive.has(actor) && !counted.has(actor)) {
         counted.add(actor);
         kills[isElite(actor) ? 'elites' : 'normals']++;
+      }
+      if (valid(actor)) {
+        lastSeenAt = at;
+        lapClean = false;
       }
     }
   }
@@ -672,6 +687,7 @@ export function combatPage(command, origin, characterId, runId, settings = {}) {
 
   function followLeg() {
     leg = isTileRoute(game.route) ? game.route : null;
+    legToward = null;
     if (leg) watchShotFrame();
   }
 
@@ -902,6 +918,7 @@ export function combatPage(command, origin, characterId, runId, settings = {}) {
   }
 
   function patrol(at, steps = patrolSteps) {
+    if (map) return huntLeg(at, steps);
     const afterShot = steps < patrolSteps;
     message = 'Waiting for a route inside the training area…';
     if (at >= patrolRetryAt) {
@@ -923,6 +940,40 @@ export function combatPage(command, origin, characterId, runId, settings = {}) {
     }
     if (at >= patrolRetryAt) patrolRetryAt = at + 1000;
     return false;
+  }
+
+  // One-shot clearing of a map: instead of a patrol loop, a short leg toward the nearest monster not
+  // just shot, or any monster if all were. A ready shot cuts it short. With none in sight, the sweep.
+  // A monster with no route is skipped for 3 s, like a failed approach.
+  function huntLeg(at, steps) {
+    let nearest = null;
+    let closest = Infinity;
+    let fresh = null;
+    let closestFresh = Infinity;
+    for (const actor of scene.list) {
+      if (!valid(actor) || blocked.get(actor) > at) continue;
+      const d = distance(player.tx, player.ty, actor);
+      if (d < closest) { nearest = actor; closest = d; }
+      if (d < closestFresh && !(shotUntil.get(actor) > at)) { fresh = actor; closestFresh = d; }
+    }
+    const actor = fresh ?? nearest;
+    if (!actor) return search(at, false);
+    // Already beside it: the next ready skill goes there.
+    if (closestFresh < 2 || (!fresh && closest < 2)) {
+      message = `Waiting for a skill for ${actor.name || 'the next monster'}…`;
+      return;
+    }
+    message = 'Moving to the next monster…';
+    if (at < patrolRetryAt) return;
+    const path = game.findRoute(actor.tx, actor.ty);
+    if (!isTileRoute(path) || path.length < 4 || path.length % 2) {
+      blocked.set(actor, at + 3000);
+      return;
+    }
+    if (startWalk(path.slice(0, (steps + 1) * 2))) {
+      followLeg();
+      legToward = actor;
+    }
   }
 
   // Check for interruptions and cast-to-walk handoffs on visible frames. The normal
@@ -1142,8 +1193,10 @@ export function combatPage(command, origin, characterId, runId, settings = {}) {
         }
         approach = null;
         if (leg) {
+          // A stalled leg toward a monster skips that monster. Any other skips its waypoint.
+          if (legToward) blocked.set(legToward, at + 3000);
+          else nextPatrolPoint();
           leg = null;
-          nextPatrolPoint();
         }
         releasePickup();
         movingSince = at;
@@ -1227,7 +1280,7 @@ export function combatPage(command, origin, characterId, runId, settings = {}) {
         if (at >= lootAfter) haltLeg();
         return;
       }
-      if (map) {
+      if (map && !oneShot) {
         if (leg) return;
         return search(at, moving);
       }
@@ -1235,7 +1288,10 @@ export function combatPage(command, origin, characterId, runId, settings = {}) {
         message = `Waiting for ${targetLabel}s…`;
         return;
       }
-      if (leg) { message = 'Patrolling the training area…'; return; }
+      if (leg) {
+        if (!map) message = 'Patrolling the training area…';
+        return;
+      }
       if (!moving) patrol(at);
       return;
     }
@@ -1307,9 +1363,31 @@ export function combatPage(command, origin, characterId, runId, settings = {}) {
     }
   }
 
+  // The phó bản HUD, from the server's dungeon state. Đã hạ counts every kill on the map, bosses
+  // included, and BOSS is the current boss wave, not a kill count. Null without the HUD.
+  function readHud() {
+    for (const line of document.querySelectorAll('.pb-hud-line')) {
+      if (!isVisible(line)) continue;
+      const text = String(line.textContent ?? '').normalize('NFC');
+      const killed = /Đã hạ:\s*(\d+)\/(\d+)/.exec(text);
+      if (!killed) continue;
+      const wave = /BOSS:\s*(\d+)\/(\d+)/.exec(text);
+      const hud = { killed: Number(killed[1]), total: Number(killed[2]), round: wave ? Number(wave[1]) : null };
+      return Number.isSafeInteger(hud.total) && hud.total > 0 && hud.killed <= hud.total ? hud : null;
+    }
+    return null;
+  }
+
   const status = () => ({
     active, message, casts, events: events.map(event => ({ ...event })),
-    ...(map && { progress: { ...kills, emptySweeps, idleMs: Math.max(0, now() - lastSeenAt) } }),
+    // looting: wanted drops are still in sight, and bossDown: a boss at 0 HP can still be hit. Either
+    // way, the runner lets a finished phase go on.
+    ...(map && {
+      progress: {
+        ...kills, emptySweeps, idleMs: Math.max(0, now() - lastSeenAt), looting: active && looting(),
+        bossDown: active && scene.list.some(actor => actor?.hp === 0 && valid(actor)), hud: readHud(),
+      },
+    }),
   });
   window[key] = {
     runId, stop, status,

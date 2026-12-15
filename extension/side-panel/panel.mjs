@@ -24,6 +24,7 @@ training = mountCombatPanel({
 });
 dungeon = mountDungeonPanel({
   document, window, api: chrome,
+  loot: training.loot,
   otherBusy: () => skill.isBusy() || training.busy() || (travel?.busy() ?? false),
   onChange: skill.sync,
 });

@@ -1,5 +1,5 @@
 import { COMBAT_LEASE_MS } from '../game/combat-page.mjs';
-import { addKills, emptyTotals, exitSpot, phaseOutcome, phaseSettings, progressText } from '../routines/dungeon.mjs';
+import { addKills, emptyTotals, exitSpot, kills, leaveSettings, phaseOutcome, phaseSettings, progressText, runningOutcome } from '../routines/dungeon.mjs';
 
 // The previous phase's last walk or cast can still be finishing when the next one starts.
 const START_TRIES = 20;
@@ -8,8 +8,10 @@ const WALK_LEASE_MS = 2000;
 
 // Clears a phó bản the character is already inside: every normal monster, then the bosses, then the
 // walk out through the dungeon's gate. Each phase is its own Tự Đánh session, and its kills add up.
-// `fighter` runs the leased combat page, `walker` the leased travel page.
-export function createDungeonRun({ fighter, walker, onState }) {
+// `loot` is the Tự Đánh pickup filter for every phase, or null.
+// `fighter` runs the leased combat page, `walker` the leased travel page, and `leaver` the page that
+// confirms the leave prompt at the gate.
+export function createDungeonRun({ fighter, walker, leaver, onState }) {
   let session = null;
   let state = { phase: 'off', message: '', progress: '' };
   const update = patch => { state = { ...state, ...patch }; onState(state); };
@@ -58,7 +60,7 @@ export function createDungeonRun({ fighter, walker, onState }) {
     }
   }
 
-  async function run(s, dungeon) {
+  async function run(s, dungeon, loot) {
     const { target, needsH5Access, message } = await fighter.prepare();
     if (s.stopping) return finish(s, 'Cancelled.');
     if (!target) return finish(s, needsH5Access ? 'Use Read skills to allow H5 access first.' : message);
@@ -68,15 +70,16 @@ export function createDungeonRun({ fighter, walker, onState }) {
 
     for (const phase of ['clear', 'bosses']) {
       // A sweep that found nothing left ends clearing short of the expected count.
-      const short = phase === 'bosses' && totals.normals < dungeon.normals
-        ? `Searched the whole map with ${totals.normals}/${dungeon.normals} counted. ` : '';
+      const counted = kills(dungeon, totals).normals;
+      const short = phase === 'bosses' && counted < dungeon.normals
+        ? `Searched the whole map with ${counted}/${dungeon.normals} counted. ` : '';
       update({ phase, message: phase === 'clear' ? 'Clearing the monsters…' : `${short}Fighting the bosses…` });
-      const started = await begin(fighter, s, phaseSettings(dungeon, phase));
+      const started = await begin(fighter, s, phaseSettings(dungeon, phase, loot));
       if (!started.active) return finish(s, s.stopping ? 'Stopped.' : started.message);
       const { result, reason, stopped } = await follow(fighter, s, started, status => {
         const now = addKills(totals, status.progress);
         update({ message: status.message, progress: progressText(dungeon, now) });
-        return phaseOutcome(dungeon, phase, now, status.progress);
+        return runningOutcome(dungeon, phase, now, status.progress);
       });
       totals = addKills(totals, result.progress);
       update({ progress: progressText(dungeon, totals) });
@@ -87,25 +90,36 @@ export function createDungeonRun({ fighter, walker, onState }) {
     }
 
     update({ phase: 'exit', message: `Walking out to ${dungeon.exit.sceneName}…` });
-    const walked = await begin(walker, s, exitSpot(target, dungeon));
-    if (!walked.active) return finish(s, walked.arrived ? `Cleared ${dungeon.name}. ${walked.message}` : walked.message);
-    const { result, stopped } = await follow(walker, s, walked, status => {
+    const walk = await trip(walker, s, exitSpot(target, dungeon));
+    if (walk.stopped) return finish(s, 'Stopped. The character halts on its current tile.');
+    if (walk.result.arrived) return finish(s, `Cleared ${dungeon.name}. ${walk.result.message}`);
+    if (s.stopping) return finish(s, 'Stopped.');
+    // The walk stops at the gate while the server asks whether to leave.
+    update({ message: 'Confirming the leave prompt at the gate…' });
+    const leave = await trip(leaver, s, leaveSettings(dungeon));
+    if (leave.stopped) return finish(s, 'Stopped. A confirmed leave may still go through.');
+    finish(s, leave.result.arrived ? `Cleared ${dungeon.name}. ${leave.result.message}` : `${walk.result.message} ${leave.result.message}`);
+  }
+
+  // Runs a page to its end, showing its messages.
+  async function trip(adapter, s, settings) {
+    const started = await begin(adapter, s, settings);
+    if (!started.active) return { result: started };
+    return follow(adapter, s, started, status => {
       update({ message: status.message });
       return null;
     });
-    if (stopped) return finish(s, 'Stopped. The character halts on its current tile.');
-    finish(s, result.arrived ? `Cleared ${dungeon.name}. ${result.message}` : result.message);
   }
 
   return {
     getState: () => state,
-    async start(dungeon) {
+    async start(dungeon, loot = null) {
       if (session) return;
       const s = { id: crypto.randomUUID(), stopping: false, target: null, page: null };
       session = s;
       update({ phase: 'starting', message: 'Checking game…', progress: '' });
       try {
-        await run(s, dungeon);
+        await run(s, dungeon, loot);
       } catch {
         if (s.page) await s.page.command(s.target, s.id, 'stop').catch(() => {});
         finish(s, 'The game tab changed. Stopped.');

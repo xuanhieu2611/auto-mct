@@ -188,12 +188,17 @@ function fixture(combatPage, origin = 'http://localhost:3100') {
     startWith(settings) { return invoke('start', origin, 3, 'trial', settings); },
     startRevive(loot) { return this.command('start', 'trial', 'monsters', loot, 20, true); },
     // Clearing a phó bản on a map of the given size, with no area limit.
-    startMap(map = {}, [w, h] = [160, 120]) {
+    startMap(map = {}, [w, h] = [160, 120], loot = null, oneShot = false) {
       Object.assign(scene.grid, { w, h });
       return invoke('start', origin, 3, 'trial', {
-        targetMode: 'monsters',
+        targetMode: 'monsters', loot, oneShot,
         map: { sceneId: 1, name: 'Khu Liên Trảm', bossNames: ['Quan Liên Trảm'], normals: true, elites: false, idle: 'sweep', ...map },
       });
+    },
+    // The phó bản HUD lines, as H5 renders them. A hidden line has no client rects.
+    hud(...lines) {
+      const elements = lines.map(([text, shown = true]) => ({ textContent: text, getClientRects: () => shown ? [{}] : [] }));
+      dom.querySelectorAll = selector => selector === '.pb-hud-line' ? elements : [];
     },
     revivePrompt({ disabled = false, special = false, hidden = false, onClick = () => {} } = {}) {
       let clicks = 0;
@@ -2149,10 +2154,106 @@ test('clearing a map fights normal monsters anywhere on it and leaves the bosses
   far.dead = true;
   t.step();
   const { idleMs, ...kills } = progressOf(t);
-  assert.deepEqual(kills, { normals: 1, elites: 0, emptySweeps: 0 }, 'an earlier corpse is not a kill');
+  assert.deepEqual(kills, { normals: 1, elites: 0, emptySweeps: 0, looting: false, bossDown: false, hud: null }, 'an earlier corpse is not a kill');
   assert.ok(idleMs < 200, 'idle only since the last monster in sight');
   t.step();
   assert.deepEqual(progressOf(t).normals, 1, 'each death counts once');
+});
+
+test('clearing a map picks up wanted drops anywhere on it and reports them until each is tried', async () => {
+  const t = fixture((await loadPage).combatPage);
+  const coins = t.drop(101, -1, 90, { ty: 60 });
+  t.drop(102, 201, 11);
+  assert.equal(t.startMap({}, undefined, lootSettings(['money'])).active, true);
+  t.step();
+  assert.deepEqual(t.picks, [101], 'no pickup boundary on a map being cleared, and only wanted drops');
+  assert.equal(progressOf(t).looting, true);
+  t.arriveLoot(90, 60);
+  t.step();
+  assert.deepEqual(t.submissions, [101]);
+  t.ground.items.delete(coins.id);
+  t.step();
+  t.step(320);
+  assert.equal(progressOf(t).looting, false, 'nothing wanted is left');
+  t.command('stop');
+  assert.equal(progressOf(t).looting, false);
+});
+
+test('one-shot clearing gives each monster one shot, then walks toward the nearest one not yet hit', async () => {
+  const t = fixture((await loadPage).combatPage);
+  t.addMonster(11, 11);
+  t.addMonster(12, 10, 12);
+  const far = t.addMonster(13, 40, 10);
+  assert.equal(t.startMap({}, undefined, null, true).active, true);
+  t.step();
+  t.frame();
+  assert.deepEqual(t.attempts, [[11, 1], [12, 3]], 'one skill each, without waiting for the first to die');
+  assert.deepEqual(t.routes[0], [10, 10, 11, 10, 12, 10], 'a short leg toward the monster not yet hit');
+  assert.match(t.command('status').message, /Moving to the next monster/);
+  far.dead = true;
+  t.walk();
+  t.step();
+  assert.equal(t.routes.length, 1, 'beside a monster already hit, the next ready skill goes there');
+  assert.match(t.command('status').message, /Waiting for a skill for/);
+  t.player.tx = 16;
+  t.step();
+  assert.deepEqual(t.routes.at(-1), [16, 10, 15, 10, 14, 10, 13, 10, 12, 10, 11, 10], 'with every monster hit, toward the nearest one');
+});
+
+test('one-shot clearing skips a monster it has no route to, and sweeps with none in sight', async () => {
+  const t = fixture((await loadPage).combatPage);
+  const straight = t.game.findRoute;
+  const walled = t.addMonster(11, 30, 10);
+  t.game.findRoute = (tx, ty) => tx === 30 ? null : straight(tx, ty);
+  t.startMap({}, [32, 16], null, true);
+  t.step();
+  assert.deepEqual(t.routes, []);
+  walled.dead = true;
+  t.step(1000);
+  assert.deepEqual(t.routes[0].slice(-2), [22, 8], 'the sweep takes over');
+  assert.match(t.command('status').message, /Searching the map/);
+});
+
+test('the boss phase keeps hitting a boss left at 0 HP, counts it, and lets it go after 30 s', async () => {
+  const t = fixture((await loadPage).combatPage);
+  const boss = t.addMonster(12, 12, 10, { mobType: 2 });
+  t.addMonster(13, 11, 10, { hp: 0 });
+  t.startMap({ normals: true, elites: true, idle: 'rally' });
+  t.step();
+  assert.deepEqual(t.attempts, [[12, 1]]);
+  boss.hp = 0;
+  t.step(300);
+  t.step(300);
+  assert.deepEqual(t.attempts.map(([id]) => id), [12, 12, 12], 'alive in the client at 0 HP, so still hit');
+  assert.deepEqual([progressOf(t).elites, progressOf(t).bossDown], [1, true], 'counted once, at 0 HP');
+  play(t, t.game.nowMs + 30_000);
+  const hits = t.attempts.length;
+  t.step(300);
+  assert.equal(t.attempts.length, hits, 'not hit after 30 s at 0 HP');
+  assert.deepEqual([progressOf(t).elites, progressOf(t).bossDown], [1, false]);
+});
+
+test('outside map clearing, and for normal monsters, 0 HP is not a target', async () => {
+  const t = fixture((await loadPage).combatPage);
+  t.addMonster(12, 12, 10, { mobType: 2, hp: 0 });
+  t.addMonster(13, 11, 10, { hp: 0 });
+  t.command('start');
+  t.step();
+  assert.deepEqual(t.attempts, []);
+});
+
+test('map clearing reports the dungeon HUD count, and nothing without a visible one', async () => {
+  const t = fixture((await loadPage).combatPage);
+  t.startMap();
+  assert.equal(progressOf(t).hud, null);
+  t.hud(['Thời gian phó bản: 0 giờ 0 phút 14 giây'], ['BOSS: 3/8   Đã hạ: 410/1208']);
+  assert.deepEqual(progressOf(t).hud, { killed: 410, total: 1208, round: 3 });
+  t.hud(['Đã hạ: 12/1208']);
+  assert.deepEqual(progressOf(t).hud, { killed: 12, total: 1208, round: null }, 'no boss wave yet');
+  t.hud(['BOSS: 1/8   Đã hạ: 10/1208', false]);
+  assert.equal(progressOf(t).hud, null, 'a hidden HUD');
+  t.hud(['Đã hạ: 1300/1208']);
+  assert.equal(progressOf(t).hud, null, 'a count past the total');
 });
 
 test('any monster the client does not mark as a boss counts as normal while clearing', async () => {

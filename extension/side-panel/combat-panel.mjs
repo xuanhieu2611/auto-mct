@@ -48,6 +48,22 @@ export function mountCombatPanel({ document, window, api, otherBusy, onTrainingS
       },
     };
   }
+  // The pickup filter for a session, or null with Nhặt đồ off. Phó bản uses it too.
+  function lootSettings() {
+    if (!lootToggle.checked) return null;
+    return {
+      categories: categories(),
+      minLevel: equipFilters.disabled ? 0 : Number(lootLevel.value),
+      minQuality: equipFilters.disabled ? 0 : Number(lootQuality.value),
+      ownSect: !equipFilters.disabled && lootSect.checked,
+    };
+  }
+  // Like lootSettings, but undefined until saved settings load or while Nhặt đồ can't start.
+  function sharedLoot() {
+    if (!loaded || (lootToggle.checked && (!categories().length
+      || (!equipFilters.disabled && !lootLevel.checkValidity())))) return undefined;
+    return lootSettings();
+  }
   function applySettings(saved) {
     targetMode.value = saved.targetMode;
     range.value = saved.range;
@@ -150,18 +166,9 @@ export function mountCombatPanel({ document, window, api, otherBusy, onTrainingS
       invalid.reportValidity();
       return;
     }
-    let loot = null;
-    if (lootToggle.checked) {
-      loot = {
-        categories: categories(),
-        minLevel: equipFilters.disabled ? 0 : Number(lootLevel.value),
-        minQuality: equipFilters.disabled ? 0 : Number(lootQuality.value),
-        ownSect: !equipFilters.disabled && lootSect.checked,
-      };
-    }
     settings.open = false;
     void runner.start({
-      targetMode: targetMode.value, loot, range: Number(range.value), playerRange: Number(playerRange.value),
+      targetMode: targetMode.value, loot: lootSettings(), range: Number(range.value), playerRange: Number(playerRange.value),
       revive: revive.checked,
       oneShot: oneShot.checked, elites: elites.checked, jumpToPlayers: jumpToPlayers.checked, spare: spare.value,
     });
@@ -178,5 +185,5 @@ export function mountCombatPanel({ document, window, api, otherBusy, onTrainingS
     // Loot with no item type can't start, and the reason is inside the settings.
     if (lootToggle.checked && !categories().length) settings.open = true;
   });
-  return { busy, sync };
+  return { busy, sync, loot: sharedLoot };
 }

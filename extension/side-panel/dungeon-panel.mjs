@@ -1,11 +1,13 @@
 import { createCombatAdapter } from '../game/combat-adapter.mjs';
 import { dungeonProbe } from '../game/dungeon-probe.mjs';
+import { leavePage } from '../game/leave-page.mjs';
 import { createPageAdapter } from '../game/page-adapter.mjs';
 import { travelPage } from '../game/travel-page.mjs';
 import { DUNGEONS, dungeonById } from '../routines/dungeon.mjs';
 import { createDungeonRun } from '../runner/dungeon-run.mjs';
 
-export function mountDungeonPanel({ document, window, api, otherBusy, onChange }) {
+// `loot` gives the Tự Đánh pickup filter, null with Nhặt đồ off, or undefined while it can't start.
+export function mountDungeonPanel({ document, window, api, loot, otherBusy, onChange }) {
   const byId = id => document.getElementById(id);
   const choice = byId('dungeon-choice');
   const check = byId('check-dungeon');
@@ -16,7 +18,10 @@ export function mountDungeonPanel({ document, window, api, otherBusy, onChange }
   const facts = byId('dungeon-facts');
   const badge = byId('dungeon-state');
   const probe = createPageAdapter(api, dungeonProbe);
-  const runner = createDungeonRun({ fighter: createCombatAdapter(api), walker: createPageAdapter(api, travelPage), onState: render });
+  const runner = createDungeonRun({
+    fighter: createCombatAdapter(api), walker: createPageAdapter(api, travelPage), leaver: createPageAdapter(api, leavePage),
+    onState: render,
+  });
   let checking = false;
   const busy = () => checking || runner.getState().phase !== 'off';
 
@@ -46,11 +51,17 @@ export function mountDungeonPanel({ document, window, api, otherBusy, onChange }
     if ((focused === start && start.hidden) || (focused === stop && (stop.hidden || stop.disabled))) status.focus();
     onChange();
   }
-  function showFacts({ sceneId, sceneName, size, at, monsters, hud }) {
+  const bossLine = ({ name, mobType, hp, maxHp, dead, noHit, attackable, goneInMs, away }) => [
+    `${name || 'Unnamed'} · mobType ${mobType ?? '?'}`, `HP ${hp ?? '?'}/${maxHp ?? '?'}`, dead ? 'dead' : 'not dead',
+    noHit && 'noHit', attackable === null ? 'attack check unavailable' : attackable ? 'attackable' : 'not attackable',
+    goneInMs !== null && `gone in ${(goneInMs / 1000).toFixed(1)} s`, `${away} tiles`,
+  ].filter(Boolean).join(' · ');
+  function showFacts({ sceneId, sceneName, size, at, monsters, bosses = [], hud }) {
     const lines = [
       `${sceneName || 'Unknown map'} · ${sceneId ?? '?'}${size ? ` · ${size[0]}×${size[1]} tiles` : ''} · you at (${at[0]}, ${at[1]})`,
       ...monsters.map(group => `${group.name || 'Unnamed'} · mobType ${group.mobType ?? '?'} · ${group.alive} alive${group.dead ? `, ${group.dead} dead` : ''} · farthest ${group.farthest} tiles`),
       monsters.length ? '' : 'No monsters in sight.',
+      ...bosses.map(boss => `Boss: ${bossLine(boss)}`),
       ...hud.map(line => `HUD: ${line}`),
     ].filter(Boolean);
     facts.replaceChildren(...lines.map(text => {
@@ -87,8 +98,13 @@ export function mountDungeonPanel({ document, window, api, otherBusy, onChange }
   start.addEventListener('click', event => {
     const dungeon = dungeonById(choice.value);
     if (start.disabled || start.hidden || event.detail >= 2 || !dungeon) return;
+    const pickup = loot();
+    if (pickup === undefined) {
+      status.textContent = 'Check the Nhặt đồ settings in Tự Đánh first.';
+      return;
+    }
     facts.hidden = true;
-    void runner.start(dungeon);
+    void runner.start(dungeon, pickup);
   });
   stop.addEventListener('click', () => runner.stop());
   window.addEventListener('pagehide', () => runner.stop());
