@@ -1265,9 +1265,13 @@ test('jumping to players keeps jumping on the spot while fighting in reach, cast
   assert.equal(t.jumps.length, 3, 'with or without a ready skill');
   t.step(500);
   t.game.jump.land();
-  t.game.jump.state.pp = 39;
+  t.game.jump.state.pp = 20;
+  t.step();
+  assert.equal(t.jumps.length, 4, 'spends Thể lực down to the last jump');
+  t.step(500);
+  t.game.jump.land();
   t.step(1000);
-  assert.equal(t.jumps.length, 3, 'keeps one jump of Thể lực to follow a player out of reach');
+  assert.equal(t.jumps.length, 4, 'fights from the ground once Thể lực runs out');
   assert.equal(t.attempts.length > 4, true, 'keeps fighting');
 });
 
@@ -1286,9 +1290,9 @@ test('jumping to players retries a refused jump on the spot, and pauses after th
     if (refusals < 3) assert.equal(t.jumps.length, refusals + 1, 'then tries again');
   }
   assert.equal(t.jumps.length, 3);
-  play(t, t.game.nowMs + 9000);
-  assert.equal(t.jumps.length, 3, 'no jumps on the spot for 10 s');
-  play(t, t.game.nowMs + 1500);
+  play(t, t.game.nowMs + 2500);
+  assert.equal(t.jumps.length, 3, 'no jumps on the spot for 3 s');
+  play(t, t.game.nowMs + 1000);
   assert.equal(t.jumps.length, 4);
   t.game.jump.state.pp = 100;
   t.step(500);
@@ -1297,7 +1301,24 @@ test('jumping to players retries a refused jump on the spot, and pauses after th
   assert.equal(t.jumps.length, 5, 'a landed jump clears the count');
 });
 
-test('jumping to players walks without Thể lực, halts that walk to jump once it can, and walks after a refused jump', async () => {
+test('jumping to players keeps jumping with drops in sight, and picks them up once the fight is over', async () => {
+  const t = fixture((await loadPage).combatPage);
+  const rival = t.addMonster(20, 12, 10, { kind: 1 });
+  t.startWith({ targetMode: 'players', range: 6, playerRange: 15, jumpToPlayers: true, loot: lootSettings(['money']) });
+  t.step();
+  t.drop(101, -1, 8);
+  t.step(300);
+  assert.deepEqual(t.jumps, [[10, 10]], 'a drop in sight does not keep the character on the ground');
+  assert.deepEqual(t.picks, []);
+  t.step(500);
+  t.game.jump.land();
+  rival.dead = true;
+  t.step();
+  assert.deepEqual(t.picks, [101]);
+  assert.equal(t.jumps.length, 1);
+});
+
+test('jumping to players walks without Thể lực, halts that walk to jump once it can, and walks after three refused jumps', async () => {
   const t = fixture((await loadPage).combatPage);
   t.addMonster(20, 24, 10, { kind: 1 });
   t.game.jump.state.pp = 10;
@@ -1312,12 +1333,30 @@ test('jumping to players walks without Thể lực, halts that walk to jump once
   assert.deepEqual(t.jumps, []);
   t.step(300);
   assert.deepEqual(t.jumps, [[21, 10]]);
+  for (let refusals = 1; refusals <= 2; refusals++) {
+    t.game.jump.land(true);
+    t.saveProgress();
+    t.step();
+    assert.equal(t.routes.length, 1, 'does not walk after a refused jump');
+    assert.equal(t.jumps.length, refusals, 'waits for the server after a refusal');
+    t.step(300);
+    assert.equal(t.jumps.length, refusals + 1, 'then jumps again');
+  }
   t.game.jump.land(true);
   t.step();
-  assert.equal(t.routes.length, 2, 'walks after the server refuses the jump');
+  assert.equal(t.routes.length, 2, 'walks after the third refusal in a row');
   t.step(1000);
-  assert.equal(t.jumps.length, 1, 'does not retry the jump right away');
+  assert.equal(t.jumps.length, 3, 'does not retry the jump right away');
   assert.equal(t.command('status').active, true);
+});
+
+test('jumping to players jumps to a player just out of reach instead of walking', async () => {
+  const t = fixture((await loadPage).combatPage);
+  t.addMonster(20, 14, 12, { kind: 1 });
+  t.startJumping();
+  t.step(400);
+  assert.deepEqual(t.jumps, [[11, 11]], 'a jump of a tile or so still closes in');
+  assert.deepEqual(t.routes, []);
 });
 
 test('jumping to players waits out a jump that never lands and yields to a jump it did not send', async () => {
