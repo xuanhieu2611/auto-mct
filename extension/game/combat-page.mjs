@@ -69,8 +69,8 @@ export function combatPage(command, origin, characterId, runId, settings = {}) {
   const radius = map ? Infinity : range;
   // Players first can leave the training area to reach a player within this range, then walks back.
   const huntRadius = playersFirst ? playerRange : radius;
-  // Drops can scatter past the tile where a target died.
-  const pickupRadius = radius + 2;
+  // The offline server scatters a kill's drops up to 3 tiles from the corpse, nearest free tile first.
+  const pickupRadius = radius + 3;
   // A loot trip gives up after this much walking without getting closer to the drop. Time spent
   // standing to fire doesn't count. Each tile takes about 170 ms on the offline server.
   const pickupStallMs = 3000;

@@ -822,7 +822,7 @@ test('halts any route that would cross the boundary, including pickups and clien
   const { combatPage } = await loadPage;
   let t = fixture(combatPage);
   t.addMonster(11, 12);
-  t.drop(101, -1, 29, { route: [10, 10, 20, 33, 29, 10] });
+  t.drop(101, -1, 29, { route: [10, 10, 20, 34, 29, 10] });
   t.startLoot(lootSettings(['money']));
   t.step();
   assert.deepEqual([t.picks, t.halts, t.ground.want], [[101], 1, 0]);
@@ -1926,7 +1926,7 @@ test('finishes a queued attack before looting and skips drops beyond the pickup 
   t.game.holdCasts = true; // H5 can hold a cast briefly while finishing a step.
   t.step();
   t.drop(101, -1, 29);
-  t.drop(102, -1, 33);
+  t.drop(102, -1, 34);
   t.step();
   assert.deepEqual(t.picks, []);
   t.game.holdCasts = false;
@@ -1941,17 +1941,17 @@ test('finishes a queued attack before looting and skips drops beyond the pickup 
   assert.deepEqual(t.picks, [101]);
 });
 
-test('loots up to two tiles past a training corner, fires from there, and returns to the edge', async () => {
+test('loots up to three tiles past a training corner, fires from there, and returns to the edge', async () => {
   const t = fixture((await loadPage).combatPage);
   t.game.typedRoutes = true;
   const inside = t.addMonster(11, 16, 16);
   t.addMonster(12, 18, 18);
-  t.drop(101, -1, 18, { ty: 18 });
-  t.drop(102, -1, 19);
+  t.drop(101, -1, 19, { ty: 18 });
+  t.drop(102, -1, 20);
   t.command('start', 'trial', 'monsters', lootSettings(['money']), 6);
   t.step();
   assert.deepEqual(t.picks, [101]);
-  t.arriveLoot(18, 18);
+  t.arriveLoot(19, 18);
   t.step();
   assert.deepEqual(t.submissions, [101]);
   assert.equal(t.scene.target, inside, 'never targets the monster outside the training area');
@@ -1963,7 +1963,7 @@ test('loots up to two tiles past a training corner, fires from there, and return
   t.walk();
   t.step(400);
   assert.equal(t.attempts.length, 3);
-  assert.deepEqual(t.picks, [101], 'the drop nine tiles from the anchor stays out of range');
+  assert.deepEqual(t.picks, [101], 'the drop ten tiles from the anchor stays out of range');
 });
 
 test('returns to training after a denied pickup in the margin and retries it once the protection ends', async () => {
