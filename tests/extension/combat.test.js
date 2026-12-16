@@ -2247,6 +2247,51 @@ test('stopping while attaching cancels the pending start', async () => {
   assert.deepEqual(states, ['starting', 'stopping', 'off']);
 });
 
+test('measures đồng and EXP as a percentage of a level, across a level-up, frozen at Stop', async () => {
+  const t = fixture((await loadPage).combatPage);
+  t.addMonster(11, 13);
+  t.game.attr = { level: 70, exp: 900, expNeed: 1000, copper: 5000 };
+  assert.equal(t.command('start').active, true);
+  t.step();
+  t.step();
+  t.bus.emit('self:attr', { level: 70, exp: 950, expNeed: 1000, copper: 5300 });
+  t.bus.emit('self:attr', { level: 71, exp: 500, expNeed: 2000, copper: 5250 });
+  t.bus.emit('self:attr', { level: 71, hp: 5 });
+  const running = t.command('status').stats;
+  assert.deepEqual({ ...running }, { ms: 160, copper: 250, exp: 35 },
+    'đồng is the net change; EXP adds the rest of level 70 (5%) and a quarter of level 71 (25%)');
+  t.command('stop');
+  t.step(5000);
+  t.bus.emit('self:attr', { level: 71, exp: 1500, expNeed: 2000, copper: 9000 });
+  assert.deepEqual({ ...t.command('status').stats }, { ...running });
+});
+
+test('Đồng and EXP are unavailable when their counters cannot be read at start', async () => {
+  const t = fixture((await loadPage).combatPage);
+  t.addMonster(11, 13);
+  assert.equal(t.command('start').active, true);
+  t.bus.emit('self:attr', { level: 70, exp: 950, expNeed: 1000, copper: 100 });
+  const { copper, exp } = t.command('status').stats;
+  assert.deepEqual([copper, exp], [null, null]);
+});
+
+test('the runner keeps the last metrics after a session ends and clears them on the next start', async () => {
+  const { createCombatRun } = await import('../../extension/runner/combat-run.mjs');
+  const stats = { ms: 120_000, copper: 4000, exp: 2.5 };
+  const replies = { start: { active: true, message: 'On', casts: 0, events: [], stats: { ...stats, ms: 0 } },
+    stop: { active: false, message: 'Stopped.', casts: 300, events: [], stats } };
+  const states = [];
+  const run = createCombatRun({ prepare: async () => ({ target: {} }), command: async (target, id, command) => replies[command] },
+    state => states.push(state));
+  await run.start();
+  await run.stop();
+  assert.deepEqual(run.getState().stats, stats);
+  replies.start = { active: false, message: 'No game.', casts: 0, events: [] };
+  await run.start();
+  assert.equal(states.find(state => state.phase === 'starting' && states.indexOf(state) > 2).stats, null);
+  assert.equal(run.getState().stats, null);
+});
+
 test('reports the training spot on start so the panel can walk back to it', async () => {
   const t = fixture((await loadPage).combatPage);
   t.addMonster(11, 13);

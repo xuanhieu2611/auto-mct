@@ -241,6 +241,13 @@ export function combatPage(command, origin, characterId, runId, settings = {}) {
   let active = true;
   let message = `Looking for ${targetLabel}s…`;
   let casts = 0;
+  // Session metrics: the net change in đồng, and EXP gained as a percentage of a level. Each
+  // stays null if its counter can't be read at start.
+  const stats = { startedAt: now(), endedAt: null, copper: null, exp: null };
+  let lastExp = readExp(game.attr);
+  let lastCopper = finite(game.attr?.copper) ? game.attr.copper : null;
+  if (lastExp) stats.exp = 0;
+  if (lastCopper !== null) stats.copper = 0;
   let target = null;
   let queued = null;
   let casting = false;
@@ -373,9 +380,33 @@ export function combatPage(command, origin, characterId, runId, settings = {}) {
     pickup = null;
   }
 
+  // H5 replaces game.attr on every SelfAttr packet and emits it as self:attr. EXP restarts at a
+  // level-up, and expNeed is the whole level's requirement, so a level-up adds what was left of the
+  // old level and the progress into the new one.
+  function readExp(attr) {
+    return Number.isSafeInteger(attr?.level) && finite(attr.exp) && finite(attr.expNeed, 1)
+      ? { level: attr.level, exp: attr.exp, need: attr.expNeed } : null;
+  }
+  function onAttr(payload) {
+    if (!active) return;
+    const next = readExp(payload);
+    if (next && lastExp) {
+      if (next.level === lastExp.level) stats.exp += (next.exp - lastExp.exp) / next.need * 100;
+      else if (next.level === lastExp.level + 1) {
+        stats.exp += (lastExp.need - lastExp.exp) / lastExp.need * 100 + next.exp / next.need * 100;
+      }
+      lastExp = next;
+    }
+    if (lastCopper !== null && finite(payload?.copper)) {
+      stats.copper += payload.copper - lastCopper;
+      lastCopper = payload.copper;
+    }
+  }
+
   function stop(reason) {
     if (!active) return;
     active = false;
+    stats.endedAt = now();
     releasePickup();
     message = reason;
     note(reason, true);
@@ -389,6 +420,7 @@ export function combatPage(command, origin, characterId, runId, settings = {}) {
       bus.off('pad:act', onPad);
       bus.off('combat:swing', onAttacked);
       bus.off('combat:hit', onAttacked);
+      bus.off('self:attr', onAttr);
     }
     window.removeEventListener('pagehide', pageHidden);
   }
@@ -1402,6 +1434,9 @@ export function combatPage(command, origin, characterId, runId, settings = {}) {
 
   const status = () => ({
     active, message, casts, events: events.map(event => ({ ...event })),
+    stats: {
+      ms: (stats.endedAt ?? now()) - stats.startedAt, copper: stats.copper, exp: stats.exp,
+    },
     // looting: wanted drops are still in sight, and bossDown: a boss at 0 HP can still be hit. Either
     // way, the runner lets a finished phase go on.
     ...(map && {
@@ -1430,6 +1465,7 @@ export function combatPage(command, origin, characterId, runId, settings = {}) {
     bus.on('pad:act', onPad);
     bus.on('combat:swing', onAttacked);
     bus.on('combat:hit', onAttacked);
+    bus.on('self:attr', onAttr);
   }
   window.addEventListener('pagehide', pageHidden);
   note(`Started at ${anchorX}, ${anchorY}.`, true);

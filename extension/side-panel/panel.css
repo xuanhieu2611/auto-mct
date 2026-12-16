@@ -225,6 +225,13 @@ h1, h2, h3, p, ul, dl, dd, pre { margin: 0; }
 .sum-grid .summary-parts { color: var(--ink-2); }
 .settings .opts { animation: fade-in 220ms var(--ease-out); }
 
+/* Training metrics: totals with per-minute rates, kept after Stop until the next start */
+.stats { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: .5rem; margin: .625rem 0 0; font-variant-numeric: tabular-nums; }
+.stats[hidden] { display: none; }
+.stats dt { font-size: .625rem; font-weight: 600; letter-spacing: .12em; text-transform: uppercase; color: var(--ink-3); }
+.stats dd { margin: .125rem 0 0; font-size: .8125rem; font-weight: 600; color: var(--ink); overflow-wrap: anywhere; }
+.stats small { display: block; font-size: .6875rem; font-weight: 400; color: var(--ink-3); }
+
 /* Training log: only once something is noted, headed by the newest note */
 .log > summary { color: var(--ink-2); }
 .log-latest { min-width: 0; overflow-wrap: anywhere; }

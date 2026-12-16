@@ -2,13 +2,14 @@ import { COMBAT_LEASE_MS } from '../game/combat-page.mjs';
 
 export function createCombatRun(adapter, onState, onStarted = () => {}) {
   let session = null;
-  let state = { phase: 'off', message: '', casts: 0, events: [] };
+  let state = { phase: 'off', message: '', casts: 0, events: [], stats: null };
   const update = patch => { state = { ...state, ...patch }; onState(state); };
-  function finish(s, message, casts = state.casts, events = state.events) {
+  // The last metrics stay on screen after a session ends, until the next start.
+  function finish(s, message, { casts = state.casts, events = state.events, stats = state.stats } = state) {
     if (session !== s) return;
     clearTimeout(s.timer);
     session = null;
-    update({ phase: 'off', message, casts, events });
+    update({ phase: 'off', message, casts, events, stats });
   }
   async function stop(reason) {
     const s = session;
@@ -22,7 +23,7 @@ export function createCombatRun(adapter, onState, onStarted = () => {}) {
   async function stopPage(s, reason) {
     try {
       const result = await adapter.command(s.target, s.id, 'stop');
-      finish(s, reason ?? result.message, result.casts, result.events);
+      finish(s, reason ?? result.message, result);
     } catch {
       // No more renewals will be sent. Don't report Stop as complete until the lease expires.
       update({ message: 'Could not reach the game. Waiting for training to stop…' });
@@ -34,8 +35,8 @@ export function createCombatRun(adapter, onState, onStarted = () => {}) {
       try {
         const result = await adapter.command(s.target, s.id, 'status');
         if (session !== s || s.stopping) return;
-        if (!result.active) finish(s, result.message, result.casts, result.events);
-        else { update({ message: result.message, casts: result.casts, events: result.events }); monitor(s); }
+        if (!result.active) finish(s, result.message, result);
+        else { update({ message: result.message, casts: result.casts, events: result.events, stats: result.stats }); monitor(s); }
       } catch {
         if (session === s && !s.stopping) await stop('The game tab changed. Training stopped.');
       }
@@ -48,17 +49,17 @@ export function createCombatRun(adapter, onState, onStarted = () => {}) {
       if (session) return;
       const s = { id: crypto.randomUUID(), started: false, stopping: false };
       session = s;
-      update({ phase: 'starting', message: 'Checking game…', casts: 0, events: [] });
+      update({ phase: 'starting', message: 'Checking game…', casts: 0, events: [], stats: null });
       try {
         const { target, needsH5Access, message } = await adapter.prepare();
         if (s.stopping) return finish(s, 'Cancelled.');
         if (!target) return finish(s, needsH5Access ? 'Use Read skills to allow H5 access first.' : message);
         s.target = target;
         const result = await adapter.command(target, s.id, 'start', settings);
-        if (!result.active) return finish(s, result.message, 0, result.events);
+        if (!result.active) return finish(s, result.message, { casts: 0, events: result.events, stats: null });
         s.started = true;
         if (s.stopping) return stopPage(s);
-        update({ phase: 'on', message: result.message, casts: result.casts, events: result.events });
+        update({ phase: 'on', message: result.message, casts: result.casts, events: result.events, stats: result.stats });
         onStarted(result, target);
         monitor(s);
       } catch {

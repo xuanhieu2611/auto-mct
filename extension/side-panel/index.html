@@ -50,6 +50,11 @@
         <button id="start-training" class="btn btn-ink btn-hero"><span class="i-play" aria-hidden="true"></span>Start</button>
         <button id="stop-training" class="btn btn-stop btn-hero" disabled hidden><span class="i-stop" aria-hidden="true"></span>Stop</button>
         <p id="training-status" class="status" role="status" tabindex="-1"></p>
+        <dl id="training-stats" class="stats" hidden>
+          <div><dt>Time</dt><dd id="training-stat-time"></dd></div>
+          <div><dt lang="vi">Đồng</dt><dd id="training-stat-copper"></dd></div>
+          <div><dt>EXP</dt><dd id="training-stat-exp"></dd></div>
+        </dl>
         <details id="training-log" class="settings log" hidden>
           <summary><span id="training-latest" class="log-latest"></span><span id="training-note-count" class="log-count"></span></summary>
           <ol id="training-events" class="events"></ol>

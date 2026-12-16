@@ -30,6 +30,10 @@ export function mountCombatPanel({ document, window, api, otherBusy, onTrainingS
   const lootQuality = document.getElementById('training-loot-quality');
   const lootSect = document.getElementById('training-loot-sect');
   const status = document.getElementById('training-status');
+  const statsList = document.getElementById('training-stats');
+  const statTime = document.getElementById('training-stat-time');
+  const statCopper = document.getElementById('training-stat-copper');
+  const statExp = document.getElementById('training-stat-exp');
   const log = document.getElementById('training-log');
   const logList = document.getElementById('training-events');
   const latest = document.getElementById('training-latest');
@@ -145,7 +149,7 @@ export function mountCombatPanel({ document, window, api, otherBusy, onTrainingS
     else targetMode.setAttribute('aria-describedby', targetNote.id);
     renderSummary();
   }
-  function render({ phase, message, events }) {
+  function render({ phase, message, events, stats }) {
     const focused = document.activeElement;
     badge.textContent = { starting: 'Starting', on: 'On', stopping: 'Stopping', off: 'Off' }[phase];
     badge.dataset.mode = phase === 'on' ? 'on' : 'off';
@@ -155,6 +159,7 @@ export function mountCombatPanel({ document, window, api, otherBusy, onTrainingS
     // A running session speaks through its log. The status line is for why it stopped or can't start.
     status.hidden = phase === 'starting' || phase === 'on';
     renderEvents(events ?? []);
+    renderStats(stats);
     start.hidden = busy();
     stop.hidden = !busy();
     stop.disabled = phase === 'stopping';
@@ -182,6 +187,25 @@ export function mountCombatPanel({ document, window, api, otherBusy, onTrainingS
       item.append(time, line);
       return item;
     }));
+  }
+  // Totals with per-hour rates. Đồng is the net change, and EXP is a percentage of a level.
+  const copper = new Intl.NumberFormat('en', { notation: 'compact', maximumSignificantDigits: 3, signDisplay: 'exceptZero' });
+  const percent = new Intl.NumberFormat('en', { minimumFractionDigits: 2, maximumFractionDigits: 2, signDisplay: 'exceptZero' });
+  function renderStats(stats) {
+    statsList.hidden = !stats;
+    if (!stats) return;
+    const seconds = Math.floor(stats.ms / 1000);
+    const hours = Math.floor(seconds / 3600);
+    const minutes = String(Math.floor(seconds / 60) % 60);
+    statTime.textContent = `${hours ? `${hours}:${minutes.padStart(2, '0')}` : minutes}:${String(seconds % 60).padStart(2, '0')}`;
+    // Rates swing too much in the first minute to read.
+    const show = (cell, value, format) => {
+      const rate = document.createElement('small');
+      if (value !== null && stats.ms >= 60_000) rate.textContent = `${format(value * 3_600_000 / stats.ms)}/h`;
+      cell.replaceChildren(value === null ? 'n/a' : format(value), rate);
+    };
+    show(statCopper, stats.copper, value => copper.format(value));
+    show(statExp, stats.exp, value => `${percent.format(value)}%`);
   }
   const eventText = ({ text, count }) => count > 1 ? `${text} (×${count})` : text;
   function changed() {
