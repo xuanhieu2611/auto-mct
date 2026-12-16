@@ -71,6 +71,10 @@ export function combatPage(command, origin, characterId, runId, settings = {}) {
   // A loot trip gives up after this much walking without getting closer to the drop. Time spent
   // standing to fire doesn't count. Each tile takes about 170 ms on the offline server.
   const pickupStallMs = 3000;
+  // H5 sends one Pickup the moment the character reaches the drop's tile, and the server can refuse
+  // it, for example before it has recorded that last step. Like pressing Space again, a drop still
+  // on the ground after the server received its pickup gets this many sends in all.
+  const pickupSends = 3;
   // The server checks that a jump starts on the tile it last recorded, so a jump after a walk waits
   // until the character has stood still this long. After a landing, the next jump goes on the same
   // frame, like holding Shift+click: the server's copy of the flight started one network delay
@@ -293,6 +297,7 @@ export function combatPage(command, origin, characterId, runId, settings = {}) {
   let walking = false;
   let death = null;
   const attempted = new WeakSet();
+  const refusals = new WeakMap();
   // Targets we can't reach without leaving the area, skipped until the time stored here.
   const blocked = new WeakMap();
   const requested = new Set();
@@ -640,6 +645,7 @@ export function combatPage(command, origin, characterId, runId, settings = {}) {
     if (!present || ground.waitLeft(drop.id) > 0 || at >= pickup.until || pickup.stalledMs >= pickupStallMs
       || (!pickup.sent && ground.want !== drop.id)) {
       if (lootExcursion && player.moving) game.haltHere();
+      if (present && pickup.sent) refused(drop);
       releasePickup();
       // Removal isn't proof we received it; a timed-out or denied drop should not stall combat.
       lootAfter = at + (present ? 1500 : 300);
@@ -647,6 +653,14 @@ export function combatPage(command, origin, characterId, runId, settings = {}) {
     }
     message = `Picking up ${drop.label || 'loot'}…`;
     return true;
+  }
+
+  // A protected drop waits out its notice in pickDrop before the next send.
+  function refused(drop) {
+    const sends = (refusals.get(drop) ?? 0) + 1;
+    refusals.set(drop, sends);
+    if (sends < pickupSends) attempted.delete(drop);
+    else note(`${drop.label || 'A drop'} was refused ${sends} times. Leaving it.`);
   }
 
   function startPickup(at) {

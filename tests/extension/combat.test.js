@@ -1922,7 +1922,7 @@ test('loots up to two tiles past a training corner, fires from there, and return
   assert.deepEqual(t.picks, [101], 'the drop nine tiles from the anchor stays out of range');
 });
 
-test('returns to training after a denied pickup in the margin without retrying it', async () => {
+test('returns to training after a denied pickup in the margin and retries it once the protection ends', async () => {
   const t = fixture((await loadPage).combatPage);
   t.addMonster(11, 16);
   const drop = t.drop(101, -1, 17);
@@ -1936,9 +1936,11 @@ test('returns to training after a denied pickup in the margin without retrying i
   assert.deepEqual(t.attempts, [[11, 1], [11, 3]]);
   assert.deepEqual(t.routes[1].slice(-2), [16, 10], 'walks back once no shot is ready');
   t.walk();
-  drop.wait = 0;
   t.step(1600);
-  assert.deepEqual(t.picks, [101]);
+  assert.deepEqual(t.picks, [101], 'not while it is protected');
+  drop.wait = 0;
+  t.step();
+  assert.deepEqual(t.picks, [101, 101]);
 });
 
 test('walks back the long way, or keeps trying, when no route back stays inside the pickup boundary', async () => {
@@ -2080,11 +2082,11 @@ test('logs the start and the reason a session ended', async () => {
   assert.match(events.at(-1).text, /Stopped/);
 });
 
-test('unreachable, stalled, denied, and unconfirmed pickups are not retried', async () => {
-  for (const outcome of ['unreachable', 'stalled', 'denied', 'unconfirmed']) {
+test('unreachable, stalled, and protected pickups are not retried while they last', async () => {
+  for (const outcome of ['unreachable', 'stalled', 'denied']) {
     const t = fixture((await loadPage).combatPage);
     t.addMonster(11, 12);
-    const onTile = outcome === 'denied' || outcome === 'unconfirmed';
+    const onTile = outcome === 'denied';
     const drop = t.drop(101, -1, onTile ? 10 : 11, { [outcome]: true });
     t.startLoot(lootSettings(['money']));
     t.step();
@@ -2096,6 +2098,38 @@ test('unreachable, stalled, denied, and unconfirmed pickups are not retried', as
     assert.ok(t.attempts.length > 0, outcome);
     assert.equal(t.command('status').active, true, outcome);
   }
+});
+
+test('a pickup the server refuses is sent again from the tile, like pressing Space twice', async () => {
+  const t = fixture((await loadPage).combatPage);
+  t.addMonster(11, 12);
+  t.drop(101, -1, 10);
+  t.startLoot(lootSettings(['money']));
+  t.step();
+  assert.deepEqual(t.submissions, [101]);
+  play(t, t.game.nowMs + 900);
+  assert.deepEqual(t.submissions, [101], 'waits for the server before trying again');
+  play(t, t.game.nowMs + 1500);
+  assert.deepEqual(t.submissions, [101, 101], 'sends again from the same tile');
+  assert.deepEqual(t.routes, [], 'without walking away');
+  t.ground.items.delete(101);
+  play(t, t.game.nowMs + 3000);
+  assert.deepEqual(t.submissions, [101, 101]);
+  assert.equal(t.command('status').active, true);
+});
+
+test('a drop the server refuses three times is left with a note in the log', async () => {
+  const t = fixture((await loadPage).combatPage);
+  t.addMonster(11, 12);
+  t.drop(101, -1, 10, { label: '12 đồng' });
+  t.startLoot(lootSettings(['money']));
+  t.step();
+  play(t, t.game.nowMs + 15_000);
+  assert.deepEqual(t.submissions, [101, 101, 101]);
+  assert.equal(t.ground.want, 0);
+  const { active, events } = t.command('status');
+  assert.equal(active, true);
+  assert.ok(events.some(({ text }) => text === '12 đồng was refused 3 times. Leaving it.'));
 });
 
 test('Stop releases an unsent pickup, and invalid or unknown routes fail closed', async () => {
