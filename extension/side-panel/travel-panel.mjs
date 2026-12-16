@@ -3,8 +3,9 @@ import { teleportPage } from '../game/teleport-page.mjs';
 import { travelPage } from '../game/travel-page.mjs';
 import { makeSpot, spotLabel, validSpot } from '../routines/travel.mjs';
 import { createReturnTrip } from '../runner/return-trip.mjs';
+import { showHolder } from './ui.mjs';
 
-export function mountTravelPanel({ document, window, api, otherBusy, onChange }) {
+export function mountTravelPanel({ document, window, api, otherBusy, holder, onChange }) {
   const byId = id => document.getElementById(id);
   const remember = byId('remember-spot');
   const start = byId('start-travel');
@@ -12,6 +13,7 @@ export function mountTravelPanel({ document, window, api, otherBusy, onChange })
   const spotText = byId('travel-spot');
   const status = byId('travel-status');
   const badge = byId('travel-state');
+  const lockNote = byId('travel-lock');
   const quoteBox = byId('travel-quote');
   const approve = byId('approve-travel');
   const cancel = byId('cancel-travel');
@@ -26,6 +28,7 @@ export function mountTravelPanel({ document, window, api, otherBusy, onChange })
     const locked = busy() || otherBusy();
     remember.disabled = locked;
     start.disabled = locked || !spot;
+    showHolder(lockNote, busy() ? null : holder());
   }
   function render({ phase, message, quote }) {
     const focused = document.activeElement;
@@ -33,6 +36,7 @@ export function mountTravelPanel({ document, window, api, otherBusy, onChange })
       starting: 'Starting', on: 'Walking', reading: 'Reading', approval: 'Approve', entering: 'Teleporting', stopping: 'Stopping', off: 'Off',
     }[phase];
     badge.dataset.mode = phase === 'off' ? 'off' : 'on';
+    badge.hidden = phase === 'off';
     if (message !== status.textContent) status.textContent = message;
     quoteBox.hidden = !quote;
     if (quote) {

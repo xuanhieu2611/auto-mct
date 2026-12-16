@@ -32,6 +32,8 @@ export function mountCombatPanel({ document, window, api, otherBusy, onTrainingS
   const status = document.getElementById('training-status');
   const log = document.getElementById('training-log');
   const logList = document.getElementById('training-events');
+  const latest = document.getElementById('training-latest');
+  const noteCount = document.getElementById('training-note-count');
   const badge = document.getElementById('training-state');
   const storage = api.storage.local;
   let loaded = false;
@@ -86,23 +88,40 @@ export function mountCombatPanel({ document, window, api, otherBusy, onTrainingS
   }
   // Only what is on, so a saved setting that spends items or can hit players is never out of sight.
   function renderSummary() {
-    const parts = [
-      [targetMode.selectedOptions[0].textContent, 'vi', targetMode.value !== 'monsters'],
-      [`${range.value || '?'} tiles`, 'en'],
-      targetMode.value === 'players' && [`Players ${playerRange.value || '?'} tiles`, 'en'],
-      targetMode.value !== 'monsters' && spare.value !== 'none' && [spare.selectedOptions[0].textContent, 'vi'],
-      targetMode.value !== 'monsters' && jumpToPlayers.checked && ['Nhảy', 'vi'],
-      fightsMonsters() && elites.checked && ['Tinh Anh', 'vi'],
-      fightsMonsters() && oneShot.checked && ['One-shot', 'en'],
-      lootToggle.checked && ['Nhặt đồ', 'vi', !categories().length],
-      revive.checked && ['Hồi sinh', 'vi', true],
-    ].filter(Boolean);
-    summary.replaceChildren(...parts.map(([text, lang, strong]) => {
-      const part = document.createElement('span');
-      part.textContent = text;
-      part.lang = lang;
-      if (strong) part.className = 'strong';
-      return part;
+    const hitsPlayers = targetMode.value !== 'monsters';
+    const rows = [
+      ['Target', [
+        [targetMode.selectedOptions[0].textContent, 'vi', hitsPlayers],
+        hitsPlayers && spare.value !== 'none' && [spare.selectedOptions[0].textContent, 'vi'],
+        hitsPlayers && jumpToPlayers.checked && ['Nhảy', 'vi'],
+      ]],
+      ['Range', [
+        [`${range.value || '?'} tiles`, 'en'],
+        targetMode.value === 'players' && [`players ${playerRange.value || '?'}`, 'en'],
+      ]],
+      ['Also', [
+        fightsMonsters() && elites.checked && ['Tinh Anh', 'vi'],
+        fightsMonsters() && oneShot.checked && ['One-shot', 'en'],
+        lootToggle.checked && ['Nhặt đồ', 'vi', !categories().length],
+        revive.checked && ['Hồi sinh', 'vi', true],
+      ]],
+    ];
+    summary.replaceChildren(...rows.flatMap(([label, items]) => {
+      const parts = items.filter(Boolean);
+      if (!parts.length) return [];
+      const key = document.createElement('span');
+      key.className = 'sum-key';
+      key.textContent = label;
+      const value = document.createElement('span');
+      value.className = 'summary-parts';
+      value.append(...parts.map(([text, lang, strong]) => {
+        const part = document.createElement('span');
+        part.textContent = text;
+        part.lang = lang;
+        if (strong) part.className = 'strong';
+        return part;
+      }));
+      return [key, value];
     }));
   }
   function sync() {
@@ -130,18 +149,28 @@ export function mountCombatPanel({ document, window, api, otherBusy, onTrainingS
     const focused = document.activeElement;
     badge.textContent = { starting: 'Starting', on: 'On', stopping: 'Stopping', off: 'Off' }[phase];
     badge.dataset.mode = phase === 'on' ? 'on' : 'off';
+    // Start and Stop already say On and Off.
+    badge.hidden = phase === 'on' || phase === 'off';
     if (message !== status.textContent) status.textContent = message;
+    // A running session speaks through its log. The status line is for why it stopped or can't start.
+    status.hidden = phase === 'starting' || phase === 'on';
     renderEvents(events ?? []);
     start.hidden = busy();
     stop.hidden = !busy();
     stop.disabled = phase === 'stopping';
     sync();
-    if ((focused === start && start.hidden) || (focused === stop && (stop.hidden || stop.disabled))) status.focus();
+    if ((focused === start && start.hidden) || (focused === stop && (stop.hidden || stop.disabled))) (status.hidden ? stop : status).focus();
     onChange();
   }
-  // Newest first, so the reason a session ended sits at the top.
+  // Hidden until something besides the start and end of a session is noted, then headed by the
+  // newest note. Inside, newest first, so the reason a session ended sits at the top.
   function renderEvents(events) {
-    log.hidden = !events.length;
+    const notes = events.filter(event => !event.session);
+    log.hidden = !notes.length;
+    if (log.hidden) log.open = false;
+    const newest = notes.at(-1);
+    latest.textContent = newest ? eventText(newest) : '';
+    noteCount.textContent = notes.length === 1 ? '1 note' : `${notes.length} notes`;
     logList.replaceChildren(...events.toReversed().map(({ at, text, count }) => {
       const item = document.createElement('li');
       const time = document.createElement('time');
@@ -149,11 +178,12 @@ export function mountCombatPanel({ document, window, api, otherBusy, onTrainingS
       time.dateTime = when.toISOString();
       time.textContent = when.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' });
       const line = document.createElement('span');
-      line.textContent = count > 1 ? `${text} (×${count})` : text;
+      line.textContent = eventText({ text, count });
       item.append(time, line);
       return item;
     }));
   }
+  const eventText = ({ text, count }) => count > 1 ? `${text} (×${count})` : text;
   function changed() {
     sync();
     // An invalid number is still being typed; the next valid edit saves everything. A player range

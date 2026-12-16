@@ -1,5 +1,17 @@
 // Presentation only: hint toggles, range stepper, quality swatch, and the running bar.
 // The bar only mirrors and forwards to each routine's own stop button, so it never decides anything.
+// A section whose routine waits on another running one shrinks to its heading and names that
+// routine by its own section heading. Its controls stay locked by the panel's own sync.
+export function showHolder(note, heading) {
+  note.closest('.sect').toggleAttribute('data-locked', Boolean(heading));
+  note.hidden = !heading;
+  if (!heading) return note.replaceChildren();
+  const name = note.ownerDocument.createElement('span');
+  name.textContent = heading.textContent;
+  name.lang = heading.lang;
+  note.replaceChildren('After ', name, ' stops');
+}
+
 export function mountUi(document) {
   const byId = id => document.getElementById(id);
 

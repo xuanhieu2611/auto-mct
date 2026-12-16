@@ -5,9 +5,10 @@ import { createPageAdapter } from '../game/page-adapter.mjs';
 import { travelPage } from '../game/travel-page.mjs';
 import { DUNGEONS, dungeonById } from '../routines/dungeon.mjs';
 import { createDungeonRun } from '../runner/dungeon-run.mjs';
+import { showHolder } from './ui.mjs';
 
 // `loot` gives the Tự Đánh pickup filter, null with Nhặt đồ off, or undefined while it can't start.
-export function mountDungeonPanel({ document, window, api, loot, otherBusy, onChange }) {
+export function mountDungeonPanel({ document, window, api, loot, otherBusy, holder, onChange }) {
   const byId = id => document.getElementById(id);
   const choice = byId('dungeon-choice');
   const check = byId('check-dungeon');
@@ -17,6 +18,7 @@ export function mountDungeonPanel({ document, window, api, loot, otherBusy, onCh
   const status = byId('dungeon-status');
   const facts = byId('dungeon-facts');
   const badge = byId('dungeon-state');
+  const lockNote = byId('dungeon-lock');
   const probe = createPageAdapter(api, dungeonProbe);
   const runner = createDungeonRun({
     fighter: createCombatAdapter(api), walker: createPageAdapter(api, travelPage), leaver: createPageAdapter(api, leavePage),
@@ -35,6 +37,7 @@ export function mountDungeonPanel({ document, window, api, loot, otherBusy, onCh
   function sync() {
     const locked = busy() || otherBusy();
     choice.disabled = check.disabled = start.disabled = locked;
+    showHolder(lockNote, busy() ? null : holder());
   }
   function render({ phase, message, progress: counts }) {
     const focused = document.activeElement;
@@ -42,6 +45,7 @@ export function mountDungeonPanel({ document, window, api, loot, otherBusy, onCh
       starting: 'Starting', clear: 'Clearing', bosses: 'Bosses', exit: 'Leaving', stopping: 'Stopping', off: 'Off',
     }[phase];
     badge.dataset.mode = phase === 'off' ? 'off' : 'on';
+    badge.hidden = phase === 'off';
     if (message !== status.textContent) status.textContent = message;
     progress.textContent = counts;
     start.hidden = phase !== 'off';

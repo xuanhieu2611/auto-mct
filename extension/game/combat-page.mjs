@@ -351,9 +351,10 @@ export function combatPage(command, origin, characterId, runId, settings = {}) {
   if (map && (!waypoints.length || !Array.isArray(middle))) return report('No walkable tiles found on this map.');
 
   // Recoveries and other notable moments for the panel's log, oldest first. A repeat of the last
-  // entry counts up instead of adding a line.
+  // entry counts up instead of adding a line. The start and end of a session are marked, so the
+  // panel can tell a quiet session from one with something to report.
   const events = [];
-  function note(text) {
+  function note(text, session = false) {
     const at = Date.now();
     const last = events.at(-1);
     if (last?.text === text) {
@@ -361,7 +362,7 @@ export function combatPage(command, origin, characterId, runId, settings = {}) {
       last.at = at;
       return;
     }
-    events.push({ at, text, count: 1 });
+    events.push({ at, text, count: 1, session });
     if (events.length > 30) events.shift();
   }
 
@@ -377,7 +378,7 @@ export function combatPage(command, origin, characterId, runId, settings = {}) {
     active = false;
     releasePickup();
     message = reason;
-    note(reason);
+    note(reason, true);
     clearInterval(timer);
     if (shotFrame !== null) cancelAnimationFrame(shotFrame);
     window.removeEventListener('click', manualClick, true);
@@ -1428,7 +1429,7 @@ export function combatPage(command, origin, characterId, runId, settings = {}) {
     bus.on('combat:hit', onAttacked);
   }
   window.addEventListener('pagehide', pageHidden);
-  note(`Started at ${anchorX}, ${anchorY}.`);
+  note(`Started at ${anchorX}, ${anchorY}.`, true);
   timer = setInterval(runTick, 80);
   // The panel can remember the training spot to walk back to.
   const info = scene.info;

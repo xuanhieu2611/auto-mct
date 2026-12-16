@@ -624,6 +624,7 @@ test('one-shot farming halts H5 turning a queued patrol shot into a chase and ke
   const status = t.command('status');
   assert.equal(status.active, true);
   assert.match(status.events.at(-1).text, /tried to chase a queued shot/);
+  assert.equal(status.events.at(-1).session, false);
   assert.deepEqual(t.attempts, [[11, 1], [12, 3]]);
 });
 
@@ -2119,11 +2120,13 @@ test('logs the start and the reason a session ended', async () => {
   const t = fixture((await loadPage).combatPage);
   const started = t.command('start');
   assert.match(started.events[0].text, /Started at 10, 10/);
+  assert.equal(started.events[0].session, true);
   t.step();
   t.step();
   t.command('stop');
   const { events } = t.command('status');
   assert.match(events.at(-1).text, /Stopped/);
+  assert.equal(events.at(-1).session, true);
 });
 
 test('unreachable, stalled, and protected pickups are not retried while they last', async () => {

@@ -44,19 +44,19 @@
         <div class="sect-head">
           <h2 id="training-heading" class="cal" lang="vi">Tự Đánh</h2>
           <span class="seal" aria-hidden="true"><span class="seal-face han">戰</span></span>
-          <span id="training-state" class="state" data-mode="off" role="status">Off</span>
+          <span id="training-state" class="state" data-mode="off" role="status" hidden>Off</span>
         </div>
 
         <button id="start-training" class="btn btn-ink btn-hero"><span class="i-play" aria-hidden="true"></span>Start</button>
         <button id="stop-training" class="btn btn-stop btn-hero" disabled hidden><span class="i-stop" aria-hidden="true"></span>Stop</button>
         <p id="training-status" class="status" role="status" tabindex="-1"></p>
         <details id="training-log" class="settings log" hidden>
-          <summary>Log</summary>
+          <summary><span id="training-latest" class="log-latest"></span><span id="training-note-count" class="log-count"></span></summary>
           <ol id="training-events" class="events"></ol>
         </details>
 
         <details id="training-settings" class="settings">
-          <summary><span class="sr">Settings: </span><span id="training-summary" class="summary-parts"></span></summary>
+          <summary><span class="sr">Settings: </span><span id="training-summary" class="sum-grid"></span></summary>
           <div class="opts">
             <div class="row">
               <span class="row-label" id="training-target-label">Target</span>
@@ -192,7 +192,8 @@
           <h2 id="dungeon-heading" class="cal" lang="vi">Phó bản</h2>
           <span class="seal" aria-hidden="true"><span class="seal-face han">副</span></span>
           <button type="button" class="q" aria-expanded="false" aria-controls="dungeon-note" aria-label="About phó bản">?</button>
-          <span id="dungeon-state" class="state" data-mode="off" role="status">Off</span>
+          <span id="dungeon-state" class="state" data-mode="off" role="status" hidden>Off</span>
+          <span id="dungeon-lock" class="lock-note" hidden></span>
         </div>
         <p id="dungeon-note" class="hint" hidden>Start inside the dungeon. Kills every monster, then each boss as it appears, then walks out through the gate. You enter it yourself, and nothing is bought. The only dialog it confirms is <span lang="vi">Đồng ý rời khỏi bản đồ?</span> at the gate, once every monster is dead. Loot is picked up with the <span lang="vi">Nhặt đồ</span> settings from <span lang="vi">Tự Đánh</span>. <span lang="vi">Check map</span> only reads what the game shows.</p>
 
@@ -224,12 +225,7 @@
         <p id="auto-note" class="hint" hidden>Fully trained skills first, then new training notices. One at a time, never with <span lang="vi">Võ Công Đơn</span>, and an uncertain upgrade is never retried.</p>
         <p id="auto-cost" class="sect-sub">Spends <span lang="vi">đồng</span>, never <span lang="vi">chân khí</span>.</p>
 
-        <p id="auto-status" class="status" role="status" tabindex="-1"></p>
-        <p id="auto-count" class="status" hidden></p>
-        <details id="auto-ready" class="ready-details" hidden>
-          <summary id="auto-ready-summary"></summary>
-          <p id="auto-ready-list" class="status"></p>
-        </details>
+        <p id="auto-line" class="status up-line" hidden><span id="auto-status" role="status" tabindex="-1"></span><span id="auto-count" class="count" hidden></span></p>
       </section>
 
       <div class="brush" aria-hidden="true"></div>
@@ -240,7 +236,8 @@
           <h2 id="travel-heading" class="cal">Return to spot</h2>
           <span class="seal" aria-hidden="true"><span class="seal-face han">歸</span></span>
           <button type="button" class="q" aria-expanded="false" aria-controls="travel-note" aria-label="About return to spot">?</button>
-          <span id="travel-state" class="state" data-mode="off" role="status">Off</span>
+          <span id="travel-state" class="state" data-mode="off" role="status" hidden>Off</span>
+          <span id="travel-lock" class="lock-note" hidden></span>
         </div>
         <p id="travel-note" class="hint" hidden>Walks back with the game’s own auto-travel. Starting <span lang="vi">Tự Đánh</span> also saves its spot. Cổ Mộ Mật Thất is entered through an NPC teleport, and a floor that costs đồng needs your approval each time.</p>
 

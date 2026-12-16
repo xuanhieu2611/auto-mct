@@ -68,20 +68,19 @@ export function mountSkillPanel({ document, window, api, trainingBusy, onControl
     autoToggle.checked = active;
     autoToggle.disabled = !active && (busy || Boolean(nativePlan) || nativeUpgrade.locked);
     autoToggle.dataset.mode = active ? 'on' : stopping ? 'stopping' : 'off';
+    // What it spends matters before turning it on. Once on, the cost line is just noise.
+    byId('auto-cost').hidden = autoToggle.dataset.mode !== 'off';
     if (focused === autoToggle && autoToggle.disabled) autoStatus.focus();
     onControlsChanged();
   }
 
-  function renderAuto({ active, stopping, completed, message, ready }, initial = false) {
+  // The latest message and the run's count share one line.
+  function renderAuto({ stopping, completed, message }, initial = false) {
     const count = byId('auto-count');
     count.hidden = !completed;
-    count.textContent = `${vnNumber.format(completed)} upgraded this run`;
+    count.textContent = `${vnNumber.format(completed)} this run`;
     autoStatus.textContent = initial ? '' : stopping ? 'Stopping after the current step…' : message;
-    const candidates = byId('auto-ready');
-    candidates.hidden = !active || !ready.length;
-    if (candidates.hidden) candidates.open = false;
-    byId('auto-ready-summary').textContent = `${vnNumber.format(ready.length)} ready at start`;
-    byId('auto-ready-list').textContent = `${ready.slice(0, 6).join(', ')}${ready.length > 6 ? ` +${ready.length - 6} more` : ''}`;
+    byId('auto-line').hidden = !autoStatus.textContent && count.hidden;
     renderNativeControls();
   }
 

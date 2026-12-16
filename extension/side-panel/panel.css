@@ -22,7 +22,8 @@
   --mist: .15;
   --watermark: .055;
   --ease-out: cubic-bezier(.23, 1, .32, 1);
-  --serif: 'Iowan Old Style', 'Palatino Linotype', 'Songti SC', Georgia, serif;
+  /* Iowan Old Style has no ư or ơ, so Vietnamese headings need a face that covers them. */
+  --serif: 'Palatino', 'Palatino Linotype', 'Book Antiqua', 'Songti SC', Georgia, serif;
   --kai: 'Kaiti SC', 'STKaiti', 'KaiTi', 'Songti SC', serif;
   --brush: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 400 14' preserveAspectRatio='none'%3E%3Cfilter id='r' x='-2%25' y='-40%25' width='104%25' height='180%25'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.9 .25' numOctaves='2' seed='3'/%3E%3CfeDisplacementMap in='SourceGraphic' scale='2.6'/%3E%3C/filter%3E%3Cpath filter='url(%23r)' d='M6 7.4C6 4.3 15 3.6 34 4.5C130 6.1 262 5.7 396 7.5C300 8.3 150 10 36 10.2C14 10.4 6 9.8 6 7.4Z'/%3E%3C/svg%3E");
   --grain: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='300' height='300'%3E%3Cfilter id='f'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.85' numOctaves='3' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 .32 0 0 0 0 .25 0 0 0 0 .15 0 0 0 .55 -.14'/%3E%3C/filter%3E%3Cfilter id='m'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.011' numOctaves='3' stitchTiles='stitch' seed='4'/%3E%3CfeColorMatrix values='0 0 0 0 .5 0 0 0 0 .38 0 0 0 0 .2 0 0 0 .4 -.12'/%3E%3C/filter%3E%3Crect width='300' height='300' filter='url(%23m)'/%3E%3Crect width='300' height='300' filter='url(%23f)'/%3E%3C/svg%3E");
@@ -142,15 +143,19 @@ h1, h2, h3, p, ul, dl, dd, pre { margin: 0; }
 .sect { position: relative; isolation: isolate; }
 .watermark { position: absolute; z-index: -1; top: -.875rem; right: -.375rem; font-size: 6.5rem; line-height: 1; color: var(--ink); opacity: var(--watermark); pointer-events: none; user-select: none; }
 .sect-head { display: flex; align-items: center; gap: .625rem; min-height: 2.25rem; }
-.sect-head h2 { font-size: 1.625rem; }
-#combat .sect-head h2 { font-size: 2rem; }
-#combat .btn-hero { margin-block-start: 1rem; }
+.sect-head h2 { font-size: 1.3125rem; }
+#combat .sect-head h2 { font-size: 1.5rem; }
+#combat .btn-hero { margin-block-start: .75rem; }
 .state { margin-inline-start: auto; font-size: .65rem; font-weight: 600; letter-spacing: .14em; text-transform: uppercase; color: var(--ink-3); white-space: nowrap; transition: color 200ms var(--ease-out); }
 .state[data-mode='on'] { color: var(--cinnabar-text); }
 .seal { flex: none; display: inline-grid; width: 1.625rem; height: 1.625rem; transform: rotate(-5deg); }
 .seal-face { display: grid; place-items: center; border-radius: 3px; font-size: 1.125rem; line-height: 1; color: var(--ink-3); box-shadow: inset 0 0 0 1px var(--line-strong); opacity: .55; }
 .sect-head .switch { margin-inline-start: auto; }
 .sect-sub { margin-block-start: .375rem; font-size: .75rem; color: var(--ink-3); }
+/* A section another routine is holding shrinks to its heading and says what to wait for. */
+.sect[data-locked] > :not(.sect-head), .sect[data-locked] .sect-head > .q { display: none; }
+.sect[data-locked] .sect-head h2 { color: var(--ink-2); }
+.lock-note { margin-inline-start: auto; font-size: .75rem; color: var(--ink-3); white-space: nowrap; }
 .sect:has(.state[data-mode='on']) .seal-face,
 .sect:has(.switch[data-mode='on']) .seal-face {
   background: var(--cinnabar);
@@ -205,7 +210,7 @@ h1, h2, h3, p, ul, dl, dd, pre { margin: 0; }
 .status:focus { outline: none; }
 .status:focus-visible { outline: 2px solid var(--jade); outline-offset: 2px; }
 
-/* Training settings: one summary line, the rows only when opened */
+/* Training settings: a short labeled summary, the rows only when opened */
 .settings { margin-block-start: .75rem; }
 .settings > summary { display: flex; align-items: center; gap: .75rem; min-height: 2.75rem; border-top: 1px solid var(--line); list-style: none; cursor: pointer; font-size: .8125rem; color: var(--ink-3); transition: color 150ms var(--ease-out); }
 .settings > summary::-webkit-details-marker { display: none; }
@@ -215,9 +220,16 @@ h1, h2, h3, p, ul, dl, dd, pre { margin: 0; }
 .summary-parts { display: flex; flex-wrap: wrap; gap: .125rem .5rem; min-width: 0; }
 .summary-parts > span:not(:last-child)::after { content: '·'; margin-inline-start: .5rem; color: var(--ink-3); font-weight: 400; }
 .summary-parts .strong { font-weight: 600; color: var(--cinnabar-text); }
+.sum-grid { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: .1875rem .75rem; align-items: baseline; min-width: 0; padding-block: .5rem; }
+.sum-key { font-size: .625rem; font-weight: 600; letter-spacing: .12em; text-transform: uppercase; color: var(--ink-3); }
+.sum-grid .summary-parts { color: var(--ink-2); }
 .settings .opts { animation: fade-in 220ms var(--ease-out); }
 
-/* Training log: recoveries and the reason a session ended, newest first */
+/* Training log: only once something is noted, headed by the newest note */
+.log > summary { color: var(--ink-2); }
+.log-latest { min-width: 0; overflow-wrap: anywhere; }
+.log-count { flex: none; margin-inline-start: auto; font-size: .75rem; font-weight: 600; color: var(--cinnabar-text); font-variant-numeric: tabular-nums; }
+.log > summary::after { margin-inline-start: .25rem; }
 .events { margin: 0 0 .5rem; padding: 0; list-style: none; font-size: .75rem; color: var(--ink-2); animation: fade-in 220ms var(--ease-out); }
 .events li { display: flex; gap: .5rem; padding-block: .25rem; border-top: 1px solid var(--line); overflow-wrap: anywhere; }
 .events time { flex: none; color: var(--ink-3); font-variant-numeric: tabular-nums; }
@@ -308,9 +320,9 @@ select.input { appearance: none; -webkit-appearance: none; cursor: pointer; }
 .check { display: flex; align-items: flex-start; gap: .55rem; margin-block-start: .75rem; font-size: .8125rem; color: var(--ink-2); cursor: pointer; }
 .check input { width: 1rem; height: 1rem; margin: .0625rem 0 0; accent-color: var(--jade); flex: none; }
 
-/* Auto-upgrade */
-.ready-details { margin-block-start: .5rem; font-size: .75rem; color: var(--ink-3); }
-.ready-details summary { cursor: pointer; }
+/* Auto-upgrade: the latest message and the run's count on one line */
+.up-line { justify-content: space-between; align-items: baseline; }
+.up-line .count { flex: none; font-size: .75rem; color: var(--ink-3); font-variant-numeric: tabular-nums; }
 
 /* Return to spot */
 .spot { margin: .75rem 0 .875rem; }
@@ -344,7 +356,7 @@ select.input { appearance: none; -webkit-appearance: none; cursor: pointer; }
 .folds { margin-block-start: .375rem; }
 .fold { border-top: 1px solid var(--line); }
 .fold:last-child { border-bottom: 1px solid var(--line); }
-.fold > summary { display: flex; align-items: center; justify-content: space-between; gap: .625rem; min-height: 3rem; list-style: none; cursor: pointer; font-size: 1.1875rem; color: var(--ink-2); transition: color 150ms var(--ease-out); }
+.fold > summary { display: flex; align-items: center; justify-content: space-between; gap: .625rem; min-height: 3rem; list-style: none; cursor: pointer; font-size: 1.0625rem; color: var(--ink-2); transition: color 150ms var(--ease-out); }
 .fold > summary::-webkit-details-marker { display: none; }
 .fold > summary:hover { color: var(--ink); }
 .fold > summary::after { content: ''; width: .4375rem; height: .4375rem; margin-inline-end: .25rem; border-right: 1.5px solid currentColor; border-bottom: 1.5px solid currentColor; transform: rotate(-45deg); transition: transform 220ms var(--ease-out); }
