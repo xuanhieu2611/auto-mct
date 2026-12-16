@@ -18,7 +18,7 @@ export function combatPage(command, origin, characterId, runId, settings = {}) {
     if (command === 'status') previous.renew();
     return previous.status();
   }
-  if (!['monsters', 'all', 'players'].includes(targetMode)) return report('Choose a training target mode.');
+  if (!['monsters', 'all', 'players', 'playersOnly'].includes(targetMode)) return report('Choose a training target mode.');
   // Map clearing (a phó bản): the whole map is the area for targets and drops, and each phase fights
   // normal monsters or bosses.
   if (map !== null && (targetMode !== 'monsters' || jumpToPlayers
@@ -32,16 +32,19 @@ export function combatPage(command, origin, characterId, runId, settings = {}) {
   if (!map && (!Number.isSafeInteger(range) || range < 1 || range > 100)) return report('Choose a training range from 1 to 100 tiles.');
   const monstersOnly = targetMode === 'monsters';
   const playersFirst = targetMode === 'players';
+  // Players only never targets or fights back a monster. Area attacks can still hit them.
+  const playersOnly = targetMode === 'playersOnly';
   if (playersFirst && (!Number.isSafeInteger(playerRange) || playerRange < range || playerRange > 100)) {
     return report('Choose a player range from the training range to 100 tiles.');
   }
   if (typeof oneShot !== 'boolean') return report('Invalid One-shot farming setting.');
+  if (playersOnly && oneShot) return report('One-shot farming is for monsters. Turn it off to fight only players.');
   if (typeof elites !== 'boolean') return report('Invalid Tinh Anh setting.');
   if (typeof jumpToPlayers !== 'boolean') return report('Invalid jump setting.');
   if (!['none', 'guild', 'party'].includes(spare)) return report('Invalid player sparing setting.');
   const sparesGuild = !monstersOnly && spare === 'guild';
   const sparesParty = !monstersOnly && spare === 'party';
-  const targetLabel = monstersOnly ? 'monster' : 'target';
+  const targetLabel = monstersOnly ? 'monster' : playersOnly ? 'player' : 'target';
   if (previous?.status().active) return report('Training is already running in this tab.');
   if (origin === 'https://h5.mongchiton.vn') {
     const main = 'https://cdn-mct.tepaylink.vn/h5/v/0d9fd47ae15f/src/main.js';
@@ -453,7 +456,8 @@ export function combatPage(command, origin, characterId, runId, settings = {}) {
   // its bosses too, in case the client doesn't mark them.
   const isElite = actor => isMonster(actor) && (actor.mobType === 2 || bossNames.has(actor.name));
   // On a map being cleared, every other monster counts as normal, whatever its mobType.
-  const targeted = actor => isElite(actor) ? (map ? map.elites : elites)
+  const targeted = actor => playersOnly ? isPlayer(actor)
+    : isElite(actor) ? (map ? map.elites : elites)
     : map ? map.normals && isMonster(actor)
     : !monstersOnly || (isMonster(actor) && actor.mobType === 0);
   const valid = actor => attackable(actor) && targeted(actor);

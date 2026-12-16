@@ -65,12 +65,13 @@
                   <option value="monsters" selected>Chỉ đánh quái</option>
                   <option value="all" data-note="Includes players when PK rules allow.">Mọi mục tiêu</option>
                   <option value="players" data-note="Hits players within the player range before any monster. Your PK setting decides who can be hit.">Ưu tiên người chơi</option>
+                  <option value="playersOnly" data-note="Hits only players within the training range and never targets a monster. Your PK setting decides who can be hit.">Chỉ đánh người chơi</option>
                 </select>
               </label>
               <p id="training-target-note" class="hint" hidden></p>
             </div>
 
-            <div class="row" lang="vi">
+            <div class="row" id="training-elites-row" lang="vi">
               <span class="row-label"><label for="training-elites"><span>Đánh Tinh Anh<small>và boss có tên</small></span></label>
                 <button type="button" class="q" aria-expanded="false" aria-controls="training-elites-note" aria-label="About Tinh Anh">?</button>
               </span>
@@ -128,7 +129,7 @@
               <p id="training-jump-note" class="hint" hidden lang="en">Jumps to a player out of skill reach instead of walking, then keeps jumping on the spot while fighting them. Skills still fire in the air. Each jump costs 20 Thể lực, and one jump's worth is kept to follow a player who steps away.</p>
             </div>
 
-            <div class="row">
+            <div class="row" id="training-one-shot-row">
               <span class="row-label"><label for="training-one-shot">One-shot farming</label>
                 <button type="button" class="q" aria-expanded="false" aria-controls="training-one-shot-note" aria-label="About one-shot farming">?</button>
               </span>

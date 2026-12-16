@@ -1040,6 +1040,50 @@ test('sparing needs a readable list, and spares every player if it goes missing'
   assert.match(fixture(combatPage).startWith({ targetMode: 'all', spare: 'both' }).message, /Invalid player sparing/);
 });
 
+test('players-only mode fights only players and waits when none is left', async () => {
+  const t = fixture((await loadPage).combatPage);
+  t.addMonster(10, 10);
+  t.addMonster(11, 11, 10, { mobType: 2 });
+  const far = t.addMonster(20, 13, 10, { kind: 1 });
+  const near = t.addMonster(21, 12, 10, { kind: 1, name: 'Ke Thu' });
+  assert.equal(t.startWith({ targetMode: 'playersOnly', range: 6 }).active, true);
+  t.step();
+  assert.equal(t.scene.target, near, 'the nearest player, over a nearer monster and a Tinh Anh in reach');
+  assert.match(t.command('status').message, /Fighting Ke Thu/);
+  near.dead = true;
+  t.step(300);
+  assert.equal(t.scene.target, far);
+  far.dead = true;
+  t.step(300);
+  t.bus.emit('combat:hit', { attackerId: 10, targetId: 3, dmg: 5 });
+  t.step(300);
+  assert.match(t.command('status').message, /Waiting for players/);
+  assert.equal(t.routes.length, 0);
+  assert.ok(t.attempts.every(([target]) => target >= 20), 'never casts at a monster, even one that attacks');
+});
+
+test('players-only mode fights back an attacker and spares the chosen players', async () => {
+  const t = fixture((await loadPage).combatPage);
+  const { rival, party } = friendsAndRival(t);
+  const attacker = t.addMonster(23, 13, 10, { kind: 1 });
+  assert.equal(t.startWith({ targetMode: 'playersOnly', range: 6, spare: 'party' }).active, true);
+  t.step();
+  t.bus.emit('combat:swing', { attackerId: 23, targetId: 3 });
+  t.step(300);
+  assert.equal(t.scene.target, attacker);
+  attacker.dead = true;
+  t.step(300);
+  assert.notEqual(t.scene.target, party);
+  assert.ok(t.attempts.every(([target]) => target !== party.id));
+  assert.ok([rival.id, 21].includes(t.scene.target.id));
+});
+
+test('players-only mode refuses one-shot farming', async () => {
+  const t = fixture((await loadPage).combatPage);
+  t.addMonster(21, 12, 10, { kind: 1 });
+  assert.match(t.startWith({ targetMode: 'playersOnly', oneShot: true }).message, /One-shot farming is for monsters/);
+});
+
 test('players-first mode hits a player in the area before monsters and Tinh Anh', async () => {
   const t = fixture((await loadPage).combatPage);
   const monster = t.addMonster(10, 10);

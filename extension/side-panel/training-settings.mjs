@@ -23,7 +23,7 @@ export function normalizeTrainingSettings(raw) {
   const settings = raw && typeof raw === 'object' ? raw : {};
   const loot = settings.loot && typeof settings.loot === 'object' ? settings.loot : {};
   return {
-    targetMode: ['monsters', 'all', 'players'].includes(settings.targetMode) ? settings.targetMode : defaults.targetMode,
+    targetMode: ['monsters', 'all', 'players', 'playersOnly'].includes(settings.targetMode) ? settings.targetMode : defaults.targetMode,
     range: integer(settings.range, 1, 100, defaults.range),
     playerRange: integer(settings.playerRange, 1, 100, defaults.playerRange),
     oneShot: flag(settings.oneShot, defaults.oneShot),

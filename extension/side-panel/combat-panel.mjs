@@ -12,7 +12,9 @@ export function mountCombatPanel({ document, window, api, otherBusy, onTrainingS
   const range = document.getElementById('training-range');
   const playerRow = document.getElementById('training-player-range-row');
   const playerRange = document.getElementById('training-player-range');
+  const oneShotRow = document.getElementById('training-one-shot-row');
   const oneShot = document.getElementById('training-one-shot');
+  const elitesRow = document.getElementById('training-elites-row');
   const elites = document.getElementById('training-elites');
   const jumpRow = document.getElementById('training-jump-row');
   const jumpToPlayers = document.getElementById('training-jump');
@@ -37,6 +39,8 @@ export function mountCombatPanel({ document, window, api, otherBusy, onTrainingS
     (result, target) => { if (result.spot) onTrainingSpot(target, result.spot); });
   const busy = () => runner.getState().phase !== 'off';
   const categories = () => lootOptions.filter(option => option.checked).map(option => option.value);
+  // Tinh Anh and one-shot farming are about monsters, which Chỉ đánh người chơi never targets.
+  const fightsMonsters = () => targetMode.value !== 'playersOnly';
   function readSettings() {
     return {
       targetMode: targetMode.value, range: Number(range.value), playerRange: Number(playerRange.value),
@@ -88,8 +92,8 @@ export function mountCombatPanel({ document, window, api, otherBusy, onTrainingS
       targetMode.value === 'players' && [`Players ${playerRange.value || '?'} tiles`, 'en'],
       targetMode.value !== 'monsters' && spare.value !== 'none' && [spare.selectedOptions[0].textContent, 'vi'],
       targetMode.value !== 'monsters' && jumpToPlayers.checked && ['Nhảy', 'vi'],
-      elites.checked && ['Tinh Anh', 'vi'],
-      oneShot.checked && ['One-shot', 'en'],
+      fightsMonsters() && elites.checked && ['Tinh Anh', 'vi'],
+      fightsMonsters() && oneShot.checked && ['One-shot', 'en'],
       lootToggle.checked && ['Nhặt đồ', 'vi', !categories().length],
       revive.checked && ['Hồi sinh', 'vi', true],
     ].filter(Boolean);
@@ -112,6 +116,7 @@ export function mountCombatPanel({ document, window, api, otherBusy, onTrainingS
     oneShot.disabled = elites.disabled = jumpToPlayers.disabled = spare.disabled = locked;
     playerRow.hidden = targetMode.value !== 'players';
     jumpRow.hidden = spareRow.hidden = targetMode.value === 'monsters';
+    elitesRow.hidden = oneShotRow.hidden = !fightsMonsters();
     playerRange.min = range.validity.valid ? range.value : 1;
     start.disabled = locked || !loaded || (lootToggle.checked && !selected.length);
     const note = targetMode.selectedOptions[0].dataset.note;
@@ -170,7 +175,8 @@ export function mountCombatPanel({ document, window, api, otherBusy, onTrainingS
     void runner.start({
       targetMode: targetMode.value, loot: lootSettings(), range: Number(range.value), playerRange: Number(playerRange.value),
       revive: revive.checked,
-      oneShot: oneShot.checked, elites: elites.checked, jumpToPlayers: jumpToPlayers.checked, spare: spare.value,
+      oneShot: fightsMonsters() && oneShot.checked, elites: elites.checked, jumpToPlayers: jumpToPlayers.checked,
+      spare: spare.value,
     });
   });
   settings.addEventListener('change', changed);

@@ -31,6 +31,11 @@ test('saved settings round-trip', async () => {
   });
 });
 
+test('players-only mode is a saved target mode', async () => {
+  const { normalizeTrainingSettings } = await load;
+  assert.equal(normalizeTrainingSettings({ targetMode: 'playersOnly' }).targetMode, 'playersOnly');
+});
+
 test('malformed values fall back field by field', async () => {
   const { loadTrainingSettings, DEFAULT_TRAINING_SETTINGS } = await load;
   const storage = memoryStorage({
