@@ -25,3 +25,5 @@ User-run live evidence from the [go/no-go procedure](../development.md#gono-go-r
 | --- | --- | --- | --- | --- | --- | --- | --- |
 
 No runs recorded yet.
+
+Before any go/no-go run, the user reported (2026-12-17) that in the app two accounts logged in separately, trained with Tự Đánh at the same time, and were still logged in after quitting and reopening the app. Memory, duration, and hidden-account EXP rates weren't recorded.

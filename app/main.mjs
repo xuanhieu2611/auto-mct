@@ -7,7 +7,7 @@ import { fileURLToPath } from 'node:url';
 import { addAccount, loadAccounts, renameAccount, saveAccounts } from './accounts.mjs';
 import { createDocumentIds } from './documents.mjs';
 import { CSV_HEADER, csvLines, metricsFileName, summarize } from './metrics.mjs';
-import { GAME_URL, isExternalWebUrl, isGameUrl } from './navigation.mjs';
+import { GAME_URL, isExternalWebUrl, isGamePage, isGameUrl, newTabTarget } from './navigation.mjs';
 import { PANEL_URL, panelResponse } from './panel-files.mjs';
 import { createStorageArea } from './storage.mjs';
 
@@ -23,6 +23,7 @@ protocol.registerSchemesAsPrivileged([{ scheme: 'mct', privileges: { standard: t
 const TAB_STRIP_HEIGHT = 40;
 const PANEL_WIDTH = 420;
 const METRICS_INTERVAL_MS = 30_000;
+const BLANK_TAB_MS = 60_000;
 const here = path => fileURLToPath(new URL(path, import.meta.url));
 const locked = { contextIsolation: true, sandbox: true, nodeIntegration: false };
 const panelRoots = { extension: here('../extension'), appHost: here('host'), panelHost: here('panel/host.mjs') };
@@ -49,9 +50,13 @@ function createGameView(account, documents) {
   const view = new WebContentsView({ webPreferences: { ...locked, partition: `persist:${account.id}` } });
   const contents = view.webContents;
   contents.setWindowOpenHandler(({ url }) => {
-    openExternal(url);
+    const target = newTabTarget(url);
+    if (target === 'blank') return { action: 'allow', overrideBrowserWindowOptions: { show: false } };
+    if (target === 'game') contents.loadURL(url);
+    else openExternal(url);
     return { action: 'deny' };
   });
+  contents.on('did-create-window', child => followBlankTab(child, contents));
   // The page itself stays on the game. Its frames, such as a login or payment frame, are left alone.
   const keepInGame = (event) => {
     if (!event.isMainFrame || isGameUrl(event.url)) return;
@@ -66,6 +71,22 @@ function createGameView(account, documents) {
   window.contentView.addChildView(view);
   contents.loadURL(GAME_URL);
   return view;
+}
+
+// A blank tab stays hidden and never loads a page. Its first navigation goes to the account's game view or
+// the system browser instead. The picker closes it itself if the server refuses; otherwise it lasts a minute.
+function followBlankTab(child, game) {
+  const close = () => {
+    if (!child.isDestroyed()) child.destroy();
+  };
+  const timer = setTimeout(close, BLANK_TAB_MS);
+  child.on('closed', () => clearTimeout(timer));
+  child.webContents.once('will-navigate', event => {
+    event.preventDefault();
+    setImmediate(close);
+    if (isGamePage(event.url)) game.loadURL(event.url);
+    else openExternal(event.url);
+  });
 }
 
 function createPanelView(tabId) {
