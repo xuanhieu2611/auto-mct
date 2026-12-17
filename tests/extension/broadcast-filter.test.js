@@ -9,16 +9,12 @@ const tick = () => new Promise(resolve => setTimeout(resolve, 0));
 
 // Sanitized from a 50 s sample of the live `.tip-switch` feed: other players' broadcasts.
 const ACHIEVEMENT = 'Chúc mừng \' TestHero1 \' đạt [\' Số liên trảm [Như Ma] \'], nhận được tpoint khóa và sinh lực.';
-const ONLINE = 'Chúc mừng \' TestHero2 \' đạt [\' Online trong tuần được 14 giờ \'], nhận được tpoint khóa và sinh lực.';
 const STREAK = '[14]TestHero3 hạ gục liên tiếp 5 người chơi, kiếm khí bức người, quần hùng phải dè chừng!';
+const MAINTENANCE = 'Máy chủ sẽ Bảo trì sau 10 phút, xin thiếu hiệp chú ý.';
 
-function element(text, className = 'tip-switch-line') {
+function element(text) {
   const attributes = new Set();
-  return {
-    nodeType: 1, textContent: text, attributes,
-    matches: selector => selector === `.${className}`,
-    setAttribute: name => attributes.add(name),
-  };
+  return { nodeType: 1, textContent: text, attributes, setAttribute: name => attributes.add(name) };
 }
 
 function fixture({ saved = {}, existing = [] } = {}) {
@@ -27,7 +23,7 @@ function fixture({ saved = {}, existing = [] } = {}) {
   const observers = [];
   let onChanged;
   let feed = { children: existing };
-  const ui = { querySelector: selector => (selector === ':scope > .tip-switch' ? feed : null) };
+  const ui = { querySelector: selector => (selector === ':scope > .tip-switch:not(.tip-loa)' ? feed : null) };
   const context = {
     location: { pathname: '/choi/' },
     document: {
@@ -63,21 +59,16 @@ function fixture({ saved = {}, existing = [] } = {}) {
   };
 }
 
-test('tags only player broadcasts, including ones already on screen', async () => {
-  const before = element(ACHIEVEMENT);
-  const f = fixture({ existing: [before] });
-  const own = element('Bạn đã vào Tương Dương');
-  const right = element(ACHIEVEMENT, 'tip-right-line');
-  const text = { nodeType: 3, textContent: ACHIEVEMENT };
-  const lines = [element(ONLINE), element(STREAK), own, right];
-  f.add(...lines, text);
-  assert.ok(before.attributes.has('data-mct-broadcast'));
-  assert.ok(lines[0].attributes.has('data-mct-broadcast'));
-  assert.ok(lines[1].attributes.has('data-mct-broadcast'));
-  assert.equal(own.attributes.size, 0);
-  assert.equal(right.attributes.size, 0);
-  // Hidden in place so the game's own layout and removal timers keep running.
-  assert.match(f.styles[0], /\[data-mct-hide-broadcasts\] \.tip-switch-line\[data-mct-broadcast\] \{ visibility: hidden/);
+test('hides the whole yellow top feed except loudspeaker shouts, keeping maintenance notices', async () => {
+  const before = element(MAINTENANCE);
+  const f = fixture({ existing: [before, element(ACHIEVEMENT)] });
+  const lines = [element(ACHIEVEMENT), element(STREAK), element('Hoạt động Săn lùng sắp bắt đầu'), element(MAINTENANCE)];
+  f.add(...lines, { nodeType: 3, textContent: MAINTENANCE });
+  assert.ok(before.attributes.has('data-mct-keep'), 'a maintenance notice already on screen stays');
+  assert.deepEqual(lines.map(line => line.attributes.has('data-mct-keep')), [false, false, false, true]);
+  // Hidden in place, whatever the wording, so the game's own layout and removal timers keep running.
+  assert.equal(f.styles[0], 'html[data-mct-hide-broadcasts] #ui > .tip-switch:not(.tip-loa) > .tip-switch-line'
+    + ':not([data-mct-keep]) { visibility: hidden !important; }');
   await tick();
 });
 
@@ -85,13 +76,13 @@ test('watches only the feed and its direct children, following a replaced feed',
   const f = fixture();
   const options = target => f.watching(target).map(observer => JSON.stringify(observer.options));
   assert.deepEqual(options(f.ui), ['{"childList":true}']);
-  const later = element(STREAK);
+  const later = element(MAINTENANCE);
   const feed = f.replaceFeed([later]);
-  assert.ok(later.attributes.has('data-mct-broadcast'));
+  assert.ok(later.attributes.has('data-mct-keep'));
   assert.deepEqual(options(feed), ['{"childList":true}']);
-  const next = element(ACHIEVEMENT);
+  const next = element(MAINTENANCE);
   f.add(next);
-  assert.ok(next.attributes.has('data-mct-broadcast'));
+  assert.ok(next.attributes.has('data-mct-keep'));
 });
 
 test('hides by default and follows the saved switch live', async () => {

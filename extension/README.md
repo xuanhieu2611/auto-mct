@@ -112,9 +112,9 @@ If you're already on the saved floor, it just walks. Any other map without a wal
 
 Only live build `0d9fd47ae15f` and compatible localhost instances are supported. A static trace of the live script found the same `travel:to` handler, its `travel:started` and `travel:ended` events, and portal-only stepping. It also found the NPC menu's `npc:menu-open` event and its teleport sender. Node and isolated-Chrome fixtures passed, including the paid teleport. User-run live tests (2026-12-12) reported that walking back and the free Cổ Mộ Mật Thất teleport work. A floor that costs đồng hasn't been tested live.
 
-## Hide player broadcasts
+## Hide top announcements
 
-The game shows a stream of yellow lines about other players across the top of the screen, such as **Chúc mừng ' … ' đạt [' Số liên trảm … '], nhận được tpoint khóa và sinh lực.** and **hạ gục liên tiếp N người chơi** kill streaks. The extension hides these by default. Other messages in that feed and the training notices on the right stay visible. Turn it off under **Tools & demo → Hide player broadcasts**. The switch is saved in this Chrome profile and applies right away.
+The game shows a stream of yellow lines across the top of the screen, mostly about other players, such as **Chúc mừng ' … ' đạt [' Số liên trảm … '], nhận được tpoint khóa và sinh lực.** and **hạ gục liên tiếp N người chơi** kill streaks. The extension hides that whole feed by default, both the short lines and the long-lasting ones, whatever their wording. Loudspeaker shouts, maintenance (**bảo trì**) notices, and the training notices on the right stay visible. Turn it off under **Tools & demo → Hide top announcements**. The switch is saved in this Chrome profile and applies right away.
 
 The filter only restyles the game's own lines. Hidden lines keep their place and timing, and the game still removes them. It applies to the open game tab when the panel opens. With **Allow H5 access** granted, it also applies on every H5 page load, even with the panel closed.
 
