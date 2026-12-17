@@ -1,6 +1,11 @@
 # Architecture
 
-Auto MCT is a Manifest V3 Chrome extension. The original H5 client still renders the game and owns the logged-in connection. There is no Auto MCT backend, bundled game client, or separate login. Keep the extension as the main product; the standalone scripts are references, not dependencies.
+Auto MCT has two shells over one automation core:
+
+- **The Manifest V3 Chrome extension** runs in the user's Chrome.
+- **The [desktop app](#desktop-app)** (in progress) hosts the same game page and panel in Electron.
+
+In both, the original H5 client renders the game and owns the logged-in connection. There is no Auto MCT backend, bundled game client, or separate login. The standalone scripts are references, not dependencies.
 
 ## Parts and responsibilities
 
@@ -34,4 +39,41 @@ Manual preview + approval       New training notification
 - The side panel shares a live action controller between modes and only sends one skill upgrade at a time. Automatic mode is opt-in, shows the initial candidates without upgrading them, and requires zero chân khí. A one-time manual override allows an exact cost under 1,000. Neither route uses Võ Công Đơn.
 - An unsupported action route, stale preview, ambiguous skill, unexpected menu or dialog, or an unverified result should block or pause the job. Stop prevents new actions but cannot undo a submitted one. Closing the panel, hiding the game tab, or navigating away ends the watcher session. It doesn't resume on its own.
 
-See [client findings](findings/game-client.md) for the version-specific evidence and [development](development.md) for the verification workflow.
+## Desktop app
+
+The user plays for a couple of hours and leaves accounts training the rest of the day. Chrome works against that:
+- **Hidden tabs slow down.** Chrome pauses animation frames there, limits timers to about once a second, and after 5 minutes can cut chained timers to once a minute.
+- **Hidden tabs can be unloaded.** Memory Saver can drop a hidden tab, which logs the game out.
+- **Accounts share a login.** Accounts on one site share it, so each needs its own Chrome profile.
+
+The app owns the engine, so it can switch all of this off per account.
+
+```text
+Electron main process      accounts, settings, metrics, keep-awake
+└─ one window, a tab per account
+    ├─ game view           h5.mongchiton.vn/choi/, storage partition persist:<account>
+    └─ panel view          extension/side-panel/ unchanged, with the app's `api` stand-in
+```
+
+- **Shared code runs unchanged.** `game/`, `routines/`, `runner/`, and `side-panel/` only see the injected `api` object. The app's stand-in implements the subset they use:
+  - `tabs.query` returns the account's game view.
+  - `scripting.executeScript` runs a self-contained function with its arguments in the page's main world, with a new document ID per page load.
+  - `storage.local` is a file per account, and `storage.session` lives in memory.
+  - `permissions` are always granted, because the app only loads the game.
+  - Port connections and file injection (skill notices, the broadcast filter) come later.
+- **Background accounts run at full speed without drawing.** The app starts Chromium with background timer throttling, renderer backgrounding, occluded-window backgrounding, and intensive wake-up throttling turned off. An account you aren't looking at stays hidden to the page, so it draws nothing. Its timers keep full speed, so the game advances on its own timer fallback (see [official automation](findings/official-automation.md)) and Tự Đánh keeps its 80 ms step. Routines still start on the visible account and keep running after you switch away.
+- **One account, one login.** Each account has its own storage partition, so logins never mix. The user logs in by hand in that account's tab.
+- **The computer stays awake** while any routine runs.
+
+**Go/no-go:** run three accounts on a 4 GB machine for two hours, one visible and two hidden. It passes when:
+- total memory stays under about 3.5 GB without climbing,
+- hidden accounts gain EXP at about the visible account's rate,
+- and nothing stalls or unloads.
+
+If memory fails, background accounts can later move to a headless run of the game's own code, and the visible account stays as it is.
+
+**Rejected:**
+- **Tauri:** on macOS it uses Safari's engine, which behaves differently and throttles hidden views with no way to turn it off.
+- **Our own protocol client:** it would rebuild the game client, break with every build, and open its own connection.
+
+See [client findings](findings/game-client.md) for the version-specific evidence, [official automation](findings/official-automation.md) for the launcher and the game's background mode, and [development](development.md) for the verification workflow.

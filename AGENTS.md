@@ -2,11 +2,18 @@
 
 ## Scope
 
-The primary product is the Chrome extension in `extension/`, for the original browser game at `https://h5.mongchiton.vn/choi/`. Keep the user's existing login and game client. The project has no Auto MCT backend, third-party bot dependency, or separate login. The publisher's automation rules have not been verified; do not claim approval or immunity from account penalties.
+Auto MCT automates the original browser game at `https://h5.mongchiton.vn/choi/` in two shells that share one automation core:
+
+- **Chrome extension** in `extension/`, for playing in Chrome with help.
+- **Desktop app** in `app/` (Electron, Windows and macOS, in progress), for playing by hand and for leaving two or three of the user's own accounts training in the background for hours.
+
+Both run the game's own client and leave its login and connection to the game. The project has no Auto MCT backend, third-party bot dependency, separate login, or custom game client, and never opens its own game connection. The publisher sells its own automation (see [official automation](docs/findings/official-automation.md)), but its rules for third-party tools have not been verified; do not claim approval or immunity from account penalties.
 
 ## Engineering rules
 
 - Keep routine decisions separate from game adapters, run coordination, and side-panel rendering. See [architecture](docs/architecture.md).
+- Write each routine once for both shells. Game and panel code reach the browser only through the injected `api` object: the extension passes `chrome`, and the app passes a stand-in with the same subset. Keep the app's Electron dependency in `app/package.json` so the root checks stay install-free.
+- The app may later log an account back in after a disconnect or maintenance through the game's own saved login (**Lưu mật khẩu**) in that account's separate storage. It must never read, store, or send the password itself. Until the game's login flow is traced and the exact rule is written here, the app doesn't log in on its own; a dropped account shows that it needs login.
 - Prioritize speed and throughput. Run independent routines in parallel by default, and don't pause one just to make another routine's bookkeeping easier. Only serialize actions that genuinely compete for the same client control or must wait for a prerequisite. For example, verify an automatic upgrade by its skill level while training and loot continue; don't pause them to measure a net đồng deduction.
 - Treat unexpected dialogs, unknown costs or objectives, and ambiguous outcomes as reasons to stop. Never blindly confirm dialogs, sell items, make real-money purchases, or collect credentials. Keep a visible stop control. Stop cannot undo an already submitted action.
 - The one dialog the app confirms is the server's leave prompt at a phó bản gate, which the user approved: exactly "Đồng ý rời khỏi bản đồ?" with only Xác nhận and Hủy bỏ, at that dungeon's gate, once the HUD shows every monster dead. It presses Xác nhận once and never retries.

@@ -1,6 +1,6 @@
 # Product direction
 
-Auto MCT is a personal companion to the original browser game, not a replacement client or a fleet manager. Keep three ways of playing in mind:
+Auto MCT is a personal companion to the original browser game, not a replacement client or a fleet manager. It runs as a Chrome extension and, for a few of the user's own accounts left training for hours, as a [desktop app](architecture.md#desktop-app). Keep three ways of playing in mind:
 
 - **Play:** Stay in control. Read-only tools can show what is ready.
 - **Assist:** Approve a specific action, like one skill upgrade, without navigating the in-game menus.
@@ -17,4 +17,14 @@ Use the [legacy mission script](../tools/legacy/daily-mission-auto.js) and the [
 3. Stop on an unfamiliar objective, NPC state, dialog, or changed cost.
 4. Test decisions against fixtures before running one supervised flow. Only then expand to repeated dailies or verified weekly branches.
 
-Collection purchases and item submission have more unknowns and should be separate work. Legacy PvE training remains a reference until there is a fixture and a clear handoff rule. A desktop wrapper, custom game client, and multi-account orchestration are not needed for the current product.
+Collection purchases and item submission have more unknowns and should be separate work. Legacy PvE training remains a reference until there is a fixture and a clear handoff rule.
+
+## Desktop app
+
+The user plays for a couple of hours a day and leaves two or three accounts training the rest of it, ideally on computers with as little as 4 GB of memory. Chrome slows and can unload hidden tabs, so this needs the [desktop app](architecture.md#desktop-app). Build it in this order:
+
+1. Pass the go/no-go: separate account logins, the existing panel, and Tự Đánh in background accounts, measured on 4 GB.
+2. Skill notices and the broadcast filter in the app.
+3. Logging back in through the game's saved login, once its flow is traced and the rule is in `AGENTS.md`.
+
+A custom game client and managing many accounts remain out of scope.
