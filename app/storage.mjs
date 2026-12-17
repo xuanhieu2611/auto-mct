@@ -1,0 +1,54 @@
+// One chrome.storage area for an account: in a JSON file when given a path, otherwise in memory.
+// Pure: no electron import, so tests load it directly. Values are JSON, as in Chrome.
+import { mkdir, readFile, rename, writeFile } from 'node:fs/promises';
+import { dirname } from 'node:path';
+
+const copy = value => JSON.parse(JSON.stringify(value));
+
+// A missing file is empty. An unreadable one throws rather than being replaced, which would lose its settings.
+async function readItems(path) {
+  let text;
+  try {
+    text = await readFile(path, 'utf8');
+  } catch (error) {
+    if (error.code === 'ENOENT') return {};
+    throw error;
+  }
+  const items = JSON.parse(text);
+  return items && typeof items === 'object' && !Array.isArray(items) ? items : {};
+}
+
+// Writes a temporary file and renames it over the old one, so a crash mid-write keeps the previous items.
+async function writeItems(path, items) {
+  await mkdir(dirname(path), { recursive: true });
+  const temporary = `${path}.tmp`;
+  await writeFile(temporary, `${JSON.stringify(items)}\n`);
+  await rename(temporary, path);
+}
+
+export function createStorageArea(path = null) {
+  let loading = null;
+  let writing = Promise.resolve();
+  // Every call shares the one loaded object.
+  const ready = () => (loading ??= path ? readItems(path) : Promise.resolve({}));
+
+  return {
+    // keys is an array of strings, or null for everything. Only stored keys come back.
+    async get(keys) {
+      const stored = await ready();
+      const wanted = keys == null ? Object.keys(stored) : keys.filter(key => Object.hasOwn(stored, key));
+      return copy(Object.fromEntries(wanted.map(key => [key, stored[key]])));
+    },
+    // Merges items into what is stored. Writes go one at a time, in order, each with the state at its call.
+    async set(newItems) {
+      if (!newItems || typeof newItems !== 'object' || Array.isArray(newItems)) throw new TypeError('Storage items must be an object.');
+      const stored = await ready();
+      Object.assign(stored, copy(newItems));
+      if (!path) return;
+      const snapshot = copy(stored);
+      const write = writing.catch(() => {}).then(() => writeItems(path, snapshot));
+      writing = write;
+      await write;
+    },
+  };
+}

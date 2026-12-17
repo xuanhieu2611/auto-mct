@@ -1,9 +1,13 @@
-// The desktop app: one window, a tab strip, and a game view per account, each with its own login storage.
-import { app, BaseWindow, dialog, ipcMain, shell, WebContentsView } from 'electron';
+// The desktop app: one window, a tab strip, and per account a game view with its own login storage
+// and the extension's side panel beside it.
+import { app, BaseWindow, dialog, ipcMain, protocol, shell, WebContentsView } from 'electron';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { addAccount, loadAccounts, renameAccount, saveAccounts } from './accounts.mjs';
+import { createDocumentIds } from './documents.mjs';
 import { GAME_URL, isExternalWebUrl, isGameUrl } from './navigation.mjs';
+import { PANEL_URL, panelResponse } from './panel-files.mjs';
+import { createStorageArea } from './storage.mjs';
 
 // Hidden accounts keep full-speed timers. Game views keep backgroundThrottling on, so they still stop drawing.
 app.commandLine.appendSwitch('disable-background-timer-throttling');
@@ -11,9 +15,14 @@ app.commandLine.appendSwitch('disable-renderer-backgrounding');
 app.commandLine.appendSwitch('disable-backgrounding-occluded-windows');
 app.commandLine.appendSwitch('disable-features', 'IntensiveWakeUpThrottling,CalculateNativeWinOcclusion');
 
+// Panels load the extension's own files over mct:, so module scripts and fetch work as on a secure origin.
+protocol.registerSchemesAsPrivileged([{ scheme: 'mct', privileges: { standard: true, secure: true, supportFetchAPI: true } }]);
+
 const TAB_STRIP_HEIGHT = 40;
+const PANEL_WIDTH = 420;
 const here = path => fileURLToPath(new URL(path, import.meta.url));
 const locked = { contextIsolation: true, sandbox: true, nodeIntegration: false };
+const panelRoots = { extension: here('../extension'), appHost: here('host'), panelHost: here('panel/host.mjs') };
 
 let window;
 let tabStrip;
@@ -21,13 +30,15 @@ let accounts = [];
 let selected = null;
 let accountsPath;
 let saving = Promise.resolve();
-const gameViews = new Map();
+let nextTabId = 1;
+// Per account: { game, panel, documents, storage }.
+const accountViews = new Map();
 
 function openExternal(url) {
   if (isExternalWebUrl(url)) shell.openExternal(url);
 }
 
-function createGameView(account) {
+function createGameView(account, documents) {
   const view = new WebContentsView({ webPreferences: { ...locked, partition: `persist:${account.id}` } });
   const contents = view.webContents;
   contents.setWindowOpenHandler(({ url }) => {
@@ -42,18 +53,53 @@ function createGameView(account) {
   };
   contents.on('will-navigate', keepInGame);
   contents.on('will-redirect', keepInGame);
+  // A new page, including a reload, is a new document for the panel's scripts.
+  contents.on('did-navigate', () => documents.navigated());
   view.setVisible(false);
   window.contentView.addChildView(view);
-  gameViews.set(account.id, view);
   contents.loadURL(GAME_URL);
   return view;
+}
+
+function createPanelView(tabId) {
+  const view = new WebContentsView({
+    webPreferences: { ...locked, preload: here('panel/preload.cjs'), additionalArguments: [`--mct-tab-id=${tabId}`] },
+  });
+  const contents = view.webContents;
+  contents.setWindowOpenHandler(({ url }) => {
+    openExternal(url);
+    return { action: 'deny' };
+  });
+  contents.on('will-navigate', event => event.preventDefault());
+  view.setVisible(false);
+  window.contentView.addChildView(view);
+  contents.loadURL(PANEL_URL);
+  return view;
+}
+
+function createAccountViews(account) {
+  const tabId = nextTabId++;
+  const documents = createDocumentIds(account.id);
+  accountViews.set(account.id, {
+    game: createGameView(account, documents),
+    panel: createPanelView(tabId),
+    documents,
+    storage: {
+      local: createStorageArea(join(app.getPath('userData'), 'storage', `${account.id}.json`)),
+      session: createStorageArea(),
+    },
+  });
 }
 
 function layout() {
   const [width, height] = window.getContentSize();
   tabStrip.setBounds({ x: 0, y: 0, width, height: TAB_STRIP_HEIGHT });
-  const game = { x: 0, y: TAB_STRIP_HEIGHT, width, height: Math.max(0, height - TAB_STRIP_HEIGHT) };
-  for (const view of gameViews.values()) view.setBounds(game);
+  const contentHeight = Math.max(0, height - TAB_STRIP_HEIGHT);
+  const gameWidth = Math.max(0, width - PANEL_WIDTH);
+  for (const { game, panel } of accountViews.values()) {
+    game.setBounds({ x: 0, y: TAB_STRIP_HEIGHT, width: gameWidth, height: contentHeight });
+    panel.setBounds({ x: gameWidth, y: TAB_STRIP_HEIGHT, width: width - gameWidth, height: contentHeight });
+  }
 }
 
 function sendState() {
@@ -61,9 +107,12 @@ function sendState() {
 }
 
 function select(id) {
-  if (!gameViews.has(id)) return;
+  if (!accountViews.has(id)) return;
   selected = id;
-  for (const [accountId, view] of gameViews) view.setVisible(accountId === id);
+  for (const [accountId, { game, panel }] of accountViews) {
+    game.setVisible(accountId === id);
+    panel.setVisible(accountId === id);
+  }
   sendState();
 }
 
@@ -87,7 +136,7 @@ handle('tabs:state', () => ({ accounts, selected }));
 handle('tabs:add', async () => {
   const added = addAccount(accounts);
   accounts = added.accounts;
-  createGameView(added.account);
+  createAccountViews(added.account);
   layout();
   select(added.account.id);
   await save();
@@ -99,6 +148,30 @@ handle('tabs:rename', async (id, label) => {
   await save();
 });
 
+// Only an account's own panel may call these, and main picks the account from the sender.
+function handlePanel(channel, listener) {
+  ipcMain.handle(channel, (event, ...args) => {
+    const views = [...accountViews.values()].find(entry => entry.panel.webContents === event.sender);
+    if (!views) throw new Error('Unknown sender');
+    return listener(views, ...args);
+  });
+}
+
+function storageArea(views, area) {
+  if (area !== 'local' && area !== 'session') throw new Error(`Unknown storage area ${area}`);
+  return views.storage[area];
+}
+
+handlePanel('panel:url', views => views.game.webContents.getURL());
+// Runs the stand-in's code in the game page's main world, only in the document the panel asked for.
+handlePanel('panel:run', async (views, { code, documentId }) => {
+  const current = views.documents.claim(documentId);
+  const result = await views.game.webContents.executeJavaScript(code, true);
+  return { documentId: current, result };
+});
+handlePanel('panel:storage-get', (views, area, keys) => storageArea(views, area).get(keys));
+handlePanel('panel:storage-set', (views, area, items) => storageArea(views, area).set(items));
+
 function createWindow() {
   window = new BaseWindow({ width: 1400, height: 900, minWidth: 800, minHeight: 500, title: 'Auto MCT', backgroundColor: '#15171c' });
   tabStrip = new WebContentsView({ webPreferences: { ...locked, preload: here('ui/preload.cjs') } });
@@ -106,7 +179,7 @@ function createWindow() {
   tabStrip.webContents.on('will-navigate', event => event.preventDefault());
   window.contentView.addChildView(tabStrip);
   tabStrip.webContents.loadFile(here('ui/tabs.html'));
-  for (const account of accounts) createGameView(account);
+  for (const account of accounts) createAccountViews(account);
   layout();
   if (accounts.length) select(accounts[0].id);
   window.on('resize', layout);
@@ -122,6 +195,7 @@ if (!app.requestSingleInstanceLock()) {
     window?.focus();
   });
   app.whenReady().then(async () => {
+    protocol.handle('mct', request => panelResponse(request, panelRoots));
     accountsPath = join(app.getPath('userData'), 'accounts.json');
     try {
       accounts = await loadAccounts(accountsPath);
