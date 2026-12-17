@@ -1,0 +1,14 @@
+{
+  "name": "auto-mct",
+  "productName": "Auto MCT",
+  "private": true,
+  "description": "Desktop app for playing Mộng Chí Tôn H5 and training several accounts in the background",
+  "type": "module",
+  "main": "main.mjs",
+  "scripts": {
+    "start": "electron ."
+  },
+  "devDependencies": {
+    "electron": "45.6.0"
+  }
+}

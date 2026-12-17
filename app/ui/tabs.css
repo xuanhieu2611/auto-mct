@@ -1,0 +1,82 @@
+:root {
+  color-scheme: dark;
+  --bg: #15171c;
+  --tab: #23262d;
+  --tab-hover: #2d3139;
+  --selected: #3a3f4a;
+  --text: #e6e8ec;
+  --muted: #9aa0ab;
+  --accent: #d9a441;
+}
+
+* { box-sizing: border-box; }
+
+html, body {
+  margin: 0;
+  height: 100%;
+  background: var(--bg);
+  color: var(--text);
+  font: 13px/1.2 system-ui, sans-serif;
+  user-select: none;
+  overflow: hidden;
+}
+
+.strip {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 100%;
+  padding: 0 8px;
+}
+
+.tabs {
+  display: flex;
+  gap: 4px;
+  min-width: 0;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+.tab {
+  flex: none;
+  max-width: 200px;
+  padding: 6px 12px;
+  border: 0;
+  border-bottom: 2px solid transparent;
+  border-radius: 6px 6px 0 0;
+  background: var(--tab);
+  color: var(--muted);
+  font: inherit;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  cursor: pointer;
+}
+
+.tab:hover { background: var(--tab-hover); color: var(--text); }
+.tab[aria-selected="true"] { background: var(--selected); color: var(--text); border-bottom-color: var(--accent); }
+
+.tab-input {
+  width: 160px;
+  padding: 5px 8px;
+  border: 1px solid var(--accent);
+  border-radius: 6px;
+  background: var(--bg);
+  color: var(--text);
+  font: inherit;
+}
+
+.add {
+  flex: none;
+  padding: 6px 10px;
+  border: 1px solid var(--tab-hover);
+  border-radius: 6px;
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  cursor: pointer;
+}
+
+.add:hover { background: var(--tab); }
+
+.hint { color: var(--muted); }

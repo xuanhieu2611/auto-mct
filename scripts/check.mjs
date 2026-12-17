@@ -15,13 +15,15 @@ for (const entry of [manifest.background?.service_worker, manifest.side_panel?.d
 function* sources(dir) {
   for (const entry of readdirSync(dir, { withFileTypes: true })) {
     const path = join(dir, entry.name);
-    if (entry.isDirectory()) yield* sources(path);
+    if (entry.isDirectory()) {
+      if (entry.name !== 'node_modules') yield* sources(path);
+    }
     else if (entry.isFile() && /\.[cm]?js$/.test(entry.name)) yield path;
   }
 }
 
 let checked = 0;
-for (const dir of ['extension', 'scripts', 'tests', 'tools']) {
+for (const dir of ['app', 'extension', 'scripts', 'tests', 'tools']) {
   for (const file of sources(join(root, dir))) {
     const result = spawnSync(process.execPath, ['--check', file], { stdio: 'inherit' });
     if (result.error) throw result.error;
