@@ -1,9 +1,15 @@
-// The tab strip: a tab per account, double-click to rename, and an Add account button.
+// The tab strip: a tab per account, double-click to rename, an Add account button, total memory, and keep-awake.
 const tabs = document.getElementById('tabs');
 const empty = document.getElementById('empty');
+const memory = document.getElementById('memory');
+const keepAwake = document.getElementById('keep-awake');
 let editing = null;
 
-function render({ accounts, selected }) {
+const formatMemory = megabytes => (megabytes >= 1024 ? `${(megabytes / 1024).toFixed(2)} GB` : `${Math.round(megabytes)} MB`);
+
+function render({ accounts, selected, memoryMB, keepAwake: awake }) {
+  memory.textContent = memoryMB == null ? 'Memory -' : `Memory ${formatMemory(memoryMB)}`;
+  keepAwake.checked = awake;
   if (editing) return;
   tabs.replaceChildren(...accounts.map((account) => {
     const tab = document.createElement('button');
@@ -45,5 +51,6 @@ function startRename(tab, account) {
 }
 
 document.getElementById('add').addEventListener('click', () => mctTabs.add());
+keepAwake.addEventListener('change', () => mctTabs.keepAwake(keepAwake.checked));
 mctTabs.onState(render);
 render(await mctTabs.state());

@@ -36,6 +36,41 @@ When a question needs the live game, such as server behavior or what the logged-
 
 If a client update disables the desktop path, confirm the new client's state and normal action behavior before changing the supported build. Do not just update the hash. Tests should never contact a live game account.
 
+## Desktop app
+
+The [desktop app](architecture.md#desktop-app) lives in [`app/`](../app/). It is the only part with an install step, and the root checks don't need it:
+
+```sh
+cd app
+npm install
+npm start
+```
+
+Electron downloads its binary on the first start. Add an account with **Add account**, then log in to the game by hand in its tab. Double-click a tab to rename it.
+
+The app keeps its files in Electron's user data folder, `~/Library/Application Support/Auto MCT` on macOS and `%APPDATA%\Auto MCT` on Windows:
+- `accounts.json` holds the account list.
+- `storage/<accountId>.json` holds each account's panel settings.
+- `metrics/<start-time>.csv` holds a new file per run. Every 30 seconds it gets a row per process with `time,name,pid,memoryMB,cpuPercent`, then a `Total` row. Account processes are named `<accountId> game` and `<accountId> panel`; the others by Electron's process type, such as `Browser`, `GPU`, or `Utility`. Memory is the working set. CPU is the average share of the whole computer, all cores together, since the previous sample, so it reads 0 in the first.
+
+The tab strip shows the latest total memory. **Keep awake**, on at every start, stops the computer from going to sleep while the app runs; the screen can still turn off. Untick it to let the computer sleep.
+
+### Go/no-go run
+
+This answers whether three accounts can train for two hours on a 4 GB computer. Only a user-run live session counts; the isolated fixture runs used to build the app don't.
+
+1. Use a computer with 4 GB of memory, or a virtual machine given 4 GB. Note the OS, CPU, and the app's commit.
+2. Close other apps. Start the app with three accounts, log in to each, and start Tự Đánh on each at a training spot. Note each account's EXP percent.
+3. Select one account and leave the other two in the background for two hours. Keep **Keep awake** on, and keep the window uncovered with the screen on: on macOS a fully covered window reports even the selected view as hidden, so the visible account would stop drawing.
+4. At the end, note each account's Tự Đánh session time and EXP percent, and anything that stalled, disconnected, or reloaded. Keep that run's CSV.
+
+It passes when:
+- total memory stays under about 3.5 GB without climbing: compare the `Total` rows of the first and last half hour,
+- the hidden accounts gain EXP at about the visible account's rate,
+- and nothing stalls or unloads.
+
+Record the run under [desktop app go/no-go runs](findings/official-automation.md#desktop-app-gono-go-runs) as user-run live evidence, apart from the static findings there and from fixture results.
+
 ## Making a change
 
 Add routine decisions under `extension/routines/`, sequencing under `extension/runner/`, and game-specific reads or actions under `extension/game/`. Keep the side panel responsible for controls and feedback, not game rules. For known actions, preserve preview, exact target and cost checks, bounded verification, and a visible stop control. Treat the [legacy scripts](../tools/legacy/README.md) as behavior references when migrating a routine, not code to inject into the extension by default.

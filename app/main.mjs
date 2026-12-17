@@ -1,10 +1,12 @@
 // The desktop app: one window, a tab strip, and per account a game view with its own login storage
 // and the extension's side panel beside it.
-import { app, BaseWindow, dialog, ipcMain, protocol, shell, WebContentsView } from 'electron';
+import { app, BaseWindow, dialog, ipcMain, powerSaveBlocker, protocol, shell, WebContentsView } from 'electron';
+import { appendFile, mkdir } from 'node:fs/promises';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { addAccount, loadAccounts, renameAccount, saveAccounts } from './accounts.mjs';
 import { createDocumentIds } from './documents.mjs';
+import { CSV_HEADER, csvLines, metricsFileName, summarize } from './metrics.mjs';
 import { GAME_URL, isExternalWebUrl, isGameUrl } from './navigation.mjs';
 import { PANEL_URL, panelResponse } from './panel-files.mjs';
 import { createStorageArea } from './storage.mjs';
@@ -20,6 +22,7 @@ protocol.registerSchemesAsPrivileged([{ scheme: 'mct', privileges: { standard: t
 
 const TAB_STRIP_HEIGHT = 40;
 const PANEL_WIDTH = 420;
+const METRICS_INTERVAL_MS = 30_000;
 const here = path => fileURLToPath(new URL(path, import.meta.url));
 const locked = { contextIsolation: true, sandbox: true, nodeIntegration: false };
 const panelRoots = { extension: here('../extension'), appHost: here('host'), panelHost: here('panel/host.mjs') };
@@ -31,6 +34,10 @@ let selected = null;
 let accountsPath;
 let saving = Promise.resolve();
 let nextTabId = 1;
+let memoryMB = null;
+let metricsPath;
+let metricsWriting = Promise.resolve();
+let keepAwakeId = null;
 // Per account: { game, panel, documents, storage }.
 const accountViews = new Map();
 
@@ -102,8 +109,12 @@ function layout() {
   }
 }
 
+function state() {
+  return { accounts, selected, memoryMB, keepAwake: keepAwakeId !== null };
+}
+
 function sendState() {
-  tabStrip.webContents.send('tabs:state', { accounts, selected });
+  tabStrip.webContents.send('tabs:state', state());
 }
 
 function select(id) {
@@ -132,7 +143,7 @@ function handle(channel, listener) {
   });
 }
 
-handle('tabs:state', () => ({ accounts, selected }));
+handle('tabs:state', () => state());
 handle('tabs:add', async () => {
   const added = addAccount(accounts);
   accounts = added.accounts;
@@ -147,6 +158,52 @@ handle('tabs:rename', async (id, label) => {
   sendState();
   await save();
 });
+handle('tabs:keep-awake', (on) => {
+  setKeepAwake(on);
+  sendState();
+});
+
+// Keeps the computer from going to sleep while the app runs, though the screen may still turn off. The tab strip can release it.
+function setKeepAwake(on) {
+  if (on && keepAwakeId === null) keepAwakeId = powerSaveBlocker.start('prevent-app-suspension');
+  if (!on && keepAwakeId !== null) {
+    powerSaveBlocker.stop(keepAwakeId);
+    keepAwakeId = null;
+  }
+}
+
+// Every account's game and panel processes, by pid, so the metrics can name them.
+function processOwners() {
+  const owners = new Map();
+  for (const [accountId, { game, panel }] of accountViews) {
+    for (const [role, view] of [['game', game], ['panel', panel]]) {
+      const pid = view.webContents.getOSProcessId();
+      if (pid) owners.set(pid, { accountId, role });
+    }
+  }
+  return owners;
+}
+
+function recordMetrics() {
+  const summary = summarize(app.getAppMetrics(), processOwners());
+  memoryMB = summary.total.memoryMB;
+  sendState();
+  const lines = csvLines(new Date(), summary);
+  metricsWriting = metricsWriting.then(() => appendFile(metricsPath, lines)).catch((error) => {
+    console.error('Auto MCT could not write metrics:', error);
+  });
+}
+
+// A new CSV per run in userData/metrics, named by its start time. A failed write is logged and the run goes on.
+function startMetrics() {
+  const dir = join(app.getPath('userData'), 'metrics');
+  metricsPath = join(dir, metricsFileName(new Date()));
+  metricsWriting = mkdir(dir, { recursive: true }).then(() => appendFile(metricsPath, CSV_HEADER)).catch((error) => {
+    console.error('Auto MCT could not start the metrics file:', error);
+  });
+  const timer = setInterval(recordMetrics, METRICS_INTERVAL_MS);
+  window.on('closed', () => clearInterval(timer));
+}
 
 // Only an account's own panel may call these, and main picks the account from the sender.
 function handlePanel(channel, listener) {
@@ -205,5 +262,7 @@ if (!app.requestSingleInstanceLock()) {
       return;
     }
     createWindow();
+    setKeepAwake(true);
+    startMetrics();
   });
 }

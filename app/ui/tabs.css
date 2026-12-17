@@ -80,3 +80,21 @@ html, body {
 .add:hover { background: var(--tab); }
 
 .hint { color: var(--muted); }
+
+.status {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 12px;
+  margin-left: auto;
+}
+
+.toggle {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--muted);
+  cursor: pointer;
+}
+
+.toggle input { margin: 0; accent-color: var(--accent); }

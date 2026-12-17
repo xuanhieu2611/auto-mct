@@ -16,3 +16,12 @@ The publisher ships its own automation in a Windows launcher, and the live H5 cl
 1. **"Chrome is slow" is mostly the game.** The publisher's own app uses the same Chromium engine. On a weak computer, drawing the scene costs the most, so the lever is drawing less, not a different engine.
 2. **The game already expects to run hidden.** Its timer fallback keeps logic going without drawing. What holds it back in Chrome is that Chrome slows hidden timers and can unload hidden tabs. A desktop app that owns the engine can turn both off.
 3. **Our edge is our own logic.** The official auto covers common routines with fixed settings. Auto MCT keeps routines the user designs, such as players-only PK, airborne fights, Return to spot, and opt-in skill upgrades, and adds macOS.
+
+## Desktop app go/no-go runs
+
+User-run live evidence from the [go/no-go procedure](../development.md#gono-go-run), one row per run. Isolated fixture runs of the app don't belong here.
+
+| Date | Machine and app commit | Accounts and spots | Duration | Total memory (start, peak, end) | EXP rate, visible vs hidden | Stalls, disconnects, unloads | Result |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+
+No runs recorded yet.
