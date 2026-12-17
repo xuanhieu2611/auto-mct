@@ -909,6 +909,25 @@ test('fights back against a player who attacks us in all-target mode', async () 
   assert.equal(t.scene.target, second);
 });
 
+test('fights back as soon as a hit arrives, without waiting for the tick timer', async () => {
+  const t = fixture((await loadPage).combatPage);
+  const monster = t.addMonster(11, 11);
+  const attacker = t.addMonster(20, 12, 10, { kind: 1, name: 'Ke Xau' });
+  t.command('start', 'trial', 'all');
+  t.step();
+  assert.equal(t.scene.target, monster);
+  const tries = t.attempts.length;
+  t.bus.emit('combat:swing', { attackerId: 20, targetId: 3 });
+  t.bus.emit('combat:hit', { attackerId: 20, targetId: 3, dmg: 5 });
+  assert.equal(t.scene.target, monster, 'never runs inside the client handler');
+  await Promise.resolve();
+  assert.equal(t.scene.target, attacker, 'retargeted with no timer tick');
+  assert.deepEqual(t.attempts.slice(tries), [[20, 3]], 'one step for repeated hits');
+  t.bus.emit('combat:hit', { attackerId: 20, targetId: 3, dmg: 5 });
+  await Promise.resolve();
+  assert.equal(t.attempts.length, tries + 1, 'a hit from the current aggressor adds no step');
+});
+
 test('all-target mode still approaches an aggressor over a monster it could hit immediately', async () => {
   const t = fixture((await loadPage).combatPage);
   t.addMonster(11, 11);

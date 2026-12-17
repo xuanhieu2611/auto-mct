@@ -313,6 +313,7 @@ export function combatPage(command, origin, characterId, runId, settings = {}) {
   const requested = new Set();
   let timer;
   let lastTick = now();
+  let ticks = 0;
 
   // Map clearing. With nothing in sight, the sweep walks a snake of waypoints over the whole map,
   // starting from the nearest one. A full lap that sees no target counts as an empty sweep.
@@ -503,7 +504,23 @@ export function combatPage(command, origin, characterId, runId, settings = {}) {
     if ((monstersOnly && !map) || event?.targetId !== characterId || event.attackerId === characterId
       || attackable(aggressor)) return;
     const actor = scene.chars.get(event.attackerId);
-    if (actor?.kind === (map ? 3 : 1) && attackable(actor)) aggressor = actor;
+    if (actor?.kind === (map ? 3 : 1) && attackable(actor)) {
+      aggressor = actor;
+      reactNow();
+    }
+  }
+
+  // The hit arrives with a server message, which Chrome doesn't delay in a hidden tab the way it
+  // delays the tick timer. Fight back right after the client's handler instead of on the next tick.
+  let reacting = false;
+  function reactNow() {
+    if (reacting) return;
+    reacting = true;
+    const since = ticks;
+    Promise.resolve().then(() => {
+      reacting = false;
+      if (active && ticks === since) runTick();
+    });
   }
 
   // A targeted monster in sight keeps the sweep from counting as empty.
@@ -1405,6 +1422,7 @@ export function combatPage(command, origin, characterId, runId, settings = {}) {
   }
 
   function runTick() {
+    ticks++;
     lastTick = now();
     try {
       tick();
