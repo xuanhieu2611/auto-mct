@@ -251,7 +251,6 @@ export function mountCombatPanel({ document, window, api, otherBusy, onTrainingS
       spare: spare.value,
     };
     chain = { settings: session, walkBack: walkBack.checked, home: null };
-    walkBacks.reset();
     void runner.start(session);
   });
   // A session that a death ended in town walks back and trains again, if the player chose that when starting.

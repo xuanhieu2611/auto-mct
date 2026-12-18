@@ -17,6 +17,13 @@ export function validSpot(spot) {
     && tile(spot.tx) && tile(spot.ty);
 }
 
+// The game or server can halt a walk the player didn't stop, as when a long walk on foot makes the character
+// mount or the server corrects its position. Runners walk that leg again from where it stopped, after this
+// pause, up to this many times per leg.
+export const WALK_RESTARTS = 10;
+export const WALK_RESTART_MS = 1000;
+export const walkingAgain = message => `${message.replace(/ Trip stopped\.$/, '')} Walking again…`;
+
 export const spotLabel = spot => `${spot.sceneName || `Map ${spot.sceneId}`} (${spot.tx}, ${spot.ty})`;
 
 // Maps with no portal in, entered from an NPC's paid teleport menu instead.

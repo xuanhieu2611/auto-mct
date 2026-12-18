@@ -1,4 +1,4 @@
-import { entryFor, npcStop, quoteProblem, spotLabel } from '../routines/travel.mjs';
+import { WALK_RESTARTS, WALK_RESTART_MS, entryFor, npcStop, quoteProblem, spotLabel, walkingAgain } from '../routines/travel.mjs';
 
 export const APPROVAL_MS = 30000;
 // A patient trip, like the walk back after a death sends the character to town, starts while the map may
@@ -23,19 +23,31 @@ export function createReturnTrip({ walker, teleport, onState }) {
   }
   const pause = ms => new Promise(resolve => setTimeout(resolve, ms));
 
-  // Sends a walker command, and on a patient trip sends it again while the page asks for another try.
-  async function patiently(s, name, settings) {
+  // Sends a walker command, and when patient sends it again while the page asks for another try.
+  async function patiently(s, name, settings, patient = s.patient) {
     for (let tries = 1; ; tries++) {
       const result = await walker.command(s.target, s.id, name, settings);
-      if (!s.patient || !result.retry || tries >= PATIENT_TRIES || s.stopping) return result;
+      if (!patient || !result.retry || tries >= PATIENT_TRIES || s.stopping) return result;
       update({ message: `${result.message} Waiting for the game…` });
       await pause(PATIENT_RETRY_MS);
     }
   }
 
-  // One leased walk. Resolves with the page's final result, or null if stopped or disconnected.
+  // One leg of the trip, walked again after the game or server halts the character. A walk started again
+  // waits out the halt's last step. Resolves with the page's final result, or null if stopped.
   async function walk(s, destination) {
-    let result = await patiently(s, 'start', destination);
+    for (let restarts = 0; ; restarts++) {
+      const result = await leasedWalk(s, destination, s.patient || restarts > 0);
+      if (!result?.halted || restarts >= WALK_RESTARTS) return result;
+      update({ message: walkingAgain(result.message) });
+      await pause(WALK_RESTART_MS);
+      if (s.stopping) return null;
+    }
+  }
+
+  // One leased walk. Resolves with the page's final result, or null if stopped or disconnected.
+  async function leasedWalk(s, destination, patient) {
+    let result = await patiently(s, 'start', destination, patient);
     if (s.stopping) {
       if (result.active) await walker.command(s.target, s.id, 'stop').catch(() => null);
       return null;

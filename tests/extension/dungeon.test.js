@@ -141,6 +141,37 @@ test('runs each phase as its own session and adds up the kills', async t => {
     { phase: 'off', message: 'Cleared Liên Trảm. Arrived at Tương Dương.', progress: 'Quái 1200/1200 · Boss 8/8' });
 });
 
+test('a walk out that the server corrects is walked again, up to a limit', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const { dungeonById } = await loadRoutine;
+  const { createDungeonRun } = await loadRunner;
+  const corrected = { active: false, arrived: false, halted: true, message: 'The server corrected your position. Trip stopped.' };
+  const session = () => ({ statuses: [{ active: true, message: 'Fighting…', progress: { normals: 1200, elites: 8 } }], last: { normals: 1200, elites: 8 } });
+  const f = runFixture({
+    sessions: [session(), session()],
+    walks: [{ active: true, message: 'Walking to Tương Dương…' }, { active: true, message: 'Walking to Tương Dương…' }],
+    walkStatuses: [corrected, { active: false, arrived: true, message: 'Arrived at Tương Dương.' }],
+  });
+  const running = createDungeonRun(f).start(dungeonById('lien-tram'));
+  await drive(t, running);
+  await running;
+  assert.deepEqual(named(f.calls, 'walk'), ['start', 'status', 'start', 'status']);
+  assert.ok(f.states.some(state => state.message === 'The server corrected your position. Walking again…'));
+  assert.equal(f.states.at(-1).message, 'Cleared Liên Trảm. Arrived at Tương Dương.');
+
+  const { WALK_RESTARTS } = await import('../../extension/routines/travel.mjs');
+  const stubborn = runFixture({
+    sessions: [session(), session()],
+    walks: Array.from({ length: WALK_RESTARTS + 1 }, () => ({ active: true, message: 'Walking to Tương Dương…' })),
+    walkStatuses: Array.from({ length: WALK_RESTARTS + 1 }, () => corrected),
+  });
+  const giving = createDungeonRun(stubborn).start(dungeonById('lien-tram'));
+  await drive(t, giving);
+  await giving;
+  assert.equal(named(stubborn.calls, 'walk').filter(name => name === 'start').length, WALK_RESTARTS + 1, 'the first walk and every restart');
+  assert.equal(named(stubborn.calls, 'leave').length > 0, true, 'then the gate decides, as for any walk that stops short');
+});
+
 test('the dungeon HUD count wins over the routine count, and only an empty map ends the boss phase', async () => {
   const { dungeonById, kills, phaseOutcome, progressText, BOSS_WAIT_MS } = await loadRoutine;
   const dungeon = dungeonById('lien-tram');

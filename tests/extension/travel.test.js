@@ -149,12 +149,39 @@ test('maps the client’s own stop reasons and never retries', async () => {
     ['refused', /refused a portal\. Không thể vào/, 'Không thể vào'], ['cancelled', /cancelled/], ['mystery', /stopped auto-travel/],
   ]) {
     t.command('start', spot());
+    // A player's click replaces the route, which the client reports as `manual`.
+    if (reason === 'manual') t.game.route = [70, 60, 71, 60];
     t.end(false, reason, t.travel.trip, detail);
     t.step();
+    t.game.route = null;
     assert.match(t.command('status').message, pattern, reason);
   }
   assert.equal(t.sent('travel:to').length, 7);
   assert.equal(t.sent('travel:cancel').length, 0);
+});
+
+test('a walk the game or server halts is told apart from manual movement', async () => {
+  const t = fixture((await loadPage).travelPage);
+  t.command('start', spot());
+  t.end(false, 'manual');
+  t.step();
+  assert.deepEqual(plain(t.command('status')), {
+    active: false, message: 'The game halted the character mid-walk. Trip stopped.', arrived: false, halted: true,
+  });
+  for (const [field, value] of [['route', [70, 60, 71, 60]], ['keyWalking', true]]) {
+    t.command('start', spot());
+    t.game[field] = value;
+    t.end(false, 'manual');
+    t.step();
+    assert.deepEqual(plain(t.command('status')), { active: false, message: 'Manual movement. Trip stopped.', arrived: false }, field);
+    t.game[field] = field === 'route' ? null : false;
+  }
+  t.command('start', spot());
+  t.end(false, 'corrected');
+  t.step();
+  assert.deepEqual(plain(t.command('status')), {
+    active: false, message: 'The server corrected your position. Trip stopped.', arrived: false, halted: true,
+  }, 'a server correction is never the player either');
 });
 
 test('an immediate refusal ends the request without starting a run', async () => {
@@ -670,6 +697,40 @@ test('a patient trip waits out a loading map, and start reports whether it arriv
   const impatient = tripFixture({ walks: [loading] });
   assert.deepEqual(await createReturnTrip(impatient).start(spot()), { arrived: false, message: loading.message });
   assert.equal(impatient.calls.length, 1, 'a trip the player starts reports at once');
+});
+
+test('a trip walks again after the game or server halts the character, up to a limit per leg', async t => {
+  const { createReturnTrip } = await import('../../extension/runner/return-trip.mjs');
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const halted = { active: false, arrived: false, halted: true, message: 'The game halted the character mid-walk. Trip stopped.' };
+  const free = { sceneId: 20217, name: 'Cổ Mộ Mật Thất 1', cost: 0, levelMin: 50, levelMax: 60, open: true, copper: 0, level: 55 };
+  const f = tripFixture({ quote: free, walks: [halted, { active: false, arrived: true, message: 'Arrived at Truyền Tống in Tương Dương.' }] });
+  const going = createReturnTrip(f).start(spot({ sceneId: 20217, sceneName: 'Cổ Mộ Mật Thất 1' }), { patient: true });
+  for (let i = 0; i < 3; i++) { await settle(); t.mock.timers.tick(1000); }
+  assert.equal((await going).arrived, true);
+  assert.deepEqual(f.calls.map(([name]) => name), ['here', 'start', 'start', 'quote', 'enter', 'start']);
+  assert.equal(f.calls[2][1].npcId, 1656, 'the same leg again');
+  assert.ok(f.states.some(state => state.message === 'The game halted the character mid-walk. Walking again…'));
+
+  const corrected = { active: false, arrived: false, halted: true, message: 'The server corrected your position. Trip stopped.' };
+  const c = tripFixture({ walks: [corrected] });
+  const back = createReturnTrip(c).start(spot(), { patient: true });
+  for (let i = 0; i < 2; i++) { await settle(); t.mock.timers.tick(1000); }
+  assert.equal((await back).arrived, true);
+  assert.ok(c.states.some(state => state.message === 'The server corrected your position. Walking again…'));
+
+  const { WALK_RESTARTS } = await import('../../extension/routines/travel.mjs');
+  assert.equal(WALK_RESTARTS, 10);
+  const stubborn = tripFixture({ walks: Array.from({ length: WALK_RESTARTS + 1 }, () => halted) });
+  const giving = createReturnTrip(stubborn).start(spot(), { patient: true });
+  for (let i = 0; i < WALK_RESTARTS + 2; i++) { await settle(); t.mock.timers.tick(1000); }
+  assert.deepEqual(await giving, { arrived: false, message: halted.message });
+  assert.equal(stubborn.calls.filter(([name]) => name === 'start').length, WALK_RESTARTS + 1);
+
+  const own = tripFixture({ walks: [halted] });
+  const mine = createReturnTrip(own).start(spot());
+  for (let i = 0; i < 2; i++) { await settle(); t.mock.timers.tick(1000); }
+  assert.equal((await mine).arrived, true, 'a trip the player starts walks again too');
 });
 
 test('a floor that is free when read but priced when entering sends nothing', async () => {

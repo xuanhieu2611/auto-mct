@@ -101,6 +101,8 @@ export function travelPage(command, origin, characterId, runId, spot = {}) {
   let expires = began + leaseMs;
   let active = true;
   let arrived = false;
+  // Set when the client's walk was halted by something other than the player; see finished().
+  let halted = false;
   let message = `Walking to ${label}…`;
   let started = null;
   let ended = null;
@@ -167,6 +169,12 @@ export function travelPage(command, origin, characterId, runId, spot = {}) {
         : 'The game’s auto-travel ended for a different destination.');
     }
     if (event.ok !== true) {
+      // The client reports `manual` whenever its route changes under it. With no click route or key walk
+      // taking over, the game itself halted the character, as when a long walk on foot makes it mount.
+      // A server correction never comes from the player either.
+      const gameHalted = event.reason === 'manual' && game.route === null && !game.keyWalking;
+      halted = gameHalted || event.reason === 'corrected';
+      if (gameHalted) return stop('The game halted the character mid-walk. Trip stopped.');
       const detail = typeof event.detail === 'string' && event.detail ? ` ${event.detail}` : '';
       return stop(event.reason === 'refused' ? `The game refused a portal.${detail}` : reasons[event.reason] ?? 'The game stopped auto-travel.');
     }
@@ -206,7 +214,7 @@ export function travelPage(command, origin, characterId, runId, spot = {}) {
       : `Walking to ${label}…`;
   }
 
-  const status = () => ({ active, message, arrived });
+  const status = () => (halted ? { active, message, arrived, halted } : { active, message, arrived });
   window[key] = {
     runId, stop, status,
     renew() {

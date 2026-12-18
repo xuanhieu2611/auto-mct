@@ -3,6 +3,7 @@ import {
   addKills, crossSettings, emptyTotals, exitSpot, floorIndex, floorOutcome, floorProgressText, floorRunningOutcome, floorSettings,
   gateSpot, hudCleared, kills, leaveSettings, phaseOutcome, phaseSettings, progressText, runningOutcome,
 } from '../routines/dungeon.mjs';
+import { WALK_RESTARTS, WALK_RESTART_MS, walkingAgain } from '../routines/travel.mjs';
 
 // The previous phase's last walk or cast can still be finishing when the next one starts.
 const START_TRIES = 20;
@@ -177,14 +178,20 @@ export function createDungeonRun({ fighter, walker, leaver, prober, crosser, onS
     }
   }
 
-  // Runs a page to its end, showing its messages.
+  // Runs a page to its end, showing its messages. A walk the game or server halts is walked again.
   async function trip(adapter, s, settings) {
-    const started = await begin(adapter, s, settings);
-    if (!started.active) return { result: started };
-    return follow(adapter, s, started, status => {
-      update({ message: status.message });
-      return null;
-    });
+    for (let restarts = 0; ; restarts++) {
+      const started = await begin(adapter, s, settings);
+      if (!started.active) return { result: started };
+      const ended = await follow(adapter, s, started, status => {
+        update({ message: status.message });
+        return null;
+      });
+      if (ended.stopped || !ended.result.halted || restarts >= WALK_RESTARTS) return ended;
+      update({ message: walkingAgain(ended.result.message) });
+      await pause(WALK_RESTART_MS);
+      if (s.stopping) return { result: ended.result, stopped: true };
+    }
   }
 
   return {

@@ -7,13 +7,10 @@ const settings = { targetMode: 'monsters', range: 20 };
 
 function fixture({ trips = [], resumed = '' } = {}) {
   const calls = [];
-  let time = 0;
   return {
     calls,
-    advance(ms) { time += ms; },
     goBack: async where => { calls.push(['goBack', where]); return trips.shift() ?? { arrived: true, message: 'Arrived.' }; },
     resume: async (session, where) => { calls.push(['resume', session, where]); return resumed; },
-    now: () => time,
   };
 }
 
@@ -37,21 +34,10 @@ test('a restart that cannot happen says why', async () => {
   assert.match(await createWalkBack(f).afterDeath(home, settings), /Another routine/);
 });
 
-test('stops walking back after 3 trips within 30 minutes, and a new session starts a new count', async () => {
+test('walks back after every death, with no limit', async () => {
   const { createWalkBack } = await load;
-  const { WALK_BACK_WINDOW_MS } = await import('../../extension/routines/walk-back.mjs');
   const f = fixture();
   const walkBack = createWalkBack(f);
-  for (let i = 0; i < 3; i++) {
-    assert.equal(await walkBack.afterDeath(home, settings), '');
-    f.advance(60_000);
-  }
-  assert.match(await walkBack.afterDeath(home, settings), /Sent to town 4 times within 30 minutes/);
-  assert.equal(f.calls.filter(([name]) => name === 'goBack').length, 3);
-  // The first trip falls out of the window.
-  f.advance(WALK_BACK_WINDOW_MS - 3 * 60_000);
-  assert.equal(await walkBack.afterDeath(home, settings), '');
-  assert.match(await walkBack.afterDeath(home, settings), /not walking back/);
-  walkBack.reset();
-  assert.equal(await walkBack.afterDeath(home, settings), '');
+  for (let i = 0; i < 50; i++) assert.equal(await walkBack.afterDeath(home, settings), '');
+  assert.equal(f.calls.filter(([name]) => name === 'goBack').length, 50);
 });
