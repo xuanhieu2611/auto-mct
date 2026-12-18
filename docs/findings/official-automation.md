@@ -11,6 +11,12 @@ The publisher ships its own automation in a Windows launcher, and the live H5 cl
 | Static trace of the main loop, live build `0d9fd47ae15f` (2026-12-16) | The game updates and draws from one `requestAnimationFrame` loop. A 250 ms `setInterval` backs it up: when no frame has run for 300 ms, it advances game logic without drawing. So a hidden page, where Chrome pauses animation frames, keeps playing at timer speed. A background flag (`bg`) caps drawing at 0.5 frames per second, advances logic once a second, and marks the socket as hidden. A `message` listener turns it on and off after an origin check, in code that also reports drops and connection state with launcher-style names (`noiDung`, `ketNoi`, `phamChat`). | Static only. The flag hasn't been triggered or measured, and we haven't checked which origins the listener accepts. |
 | User-run hidden-tab check in Chrome (2026-12-16) | Tự Đánh ran with the game tab visible (+13.28% EXP/h over 2:03), hidden behind another tab with the panel open (EXP not captured), and minimized (+8.96% EXP/h over 2:19). | Inconclusive. The runs were shorter than the 5 minutes after which Chrome can slow hidden timers to once a minute, and two-minute EXP rates swing with spawns. |
 
+## Trợ Chiến: Thiên Quan
+
+In public H5 build `0d9fd47ae15f`, the Trợ Chiến Phó Bản panel sends a **start-job** action with dungeon choices, difficulty and options, then displays status received from the game (`main.js`, Trợ Chiến panel `oit`, `PhoBanStart`, `trochien:phoban`). This is separate from the manual portal flow: the scene reacts to the server's gate list, and a server-directed confirmation can present a dialog for the pending action. The start-job trace does not show a reusable per-floor advance call, or whether the official job prompts, spends a Hoa Hồng, or advances server-side.
+
+A [read-only live trace](pho-ban.md#thiên-quan-level-20) captured Trợ Chiến active during a full stage 6 → 7 crossing. It moved to the same gate as the manual path, (16, 15), and the next scene loaded with no observed paid dialog or confirmation click. That establishes the visible behavior for one crossing, not whether a Hoa Hồng was deducted or which server action advanced the stage. Auto MCT leaves the paid advance manual.
+
 ## How it changed the plan
 
 1. **"Chrome is slow" is mostly the game.** The publisher's own app uses the same Chromium engine. On a weak computer, drawing the scene costs the most, so the lever is drawing less, not a different engine.
