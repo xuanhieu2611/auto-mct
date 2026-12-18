@@ -5,7 +5,7 @@ import { loadTrainingSettings, saveTrainingSettings } from './training-settings.
 
 // `goBack(home)` walks to where training started, `{ target, spot }`, and resolves with { arrived, message }.
 // `onLootChanged` hears of any settings change, since Phó bản shows the Nhặt đồ settings.
-export function mountCombatPanel({ document, window, api, clipboard, otherBusy, onTrainingSpot, goBack, onChange, onLootChanged }) {
+export function mountCombatPanel({ document, window, api, clipboard, otherBusy, goBack, onChange, onLootChanged }) {
   const start = document.getElementById('start-training');
   const stop = document.getElementById('stop-training');
   const settings = document.getElementById('training-settings');
@@ -55,9 +55,8 @@ export function mountCombatPanel({ document, window, api, clipboard, otherBusy, 
   let resuming = false;
   const walkBacks = createWalkBack({ goBack, resume });
   const runner = createCombatRun(createCombatAdapter(api), render, (result, target) => {
-    if (resuming || !result.spot || !chain) return;
+    if (resuming || !result.spot || !chain?.walkBack) return;
     chain.home = { target, spot: result.spot };
-    onTrainingSpot(target, result.spot);
   }, ended);
   const busy = () => runner.getState().phase !== 'off';
   const categories = () => lootOptions.filter(option => option.checked).map(option => option.value);

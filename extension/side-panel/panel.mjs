@@ -16,7 +16,7 @@ let dungeon;
 let travel;
 // The section heading of another running routine, or null, so a locked section can name it.
 function runningElsewhere(self) {
-  const id = [[training, 'training-heading'], [dungeon, 'dungeon-heading'], [travel, 'travel-heading']]
+  const id = [[training, 'training-heading'], [dungeon, 'dungeon-heading'], [travel, 'training-heading']]
     .find(([routine]) => routine && routine !== self && routine.busy())?.[1];
   return id ? document.getElementById(id) : null;
 }
@@ -24,12 +24,11 @@ function runningElsewhere(self) {
 const skill = mountSkillPanel({
   document, window, api: chrome,
   trainingBusy: () => (training?.busy() ?? false) || (dungeon?.busy() ?? false) || (travel?.busy() ?? false),
-  onControlsChanged: () => { training?.sync(); dungeon?.sync(); travel?.sync(); },
+  onControlsChanged: () => { training?.sync(); dungeon?.sync(); },
 });
 training = mountCombatPanel({
   document, window, api: chrome, clipboard: navigator.clipboard,
   otherBusy: () => skill.isBusy() || (dungeon?.busy() ?? false) || (travel?.busy() ?? false),
-  onTrainingSpot: (target, spot) => travel?.rememberTrainingSpot(target, spot),
   goBack: home => travel.goBack(home),
   onChange: skill.sync,
   onLootChanged: () => dungeon?.sync(),
@@ -45,7 +44,6 @@ dungeon = mountDungeonPanel({
 travel = mountTravelPanel({
   document, window, api: chrome,
   otherBusy: () => skill.isBusy() || training.busy() || dungeon.busy(),
-  holder: () => runningElsewhere(travel),
   onChange: skill.sync,
 });
 mountDisplayPanel({ document, api: chrome });

@@ -26,7 +26,6 @@ export function mountUi(document) {
       byId(tab.getAttribute('aria-controls')).hidden = !on;
     }
   }
-  const selectedPanel = () => tabs.find(tab => tab.getAttribute('aria-selected') === 'true')?.getAttribute('aria-controls');
   for (const tab of tabs) {
     tab.addEventListener('click', () => selectTab(tab));
     tab.addEventListener('keydown', event => {
@@ -79,10 +78,10 @@ export function mountUi(document) {
   const quote = byId('travel-quote');
   const review = byId('running-review');
   const proxies = [...bar.querySelectorAll('[data-proxy]')].map(button => ({ button, source: byId(button.dataset.proxy) }));
-  const showQuote = () => reveal('trip', quote);
+  const showQuote = () => reveal('combat', quote);
   let quoteShown = false;
   // A source is a stop button, or a switch whose data-mode says whether it is on, stopping, or off.
-  // Each running routine also marks its tab, and a teleport waiting for approval opens its tab, since it expires.
+  // Each running routine marks its tab. A teleport quote opens Tự Đánh since the quote expires.
   function syncBar() {
     let running = 0;
     for (const tab of tabs) tab.toggleAttribute('data-running', false);
@@ -95,11 +94,11 @@ export function mountUi(document) {
         tabFor(button.dataset.tab)?.toggleAttribute('data-running', true);
       }
     }
-    if (!quote.hidden) tabFor('trip').toggleAttribute('data-running', true);
+    if (!quote.hidden) tabFor('combat').toggleAttribute('data-running', true);
     review.hidden = quote.hidden;
     bar.hidden = !running && quote.hidden;
     byId('running-count').textContent = running ? `${running} đang chạy` : 'Cần duyệt';
-    if (!quote.hidden && !quoteShown && selectedPanel() !== 'trip') showQuote();
+    if (!quote.hidden && !quoteShown) showQuote();
     quoteShown = !quote.hidden;
   }
   for (const { button, source } of proxies) button.addEventListener('click', () => source.click());

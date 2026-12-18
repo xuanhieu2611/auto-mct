@@ -137,7 +137,7 @@ h1, h2, h3, p, ul, dl, dd, pre { margin: 0; }
 
 /* Tabs: one per feature, with a dot while that feature runs */
 .tabs { background: color-mix(in srgb, var(--paper) 92%, transparent); backdrop-filter: blur(6px); border-bottom: 1px solid var(--line); }
-.tablist { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); max-width: 34rem; margin-inline: auto; padding-inline: .5rem; }
+.tablist { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); max-width: 34rem; margin-inline: auto; padding-inline: .5rem; }
 [role='tab'] {
   position: relative;
   min-height: 2.75rem;
@@ -176,7 +176,7 @@ body:not([data-view='developer']) [data-dev], body:not([data-developer]) [data-d
 .watermark { position: absolute; z-index: -1; top: -.875rem; right: -.375rem; font-size: 6.5rem; line-height: 1; color: var(--ink); opacity: var(--watermark); pointer-events: none; user-select: none; }
 .sect-head { display: flex; align-items: center; gap: .625rem; min-height: 2.25rem; }
 .sect-head h2 { font-size: 1.3125rem; }
-.sect .btn-hero, .sect .pair { margin-block-start: .875rem; }
+.sect .btn-hero { margin-block-start: .875rem; }
 .state { margin-inline-start: auto; font-size: .65rem; font-weight: 600; letter-spacing: .14em; text-transform: uppercase; color: var(--ink-3); white-space: nowrap; transition: color 200ms var(--ease-out); }
 .state[data-mode='on'] { color: var(--cinnabar-text); }
 .seal { flex: none; display: inline-grid; width: 1.625rem; height: 1.625rem; transform: rotate(-5deg); }
@@ -403,11 +403,7 @@ select.input { appearance: none; -webkit-appearance: none; cursor: pointer; }
 .link { margin-inline-start: auto; padding: 0; border: 0; background: none; color: var(--jade); font: 600 .75rem/1.4 system-ui, sans-serif; cursor: pointer; text-decoration: underline; text-underline-offset: 2px; }
 .link:disabled { opacity: .42; cursor: not-allowed; }
 
-/* Return to spot */
-.spot { margin: .75rem 0 .875rem; }
-.spot-name { display: block; margin-block-start: .25rem; font-size: 1.5rem; overflow-wrap: anywhere; }
-.pair { display: flex; gap: .5rem; }
-.pair > .btn { flex: 1 1 0; }
+/* Training walk-back approval */
 .quote { margin-block-start: .875rem; padding: .875rem; border: 1px solid color-mix(in srgb, var(--cinnabar) 70%, transparent); border-radius: 4px; background: var(--cinnabar-wash); animation: unroll 320ms var(--ease-out); }
 .quote:focus { outline: none; }
 .quote:focus-visible { outline: 2px solid var(--jade); outline-offset: 3px; }
@@ -449,7 +445,6 @@ pre { padding: .5rem .625rem; border: 1px solid var(--line); border-radius: 4px;
 .test-options { margin-block-end: .5rem; font-size: .8125rem; color: var(--ink-2); }
 .test-options summary { cursor: pointer; padding-block: .25rem; }
 
-.colophon { margin-block-start: 1.375rem; text-align: center; font-size: .72rem; color: var(--ink-3); }
 
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation: none !important; transition: none !important; }

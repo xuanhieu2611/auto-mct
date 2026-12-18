@@ -18,8 +18,7 @@ One name per idea, so the code, the docs, the panel, and what players say all po
 | The game's built-in Tự Đánh | **Tự Đánh của game** | `game.auto` | auto của game |
 | Phó bản run | **Phó bản** (tab) | `dungeon` | auto phó bản, đi phó bản |
 | Check map (developer only) | Check map | `dungeon-probe` | |
-| Return to spot | **Về điểm** (tab), **Điểm đã lưu** | `travel`, `return-trip`, `spot` | về chỗ cũ, quay lại bãi |
-| Walk back after a death | **Quay lại chỗ luyện** | `walkBack`, `townOnDeath`, `walk-back` | chết tự chạy về, tự về bãi |
+| Walk back after a death | **Quay lại chỗ luyện**, **Dừng chuyến đi** | `walkBack`, `townOnDeath`, `walk-back`, `return-trip` | chết tự chạy về, tự về bãi |
 | Auto-upgrade | **Tự nâng võ công** | `auto-upgrade`, `notification-upgrades` | auto nâng skill, tự up skill |
 | Manual upgrade | **Nâng thủ công** | `native-upgrade` | nâng skill tay |
 | Hide top announcements | **Ẩn thông báo đầu màn hình** | `hideBroadcasts`, `broadcast-filter` | tắt chữ vàng, tắt thông báo chạy |

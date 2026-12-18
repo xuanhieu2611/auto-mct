@@ -28,13 +28,12 @@
       <button type="button" class="rstop" data-proxy="stop-training" data-tab="combat" hidden><span class="i-stop" aria-hidden="true"></span>Tự Đánh</button>
       <button type="button" class="rstop" data-proxy="stop-dungeon" data-tab="dungeon" hidden><span class="i-stop" aria-hidden="true"></span>Phó bản</button>
       <button type="button" class="rstop" data-proxy="auto-upgrade" data-tab="upgrade" hidden><span class="i-stop" aria-hidden="true"></span>Nâng võ công</button>
-      <button type="button" class="rstop" data-proxy="stop-travel" data-tab="trip" hidden><span class="i-stop" aria-hidden="true"></span>Chuyến đi</button>
+      <button type="button" class="rstop" data-proxy="stop-travel" data-tab="combat" hidden><span class="i-stop" aria-hidden="true"></span>Chuyến đi</button>
     </div>
     <nav class="tabs" aria-label="Chức năng">
       <div role="tablist" class="tablist">
         <button type="button" role="tab" id="tab-combat" aria-controls="combat" aria-selected="true">Tự Đánh</button>
         <button type="button" role="tab" id="tab-dungeon" aria-controls="dungeon" aria-selected="false" tabindex="-1">Phó bản</button>
-        <button type="button" role="tab" id="tab-trip" aria-controls="trip" aria-selected="false" tabindex="-1">Về điểm</button>
         <button type="button" role="tab" id="tab-upgrade" aria-controls="upgrade" aria-selected="false" tabindex="-1">Võ công</button>
         <button type="button" role="tab" id="tab-more" aria-controls="more" aria-selected="false" tabindex="-1">Khác</button>
       </div>
@@ -71,6 +70,27 @@
         <button id="start-training" class="btn btn-ink btn-hero"><span class="i-play" aria-hidden="true"></span>Bắt đầu</button>
         <button id="stop-training" class="btn btn-stop btn-hero" disabled hidden><span class="i-stop" aria-hidden="true"></span>Dừng</button>
         <p id="training-status" class="status" role="status" tabindex="-1"></p>
+        <div id="training-return" hidden>
+          <p id="travel-status" class="status" role="status" tabindex="-1"></p>
+          <button id="stop-travel" class="btn btn-stop btn-hero" disabled hidden><span class="i-stop" aria-hidden="true"></span>Dừng chuyến đi</button>
+          <section id="travel-quote" class="quote" aria-labelledby="travel-quote-name" tabindex="-1" hidden>
+            <span class="mini-label">Dịch chuyển · cần bạn duyệt</span>
+            <div class="q-npc">
+              <h3 id="travel-quote-name" class="cal"></h3>
+              <span id="travel-quote-level" class="lv"></span>
+            </div>
+            <dl class="ledger">
+              <dt>Phí dịch chuyển</dt><dd class="cal cost-dd"><span id="travel-quote-cost"></span><small>đồng</small></dd>
+              <dt>Đồng hiện có</dt><dd class="cal" id="travel-quote-copper"></dd>
+              <dt>Còn lại</dt><dd class="cal after-dd" id="travel-quote-after"></dd>
+            </dl>
+            <span class="warn">Không hoàn tác được · hết hạn sau 30 giây</span>
+            <div class="q-actions">
+              <button id="approve-travel" class="btn btn-ink"><span>Trả <span id="travel-approve-cost"></span> đồng</span></button>
+              <button id="cancel-travel" class="btn btn-ghost">Hủy</button>
+            </div>
+          </section>
+        </div>
         <dl id="training-stats" class="stats" hidden>
           <div><dt>Thời gian</dt><dd id="training-stat-time"></dd></div>
           <div><dt>Đồng</dt><dd id="training-stat-copper"></dd></div>
@@ -204,7 +224,7 @@
                   <button type="button" class="q" aria-expanded="false" aria-controls="training-walk-back-note" aria-label="Giải thích quay lại chỗ luyện">?</button>
                 </span>
                 <input id="training-walk-back" class="switch" type="checkbox" role="switch" aria-describedby="training-walk-back-note">
-                <p id="training-walk-back-note" class="hint" hidden>Khi Hoa Hồng không hồi sinh được, bấm Về thành, đi bộ về chỗ bắt đầu luyện bằng Về điểm, rồi luyện tiếp với cùng cài đặt. Lần nào chết cũng quay lại, không giới hạn. Cổ Mộ Mật Thất 3 đến 5 vẫn chờ bạn duyệt trong 30 giây.</p>
+                <p id="training-walk-back-note" class="hint" hidden>Khi Hoa Hồng không hồi sinh được, tự bấm Về thành, quay lại chỗ bắt đầu luyện rồi luyện tiếp với cùng cài đặt. Có Võ Lâm Lệnh thì game có thể dịch chuyển miễn phí trước khi đi bộ. Lần nào chết cũng quay lại, không giới hạn. Cổ Mộ Mật Thất 3 đến 5 chờ bạn duyệt trong 30 giây.</p>
               </div>
             </div>
 
@@ -285,49 +305,6 @@
           <button id="check-dungeon" class="btn btn-ghost btn-small">Check map</button>
           <ul id="dungeon-facts" class="capabilities" hidden></ul>
         </div>
-      </section>
-
-      <section class="sect" id="trip" role="tabpanel" aria-labelledby="tab-trip" hidden>
-        <span class="watermark han" aria-hidden="true">歸</span>
-        <div class="sect-head">
-          <h2 id="travel-heading" class="cal">Về điểm</h2>
-          <span class="seal" aria-hidden="true"><span class="seal-face han">歸</span></span>
-          <button type="button" class="q" aria-expanded="false" aria-controls="travel-note" aria-label="Giải thích về điểm">?</button>
-          <span id="travel-state" class="state" data-mode="off" role="status" hidden>Tắt</span>
-          <span id="travel-lock" class="lock-note" hidden></span>
-        </div>
-        <p class="sect-sub">Lưu một điểm, rồi tự động về đó, ví dụ sau khi chết về thành. Bắt đầu Tự Đánh cũng tự lưu chỗ luyện.</p>
-        <p id="travel-note" class="hint" hidden>Khi có Võ Lâm Lệnh, game có thể dịch chuyển miễn phí tới bản đồ được hỗ trợ trước khi đi bộ về điểm. Yêu cầu dịch chuyển đã gửi vẫn có thể hoàn tất sau khi dừng. Cổ Mộ Mật Thất được vào qua NPC dịch chuyển. Tầng 1 và 2 vào thẳng, tầng 3 đến 5 cần bạn duyệt giá mỗi lần. Giá được đọc từ NPC và đọc lại ngay trước khi gửi.</p>
-
-        <div class="spot">
-          <span class="field-lbl">Điểm đã lưu</span>
-          <strong id="travel-spot" class="spot-name cal">Chưa có</strong>
-        </div>
-
-        <div class="pair">
-          <button id="remember-spot" class="btn btn-ghost">Lưu điểm này</button>
-          <button id="start-travel" class="btn btn-ink" disabled><span class="i-play" aria-hidden="true"></span>Đi về</button>
-        </div>
-        <button id="stop-travel" class="btn btn-stop btn-wide" disabled hidden><span class="i-stop" aria-hidden="true"></span>Dừng chuyến đi</button>
-        <p id="travel-status" class="status" role="status" tabindex="-1"></p>
-
-        <section id="travel-quote" class="quote" aria-labelledby="travel-quote-name" tabindex="-1" hidden>
-          <span class="mini-label">Dịch chuyển · cần bạn duyệt</span>
-          <div class="q-npc">
-            <h3 id="travel-quote-name" class="cal"></h3>
-            <span id="travel-quote-level" class="lv"></span>
-          </div>
-          <dl class="ledger">
-            <dt>Phí dịch chuyển</dt><dd class="cal cost-dd"><span id="travel-quote-cost"></span><small>đồng</small></dd>
-            <dt>Đồng hiện có</dt><dd class="cal" id="travel-quote-copper"></dd>
-            <dt>Còn lại</dt><dd class="cal after-dd" id="travel-quote-after"></dd>
-          </dl>
-          <span class="warn">Không hoàn tác được · hết hạn sau 30 giây</span>
-          <div class="q-actions">
-            <button id="approve-travel" class="btn btn-ink"><span>Trả <span id="travel-approve-cost"></span> đồng</span></button>
-            <button id="cancel-travel" class="btn btn-ghost">Hủy</button>
-          </div>
-        </section>
       </section>
 
       <section class="sect" id="upgrade" role="tabpanel" aria-labelledby="tab-upgrade" hidden>
@@ -413,7 +390,7 @@
 
         <div class="block">
           <h3 class="group-title">Giới thiệu</h3>
-          <p class="about">Auto MCT là công cụ không chính thức, không do nhà phát hành làm hay cho phép. Quy định của nhà phát hành về công cụ bên ngoài chưa được kiểm tra, nên tài khoản có thể bị phạt khi dùng.</p>
+          <p class="about">Auto MCT là ứng dụng do người chơi tự phát triển cho Mộng Chí Tôn, không thuộc nhà phát hành. Tụi mình làm Auto MCT để bạn có thể tùy chỉnh cách tự luyện, chạy phó bản và nâng võ công ngay trong game gốc.</p>
           <p id="about-version" class="about version"></p>
         </div>
 
@@ -449,8 +426,6 @@
           </div>
         </div>
       </section>
-
-      <p class="colophon">Bấm Dừng không hoàn tác được hành động đã gửi.</p>
     </main>
   </div>
 </body>
