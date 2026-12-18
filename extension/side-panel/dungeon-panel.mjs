@@ -61,11 +61,15 @@ export function mountDungeonPanel({ document, window, api, loot, otherBusy, hold
     noHit && 'noHit', attackable === null ? 'attack check unavailable' : attackable ? 'attackable' : 'not attackable',
     goneInMs !== null && `gone in ${(goneInMs / 1000).toFixed(1)} s`, `${away} tiles`,
   ].filter(Boolean).join(' · ');
-  function showFacts({ sceneId, sceneName, size, at, monsters, bosses = [], hud }) {
+  const guardLine = ({ cfgId, sex, file, alive, at }) =>
+    `Guard: cfgId ${cfgId ?? '?'} · sex ${sex ?? '?'} · model ${file ?? '?'} · ${alive} alive · nearest at (${at[0]}, ${at[1]})`;
+  function showFacts({ sceneId, sceneName, size, at, monsters, bosses = [], guardVariants = [], nextGateOpen, hud }) {
     const lines = [
       `${sceneName || 'Unknown map'} · ${sceneId ?? '?'}${size ? ` · ${size[0]}×${size[1]} tiles` : ''} · you at (${at[0]}, ${at[1]})`,
       ...monsters.map(group => `${group.name || 'Unnamed'} · mobType ${group.mobType ?? '?'} · ${group.alive} alive${group.dead ? `, ${group.dead} dead` : ''} · farthest ${group.farthest} tiles`),
       monsters.length ? '' : 'No monsters in sight.',
+      ...guardVariants.map(guardLine),
+      nextGateOpen !== undefined && `Next gate (16, 15): ${nextGateOpen === null ? 'not reported' : nextGateOpen ? 'open' : 'closed'}`,
       ...bosses.map(boss => `Boss: ${bossLine(boss)}`),
       ...hud.map(line => `HUD: ${line}`),
     ].filter(Boolean);

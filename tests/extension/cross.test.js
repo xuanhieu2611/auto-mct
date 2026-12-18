@@ -8,7 +8,7 @@ const settings = { sceneId: 20060, mapName: 'Doanh Trại 1', gate: { tx: 86, ty
 const loadPage = import('../../extension/game/cross-page.mjs');
 
 // The gate list as H5 keeps it on the scene after the server's gate packet.
-function fixture(crossPage, { at = [86, 29], closed = false } = {}) {
+function fixture(crossPage, { gateSettings = settings, at = [gateSettings.gate.tx, gateSettings.gate.ty], closed = false } = {}) {
   let time = 1000;
   let tick = null;
   const clicks = [];
@@ -22,8 +22,8 @@ function fixture(crossPage, { at = [86, 29], closed = false } = {}) {
     row.querySelectorAll = () => buttons;
     dialogs.push(...buttons);
   }
-  const trans = [{ id: 1051, x: 6, y: 27, target: 20002 }, { id: 1050, x: 86, y: 29, target: 0, closed }];
-  const scene = { info: { id: 20060, trans }, main: { tx: at[0], ty: at[1] } };
+  const trans = [{ id: 1051, x: 6, y: 27, target: 20002 }, { id: 1050, x: gateSettings.gate.tx, y: gateSettings.gate.ty, target: 0, closed }];
+  const scene = { info: { id: gateSettings.sceneId, trans }, main: { tx: at[0], ty: at[1] } };
   const client = { game: { self: { id: 3 }, loading: false }, scene };
   const document = { scripts: [], querySelectorAll: selector => (selector === 'button, [role="button"]' ? dialogs : []) };
   const invoke = runInNewContext(`(${crossPage.toString()})`, {
@@ -34,7 +34,8 @@ function fixture(crossPage, { at = [86, 29], closed = false } = {}) {
   });
   return {
     clicks, dialog, scene, client, trans,
-    start: () => plain(invoke('start', origin, 3, 'cross', settings)),
+    dismiss: () => { dialogs = []; },
+    start: () => plain(invoke('start', origin, 3, 'cross', gateSettings)),
     status: () => plain(invoke('status', origin, 3, 'cross')),
     step(ms = 200) { time += ms; tick?.(); },
     play(ms) { for (let spent = 0; spent < ms; spent += 200) { this.step(200); this.status(); } },
@@ -97,4 +98,44 @@ test('starts only at an open gate on the right floor', async () => {
   t = fixture(crossPage);
   t.scene.info.id = 20061;
   assert.equal(t.start().message, 'Not in Doanh Trại 1.');
+});
+
+test('Thiên Quan waits for manual confirmation, even when the paid prompt is visible two tiles from the gate', async () => {
+  const { crossPage } = await loadPage;
+  const gateSettings = { sceneId: 20039, mapName: 'Thiên Quan 2', gate: { tx: 16, ty: 15 },
+    nextSceneId: 20040, nextName: 'Thiên Quan 3', manualGate: true };
+  const prompt = 'Vào bản đồ này cần tốn một Hoa Hồng';
+  const t = fixture(crossPage, { gateSettings, at: [18, 15] });
+  assert.match(t.start().message, /Not at the gate/);
+  t.dialog(prompt);
+  assert.deepEqual(t.start(), { active: true, arrived: false,
+    message: 'Click Xác nhận yourself to spend 1 Hoa Hồng. Clearing resumes when Thiên Quan 3 loads.' });
+  t.play(60_000);
+  assert.equal(t.status().active, true);
+  t.dismiss();
+  t.client.game.loading = true;
+  t.play(2000);
+  t.client.scene = { info: { id: 20040 }, main: { tx: 88, ty: 68 } };
+  t.client.game.loading = false;
+  t.step();
+  assert.deepEqual(t.status(), { active: false, arrived: true, message: 'Went through to Thiên Quan 3.' });
+  assert.deepEqual(t.clicks, []);
+
+  const declined = fixture(crossPage, { gateSettings });
+  assert.equal(declined.start().active, true);
+  declined.dialog(prompt);
+  declined.step();
+  assert.match(declined.status().message, /Click Xác nhận yourself/);
+  declined.dismiss();
+  declined.step();
+  declined.play(5000);
+  assert.match(declined.status().message, /prompt closed without reaching/);
+  assert.deepEqual(declined.clicks, []);
+
+  const idle = fixture(crossPage, { gateSettings });
+  idle.dialog(prompt);
+  idle.start();
+  idle.play(90_000);
+  assert.match(idle.status().message, /Timed out waiting for your gate confirmation/);
+  assert.deepEqual(idle.clicks, []);
 });

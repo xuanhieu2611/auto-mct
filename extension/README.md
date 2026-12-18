@@ -78,7 +78,7 @@ Filtered pickup uses the client's item definitions and skips items it can't yet 
 
 ## Clear a phó bản
 
-**Phó bản** clears a dungeon you are already inside. It supports **Liên Trảm** (level 15), **Doanh Trại** (level 25), and **Lưỡng Nghi** (level 35). Entering is still up to you: the routine never talks to the entry NPC or uses a Phó Bản Lệnh, and the only dialog it confirms is the leave prompt at the gate.
+**Phó bản** clears a dungeon you are already inside. It supports **Liên Trảm** (level 15), **Thiên Quan** (level 20), **Doanh Trại** (level 25), and **Lưỡng Nghi** (level 35). Entering is still up to you: the routine never talks to the entry NPC or uses a Phó Bản Lệnh, and the only dialog it confirms is the leave prompt at the gate.
 
 ### Liên Trảm
 
@@ -93,6 +93,12 @@ Kills come from the dungeon HUD's **Đã hạ** line, the server's count of ever
 Pickup uses the **Nhặt đồ** switch and filters from the Tự Đánh settings, read when you click **Start**. If that switch is off, nothing is picked up. When it's on, pickup works as in [Tự Đánh](#how-pickup-works), except the whole map is the pickup area: each phase goes for the nearest wanted drop in sight first, firing only at what's already in reach on the way. A phase that has reached its count still picks up the wanted drops in sight before the next phase starts or the walk out begins, so the last boss's loot isn't left behind. Unreachable drops are tried once, and a refused pickup is sent again, as in Tự Đánh. Pickup in the dungeon has only run in fixture tests.
 
 The monster and boss counts come from the user. The map, gate, and boss name come from the offline client data, and the HUD format from the live client. All of this passed fixture tests. The user has run it live, but the HUD count, one-shot clearing, and pickup there haven't been confirmed in a run yet. See [phó bản findings](../docs/findings/pho-ban.md) for what to check on the first supervised run.
+
+### Thiên Quan
+
+Start inside any of the 13 stages. The routine fights regular monsters and bosses across that stage. On stages 1–12, it walks to **(16, 15)** only after the game reports the next gate open. **Check map** shows the gate's reported state. `Lượt: n/13` is the stage number, not a clear signal. If the gate is closed or unreported after two minutes without a target, the routine stops inside.
+
+At **“Vào bản đồ này cần tốn một Hoa Hồng”**, the routine waits up to 90 seconds without clicking. If you choose to spend the rose, click **Xác nhận** yourself. The run resumes once the expected next stage loads; no second **Start** is needed. On stage 13, the routine takes the exit to Tương Dương at **(16, 15)** only if the HUD shows **Đã hạ** with every kill counted. Otherwise it stops inside and leaves the exit to you. These controls are fixture-tested; the automated handoff and final exit have not been tried live.
 
 ### Doanh Trại
 

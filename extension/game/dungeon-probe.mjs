@@ -13,8 +13,10 @@ export function dungeonProbe(command, origin, characterId) {
   if (game?.self?.id !== characterId || !player || !Array.isArray(scene.list) || game.loading) {
     return report('Enter the game and wait for the map to load.');
   }
+  const sceneId = scene.info?.id ?? game.sceneId ?? null;
   const tile = value => Number.isSafeInteger(value) && value >= 0;
   const groups = new Map();
+  const guardVariants = new Map();
   const bosses = [];
   const away = actor => Math.max(Math.abs(actor.tx - player.tx), Math.abs(actor.ty - player.ty));
   const number = value => (Number.isFinite(value) ? value : null);
@@ -31,6 +33,21 @@ export function dungeonProbe(command, origin, characterId) {
       });
     }
     const name = typeof actor.name === 'string' ? actor.name : '';
+    // Both Lưỡng Nghi guards have the same name. Report raw fields without guessing their gender.
+    if (sceneId === 20176 && name === 'Thủ Vệ Lưỡng Nghi' && !actor.dead && actor.hp !== 0) {
+      const cfgId = number(actor.cfgId);
+      const sex = number(actor.sex);
+      const file = typeof actor.body?.file === 'string' && actor.body.file ? actor.body.file : null;
+      const variant = JSON.stringify([cfgId, sex, file]);
+      const sample = guardVariants.get(variant) ?? { cfgId, sex, file, alive: 0, at: null, distance: Infinity };
+      const distance = away(actor);
+      if (!sample.at || distance < sample.distance) {
+        sample.at = [actor.tx, actor.ty];
+        sample.distance = distance;
+      }
+      sample.alive++;
+      guardVariants.set(variant, sample);
+    }
     const key = `${name}\u0000${actor.mobType}`;
     const group = groups.get(key) ?? { name, mobType: actor.mobType ?? null, alive: 0, dead: 0, farthest: 0 };
     group[actor.dead ? 'dead' : 'alive']++;
@@ -41,15 +58,23 @@ export function dungeonProbe(command, origin, characterId) {
     .filter(line => line.getClientRects().length > 0)
     .map(line => line.textContent.trim()).filter(Boolean);
   const grid = scene.grid;
+  const thienQuan = sceneId >= 20038 && sceneId < 20050;
+  const trans = Array.isArray(scene.info?.trans) ? scene.info.trans : [];
+  const nextGate = thienQuan ? trans.find(entry => entry?.x === 16 && entry.y === 15) : null;
   return {
     active: false, message: '',
     facts: {
-      sceneId: scene.info?.id ?? game.sceneId ?? null,
+      sceneId,
       sceneName: typeof scene.info?.name === 'string' ? scene.info.name : '',
       size: Number.isSafeInteger(grid?.w) && Number.isSafeInteger(grid?.h) ? [grid.w, grid.h] : null,
       at: [player.tx, player.ty],
+      ...(thienQuan && { nextGateOpen: typeof nextGate?.closed === 'boolean' ? !nextGate.closed : null }),
       monsters: [...groups.values()].sort((a, b) => b.alive - a.alive),
       bosses: bosses.sort((a, b) => a.away - b.away).slice(0, 4),
+      ...(sceneId === 20176 && {
+        guardVariants: [...guardVariants.values()].sort((a, b) => a.distance - b.distance)
+          .map(({ cfgId, sex, file, alive, at }) => ({ cfgId, sex, file, alive, at })),
+      }),
       hud,
     },
   };

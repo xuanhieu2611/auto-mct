@@ -13,12 +13,19 @@ const campFloors = Object.freeze(Array.from({ length: 20 }, (_, i) => Object.fre
   gate: Object.freeze(i % 2 ? { tx: 79, ty: 46 } : { tx: 86, ty: 29 }),
 })));
 
+// Thiên Quan reuses the same map for all 13 stages. The advance gate becomes a town exit on stage 13.
+const thienQuanGate = Object.freeze({ tx: 16, ty: 15 });
+const thienQuanFloors = Object.freeze(Array.from({ length: 13 }, (_, i) => Object.freeze({
+  sceneId: 20038 + i, mapName: `Thiên Quan ${i + 1}`, gate: thienQuanGate,
+})));
+
 export const DUNGEONS = Object.freeze([
   Object.freeze({
     id: 'lien-tram', name: 'Liên Trảm', mapName: 'Khu Liên Trảm', sceneId: 20032, level: 15,
     normals: 1200, bosses: 8, bossNames: Object.freeze(['Quan Liên Trảm']), oneShot: true,
     exit: TUONG_DUONG, gate: Object.freeze({ tx: 133, ty: 17 }),
   }),
+  Object.freeze({ id: 'thien-quan', name: 'Thiên Quan', level: 20, floors: thienQuanFloors, oneShot: false, manualGates: true, exit: TUONG_DUONG }),
   Object.freeze({ id: 'doanh-trai', name: 'Doanh Trại', level: 25, floors: campFloors, oneShot: false, exit: TUONG_DUONG }),
   // A party dungeon in 5 rounds of Thủ Vệ Lưỡng Nghi, each starting once the last is cleared, with
   // Chủ Lưỡng Nghi standing near the middle the whole time. The HUD shows `Lượt: n/5` and no kill
@@ -161,7 +168,7 @@ export function floorSettings(dungeon, index, loot = null) {
   };
 }
 
-const hudCleared = hud => counts(hud) && hud.killed >= hud.total;
+export const hudCleared = hud => counts(hud) && hud.total > 0 && hud.killed >= hud.total;
 
 // 'done' when the floor is cleared, a reason to stop, or null to keep going. A floor is cleared once
 // the server opens its gate to the next one. The last floor's gate is open from the start, so it is
@@ -203,7 +210,8 @@ export const gateSpot = (target, floor) => ({
 });
 
 // Standing at an open gate, the client goes through on its own. The cross page waits for the next floor.
-export const crossSettings = (floor, next) => ({
+export const crossSettings = (floor, next, manualGate = false) => ({
   sceneId: floor.sceneId, mapName: floor.mapName, gate: { ...floor.gate },
   nextSceneId: next.sceneId, nextName: next.mapName,
+  ...(manualGate && { manualGate }),
 });

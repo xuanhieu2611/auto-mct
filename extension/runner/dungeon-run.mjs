@@ -1,7 +1,7 @@
 import { COMBAT_LEASE_MS } from '../game/combat-page.mjs';
 import {
   addKills, crossSettings, emptyTotals, exitSpot, floorIndex, floorOutcome, floorProgressText, floorRunningOutcome, floorSettings,
-  gateSpot, kills, leaveSettings, phaseOutcome, phaseSettings, progressText, runningOutcome,
+  gateSpot, hudCleared, kills, leaveSettings, phaseOutcome, phaseSettings, progressText, runningOutcome,
 } from '../routines/dungeon.mjs';
 
 // The previous phase's last walk or cast can still be finishing when the next one starts.
@@ -12,7 +12,8 @@ const WALK_LEASE_MS = 2000;
 // Clears a phó bản the character is already inside. On one map: every normal monster, then the bosses,
 // then the walk out through the dungeon's gate. Each phase is its own Tự Đánh session, and its kills add
 // up. On a chain of floors: from the floor the character is on, each floor until its next gate opens,
-// then through that gate, and out through the last floor's gate.
+// then through that gate, and out through the last floor's gate. Thiên Quan waits for manual gate
+// confirmation, and only approaches the final exit if the HUD explicitly shows all kills.
 // `loot` is the Tự Đánh pickup filter for every phase, or null.
 // `fighter` runs the leased combat page, `walker` the leased travel page, `leaver` the page that
 // confirms the leave prompt at the gate, `prober` the read-only map check, and `crosser` the page that
@@ -149,6 +150,9 @@ export function createDungeonRun({ fighter, walker, leaver, prober, crosser, onS
       if (next && at === next.sceneId) continue;
       if (outcome !== 'done') return finish(s, outcome ?? result.message);
       if (at !== floor.sceneId) return finish(s, after.facts ? `Left ${floor.mapName} before reaching its gate. Stopped.` : after.message);
+      if (!next && dungeon.manualGates && !hudCleared(shown?.hud)) {
+        return finish(s, `Finished sweeping ${floor.mapName}. Check the clear and take the exit to ${dungeon.exit.sceneName} yourself.`);
+      }
 
       update({ phase: next ? 'gate' : 'exit', message: `Walking to the gate of ${floor.mapName}…` });
       const walk = await trip(walker, s, gateSpot(target, floor));
@@ -164,7 +168,7 @@ export function createDungeonRun({ fighter, walker, leaver, prober, crosser, onS
           ? `Cleared ${dungeon.name}. ${leave.result.message}`
           : `${walk.result.arrived ? '' : `${walk.result.message} `}${leave.result.message}`);
       }
-      const cross = await trip(crosser, s, crossSettings(floor, next));
+      const cross = await trip(crosser, s, crossSettings(floor, next, dungeon.manualGates));
       if (cross.stopped) return finish(s, 'Stopped. The game may still take you through the gate.');
       if (s.stopping) return finish(s, 'Stopped.');
       if (!cross.result.arrived) {

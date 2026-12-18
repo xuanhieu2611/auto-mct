@@ -409,6 +409,72 @@ test('a Lưỡng Nghi boss that attacks during the rounds stops the run inside',
   assert.equal(f.states.at(-1).message, 'Chủ Lưỡng Nghi attacked before its turn. Training stopped.');
 });
 
+test('Thiên Quan waits for the paid popup and resumes after the expected next stage loads', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const { dungeonById } = await loadRoutine;
+  const { createDungeonRun } = await loadRunner;
+  const dungeon = dungeonById('thien-quan');
+  assert.deepEqual(dungeon.floors.map(floor => floor.sceneId), Array.from({ length: 13 }, (_, i) => 20038 + i));
+  const hud = { stage: 'Lượt', round: 2, rounds: 13, total: null, killed: null };
+  const waiting = { gateOpen: false, hud, emptySweeps: 1 };
+  const open = { ...waiting, gateOpen: true, elites: 1 };
+  const paid = 'Click Xác nhận yourself to spend 1 Hoa Hồng. Clearing resumes when Thiên Quan 3 loads.';
+  const f = runFixture({ scenes: [20039, 20039, 20040], sessions: [{ statuses: [
+    { active: true, message: 'Searching for monsters…', progress: waiting },
+    { active: true, message: 'Gate opened.', progress: open },
+  ], last: open }, { statuses: [{ active: false, message: 'Stopped on the next stage.' }] }],
+  crosses: [{ active: true, arrived: false, message: paid }],
+  crossStatuses: [{ active: false, arrived: true, message: 'Went through to Thiên Quan 3.' }] });
+  const run = createDungeonRun(f);
+  const running = run.start(dungeon);
+  await drive(t, running);
+  await running;
+  assert.deepEqual(named(f.calls, 'fight'), ['start', 'status', 'status', 'stop', 'start', 'status'], 'Lượt and an empty sweep are not completion');
+  assert.deepEqual(f.calls.find(([w, name]) => w === 'walk' && name === 'start')[2],
+    { origin, characterId: 3, sceneId: 20039, sceneName: 'Thiên Quan 2', tx: 16, ty: 15 });
+  assert.deepEqual(f.calls.find(([w, name]) => w === 'cross' && name === 'start')[2],
+    { sceneId: 20039, mapName: 'Thiên Quan 2', gate: { tx: 16, ty: 15 }, nextSceneId: 20040, nextName: 'Thiên Quan 3', manualGate: true });
+  assert.deepEqual(named(f.calls, 'leave'), []);
+  assert.ok(f.states.some(state => state.phase === 'gate' && state.message === paid));
+  const starts = f.calls.filter(([who, name]) => who === 'fight' && name === 'start');
+  assert.equal(starts[1][2].map.sceneId, 20040);
+  assert.ok(f.calls.indexOf(starts[1]) > f.calls.findIndex(([who, name]) => who === 'cross' && name === 'status'));
+});
+
+test('Thiên Quan stops inside if gate state or the final clear is unverified', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const { dungeonById, FLOOR_WAIT_MS } = await loadRoutine;
+  const { createDungeonRun } = await loadRunner;
+  for (const [sceneId, progress, expected] of [
+    [20039, { gateOpen: null, idleMs: FLOOR_WAIT_MS, emptySweeps: 2 }, /hasn't said whether the gate/],
+    [20050, { emptySweeps: 1 }, /Finished sweeping Thiên Quan 13.*take the exit to Tương Dương yourself/],
+  ]) {
+    const f = runFixture({ scenes: [sceneId], sessions: [{ last: progress }] });
+    const running = createDungeonRun(f).start(dungeonById('thien-quan'));
+    await drive(t, running);
+    await running;
+    assert.deepEqual(named(f.calls, 'walk'), []);
+    assert.deepEqual(named(f.calls, 'leave'), []);
+    assert.match(f.states.at(-1).message, expected);
+  }
+});
+
+test('Thiên Quan returns to Tương Dương after an explicit final-stage HUD clear', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const { dungeonById } = await loadRoutine;
+  const { createDungeonRun } = await loadRunner;
+  const hud = { killed: 12, total: 12, stage: 'Lượt', round: 13, rounds: 13 };
+  const f = runFixture({ scenes: [20050], sessions: [{ last: { hud } }],
+    leaves: [{ active: false, arrived: true, message: 'Left through the gate to Tương Dương.' }] });
+  const running = createDungeonRun(f).start(dungeonById('thien-quan'));
+  await drive(t, running);
+  await running;
+  assert.deepEqual(f.calls.find(([who, name]) => who === 'leave' && name === 'start')[2], {
+    sceneId: 20050, mapName: 'Thiên Quan 13', gate: { tx: 16, ty: 15 }, exitSceneId: 20002, exitName: 'Tương Dương',
+  });
+  assert.equal(f.states.at(-1).message, 'Cleared Thiên Quan. Left through the gate to Tương Dương.');
+});
+
 test('Doanh Trại is 20 floors on two maps, each cleared once its next gate opens', async () => {
   const { dungeonById, floorIndex, floorSettings, floorOutcome, floorRunningOutcome, floorProgressText, gateSpot, crossSettings,
     leaveSettings, FLOOR_WAIT_MS } = await loadRoutine;
@@ -588,4 +654,48 @@ test('the map check only reads monsters, the map, and the dungeon HUD', async ()
     hud: ['Đã hạ: 2/1208', 'BOSS: 1/8'],
   });
   assert.match(probe('read', origin, 4).message, /Enter the game/);
+});
+
+test('Thiên Quan map check reports the next gate state, not the open town exit', async () => {
+  const { dungeonProbe } = await import('../../extension/game/dungeon-probe.mjs');
+  const next = { x: 16, y: 15 };
+  const info = { id: 20039, trans: [{ x: 90, y: 68, closed: false }, next] };
+  const window = { vlcm: { game: { self: { id: 3 } }, scene: { main: { tx: 18, ty: 15 }, info, list: [] } } };
+  const probe = runInNewContext(`(${dungeonProbe.toString()})`, {
+    window, location: { origin, pathname: '/choi/' }, document: { querySelectorAll: () => [] },
+  });
+  const state = () => probe('read', origin, 3).facts.nextGateOpen;
+  assert.equal(state(), null);
+  next.closed = true;
+  assert.equal(state(), false);
+  next.closed = false;
+  assert.equal(state(), true);
+  info.id = 20050;
+  assert.equal(state(), undefined, 'both gates lead to town on the final stage');
+});
+
+test('Lưỡng Nghi map check distinguishes same-name live guards by the raw model fields', async () => {
+  const { dungeonProbe } = await import('../../extension/game/dungeon-probe.mjs');
+  const guard = (tx, file, extra = {}) => ({
+    kind: 3, name: 'Thủ Vệ Lưỡng Nghi', tx, ty: 80, hp: 42, mobType: 0, cfgId: 12012, sex: 0,
+    body: { file }, ...extra,
+  });
+  const list = [
+    guard(90, 'mid123'), guard(82, 'mid123'), guard(83, 'mid456'), guard(84, 'mid789', { dead: true }),
+    guard(85, 'mid789', { hp: 0 }), guard(86, null, { sex: undefined }),
+    guard(81, 'mid987', { name: 'Chủ Lưỡng Nghi', mobType: 2 }),
+  ];
+  const window = { vlcm: { game: { self: { id: 3 } }, scene: {
+    main: { tx: 80, ty: 80 }, info: { id: 20176 }, list,
+  } } };
+  const probe = runInNewContext(`(${dungeonProbe.toString()})`, {
+    window, location: { origin, pathname: '/choi/' }, document: { querySelectorAll: () => [] },
+  });
+  const facts = plain(probe('read', origin, 3).facts);
+  assert.deepEqual(facts.guardVariants, [
+    { cfgId: 12012, sex: 0, file: 'mid123', alive: 2, at: [82, 80] },
+    { cfgId: 12012, sex: 0, file: 'mid456', alive: 1, at: [83, 80] },
+    { cfgId: 12012, sex: null, file: null, alive: 1, at: [86, 80] },
+  ]);
+  assert.equal(facts.monsters[0].name, 'Thủ Vệ Lưỡng Nghi');
 });
