@@ -41,16 +41,25 @@ export function createStorageArea(path = null) {
       return copy(Object.fromEntries(wanted.map(key => [key, stored[key]])));
     },
     // Merges items into what is stored. Writes go one at a time, in order, each with the state at its call.
+    // Resolves the keys whose value changed, as chrome.storage.onChanged reports them.
     async set(newItems) {
       if (!newItems || typeof newItems !== 'object' || Array.isArray(newItems)) throw new TypeError('Storage items must be an object.');
       const stored = await ready();
       if (removed) throw new Error('This storage area was removed.');
-      Object.assign(stored, copy(newItems));
-      if (!path) return;
-      const snapshot = copy(stored);
-      const write = writing.catch(() => {}).then(() => writeItems(path, snapshot));
-      writing = write;
-      await write;
+      const items = copy(newItems);
+      const changes = {};
+      for (const [key, newValue] of Object.entries(items)) {
+        if (!Object.hasOwn(stored, key)) changes[key] = { newValue: copy(newValue) };
+        else if (JSON.stringify(stored[key]) !== JSON.stringify(newValue)) changes[key] = { oldValue: stored[key], newValue: copy(newValue) };
+      }
+      Object.assign(stored, items);
+      if (path) {
+        const snapshot = copy(stored);
+        const write = writing.catch(() => {}).then(() => writeItems(path, snapshot));
+        writing = write;
+        await write;
+      }
+      return changes;
     },
     // Refuses later writes, lets a pending one finish, then deletes the file, so no write brings it back.
     async remove() {

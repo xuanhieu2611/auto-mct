@@ -3,12 +3,14 @@
 import { app, BaseWindow, dialog, ipcMain, powerSaveBlocker, protocol, session, shell, WebContentsView } from 'electron';
 import { appendFile, mkdir } from 'node:fs/promises';
 import { join } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import { addAccount, loadAccounts, neighborOf, removeAccount, renameAccount, saveAccounts } from './accounts.mjs';
 import { createDocumentIds } from './documents.mjs';
+import { EXTENSION_WORLD, loadExtensionScripts } from './extension-scripts.mjs';
 import { CSV_HEADER, csvLines, metricsFileName, summarize } from './metrics.mjs';
 import { GAME_URL, isExternalWebUrl, isGamePage, isGameUrl, newTabTarget } from './navigation.mjs';
 import { PANEL_URL, panelResponse } from './panel-files.mjs';
+import { createPortRelay } from './ports.mjs';
 import { createStorageArea } from './storage.mjs';
 
 // Hidden accounts keep full-speed timers. Game views keep backgroundThrottling on, so they still stop drawing.
@@ -41,15 +43,26 @@ let memoryMB = null;
 let metricsPath;
 let metricsWriting = Promise.resolve();
 let keepAwakeId = null;
-// Per account: { game, panel, documents, storage }.
+// The extension's broadcast filter content script, read from its own module at start.
+let broadcastFilter;
+// Per account: { game, panel, documents, ports, storage }.
 const accountViews = new Map();
 
 function openExternal(url) {
   if (isExternalWebUrl(url)) shell.openExternal(url);
 }
 
-function createGameView(account, documents) {
-  const view = new WebContentsView({ webPreferences: { ...locked, partition: `persist:${account.id}` } });
+// Runs extension files in the game page's extension world, in order, as chrome.scripting.executeScript({ files }) does.
+async function injectExtensionScripts(game, files) {
+  const scripts = await loadExtensionScripts(extensionRoot, files);
+  return game.webContents.executeJavaScriptInIsolatedWorld(EXTENSION_WORLD, scripts);
+}
+
+// views: the account's entry, filled in once its panel exists too.
+function createGameView(account, views) {
+  const view = new WebContentsView({
+    webPreferences: { ...locked, partition: `persist:${account.id}`, preload: here('game/preload.cjs') },
+  });
   const contents = view.webContents;
   contents.setWindowOpenHandler(({ url }) => {
     const target = newTabTarget(url);
@@ -67,8 +80,19 @@ function createGameView(account, documents) {
   };
   contents.on('will-navigate', keepInGame);
   contents.on('will-redirect', keepInGame);
-  // A new page, including a reload, is a new document for the panel's scripts.
-  contents.on('did-navigate', () => documents.navigated());
+  // A new page, including a reload, is a new document for the panel's scripts, and it ends the old page's ports.
+  contents.on('did-navigate', () => {
+    views.documents.navigated();
+    views.ports.pageGone();
+  });
+  contents.on('render-process-gone', () => views.ports.pageGone());
+  // Like the extension's registered content script, the broadcast filter goes into every game page once it's parsed.
+  contents.on('dom-ready', () => {
+    if (!broadcastFilter || !isGamePage(contents.getURL())) return;
+    injectExtensionScripts(view, broadcastFilter.js).catch((error) => {
+      console.error('Auto MCT could not attach the broadcast filter:', error);
+    });
+  });
   view.setVisible(false);
   window.contentView.addChildView(view);
   contents.loadURL(GAME_URL);
@@ -91,7 +115,7 @@ function followBlankTab(child, game) {
   });
 }
 
-function createPanelView(tabId) {
+function createPanelView(tabId, views) {
   const view = new WebContentsView({
     webPreferences: { ...locked, preload: here('panel/preload.cjs'), additionalArguments: [`--mct-tab-id=${tabId}`] },
   });
@@ -101,24 +125,37 @@ function createPanelView(tabId) {
     return { action: 'deny' };
   });
   contents.on('will-navigate', event => event.preventDefault());
+  // A reload, from the app menu for one, ends the panel's ports as closing it does in Chrome.
+  contents.on('did-navigate', () => views.ports.panelGone());
+  contents.on('render-process-gone', () => views.ports.panelGone());
   view.setVisible(false);
   window.contentView.addChildView(view);
   contents.loadURL(PANEL_URL);
   return view;
 }
 
+// Sends to a view unless it has closed.
+function sendTo(view, channel, ...args) {
+  if (!view.webContents.isDestroyed()) view.webContents.send(channel, ...args);
+}
+
 function createAccountViews(account) {
   const tabId = nextTabId++;
-  const documents = createDocumentIds(account.id);
-  accountViews.set(account.id, {
-    game: createGameView(account, documents),
-    panel: createPanelView(tabId),
-    documents,
+  const views = {
+    documents: createDocumentIds(account.id),
     storage: {
       local: createStorageArea(join(app.getPath('userData'), 'storage', `${account.id}.json`)),
       session: createStorageArea(),
     },
+  };
+  views.game = createGameView(account, views);
+  views.panel = createPanelView(tabId, views);
+  views.ports = createPortRelay({
+    documents: views.documents,
+    toPanel: (...message) => sendTo(views.panel, ...message),
+    toGame: (...message) => sendTo(views.game, ...message),
   });
+  accountViews.set(account.id, views);
 }
 
 // Closing the pages ends their routines as closing the panel or game tab does in Chrome.
@@ -269,12 +306,31 @@ function startMetrics() {
   window.on('closed', () => clearInterval(timer));
 }
 
-// Only an account's own panel may call these, and main picks the account from the sender.
-function handlePanel(channel, listener) {
+// Only an account's own panel or game page may call these, and main picks the account from the sender.
+const viewsOf = (role, sender) => [...accountViews.values()].find(entry => entry[role].webContents === sender);
+
+function handleFrom(role, channel, listener) {
   ipcMain.handle(channel, (event, ...args) => {
-    const views = [...accountViews.values()].find(entry => entry.panel.webContents === event.sender);
+    const views = viewsOf(role, event.sender);
     if (!views) throw new Error('Unknown sender');
     return listener(views, ...args);
+  });
+}
+const handlePanel = (channel, listener) => handleFrom('panel', channel, listener);
+
+// Sent rather than invoked, so a port's messages keep their order. Unknown senders are ignored.
+function onPanel(channel, listener) {
+  ipcMain.on(channel, (event, ...args) => {
+    const views = viewsOf('panel', event.sender);
+    if (views) listener(views, ...args);
+  });
+}
+
+// From the game preload, which only the extension world can use; the game's own scripts can't reach it.
+function onGame(channel, listener) {
+  ipcMain.on(channel, (event, ...args) => {
+    const views = viewsOf('game', event.sender);
+    if (views) listener(views, ...args);
   });
 }
 
@@ -290,8 +346,24 @@ handlePanel('panel:run', async (views, { code, documentId }) => {
   const result = await views.game.webContents.executeJavaScript(code, true);
   return { documentId: current, result };
 });
+handlePanel('panel:inject', async (views, { files, documentId }) => {
+  const current = views.documents.claim(documentId);
+  const result = await injectExtensionScripts(views.game, files);
+  return { documentId: current, result };
+});
 handlePanel('panel:storage-get', (views, area, keys) => storageArea(views, area).get(keys));
-handlePanel('panel:storage-set', (views, area, items) => storageArea(views, area).set(items));
+// Content scripts see only storage.local, as in Chrome, so only its changes reach the game page.
+handlePanel('panel:storage-set', async (views, area, items) => {
+  const changes = await storageArea(views, area).set(items);
+  if (area === 'local' && Object.keys(changes).length) sendTo(views.game, 'storage:changed', changes, area);
+});
+onPanel('panel:port-connect', (views, request) => views.ports.connect(request));
+onPanel('panel:port-message', (views, portId, message) => views.ports.panelMessage(portId, message));
+onPanel('panel:port-disconnect', (views, portId) => views.ports.panelDisconnect(portId));
+onGame('game:port-message', (views, portId, message) => views.ports.gameMessage(portId, message));
+onGame('game:port-disconnect', (views, portId) => views.ports.gameDisconnect(portId));
+onGame('game:port-refuse', (views, portId) => views.ports.gameRefused(portId));
+handleFrom('game', 'game:storage-get', (views, keys) => views.storage.local.get(keys == null ? null : Array.from(keys, String)));
 
 function createWindow() {
   window = new BaseWindow({ width: 1400, height: 900, minWidth: 800, minHeight: 500, title: 'Auto MCT', backgroundColor: '#15171c' });
@@ -317,6 +389,7 @@ if (!app.requestSingleInstanceLock()) {
   });
   app.whenReady().then(async () => {
     protocol.handle('mct', request => panelResponse(request, panelRoots));
+    ({ BROADCAST_FILTER: broadcastFilter } = await import(pathToFileURL(join(extensionRoot, 'game/broadcast-filter.mjs')).href));
     accountsPath = join(app.getPath('userData'), 'accounts.json');
     try {
       accounts = await loadAccounts(accountsPath);

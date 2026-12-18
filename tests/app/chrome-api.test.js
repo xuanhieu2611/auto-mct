@@ -3,18 +3,31 @@ const assert = require('node:assert/strict');
 
 const load = import('../../app/host/chrome-api.mjs');
 
-// Stands in for main: evaluates code like executeJavaScript and keeps each storage area in memory.
+// Stands in for main: evaluates code like executeJavaScript, records file injections and port traffic,
+// and keeps each storage area in memory. portEvent(event) delivers an event from main to the panel.
 function fakeBridge({ documentId = 'a1:1', url = 'https://h5.mongchiton.vn/choi/' } = {}) {
   const areas = { local: {}, session: {} };
   const calls = [];
+  const sent = [];
+  let onPort;
   return {
-    areas, calls, tabId: 7,
+    areas, calls, sent, tabId: 7,
+    portEvent: event => onPort(event),
     url: async () => url,
     async run(request) {
       calls.push(request);
       if (request.documentId && request.documentId !== documentId) throw new Error('The game document changed.');
       return { documentId, result: await new Function(`return ${request.code}`)() };
     },
+    async inject(request) {
+      calls.push(request);
+      if (request.documentId && request.documentId !== documentId) throw new Error('The game document changed.');
+      return { documentId, result: undefined };
+    },
+    connect: request => sent.push(['connect', request]),
+    postMessage: (portId, message) => sent.push(['message', portId, message]),
+    disconnect: portId => sent.push(['disconnect', portId]),
+    onPort: (listener) => { onPort = listener; },
     async storageGet(area, keys) {
       const stored = areas[area];
       const wanted = keys ?? Object.keys(stored);
@@ -69,15 +82,14 @@ test('a document-ID mismatch rejects', async () => {
   }), /document changed/);
 });
 
-test('file injection rejects', async () => {
+test('extension files go to main with the target document, which must be current', async () => {
   const { createChromeApi } = await load;
   const bridge = fakeBridge();
   const api = createChromeApi(bridge);
-  await assert.rejects(
-    api.scripting.executeScript({ target: { tabId: 7, documentIds: ['a1:1'] }, files: ['game/skill-notices.js'] }),
-    { message: 'File injection is not available in the app yet.' },
-  );
-  assert.equal(bridge.calls.length, 0);
+  const reply = await api.scripting.executeScript({ target: { tabId: 7, documentIds: ['a1:1'] }, files: ['game/skill-notices.js'] });
+  assert.deepEqual(reply, [{ documentId: 'a1:1', result: undefined }]);
+  assert.deepEqual(bridge.calls, [{ files: ['game/skill-notices.js'], documentId: 'a1:1' }]);
+  await assert.rejects(api.scripting.executeScript({ target: { tabId: 7, documentIds: ['a1:0'] }, files: ['x.js'] }), /document changed/);
 });
 
 test('storage get accepts every Chrome key form', async () => {
@@ -125,11 +137,63 @@ test('hidden pages run at full speed, so page routines may start or go on there'
   assert.deepEqual(await createPageAdapter(chrome, echo).command(target, 'run', 'status', { a: 1 }), { a: 1 });
 });
 
-test('a connected port disconnects on the next macrotask with lastError set', async () => {
+test('a port goes to main, and messages flow both ways until either side disconnects', async () => {
   const { createChromeApi } = await load;
-  const api = createChromeApi(fakeBridge());
-  const port = api.tabs.connect(7, { documentId: 'a1:1', name: 'mct-skill-notices' });
-  port.onMessage.addListener(() => assert.fail('no message is expected'));
+  const bridge = fakeBridge();
+  const api = createChromeApi(bridge);
+  const first = api.tabs.connect(7, { documentId: 'a1:1', name: 'mct-skill-notices' });
+  const second = api.tabs.connect(7, { name: 'other' });
+  assert.equal(first.name, 'mct-skill-notices');
+  const received = [];
+  first.onMessage.addListener(message => received.push(['first', message]));
+  second.onMessage.addListener(message => received.push(['second', message]));
+  first.postMessage({ type: 'hello' });
+  bridge.portEvent({ type: 'message', portId: 1, message: { type: 'ready' } });
+  bridge.portEvent({ type: 'message', portId: 2, message: { type: 'notice', name: 'A' } });
+  assert.deepEqual(received, [['first', { type: 'ready' }], ['second', { type: 'notice', name: 'A' }]]);
+
+  // Disconnecting tells only the other side, once, and the port is then unusable.
+  first.onDisconnect.addListener(() => assert.fail('the side that disconnects is not told'));
+  first.disconnect();
+  first.disconnect();
+  assert.throws(() => first.postMessage({}), /disconnected port/);
+  bridge.portEvent({ type: 'message', portId: 1, message: { type: 'late' } });
+  assert.equal(received.length, 2);
+  assert.deepEqual(bridge.sent, [
+    ['connect', { portId: 1, documentId: 'a1:1', name: 'mct-skill-notices' }],
+    ['connect', { portId: 2, documentId: undefined, name: 'other' }],
+    ['message', 1, { type: 'hello' }],
+    ['disconnect', 1],
+  ]);
+});
+
+test('the page ending a port fires onDisconnect with lastError only while it runs', async () => {
+  const { createChromeApi } = await load;
+  const bridge = fakeBridge();
+  const api = createChromeApi(bridge);
+  const refused = api.tabs.connect(7, { name: 'x' });
+  const ended = api.tabs.connect(7, { name: 'x' });
+  const seen = [];
+  refused.onDisconnect.addListener(port => seen.push([port === refused, api.runtime.lastError]));
+  ended.onDisconnect.addListener(port => seen.push([port === ended, api.runtime.lastError]));
+  bridge.portEvent({ type: 'disconnect', portId: 1, error: 'Could not establish connection. Receiving end does not exist.' });
+  bridge.portEvent({ type: 'disconnect', portId: 2 });
+  bridge.portEvent({ type: 'disconnect', portId: 2 });
+  assert.deepEqual(seen, [
+    [true, { message: 'Could not establish connection. Receiving end does not exist.' }],
+    [true, undefined],
+  ]);
+  assert.equal(api.runtime.lastError, undefined);
+  assert.throws(() => ended.postMessage({}), /disconnected port/);
+  assert.doesNotThrow(() => ended.disconnect());
+  assert.equal(bridge.sent.filter(([kind]) => kind === 'disconnect').length, 0);
+});
+
+test('a port to another tab ends on the next macrotask with lastError set', async () => {
+  const { createChromeApi } = await load;
+  const bridge = fakeBridge();
+  const api = createChromeApi(bridge);
+  const port = api.tabs.connect(8, { name: 'x' });
   const disconnected = new Promise(resolve => {
     port.onDisconnect.addListener(received => resolve({ received, lastError: api.runtime.lastError }));
   });
@@ -137,10 +201,9 @@ test('a connected port disconnects on the next macrotask with lastError set', as
   disconnected.then(() => { fired = true; });
   await Promise.resolve();
   assert.equal(fired, false);
-
   const { received, lastError } = await disconnected;
   assert.equal(received, port);
-  assert.deepEqual(lastError, { message: 'Not available in the app yet.' });
+  assert.deepEqual(lastError, { message: 'Could not establish connection. Receiving end does not exist.' });
   assert.equal(api.runtime.lastError, undefined);
-  assert.doesNotThrow(() => port.disconnect());
+  assert.deepEqual(bridge.sent, []);
 });

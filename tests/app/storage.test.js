@@ -36,6 +36,14 @@ test('set merges, and values are copies kept as JSON', async () => {
   await assert.rejects(area.set(['a']), TypeError);
 });
 
+test('set resolves the changed keys as chrome.storage.onChanged reports them', async () => {
+  const { createStorageArea } = await load;
+  const area = createStorageArea();
+  assert.deepEqual(await area.set({ a: 1, b: { c: [2] } }), { a: { newValue: 1 }, b: { newValue: { c: [2] } } });
+  assert.deepEqual(await area.set({ a: 1, b: { c: [3] }, gone: undefined }), { b: { oldValue: { c: [2] }, newValue: { c: [3] } } });
+  assert.deepEqual(await area.set({ a: 1 }), {});
+});
+
 test('a file area persists across loads, and a missing file is empty', async (t) => {
   const { createStorageArea } = await load;
   const path = join(await tempDir(t), 'storage', 'a1.json');

@@ -32,7 +32,7 @@ export function mimeType(path) {
 }
 
 // A file under root, or null when any segment could step outside it or name it in another way.
-function inside(root, path) {
+export function inside(root, path) {
   const segments = path.split('/');
   if (segments.some(segment => ['', '.', '..'].includes(segment) || /[\\:\0]/.test(segment))) return null;
   const file = resolve(root, ...segments);

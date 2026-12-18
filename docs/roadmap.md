@@ -24,7 +24,7 @@ Collection purchases and item submission have more unknowns and should be separa
 The user plays for a couple of hours a day and leaves two or three accounts training the rest of it, ideally on computers with as little as 4 GB of memory. Chrome slows and can unload hidden tabs, so this needs the [desktop app](architecture.md#desktop-app). Build it in this order:
 
 1. Pass the go/no-go: separate account logins, the existing panel, and Tự Đánh in background accounts, measured on 4 GB.
-2. Skill notices and the broadcast filter in the app.
+2. Skill notices and the broadcast filter in the app. Built and passing fixture tests and an isolated Electron fixture; supervise the first real training notice in the app and record the result.
 3. Logging back in through the game's saved login, once its flow is traced and the rule is in `AGENTS.md`.
 
 A custom game client and managing many accounts remain out of scope.
