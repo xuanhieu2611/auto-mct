@@ -133,7 +133,7 @@ test('compatibility probe skips injection on an unrelated active tab', async () 
       executeScript() { assert.fail('should not inject into this tab'); },
     } });
     assert.equal(result.result, undefined);
-    assert.match(result.message, /not the supported H5 play page/);
+    assert.match(result.message, /không phải trang chơi game/);
   }
 });
 
@@ -191,7 +191,7 @@ test('compatibility probe returns only capability flags and never calls the acti
   assert.equal(result.upgradeRecordsReady, false);
   assert.equal(result.upgradeCallbackExposed, true);
   assert.ok(Object.values(result).every(value => typeof value === 'boolean'));
-  assert.match(message, /No game action/);
+  assert.match(message, /Không có thao tác nào trong game/);
 });
 
 test('read-only skill snapshot reports expected fields and does not guess missing costs', async () => {
@@ -226,7 +226,7 @@ test('read-only skill snapshot reports expected fields and does not guess missin
     } },
   };
   const { result, message } = await inspectActiveTab(api, true);
-  assert.match(message, /Skill snapshot read. No game action/);
+  assert.match(message, /Đã đọc võ công. Không có thao tác nào trong game/);
   const { characterLevel, skills } = structuredClone(result.skillSnapshot);
   assert.equal(characterLevel, 21);
   assert.deepEqual(skills[0], { id: 1, name: 'Skill 1', level: 4, details: 'available', need: 20, copper: 400, chi: 0 });

@@ -45,7 +45,7 @@ export function createDungeonRun({ fighter, walker, leaver, prober, crosser, onS
     try {
       return await adapter.command(s.target, s.id, 'stop');
     } catch {
-      update({ message: 'Could not reach the game. Waiting for it to stop…' });
+      update({ message: 'Không liên lạc được với game. Đang chờ nó dừng…' });
       await pause(adapter === fighter ? COMBAT_LEASE_MS : WALK_LEASE_MS);
       return { ...last, active: false };
     } finally {
@@ -69,9 +69,9 @@ export function createDungeonRun({ fighter, walker, leaver, prober, crosser, onS
   }
 
   async function run(s, dungeon, loot) {
-    const { target, needsH5Access, message } = await fighter.prepare();
-    if (s.stopping) return finish(s, 'Cancelled.');
-    if (!target) return finish(s, needsH5Access ? 'Use Read skills to allow H5 access first.' : message);
+    const { target, message } = await fighter.prepare();
+    if (s.stopping) return finish(s, 'Đã hủy.');
+    if (!target) return finish(s, message);
     s.target = target;
     return dungeon.floors ? runFloors(s, dungeon, loot) : runMap(s, dungeon, loot);
   }
@@ -86,10 +86,10 @@ export function createDungeonRun({ fighter, walker, leaver, prober, crosser, onS
       // has no expected count.
       const counted = kills(dungeon, totals).normals;
       const short = phase === 'bosses' && !dungeon.rounds && counted < dungeon.normals
-        ? `Searched the whole map with ${counted}/${dungeon.normals} counted. ` : '';
-      update({ phase, message: phase === 'clear' ? 'Clearing the monsters…' : `${short}Fighting the bosses…` });
+        ? `Đã quét hết bản đồ, đếm được ${counted}/${dungeon.normals}. ` : '';
+      update({ phase, message: phase === 'clear' ? 'Đang dọn quái…' : `${short}Đang đánh boss…` });
       const started = await begin(fighter, s, phaseSettings(dungeon, phase, loot));
-      if (!started.active) return finish(s, s.stopping ? 'Stopped.' : started.message);
+      if (!started.active) return finish(s, s.stopping ? 'Đã dừng.' : started.message);
       const { result, reason, stopped } = await follow(fighter, s, started, status => {
         const now = addKills(totals, status.progress);
         update({ message: status.message, progress: progressText(dungeon, now) });
@@ -97,30 +97,30 @@ export function createDungeonRun({ fighter, walker, leaver, prober, crosser, onS
       });
       totals = addKills(totals, result.progress);
       update({ progress: progressText(dungeon, totals) });
-      if (stopped) return finish(s, 'Stopped. A queued cast may still finish.');
+      if (stopped) return finish(s, 'Đã dừng. Chiêu đã xếp hàng có thể vẫn ra.');
       // A session can also end by itself, for example when the map closes after the last boss.
       const outcome = phaseOutcome(dungeon, phase, totals, result.progress) ?? reason;
       if (outcome !== 'done') return finish(s, outcome ?? result.message);
     }
 
-    update({ phase: 'exit', message: `Walking out to ${dungeon.exit.sceneName}…` });
+    update({ phase: 'exit', message: `Đang đi ra ${dungeon.exit.sceneName}…` });
     const walk = await trip(walker, s, exitSpot(target, dungeon));
-    if (walk.stopped) return finish(s, 'Stopped. The character halts on its current tile.');
-    if (walk.result.arrived) return finish(s, `Cleared ${dungeon.name}. ${walk.result.message}`);
-    if (s.stopping) return finish(s, 'Stopped.');
+    if (walk.stopped) return finish(s, 'Đã dừng. Nhân vật đứng lại ở ô hiện tại.');
+    if (walk.result.arrived) return finish(s, `Đã xong ${dungeon.name}. ${walk.result.message}`);
+    if (s.stopping) return finish(s, 'Đã dừng.');
     // The walk stops at the gate while the server asks whether to leave.
-    update({ message: 'Confirming the leave prompt at the gate…' });
+    update({ message: 'Đang xác nhận rời bản đồ ở cổng…' });
     const leave = await trip(leaver, s, leaveSettings(dungeon));
-    if (leave.stopped) return finish(s, 'Stopped. A confirmed leave may still go through.');
-    finish(s, leave.result.arrived ? `Cleared ${dungeon.name}. ${leave.result.message}` : `${walk.result.message} ${leave.result.message}`);
+    if (leave.stopped) return finish(s, 'Đã dừng. Lần rời đã xác nhận có thể vẫn diễn ra.');
+    finish(s, leave.result.arrived ? `Đã xong ${dungeon.name}. ${leave.result.message}` : `${walk.result.message} ${leave.result.message}`);
   }
 
   async function runFloors(s, dungeon, loot) {
     const { target } = s;
     const here = await prober.command(target, '', 'read');
-    if (s.stopping) return finish(s, 'Stopped.');
+    if (s.stopping) return finish(s, 'Đã dừng.');
     let index = floorIndex(dungeon, here.facts?.sceneId);
-    if (index < 0) return finish(s, here.facts ? `Enter ${dungeon.name} first.` : here.message);
+    if (index < 0) return finish(s, here.facts ? `Hãy vào ${dungeon.name} trước.` : here.message);
     const { floors } = dungeon;
     for (;; index++) {
       const floor = floors[index];
@@ -130,48 +130,48 @@ export function createDungeonRun({ fighter, walker, leaver, prober, crosser, onS
         if (progress) shown = { ...progress, hud: progress.hud ?? shown?.hud ?? null };
         update({ progress: floorProgressText(dungeon, index, shown) });
       };
-      update({ phase: 'clear', message: `Clearing ${floor.mapName}…` });
+      update({ phase: 'clear', message: `Đang dọn ${floor.mapName}…` });
       show(null);
       const started = await begin(fighter, s, floorSettings(dungeon, index, loot));
-      if (!started.active) return finish(s, s.stopping ? 'Stopped.' : started.message);
+      if (!started.active) return finish(s, s.stopping ? 'Đã dừng.' : started.message);
       const { result, reason, stopped } = await follow(fighter, s, started, status => {
         update({ message: status.message });
         show(status.progress);
         return floorRunningOutcome(dungeon, index, shown);
       });
       show(result.progress);
-      if (stopped) return finish(s, 'Stopped. A queued cast may still finish.');
+      if (stopped) return finish(s, 'Đã dừng. Chiêu đã xếp hàng có thể vẫn ra.');
       const outcome = floorOutcome(dungeon, index, shown) ?? reason;
       const next = floors[index + 1];
       // Fighting next to the gate once it opens, the client can go through on its own, which ends the
       // session. The next floor is then already reached.
       const after = await prober.command(target, '', 'read');
-      if (s.stopping) return finish(s, 'Stopped.');
+      if (s.stopping) return finish(s, 'Đã dừng.');
       const at = after.facts?.sceneId;
       if (next && at === next.sceneId) continue;
       if (outcome !== 'done') return finish(s, outcome ?? result.message);
-      if (at !== floor.sceneId) return finish(s, after.facts ? `Left ${floor.mapName} before reaching its gate. Stopped.` : after.message);
+      if (at !== floor.sceneId) return finish(s, after.facts ? `Đã rời ${floor.mapName} trước khi tới cổng. Đã dừng.` : after.message);
       if (!next && dungeon.manualGates && !hudCleared(shown?.hud)) {
-        return finish(s, `Finished sweeping ${floor.mapName}. Check the clear and take the exit to ${dungeon.exit.sceneName} yourself.`);
+        return finish(s, `Đã quét xong ${floor.mapName}. Hãy tự kiểm tra đã dọn hết chưa rồi tự ra ${dungeon.exit.sceneName}.`);
       }
 
-      update({ phase: next ? 'gate' : 'exit', message: `Walking to the gate of ${floor.mapName}…` });
+      update({ phase: next ? 'gate' : 'exit', message: `Đang đi tới cổng của ${floor.mapName}…` });
       const walk = await trip(walker, s, gateSpot(target, floor));
-      if (walk.stopped) return finish(s, 'Stopped. The character halts on its current tile.');
-      if (s.stopping) return finish(s, 'Stopped.');
+      if (walk.stopped) return finish(s, 'Đã dừng. Nhân vật đứng lại ở ô hiện tại.');
+      if (s.stopping) return finish(s, 'Đã dừng.');
       // At the gate, the client goes through on its own. The walk can end once the next map has loaded,
       // or short of the gate, and the next page says which.
       if (!next) {
-        update({ message: 'Confirming the leave prompt at the gate…' });
+        update({ message: 'Đang xác nhận rời bản đồ ở cổng…' });
         const leave = await trip(leaver, s, leaveSettings(floor, dungeon.exit));
-        if (leave.stopped) return finish(s, 'Stopped. A confirmed leave may still go through.');
+        if (leave.stopped) return finish(s, 'Đã dừng. Lần rời đã xác nhận có thể vẫn diễn ra.');
         return finish(s, leave.result.arrived
-          ? `Cleared ${dungeon.name}. ${leave.result.message}`
+          ? `Đã xong ${dungeon.name}. ${leave.result.message}`
           : `${walk.result.arrived ? '' : `${walk.result.message} `}${leave.result.message}`);
       }
       const cross = await trip(crosser, s, crossSettings(floor, next, dungeon.manualGates));
-      if (cross.stopped) return finish(s, 'Stopped. The game may still take you through the gate.');
-      if (s.stopping) return finish(s, 'Stopped.');
+      if (cross.stopped) return finish(s, 'Đã dừng. Game có thể vẫn đưa bạn qua cổng.');
+      if (s.stopping) return finish(s, 'Đã dừng.');
       if (!cross.result.arrived) {
         return finish(s, `${walk.result.arrived ? '' : `${walk.result.message} `}${cross.result.message}`);
       }
@@ -200,19 +200,19 @@ export function createDungeonRun({ fighter, walker, leaver, prober, crosser, onS
       if (session) return;
       const s = { id: crypto.randomUUID(), stopping: false, target: null, page: null };
       session = s;
-      update({ phase: 'starting', message: 'Checking game…', progress: '' });
+      update({ phase: 'starting', message: 'Đang kiểm tra game…', progress: '' });
       try {
         await run(s, dungeon, loot);
       } catch {
         if (s.page) await s.page.command(s.target, s.id, 'stop').catch(() => {});
-        finish(s, 'The game tab changed. Stopped.');
+        finish(s, 'Tab game đã thay đổi. Đã dừng.');
       }
     },
     stop() {
       const s = session;
       if (!s || s.stopping) return;
       s.stopping = true;
-      update({ phase: 'stopping', message: 'Stopping…' });
+      update({ phase: 'stopping', message: 'Đang dừng…' });
     },
   };
 }

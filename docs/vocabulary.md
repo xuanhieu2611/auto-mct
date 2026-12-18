@@ -1,0 +1,108 @@
+# Vocabulary
+
+One name per idea, so the code, the docs, the panel, and what players say all point at the same thing.
+
+## Language rule
+
+- **Players see Vietnamese.** Every label, hint, status line, log note, and error that a player can see is in Vietnamese, in both shells. Use the labels below exactly.
+- **Everything else is English:** code, identifiers, comments, docs, commits, tests' descriptions, and how we talk about the project.
+- **Developer view stays English.** Controls only a source checkout shows (see [developer view](development.md#developer-view)) are for us, so they keep English labels and raw values.
+- **Game terms stay as the game writes them,** in both languages: đồng, chân khí, EXP, Hoa Hồng, Võ Công Đơn, Thể lực, Khinh công, Tinh Anh, PK, Trạng thái hòa bình, Về thành, Hồi sinh, Xác nhận, Hủy bỏ, bang hội, tổ đội, môn phái, and map and NPC names such as Tương Dương, Truyền Tống, and Cổ Mộ Mật Thất. English docs write them in Vietnamese too, without translating.
+- When a player reports something in their own words, find it in the "Players may say" column, then use the English name with the team and the Vietnamese label in the panel.
+
+## Features
+
+| English name (docs, code talk) | Panel label | Code | Players may say |
+| --- | --- | --- | --- |
+| Tự Đánh, our custom training | **Tự Đánh** (tab) | `combat`, `training` | auto đánh, auto train, treo máy, luyện công |
+| The game's built-in Tự Đánh | **Tự Đánh của game** | `game.auto` | auto của game |
+| Phó bản run | **Phó bản** (tab) | `dungeon` | auto phó bản, đi phó bản |
+| Check map (developer only) | Check map | `dungeon-probe` | |
+| Return to spot | **Về điểm** (tab), **Điểm đã lưu** | `travel`, `return-trip`, `spot` | về chỗ cũ, quay lại bãi |
+| Walk back after a death | **Quay lại chỗ luyện** | `walkBack`, `townOnDeath`, `walk-back` | chết tự chạy về, tự về bãi |
+| Auto-upgrade | **Tự nâng võ công** | `auto-upgrade`, `notification-upgrades` | auto nâng skill, tự up skill |
+| Manual upgrade | **Nâng thủ công** | `native-upgrade` | nâng skill tay |
+| Hide top announcements | **Ẩn thông báo đầu màn hình** | `hideBroadcasts`, `broadcast-filter` | tắt chữ vàng, tắt thông báo chạy |
+| Activity log | **Nhật ký** | `events`, `training-log` | log |
+| Running bar | **Đang chạy** | `running-bar` | |
+| Site access (extension only) | **Quyền truy cập trang game**, button **Cho phép truy cập** | H5 access, `optional_host_permissions` | |
+| Developer view | Developer | `developer`, `RELEASE` | |
+| Desktop app | **ứng dụng Auto MCT** | `app/` | app, bản máy tính |
+| Chrome extension | **tiện ích Chrome** | `extension/` | extension, tiện ích |
+
+## Tự Đánh settings
+
+| English name | Panel label | Code | Players may say |
+| --- | --- | --- | --- |
+| Target mode | **Mục tiêu** | `targetMode` | |
+| Monsters only | **Chỉ đánh quái** | `monsters` | |
+| Any target | **Mọi mục tiêu** | `all` | |
+| Players first | **Ưu tiên người chơi** | `players` | giữ bãi, đuổi người |
+| Players only | **Chỉ đánh người chơi** | `playersOnly` | auto PK |
+| Spare players | **Người chơi**: Đánh tất cả, Chừa bang hội, Chừa tổ đội | `spare`: `none`, `guild`, `party` | |
+| Whole map | **Toàn bản đồ** | `wholeMap` | cả map, full map |
+| Training range | **Phạm vi** | `range` | tầm, bán kính |
+| Player range | **Phạm vi người chơi** | `playerRange` | |
+| Tiles | **ô** | tiles | |
+| Elites | **Đánh Tinh Anh** | `elites` | đánh boss tên |
+| One-shot farming | **Một chiêu một quái** | `oneShot` | đánh lướt |
+| Jump to players | **Nhảy tới người chơi** | `jumpToPlayers` | khinh công đuổi |
+| Revive in place | **Hồi sinh tại chỗ** | `revive` | hồi sinh bằng hoa hồng |
+| Loot | **Nhặt đồ** | `loot` | auto nhặt |
+| Loot categories | Đồng, Trang bị, Nhiệm vụ, Thuốc, Nguyên liệu, Khác | `money`, `equip`, `task`, `drug`, `material`, `other` | |
+| Equipment filter | **Lọc trang bị**: Cấp tối thiểu, Phẩm chất, Cùng môn phái hoặc không giới hạn | `minLevel`, `minQuality`, `ownSect` | |
+| Training spot | **chỗ luyện** | `anchor`, `home` | bãi |
+| Session metrics | **Thời gian**, **Đồng**, **EXP**, rate **/giờ** | `stats` | |
+
+## Words for things
+
+| English | Panel | Notes |
+| --- | --- | --- |
+| character | nhân vật | |
+| monster | quái | |
+| boss | boss | |
+| player | người chơi | |
+| skill (to upgrade) | võ công | The game's skill window is Võ công. |
+| cast, shot | chiêu | "Mỗi chiêu", "bắn chiêu". |
+| map | bản đồ | |
+| gate | cổng | |
+| floor (Doanh Trại) | tầng | |
+| stage (Thiên Quan) | ải | |
+| round (Lưỡng Nghi) | lượt | The HUD says Lượt. |
+| teleport | dịch chuyển | |
+| game tab | tab game | |
+| server | máy chủ | |
+| connection | kết nối | |
+| settings | cài đặt | |
+
+## Buttons and states
+
+| English | Panel |
+| --- | --- |
+| Start | Bắt đầu |
+| Stop | Dừng |
+| Starting | Đang khởi động |
+| On, running | Đang chạy |
+| Stopping | Đang dừng |
+| Off | Tắt |
+| Paused | Tạm dừng |
+| Resumed | Tiếp tục |
+| Settings | Cài đặt |
+| Change | Thay đổi |
+| Copy | Sao chép |
+| Approve | Đồng ý |
+| Cancel | Hủy |
+| Remember here | Lưu điểm này |
+| Go back | Đi về |
+| Read skills | Đọc võ công |
+| Preview upgrade | Xem trước |
+| Needs approval | Cần duyệt |
+| Review cost | Xem giá |
+
+## Writing Vietnamese for the panel
+
+- Address the player as **bạn**, and the character as **nhân vật**.
+- Sentence case, short sentences, and a full stop at the end of a status line.
+- Name a button in quotes the way it reads, for example `Bấm “Cho phép truy cập”`.
+- Numbers use the `vi-VN` format, such as 1.000 đồng. Times use seconds as `30 giây`, or `3 s` in a dense log line.
+- No em dash. Use a plain dash, a comma, or a new sentence.

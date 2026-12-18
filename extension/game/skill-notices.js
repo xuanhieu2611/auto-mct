@@ -9,7 +9,7 @@
   chrome.runtime.onConnect.addListener(port => {
     if (port.name !== 'mct-skill-notices') return;
     if (watching || document.visibilityState !== 'visible') {
-      port.postMessage({ type: 'stopped', reason: watching ? 'Another panel is already watching this game tab.' : 'The game tab is not visible.' });
+      port.postMessage({ type: 'stopped', reason: watching ? 'Một bảng khác đang theo dõi tab game này.' : 'Tab game không hiện trên màn hình.' });
       return;
     }
     watching = true;
@@ -56,7 +56,7 @@
     }
     function onLeave() {
       cleanup();
-      try { port.postMessage({ type: 'stopped', reason: 'The game page was closed or navigated away from.' }); } catch { /* panel already closed */ }
+      try { port.postMessage({ type: 'stopped', reason: 'Trang game đã bị đóng hoặc chuyển đi.' }); } catch { /* panel already closed */ }
     }
 
     // Do not emit notifications that predate Start.

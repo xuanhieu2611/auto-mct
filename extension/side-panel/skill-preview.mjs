@@ -1,8 +1,8 @@
 const detailNotes = {
   available: '',
-  unknown: 'Upgrade details unavailable. Read skills again to refresh.',
-  capped: 'Already at the level cap.',
-  'not-supported': 'This skill type cannot be upgraded here.',
+  unknown: 'Chưa có thông tin nâng cấp. Bấm Đọc võ công lại để làm mới.',
+  capped: 'Đã đạt cấp tối đa.',
+  'not-supported': 'Loại võ công này không nâng ở đây được.',
 };
 
 export function createSkillPreview(document, numberFormat) {
@@ -23,22 +23,22 @@ export function createSkillPreview(document, numberFormat) {
     root.hidden = !snapshot;
     if (!snapshot) return;
     const { skills, characterLevel } = snapshot;
-    select.replaceChildren(option(skills.length ? 'Choose a learned skill' : 'No learned skills could be read', ''));
+    select.replaceChildren(option(skills.length ? 'Chọn một võ công' : 'Không đọc được võ công nào', ''));
     for (const skill of [...skills].sort((a, b) => a.name.localeCompare(b.name, 'vi') || a.id - b.id)) {
       select.add(option(`${skill.name} (#${skill.id})`, String(skill.id)));
     }
-    snapshotNote.textContent = characterLevel === null ? '' : `Character level ${numberFormat.format(characterLevel)}`;
+    snapshotNote.textContent = characterLevel === null ? '' : `Nhân vật cấp ${numberFormat.format(characterLevel)}`;
   }
 
   function showDetails(skill) {
     details.replaceChildren();
     detailNote.textContent = '';
     if (!skill) return;
-    const format = value => Number.isSafeInteger(value) ? numberFormat.format(value) : 'Unknown';
+    const format = value => Number.isSafeInteger(value) ? numberFormat.format(value) : 'Không rõ';
     const noNextLevel = skill.details === 'capped' || skill.details === 'not-supported';
     for (const [label, value] of [
-      ['Skill level', skill.level],
-      ['Required level', skill.need],
+      ['Cấp võ công', skill.level],
+      ['Cấp nhân vật cần', skill.need],
       ['Đồng', skill.copper],
       ['Chân khí', skill.chi],
     ]) {
@@ -46,7 +46,7 @@ export function createSkillPreview(document, numberFormat) {
       const term = document.createElement('dt');
       const definition = document.createElement('dd');
       term.textContent = label;
-      definition.textContent = value === null && noNextLevel ? 'Not applicable' : format(value);
+      definition.textContent = value === null && noNextLevel ? 'Không có' : format(value);
       item.append(term, definition);
       details.append(item);
     }

@@ -117,7 +117,7 @@ function followBlankTab(child, game) {
 
 function createPanelView(tabId, views) {
   const view = new WebContentsView({
-    webPreferences: { ...locked, preload: here('panel/preload.cjs'), additionalArguments: [`--mct-tab-id=${tabId}`] },
+    webPreferences: { ...locked, preload: here('panel/preload.cjs'), additionalArguments: [`--mct-tab-id=${tabId}`, `--mct-version=${app.getVersion()}`] },
   });
   const contents = view.webContents;
   contents.setWindowOpenHandler(({ url }) => {

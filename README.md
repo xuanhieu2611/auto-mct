@@ -24,7 +24,7 @@ Download the latest [release](https://github.com/xuanhieu2611/auto-mct/releases/
 
 1. In Chrome, open `chrome://extensions` and enable **Developer mode**.
 2. Choose **Load unpacked** and select [`extension/`](extension/). There is no build or install step.
-3. Open the game and sign in normally. Click **Mộng Chí Tôn Companion** in the toolbar and start with **Read skills**. For a simulated upgrade, open **Tools & demo**.
+3. Open the game and sign in normally. Click **Mộng Chí Tôn Companion** in the toolbar. If the panel asks for site access, click **Cho phép truy cập**. The panel is in Vietnamese, with a tab per feature. A source checkout also shows the developer tools, such as a simulated upgrade under **Khác**.
 
 See the [extension guide](extension/README.md) for upgrades, permissions, the [Tự Đánh](extension/README.md#try-custom-tự-đánh), and [walking back to a saved spot](extension/README.md#walk-back-to-a-saved-spot).
 
@@ -36,7 +36,7 @@ See the [extension guide](extension/README.md) for upgrades, permissions, the [T
 | [`app/`](app/) | Electron desktop app that runs the game and the same side panel per account |
 | [`tests/`](tests/) | Node tests for the extension and standalone tools |
 | [`tools/legacy/`](tools/legacy/) | Original DevTools scripts and launch instructions |
-| [`docs/`](docs/) | Architecture, findings, development workflow, and roadmap |
+| [`docs/`](docs/) | Architecture, findings, development workflow, roadmap, and the [vocabulary](docs/vocabulary.md) of feature names |
 
 For contributors, use Node.js 22+ and run `npm run check` and `npm test`. Neither command needs the live game or a dependency install.
 

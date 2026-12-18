@@ -22,9 +22,9 @@ export function validSpot(spot) {
 // pause, up to this many times per leg.
 export const WALK_RESTARTS = 10;
 export const WALK_RESTART_MS = 1000;
-export const walkingAgain = message => `${message.replace(/ Trip stopped\.$/, '')} Walking again…`;
+export const walkingAgain = message => `${message.replace(/ Đã dừng chuyến đi\.$/, '')} Đang đi lại…`;
 
-export const spotLabel = spot => `${spot.sceneName || `Map ${spot.sceneId}`} (${spot.tx}, ${spot.ty})`;
+export const spotLabel = spot => `${spot.sceneName || `Bản đồ ${spot.sceneId}`} (${spot.tx}, ${spot.ty})`;
 
 // Maps with no portal in, entered from an NPC's paid teleport menu instead.
 // Cổ Mộ Mật Thất 1–5: Truyền Tống in Tương Dương, menu function 37 (the client's Cổ Mộ Mật Thất panel).
@@ -52,12 +52,12 @@ export const npcStop = (spot, entry) => ({
 
 // A teleport quote as read from the NPC's menu, checked before asking for approval.
 export function quoteProblem(quote, entry) {
-  if (quote?.sceneId !== entry.sceneId || typeof quote.name !== 'string' || !quote.name.trim()) return 'The NPC menu did not list that floor.';
+  if (quote?.sceneId !== entry.sceneId || typeof quote.name !== 'string' || !quote.name.trim()) return 'Menu của NPC không có tầng đó.';
   if (!count(quote.cost) || !count(quote.levelMin) || !count(quote.levelMax) || !count(quote.copper) || !count(quote.level)) {
-    return 'The teleport cost or requirements could not be verified.';
+    return 'Không xác minh được giá hoặc điều kiện dịch chuyển.';
   }
-  if (quote.open !== true) return `${quote.name} is not open right now.`;
-  if (quote.level < quote.levelMin) return `${quote.name} needs level ${quote.levelMin}.`;
-  if (quote.copper < quote.cost) return `Not enough đồng for ${quote.name}.`;
+  if (quote.open !== true) return `${quote.name} hiện chưa mở.`;
+  if (quote.level < quote.levelMin) return `${quote.name} cần cấp ${quote.levelMin}.`;
+  if (quote.copper < quote.cost) return `Không đủ đồng để tới ${quote.name}.`;
   return '';
 }

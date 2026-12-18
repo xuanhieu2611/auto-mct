@@ -10,12 +10,12 @@ export function readOrUpgradeSkill(origin, characterId, skillId, approved, pinne
   const blocked = reason => ({ kind: 'blocked', reason });
   const uint = value => Number.isSafeInteger(value) && value >= 0;
   if (location.origin !== origin || !['/choi', '/choi/'].includes(location.pathname)) {
-    return blocked('The game page changed.');
+    return blocked('Trang game đã thay đổi.');
   }
   const client = window.vlcm;
   const game = client?.game;
   const id = game?.self?.id;
-  if (!uint(id) || id === 0 || id !== characterId) return blocked('The character changed or is not ready.');
+  if (!uint(id) || id === 0 || id !== characterId) return blocked('Nhân vật đã đổi hoặc chưa sẵn sàng.');
   const model = game.skills?.model;
   const def = model?.defs instanceof Map ? model.defs.get(skillId) : null;
   const known = model?.known instanceof Map ? model.known.get(skillId) : null;
@@ -23,7 +23,7 @@ export function readOrUpgradeSkill(origin, characterId, skillId, approved, pinne
   const characterLevel = game.attr?.level;
   if (!uint(skillId) || skillId === 0 || skillId > 0x7fffffff
     || def?.id !== skillId || !uint(known?.level) || known.level === 0) {
-    return blocked('The selected skill could not be rechecked.');
+    return blocked('Không kiểm tra lại được võ công đã chọn.');
   }
 
   const panel = game.skillPanels?.ui;
@@ -51,17 +51,17 @@ export function readOrUpgradeSkill(origin, characterId, skillId, approved, pinne
   const state = { skill, copper, characterLevel, chi };
   if (!approved) return { kind: 'read', state, route };
 
-  if (!uint(approved.expires) || Date.now() >= approved.expires) return blocked('The approval expired. Nothing was sent.');
-  if (!route || route !== approved.route) return blocked('The menu-free action is no longer available. Nothing was sent.');
+  if (!uint(approved.expires) || Date.now() >= approved.expires) return blocked('Hết thời gian đồng ý. Chưa gửi gì.');
+  if (!route || route !== approved.route) return blocked('Cách nâng không cần mở menu không còn dùng được. Chưa gửi gì.');
   const visible = selector => [...document.querySelectorAll(selector)].some(element => element.getClientRects().length > 0);
   if (approved.automatic !== true && document.visibilityState !== 'visible') {
-    return blocked('Keep the game tab visible for manual upgrades.');
+    return blocked('Hãy để tab game hiện trên màn hình khi nâng thủ công.');
   }
   if (game.xserver?.onHost || panel?.panelOpen || visible('.skill-panel')) {
-    return blocked('Use the regular game with the skill menu closed.');
+    return blocked('Hãy dùng giao diện game thường và đóng bảng Võ công.');
   }
   if (visible('[role="dialog"], .it-prompt, .npc-dialog, .modal, .dialog, .confirm')) {
-    return blocked('A game dialog is open. Nothing was sent.');
+    return blocked('Đang có hộp thoại trong game. Chưa gửi gì.');
   }
   if (!reliableRow || row.top || !uint(copper) || !uint(characterLevel) || !uint(row.need) || !uint(row.copper)
     || copper < row.copper || characterLevel < row.need
@@ -69,20 +69,20 @@ export function readOrUpgradeSkill(origin, characterId, skillId, approved, pinne
     || approved.nextLevel !== skill.level + 1 || approved.requiredCharacterLevel !== row.need
     || approved.copperCost !== row.copper
     || (approved.automatic !== true && (approved.copper !== copper || approved.characterLevel !== characterLevel))) {
-    return blocked('The skill, balance, or cost changed. Prepare a new preview.');
+    return blocked('Võ công, số dư hoặc giá đã thay đổi. Hãy xem giá lại.');
   }
   const chiCost = skill.remainingTraining;
   if (!uint(chiCost) || chiCost !== approved.chiCost || (chiCost > 0 && (
     approved.automatic === true || approved.allowTestChi !== true || !uint(testChiLimit) || chiCost >= testChiLimit
     || chi === null || chi < chiCost || chi !== approved.chiBefore
-  ))) return blocked('The chân khí cost or balance is outside the approved preview. Nothing was sent.');
+  ))) return blocked('Chân khí cần hoặc số dư khác với lúc xem giá. Chưa gửi gì.');
   try {
     if (route === 'callback') {
       panel.actions.upgrade(skillId, false);
     } else {
       // The pinned build's Upgrade action serializes this skill ID and a zero consumable flag.
       const queued = socket.send(1201, writer => writer.i32(skillId).u8(0));
-      if (queued === false) return blocked('The game client did not queue the upgrade.');
+      if (queued === false) return blocked('Game không nhận lần nâng.');
       if (queued !== true) return { kind: 'uncertain' };
     }
     return { kind: 'submitted' };
@@ -120,7 +120,7 @@ export function createNativeUpgrade(api, { sleep = wait, now = Date.now } = {}) 
     get locked() { return locked; },
     clear() { approval = null; if (busy) cancelled = true; },
     async prepare(target, skillId, { allowTestChi = false, automatic = false } = {}) {
-      if (busy || locked) return blocked('The previous action is active or needs manual verification.');
+      if (busy || locked) return blocked('Thao tác trước đang chạy hoặc cần bạn tự kiểm tra.');
       automatic = automatic === true;
       allowTestChi = !automatic && allowTestChi === true;
       approval = null;
@@ -128,24 +128,24 @@ export function createNativeUpgrade(api, { sleep = wait, now = Date.now } = {}) 
       cancelled = false;
       try {
         if (!target?.documentId || !target.characterId || (!automatic && !(await stillActive(target)))) {
-          return blocked('Read learned skills again on the intended character.');
+          return blocked('Hãy Đọc võ công lại trên đúng nhân vật.');
         }
         const reply = await run(target, skillId);
-        if (cancelled) return blocked('Upgrade preparation cancelled. Nothing was sent.');
+        if (cancelled) return blocked('Đã hủy xem giá. Chưa gửi gì.');
         if (reply.kind === 'blocked') return blocked(reply.reason);
-        if (!reply.route) return blocked('Menu-free upgrades are not supported in this tab or the game connection is closed.');
+        if (!reply.route) return blocked('Tab này không hỗ trợ nâng không cần menu, hoặc kết nối với game đã đóng.');
         const preview = previewUpgrade(reply.state, { allowTestChi });
         if (!preview.ok) return blocked(preview.reason);
         approval = { target, plan: preview.plan, route: reply.route, allowTestChi, automatic, expires: now() + 30000 };
         return { kind: 'preview', plan: { ...preview.plan }, route: reply.route };
       } catch {
-        return blocked('Could not prepare the upgrade. Nothing was sent.');
+        return blocked('Không chuẩn bị được lần nâng. Chưa gửi gì.');
       } finally {
         busy = false;
       }
     },
     async submit() {
-      if (busy || locked || !approval) return blocked('Prepare a new upgrade preview first.');
+      if (busy || locked || !approval) return blocked('Hãy xem giá nâng cấp trước.');
       const pending = approval;
       const { target, plan, route, allowTestChi, automatic, expires } = pending;
       const verify = automatic ? verifyAutomaticUpgrade : verifyUpgrade;
@@ -154,7 +154,7 @@ export function createNativeUpgrade(api, { sleep = wait, now = Date.now } = {}) 
       cancelled = false;
       try {
         if ((!automatic && !(await stillActive(target))) || approval !== pending || now() >= expires) {
-          return blocked('The approval expired, was cancelled, or is no longer on the active game tab. Nothing was sent.');
+          return blocked('Lần đồng ý đã hết hạn, bị hủy, hoặc không còn ở tab game đang mở. Chưa gửi gì.');
         }
         approval = null;
         attempting = true;
@@ -171,13 +171,13 @@ export function createNativeUpgrade(api, { sleep = wait, now = Date.now } = {}) 
           }
         }
       } catch {
-        if (!attempting) return blocked('Could not verify the active game tab. Nothing was sent.');
+        if (!attempting) return blocked('Không xác minh được tab game đang mở. Chưa gửi gì.');
       } finally {
         approval = null;
         busy = false;
       }
       locked = true;
-      return { kind: 'uncertain', message: 'Upgrade not verified. Check Võ công and your balance before trying again. No retry was sent.' };
+      return { kind: 'uncertain', message: 'Chưa xác minh được lần nâng. Hãy xem Võ công và số dư trước khi thử lại. Không gửi lại.' };
     },
   };
 }

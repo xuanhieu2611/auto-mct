@@ -23,8 +23,8 @@ test('walks back to the training spot, then trains again with the same settings'
 
 test('a trip that does not arrive ends the chain without training', async () => {
   const { createWalkBack } = await load;
-  const f = fixture({ trips: [{ arrived: false, message: 'Approval expired. Nothing was sent.' }] });
-  assert.equal(await createWalkBack(f).afterDeath(home, settings), 'Did not get back to the training spot. Approval expired. Nothing was sent.');
+  const f = fixture({ trips: [{ arrived: false, message: 'Hết thời gian duyệt. Chưa gửi gì.' }] });
+  assert.equal(await createWalkBack(f).afterDeath(home, settings), 'Chưa về được chỗ luyện. Hết thời gian duyệt. Chưa gửi gì.');
   assert.deepEqual(f.calls.map(([name]) => name), ['goBack']);
 });
 

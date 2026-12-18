@@ -3,11 +3,14 @@
 const { contextBridge, ipcRenderer } = require('electron');
 
 const TAB_ID_ARG = '--mct-tab-id=';
+const VERSION_ARG = '--mct-version=';
 const tabId = Number(process.argv.find(arg => arg.startsWith(TAB_ID_ARG))?.slice(TAB_ID_ARG.length));
+const version = String(process.argv.find(arg => arg.startsWith(VERSION_ARG))?.slice(VERSION_ARG.length) ?? '');
 const documentArg = documentId => (documentId == null ? undefined : String(documentId));
 
 contextBridge.exposeInMainWorld('mctBridge', {
   tabId,
+  version,
   url: () => ipcRenderer.invoke('panel:url'),
   run: ({ code, documentId }) => ipcRenderer.invoke('panel:run', { code: String(code), documentId: documentArg(documentId) }),
   inject: ({ files, documentId }) => ipcRenderer.invoke('panel:inject', {

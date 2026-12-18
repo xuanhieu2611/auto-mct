@@ -6,6 +6,10 @@ export function requestH5Access(api) {
   return api.permissions.request(h5Access);
 }
 
+export function hasH5Access(api) {
+  return api.permissions.contains(h5Access);
+}
+
 export function isGameUrl(value) {
   try {
     const { origin, pathname } = new URL(value);
@@ -74,30 +78,30 @@ export async function inspectPinnedSkills(api, target) {
 
 export async function inspectActiveTab(api, includeSkills = false) {
   const [tab] = await api.tabs.query({ active: true, currentWindow: true });
-  if (tab?.id == null) return { message: 'Chrome did not return an active tab. Focus the game tab and try again.' };
+  if (tab?.id == null) return { message: 'Chrome không cho biết tab đang mở. Bấm vào tab game rồi thử lại.' };
   if (!tab.url) {
     const granted = await api.permissions.contains(h5Access);
     return granted
-      ? { message: 'Chrome did not share the active tab URL. Focus the H5 game tab and try again.' }
-      : { needsH5Access: true, message: 'Chrome has not shared this tab’s URL. If you’re in the H5 game, you can allow access to that site below.' };
+      ? { message: 'Chrome không cho biết địa chỉ tab đang mở. Bấm vào tab game rồi thử lại.' }
+      : { needsH5Access: true, message: 'Chrome chưa cho đọc tab này. Nếu đây là tab game, bấm “Cho phép truy cập” ở đầu bảng.' };
   }
   if (!isGameUrl(tab.url)) {
-    return { message: 'The active tab is not the supported H5 play page. Switch to the game and try again.' };
+    return { message: 'Tab đang mở không phải trang chơi game. Chuyển sang tab game rồi thử lại.' };
   }
   try {
     const [{ result, documentId } = {}] = await api.scripting.executeScript({
       target: { tabId: tab.id }, world: 'MAIN', func: inspectGamePage, args: [new URL(tab.url).origin, includeSkills],
     });
-    const complete = includeSkills ? 'Skill snapshot read.' : 'Compatibility check complete.';
-    if (!result) return { message: 'The game tab changed before the check could run.' };
+    const complete = includeSkills ? 'Đã đọc võ công.' : 'Đã kiểm tra tương thích.';
+    if (!result) return { message: 'Tab game đã đổi trước khi kịp kiểm tra.' };
     const target = includeSkills && documentId && result.skillSnapshot?.characterId
       ? { tabId: tab.id, documentId, characterId: result.skillSnapshot.characterId, origin: new URL(tab.url).origin }
       : null;
-    return { message: result.clientFound ? `${complete} No game action was taken.` : 'Game client not found. Wait until your character is in the game, then try again.', result, target };
+    return { message: result.clientFound ? `${complete} Không có thao tác nào trong game.` : 'Không thấy trò chơi. Đợi nhân vật vào game rồi thử lại.', result, target };
   } catch {
     if (new URL(tab.url).protocol === 'https:' && !(await api.permissions.contains(h5Access))) {
-      return { needsH5Access: true, message: 'Chrome blocked the check. Allow access to the H5 site below and try again.' };
+      return { needsH5Access: true, message: 'Chrome đã chặn việc kiểm tra. Bấm “Cho phép truy cập” ở đầu bảng rồi thử lại.' };
     }
-    return { message: 'Chrome blocked or interrupted the check. Verify the extension’s site access in Chrome and try again.' };
+    return { message: 'Chrome đã chặn hoặc ngắt việc kiểm tra. Xem quyền truy cập trang web của tiện ích trong Chrome rồi thử lại.' };
   }
 }

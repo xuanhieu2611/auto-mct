@@ -23,6 +23,8 @@ jobs:
       - name: Check the tag matches the version
         if: startsWith(github.ref, 'refs/tags/')
         run: test "v$(node -p "require('./app/package.json').version")" = "$GITHUB_REF_NAME"
+      - name: Mark the files as a release
+        run: node scripts/stamp-release.mjs
       - name: Zip the extension
         run: |
           version=$(node -p "require('./app/package.json').version")
@@ -43,10 +45,13 @@ jobs:
         with:
           node-version: 24
       - run: npm ci
+      - name: Mark the files as a release
+        run: node ../scripts/stamp-release.mjs
       - run: npx --yes electron-builder@26.18.1 --win nsis --publish never
       - name: Check the app carries the side panel
         run: |
           if (-not (Test-Path dist/win-unpacked/resources/extension/side-panel/index.html)) { throw 'The packaged app has no side panel' }
+          if (-not (Select-String -Path dist/win-unpacked/resources/extension/build.mjs -Pattern 'RELEASE = true' -Quiet)) { throw 'The packaged app shows the developer view' }
       - uses: actions/upload-artifact@v4
         with:
           name: windows

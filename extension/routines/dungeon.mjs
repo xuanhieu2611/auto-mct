@@ -100,15 +100,15 @@ export function phaseOutcome(dungeon, phase, totals, progress) {
     if (roundsCleared(dungeon, totals.hud)) return 'done';
     if (!(progress?.idleMs >= BOSS_WAIT_MS)) return null;
     const { hud } = totals;
-    const at = hud?.stage ? `, and the HUD shows ${hud.stage} ${hud.round}/${hud.rounds}` : ', and the HUD is not showing its rounds';
-    return `No monster in sight for ${minutes} minutes${at}. Stopped inside the dungeon.`;
+    const at = hud?.stage ? `, và bảng phó bản đang hiện ${hud.stage} ${hud.round}/${hud.rounds}` : ', và bảng phó bản không hiện lượt';
+    return `Không thấy quái trong ${minutes} phút${at}. Đã dừng trong phó bản.`;
   }
   if (phase === 'clear') return normals >= dungeon.normals || progress?.emptySweeps > 0 ? 'done' : null;
   if (!counts(totals.hud) && elites >= dungeon.bosses) return 'done';
   if (progress?.idleMs >= BOSS_WAIT_MS) {
     return elites < dungeon.bosses
-      ? `No boss appeared for ${minutes} minutes after ${elites}/${dungeon.bosses}. Stopped inside the dungeon.`
-      : `No monster in sight for ${minutes} minutes, but the HUD shows ${totals.hud.killed}/${totals.hud.total} killed. Stopped inside the dungeon.`;
+      ? `Không có boss xuất hiện trong ${minutes} phút sau ${elites}/${dungeon.bosses}. Đã dừng trong phó bản.`
+      : `Không thấy quái trong ${minutes} phút, nhưng bảng phó bản mới hiện Đã hạ ${totals.hud.killed}/${totals.hud.total}. Đã dừng trong phó bản.`;
   }
   return null;
 }
@@ -127,7 +127,7 @@ export function progressText(dungeon, totals) {
   if (!dungeon.rounds) return `Quái ${Math.min(normals, dungeon.normals)}/${dungeon.normals} · ${boss}`;
   const { hud } = totals;
   const round = hud?.stage === 'Lượt' ? `Lượt ${hud.round}/${hud.rounds}`
-    : roundsCleared(dungeon, hud) ? `Lượt ${dungeon.rounds}/${dungeon.rounds} cleared` : `Lượt ?/${dungeon.rounds}`;
+    : roundsCleared(dungeon, hud) ? `Lượt ${dungeon.rounds}/${dungeon.rounds} xong` : `Lượt ?/${dungeon.rounds}`;
   return `${round} · Quái ${normals} · ${boss}`;
 }
 
@@ -181,13 +181,13 @@ export function floorOutcome(dungeon, index, progress) {
   const minutes = FLOOR_WAIT_MS / 60000;
   const floor = dungeon.floors[index];
   if (last) {
-    const shown = counts(hud) ? `, but the HUD shows ${hud.killed}/${hud.total} killed` : '';
-    return `No monster in sight for ${minutes} minutes${shown}. Stopped inside ${floor.mapName}.`;
+    const shown = counts(hud) ? `, nhưng bảng phó bản mới hiện Đã hạ ${hud.killed}/${hud.total}` : '';
+    return `Không thấy quái trong ${minutes} phút${shown}. Đã dừng trong ${floor.mapName}.`;
   }
   const next = dungeon.floors[index + 1].mapName;
   return progress?.gateOpen === false
-    ? `No monster in sight for ${minutes} minutes, and the gate to ${next} is still closed. Stopped inside ${floor.mapName}.`
-    : `No monster in sight for ${minutes} minutes, and the game hasn't said whether the gate to ${next} is open. Stopped inside ${floor.mapName}.`;
+    ? `Không thấy quái trong ${minutes} phút, và cổng sang ${next} vẫn đóng. Đã dừng trong ${floor.mapName}.`
+    : `Không thấy quái trong ${minutes} phút, và game chưa cho biết cổng sang ${next} đã mở chưa. Đã dừng trong ${floor.mapName}.`;
 }
 
 // While the session runs, a cleared floor still picks up the wanted drops in sight before moving on.
