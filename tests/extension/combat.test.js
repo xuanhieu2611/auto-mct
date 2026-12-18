@@ -8,6 +8,8 @@ function fixture(combatPage, origin = 'http://localhost:3100') {
   let frameId = 0;
   const frames = new Map();
   let pending = null;
+  // The walk H5 started for the queued shot. Walking any other route drops the shot on its next frame.
+  let chaseRoute = null;
   const listeners = new Map();
   const gameEvents = new Map();
   const bus = {
@@ -132,6 +134,7 @@ function fixture(combatPage, origin = 'http://localhost:3100') {
           }
           bus.emit('self:walk', { tay: false });
           pending = skill;
+          chaseRoute = game.route;
         } else skill.sentAt = time;
       },
     },
@@ -173,7 +176,12 @@ function fixture(combatPage, origin = 'http://localhost:3100') {
     cancelAnimationFrame: id => frames.delete(id),
   });
   return {
-    step(ms = 80, runTimer = true) { time += ms; game.nowMs = time; if (runTimer) tick?.(); },
+    step(ms = 80, runTimer = true) {
+      time += ms;
+      game.nowMs = time;
+      if (pending && player.moving && game.route !== chaseRoute) pending = null;
+      if (runTimer) tick?.();
+    },
     frame(ms = 16) {
       this.step(ms, false);
       for (const id of [...frames.keys()]) {
@@ -235,7 +243,9 @@ function fixture(combatPage, origin = 'http://localhost:3100') {
     },
     arrive(tx) { player.tx = tx; pending.sentAt = time; pending = null; },
     // H5 casts a shot again after the server can't find its target: it holds the cast and walks closer.
-    recast(skill, route) { pending = skill; game.startRoute(route); },
+    recast(skill, route) { pending = skill; this.chase(route); },
+    // H5 walks a queued shot toward its target again, every 400 ms until it's in reach.
+    chase(route) { game.startRoute(route); chaseRoute = route; },
     // Walk n tiles along the current route; the walk ends at its last tile.
     walk(n = Infinity) {
       const route = game.route;
@@ -715,7 +725,7 @@ test('one-shot farming halts H5 turning a queued patrol shot into a chase and ke
   t.step();
   t.addMonster(12, 12);
   t.frame();
-  t.game.route = t.player.path = Int16Array.of(10, 10, 9, 10);
+  t.chase(Int16Array.of(10, 10, 9, 10));
   t.frame();
   assert.equal(t.halts, 1);
   const status = t.command('status');
@@ -1954,6 +1964,67 @@ test('a shot the game casts again after the server refused it is not manual inpu
   t.step(1300);
   t.recast(t.game.skillBar.bar[0].known, t.game.findRoute(11, 13));
   assert.match(t.command('status').message, /Tạm dừng: có bước đi không do Tự Đánh/);
+});
+
+test('a shot the game chases out of the training area is dropped, not halted at the edge again and again', async () => {
+  const t = fixture((await loadPage).combatPage);
+  const monster = t.addMonster(11, 12);
+  t.command('start', 'trial', 'monsters', null, 5);
+  t.step();
+  assert.deepEqual(t.attempts, [[11, 1]]);
+  monster.ty = 20;
+  t.step(200);
+  t.recast(t.game.skillBar.bar[0].known, t.game.findRoute(11, 17));
+  t.step();
+  assert.equal(t.halts, 0, 'a halt alone would leave the shot queued');
+  assert.deepEqual([...t.routes.at(-1)], [10, 10, 11, 11], 'walks the first step of the chase itself');
+  t.step();
+  assert.equal(t.game.skillBar.pending(), false, 'the game dropped the shot');
+  t.walk();
+  t.step();
+  t.step();
+  const status = t.command('status');
+  assert.equal(status.active, true);
+  assert.doesNotMatch(status.message, /Đang tới gần|Tạm dừng|Đang dừng/);
+  assert.match(status.events.at(-1).text, /đuổi theo một chiêu ra ngoài phạm vi luyện\. Đã bỏ chiêu đó\./);
+  assert.ok(!status.events.some(event => /cứ đi quá mép|không ra được chiêu/.test(event.text)));
+});
+
+test('players first lets the game chase a player within the player range, then drops the chase and walks back', async () => {
+  const t = fixture((await loadPage).combatPage);
+  const rival = t.addMonster(20, 12, 12, { kind: 1, name: 'Ke Xau' });
+  t.startPlayers(5, 15);
+  t.step();
+  assert.deepEqual(t.attempts, [[20, 1]]);
+  // The rival walks past, and the server refuses the shot.
+  rival.ty = 24;
+  t.step(200, false);
+  t.recast(t.game.skillBar.bar[0].known, t.game.findRoute(12, 21));
+  t.step();
+  t.walk();
+  t.step();
+  assert.deepEqual([t.player.tx, t.player.ty], [12, 21], 'followed the rival out of the training area');
+  assert.equal(t.halts, 0);
+  let status = t.command('status');
+  assert.equal(status.active, true);
+  assert.ok(!status.events.some(event => /Bị ra ngoài|cứ đi quá mép/.test(event.text)));
+
+  // Past the player range, the game's chase is dropped with a step back toward the starting tile.
+  rival.ty = 30;
+  t.step(400);
+  t.chase(t.game.findRoute(12, 27));
+  t.step();
+  assert.deepEqual([...t.routes.at(-1)], [12, 21, 11, 20]);
+  t.step();
+  assert.equal(t.game.skillBar.pending(), false);
+  t.walk();
+  t.step();
+  assert.deepEqual([...t.routes.at(-1).slice(-2)], [11, 15], 'walks back to the edge of the training area');
+  status = t.command('status');
+  assert.equal(status.active, true);
+  assert.match(status.message, /Đang quay về phạm vi luyện/);
+  assert.equal(status.events.filter(event => /Đã bỏ chiêu đó/.test(event.text)).length, 1);
+  assert.ok(!status.events.some(event => /Bị ra ngoài|cứ đi quá mép|không ra được chiêu/.test(event.text)));
 });
 
 test('the game’s own auto-jump holds training until it is turned off', async () => {
