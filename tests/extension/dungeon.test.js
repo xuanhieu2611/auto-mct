@@ -626,23 +626,26 @@ test('Doanh Trại runs from the current floor, through each opened gate, and ou
     { phase: 'off', message: 'Đã xong Doanh Trại. Đã ở Tương Dương rồi.', progress: 'Tầng 20/20 · Đã hạ 40/40' });
 });
 
-test('town start walks to Truyền Tống, enters once, and clears only after verifying floor 1', async t => {
+test('town start walks to Truyền Tống, enters once, and clears only after verifying the selected dungeon', async t => {
   t.mock.timers.enable({ apis: ['setTimeout'] });
   const { dungeonById } = await loadRoutine;
   const { createDungeonRun } = await loadRunner;
-  for (const [arrived, scene, expected] of [[true, 20060, true], [false, 20002, false], [true, 20110, false]]) {
+  for (const [dungeonId, arrived, scene, expected] of [
+    ['doanh-trai', true, 20060, 20060], ['doanh-trai', false, 20002, undefined], ['doanh-trai', true, 20110, undefined],
+    ['lien-tram', true, 20032, 20032], ['luong-nghi', true, 20176, 20176], ['luong-nghi', true, 20032, undefined],
+  ]) {
     const f = runFixture({ scenes: [20002, scene], sessions: [{ start: { active: false, message: 'Fixture done.' } }] });
     f.entrant = { async command(_target, _id, command, settings) {
       f.calls.push(['entry', command, settings]);
       return command === 'start' ? { active: true } : { active: false, arrived, message: 'Entry result.' };
     } };
-    const run = createDungeonRun(f).start(dungeonById('doanh-trai'));
+    const run = createDungeonRun(f).start(dungeonById(dungeonId));
     await drive(t, run);
     await run;
     assert.equal(f.calls.find(([kind]) => kind === 'walk')[2].npcId, 1656);
     assert.deepEqual(named(f.calls, 'entry'), ['start', 'status']);
     assert.equal(f.calls.find(([kind]) => kind === 'entry')[2].difficulty, 0);
-    assert.equal(f.calls.find(([kind]) => kind === 'fight')?.[2].map.sceneId, expected ? 20060 : undefined);
+    assert.equal(f.calls.find(([kind]) => kind === 'fight')?.[2].map.sceneId, expected);
   }
 });
 

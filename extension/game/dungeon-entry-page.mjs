@@ -13,13 +13,14 @@ export function dungeonEntryPage(command, origin, characterId, runId, settings =
   if (origin !== 'https://h5.mongchiton.vn' || document.documentElement.classList.contains('vl-touch')
     || !([...document.scripts].some(script => script.src === main)
       || performance.getEntriesByName(main, 'resource').some(entry => entry.initiatorType === 'script'))) {
-    return report('Phiên bản game này chưa được kiểm tra với tự vào Doanh Trại.');
+    return report('Phiên bản game này chưa được kiểm tra với tự vào phó bản.');
   }
   if (window[key]) return report('Một thao tác vào phó bản đang chạy.');
-  const { npcId, townSceneId, dungeonSceneId, difficulty, runsHidden } = settings;
-  if (!runId || !Number.isSafeInteger(characterId) || characterId <= 0
-    || npcId !== 1656 || townSceneId !== 20002 || dungeonSceneId !== 20060 || difficulty !== 0) {
-    return report('Yêu cầu vào Doanh Trại không hợp lệ.');
+  const { npcId, townSceneId, dungeonSceneId, rowName, arrivalName, level, group, mode, difficulty, runsHidden } = settings;
+  if (!runId || !Number.isSafeInteger(characterId) || characterId <= 0 || npcId !== 1656 || townSceneId !== 20002
+    || !Number.isSafeInteger(dungeonSceneId) || dungeonSceneId === townSceneId || !Number.isSafeInteger(level) || level <= 0
+    || !rowName || !arrivalName || !['Hỗn hợp', 'Tổ đội'].includes(group) || mode !== 1 || difficulty !== 0) {
+    return report('Yêu cầu vào phó bản không hợp lệ.');
   }
   const client = window.vlcm;
   const { game, scene, bus } = client ?? {};
@@ -44,9 +45,9 @@ export function dungeonEntryPage(command, origin, characterId, runId, settings =
     && (runsHidden === true || document.visibilityState === 'visible');
   const near = () => actor?.kind === 2 && actor.cfgId === npcId && scene.chars.get(0xc0000000 + npcId) === actor
     && Math.max(Math.abs(player.tx - actor.tx), Math.abs(player.ty - actor.ty)) <= 4;
-  if (!player || !ready() || !near() || !(game.attr?.level >= 25)
+  if (!player || !ready() || !near() || !(game.attr?.level >= level)
     || typeof game.interact !== 'function' || !['on', 'off', 'emit'].every(method => typeof bus?.[method] === 'function')) {
-    return report('Hãy đứng yên gần Truyền Tống, tắt Tự Đánh của game và kiểm tra cấp 25.');
+    return report(`Hãy đứng yên gần Truyền Tống, tắt Tự Đánh của game và kiểm tra cấp ${level}.`);
   }
   if (modal() || panels().length) return report('Hãy đóng hộp thoại và cửa sổ phó bản trước.');
 
@@ -76,10 +77,11 @@ export function dungeonEntryPage(command, origin, characterId, runId, settings =
     lease = setTimeout(() => end('Đã dừng.'), 2000);
   };
   const pending = () => ({ active: true, message });
-  function campRows(root) {
+  function dungeonRow(root) {
     const rows = matches(root, '.pb-row').filter(row =>
-      text(row.querySelector('.pb-col-name')?.firstChild) === 'Doanh Trại'
-      && text(row.querySelector('.pb-col-level')) === '25cấp');
+      text(row.querySelector('.pb-col-name')?.firstChild)?.normalize('NFC').toLowerCase() === rowName.toLowerCase()
+      && text(row.querySelector('.pb-col-level')) === `${level}cấp`
+      && text(row.querySelector('.pb-col-team')) === group);
     return rows.length === 1 ? rows[0] : null;
   }
   function hasAttempt(row) {
@@ -90,13 +92,18 @@ export function dungeonEntryPage(command, origin, characterId, runId, settings =
     renew();
     if (!connected()) return end('Kết nối hoặc nhân vật đã thay đổi.');
     if (phase === 'sent') {
-      if (!game.loading && scene.info?.id === dungeonSceneId) return end('Đã vào Doanh Trại 1.', true);
-      if (!game.loading && scene.info?.id !== townSceneId) return end('Game đã chuyển sang bản đồ khác.');
-      if (modal()) return end('Game đang hỏi xác nhận. Hãy kiểm tra trong game.');
-      return Date.now() >= deadline ? end('Đã bấm Vào nhưng chưa xác nhận được bản đồ. Hãy kiểm tra trong game.') : pending();
+      const here = client.scene?.info?.id;
+      if (!game.loading && here === dungeonSceneId) return end(`Đã vào ${arrivalName}.`, true);
+      if (!game.loading && Number.isSafeInteger(here) && here !== townSceneId) return end('Game đã chuyển sang bản đồ khác.');
+      if (Date.now() >= deadline) return end('Đã bấm Vào nhưng chưa xác nhận được bản đồ. Hãy kiểm tra trong game.');
+      if (matches(document, '.pb-alert, .pb-lenh').length) return end('Game đang hỏi xác nhận. Hãy kiểm tra trong game.');
+      const party = matches(document, '.pb-ask');
+      if (party.length && (group !== 'Tổ đội' || party.length !== 1)) return end('Game đang hỏi xác nhận. Hãy kiểm tra trong game.');
+      message = party.length ? 'Đang chờ tổ đội tự xác nhận trong game…' : `Đã bấm Vào. Đang chờ ${arrivalName}…`;
+      return pending();
     }
     if (!ready() || !near() || modal()) return end('Game đã thay đổi hoặc đang có hộp thoại. Chưa bấm Vào.');
-    if (Date.now() >= deadline) return end('Không đọc được menu Doanh Trại. Chưa bấm Vào.');
+    if (Date.now() >= deadline) return end(`Không đọc được menu ${arrivalName}. Chưa bấm Vào.`);
     if (phase === 'npc') {
       if (!menu) return pending();
       if (panels().length) return end('Cửa sổ phó bản đã mở ngoài thao tác này.');
@@ -110,14 +117,14 @@ export function dungeonEntryPage(command, origin, characterId, runId, settings =
     }
     if (one(document, '.pb-list-win') !== panel) return end('Cửa sổ phó bản đã thay đổi. Chưa bấm Vào.');
     if (phase === 'list') {
-      const row = campRows(panel);
+      const row = dungeonRow(panel);
       if (!row) return pending();
-      if (!hasAttempt(row)) return end('Không còn lượt Doanh Trại hoặc không đọc được số lượt.');
+      if (!hasAttempt(row)) return end(`Không còn lượt ${arrivalName} hoặc không đọc được số lượt.`);
       const filter = one(panel, '.pb-check');
       if (!button(filter)) return end('Không kiểm tra được điều kiện vào Doanh Trại.');
       if (!filter.classList.contains('is-on')) filter.click();
-      const eligible = campRows(panel);
-      if (!button(eligible)) return end('Doanh Trại không có trong danh sách có thể vào.');
+      const eligible = dungeonRow(panel);
+      if (!button(eligible)) return end(`${arrivalName} không có trong danh sách có thể vào.`);
       eligible.click();
       const difficultyButton = one(panel, '.pb-muc-btn');
       if (!button(difficultyButton) || one(panel, '.pb-muc-menu')) return end('Không kiểm tra được độ khó.');
@@ -129,14 +136,14 @@ export function dungeonEntryPage(command, origin, characterId, runId, settings =
       return pending();
     }
     const enter = one(panel, '.pb-enter-btn');
-    const selected = campRows(panel);
+    const selected = dungeonRow(panel);
     if (!hasAttempt(selected) || !selected.classList.contains('is-selected')
       || !one(panel, '.pb-check.is-on') || one(panel, '.pb-muc-menu')
       || text(one(panel, '.pb-mode-value:not(.pb-muc-value)')) !== 'Thường' || text(one(panel, '.pb-muc-value')) !== 'Sơ'
-      || !button(enter) || text(enter) !== 'Vào') return end('Lựa chọn Doanh Trại, Sơ, Thường đã thay đổi. Chưa bấm Vào.');
+      || !button(enter) || text(enter) !== 'Vào') return end(`Lựa chọn ${arrivalName}, Sơ, Thường đã thay đổi. Chưa bấm Vào.`);
     phase = 'sent';
-    deadline = Date.now() + 20000;
-    message = 'Đã bấm Vào. Đang chờ Doanh Trại 1…';
+    deadline = Date.now() + (group === 'Tổ đội' ? 60000 : 20000);
+    message = `Đã bấm Vào. Đang chờ ${arrivalName}…`;
     enter.click();
     return pending();
   }

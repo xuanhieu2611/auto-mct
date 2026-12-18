@@ -1,23 +1,19 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { dungeonEntryPage } from '../../extension/game/dungeon-entry-page.mjs';
-import { DOANH_TRAI_ENTRY, needsDoanhTraiEntry } from '../../extension/routines/dungeon-entry.mjs';
+import { townDungeonEntry } from '../../extension/routines/dungeon-entry.mjs';
 
-test('Doanh Trại entry starts only from Tương Dương for the selected dungeon', () => {
-  assert.equal(needsDoanhTraiEntry('doanh-trai', 20002), true);
-  assert.equal(needsDoanhTraiEntry('doanh-trai', 20060), false);
-  assert.equal(needsDoanhTraiEntry('doanh-trai', null), false);
-  assert.equal(needsDoanhTraiEntry('lien-tram', 20002), false);
+test('town entry is limited to the configured dungeons, mode Thường and difficulty Sơ', () => {
+  for (const [id, scene, level] of [['lien-tram', 20032, 15], ['doanh-trai', 20060, 25], ['luong-nghi', 20176, 35]]) {
+    const entry = townDungeonEntry(id, 20002);
+    assert.deepEqual([entry.npcId, entry.dungeonSceneId, entry.level, entry.mode, entry.difficulty], [1656, scene, level, 1, 0]);
+    assert.equal(townDungeonEntry(id, scene), null);
+  }
+  assert.equal(townDungeonEntry('thien-quan', 20002), null);
 });
 
-test('the observed entry uses the normal mode and Sơ difficulty', () => {
-  assert.deepEqual(DOANH_TRAI_ENTRY, {
-    townSceneId: 20002, npcId: 1656, npcName: 'Truyền Tống',
-    dungeonSceneId: 20060, mode: 1, difficulty: 0,
-  });
-});
-
-function pageFixture(t) {
+function pageFixture(t, id = 'doanh-trai') {
+  const entry = townDungeonEntry(id, 20002);
   const origin = 'https://h5.mongchiton.vn';
   const node = (textContent = '', { button = false, click = () => {} } = {}) => {
     const classes = new Set();
@@ -33,8 +29,9 @@ function pageFixture(t) {
   const panel = node();
   const row = node('', { button: true, click: () => row.classes.add('is-selected') });
   const add = (root, selector, child) => root.queries.set(selector, [child]);
-  add(row, '.pb-col-name', { firstChild: node('Doanh Trại') });
-  add(row, '.pb-col-level', node('25cấp'));
+  add(row, '.pb-col-name', { firstChild: node(entry.rowName) });
+  add(row, '.pb-col-level', node(`${entry.level}cấp`));
+  add(row, '.pb-col-team', node(entry.group));
   add(row, '.pb-col-count', node('0/2lần'));
   add(panel, '.pb-row', row);
   add(panel, '.pb-check', node('', { button: true, click: () => add(panel, '.pb-check.is-on', node()) }));
@@ -61,7 +58,7 @@ function pageFixture(t) {
       add(doc, '.pb-list-win', panel);
     } else listeners.get(name)?.(event);
   } };
-  const game = { self: { id: 42 }, canAct: true, attr: { level: 25 }, interact(actor) {
+  const game = { self: { id: 42 }, canAct: true, attr: { level: 89 }, interact(actor) {
     assert.equal(actor, npc);
     bus.emit('npc:menu-open', { npcId: 1656, menu: { funcs: [{ id: 16, name: 'Phó bản' }] } });
   } };
@@ -69,7 +66,7 @@ function pageFixture(t) {
     document: doc, getComputedStyle: () => ({ visibility: 'visible' }) };
   const previous = Object.fromEntries(Object.keys(globals).map(key => [key, Object.getOwnPropertyDescriptor(globalThis, key)]));
   for (const [key, value] of Object.entries(globals)) Object.defineProperty(globalThis, key, { value, configurable: true });
-  const command = name => dungeonEntryPage(name, origin, 42, 'fixture', DOANH_TRAI_ENTRY);
+  const command = name => dungeonEntryPage(name, origin, 42, 'fixture', entry);
   t.after(() => {
     command('stop');
     for (const [key, descriptor] of Object.entries(previous)) {
@@ -77,7 +74,7 @@ function pageFixture(t) {
       else delete globalThis[key];
     }
   });
-  return { command, mode, scene, submissions: () => submissions };
+  return { command, mode, scene, showPartyPrompt: () => add(doc, '.pb-ask', node()), submissions: () => submissions };
 }
 
 test('native list entry selects Sơ and clicks Vào only once, then verifies floor 1', t => {
@@ -86,6 +83,24 @@ test('native list entry selects Sơ and clicks Vào only once, then verifies flo
   assert.equal(submissions(), 1);
   scene.info.id = 20060;
   assert.equal(command('status').arrived, true);
+});
+
+test('Lưỡng Nghi waits for the party and verifies only the expected arrival', t => {
+  const { command, scene, showPartyPrompt, submissions } = pageFixture(t, 'luong-nghi');
+  for (const name of ['start', 'status', 'status', 'status']) assert.equal(command(name).active, true);
+  showPartyPrompt();
+  assert.match(command('status').message, /tổ đội tự xác nhận/);
+  assert.equal(submissions(), 1);
+  scene.info.id = 20176;
+  assert.equal(command('status').arrived, true);
+});
+
+test('Liên Trảm submits the normal entry and rejects an unexpected arrival', t => {
+  const { command, scene, submissions } = pageFixture(t, 'lien-tram');
+  for (const name of ['start', 'status', 'status', 'status']) assert.equal(command(name).active, true);
+  scene.info.id = 20060;
+  assert.equal(command('status').arrived, false);
+  assert.equal(submissions(), 1);
 });
 
 test('native list entry does not submit after Stop or a change to ticket mode', async t => {

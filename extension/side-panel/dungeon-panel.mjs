@@ -11,10 +11,10 @@ import { showHolder } from './ui.mjs';
 
 // What each run does, for the player choosing one.
 const ABOUT = {
-  'lien-tram': 'Diệt hết quái, rồi đánh từng boss khi xuất hiện, sau đó đi ra cổng.',
+  'lien-tram': 'Từ Tương Dương, tự vào Liên Trảm độ khó Sơ (lượt Thường). Dọn quái, đánh từng boss, rồi ra cổng.',
   'thien-quan': 'Dọn từng ải. Ở cổng có phí, bạn tự bấm Xác nhận, và Auto MCT đánh tiếp khi ải sau tải xong.',
   'doanh-trai': 'Từ Tương Dương, tự tới Truyền Tống và vào Doanh Trại độ khó Sơ (lượt Thường). Nếu đã ở trong, dọn tiếp từ tầng hiện tại.',
-  'luong-nghi': 'Dọn 5 lượt Thủ Vệ Lưỡng Nghi, rồi đánh Chủ Lưỡng Nghi, sau đó đi ra cổng.',
+  'luong-nghi': 'Từ Tương Dương, đội trưởng có thể tự mở lượt Thường độ khó Sơ. Tổ đội tự xác nhận trong game. Dọn 5 lượt Thủ Vệ, đánh Chủ Lưỡng Nghi, rồi ra cổng.',
 };
 
 // `loot` gives the Tự Đánh pickup filter, null with Nhặt đồ off, or undefined while it can't start.

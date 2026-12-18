@@ -1,16 +1,12 @@
-// The observed normal Doanh Trại entry. The game still has to supply and verify its current
-// NPC menu and dungeon list before an action can be submitted; these constants are not a quote.
-export const DOANH_TRAI_ENTRY = Object.freeze({
-  townSceneId: 20002,
-  npcId: 1656,
-  npcName: 'Truyền Tống',
-  dungeonSceneId: 20060,
-  mode: 1,
-  difficulty: 0,
-});
+// Normal, Sơ entries through Truyền Tống's server-populated dungeon list.
+const town = { townSceneId: 20002, npcId: 1656, npcName: 'Truyền Tống', mode: 1, difficulty: 0 };
+const entries = new Map([
+  ['lien-tram', { rowName: 'Liên Trảm', dungeonSceneId: 20032, level: 15, group: 'Hỗn hợp', arrivalName: 'Liên Trảm' }],
+  ['doanh-trai', { rowName: 'Doanh Trại', dungeonSceneId: 20060, level: 25, group: 'Hỗn hợp', arrivalName: 'Doanh Trại 1' }],
+  ['luong-nghi', { rowName: 'Lưỡng nghi Trận', dungeonSceneId: 20176, level: 35, group: 'Tổ đội', arrivalName: 'Lưỡng Nghi Trận' }],
+]);
 
-// Only start the NPC leg in the town where this entry was observed. Already being inside a
-// dungeon, another map, or an unreadable map must never trigger an entry request.
-export function needsDoanhTraiEntry(dungeonId, sceneId) {
-  return dungeonId === 'doanh-trai' && sceneId === DOANH_TRAI_ENTRY.townSceneId;
+export function townDungeonEntry(dungeonId, sceneId) {
+  const entry = entries.get(dungeonId);
+  return sceneId === town.townSceneId && entry ? { ...town, ...entry } : null;
 }
