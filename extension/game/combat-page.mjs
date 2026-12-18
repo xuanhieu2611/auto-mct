@@ -711,6 +711,8 @@ export function combatPage(command, origin, characterId, runId, settings = {}) {
   const dueling = () => jumps && !!target && isPlayer(target) && valid(target);
   // How far from the starting tile the character may stand right now.
   const outerLimit = () => Math.max(huntOut ? huntRadius : radius, lootExcursion ? pickupRadius : radius, strayLimit);
+  // H5 walks a queued shot toward its target. Toward a player Tự Đánh would hunt, that walk is a hunt too.
+  const huntChase = () => !!queued?.aim && hotbar.pending() && hunted(queued.aim) && valid(queued.aim);
   const reach = (x, y) => Math.max(Math.abs(x - anchorX), Math.abs(y - anchorY));
 
   function pick(at, readyAttacks) {
@@ -1266,11 +1268,23 @@ export function combatPage(command, origin, characterId, runId, settings = {}) {
     else returnAfter = at + returnRetryMs;
   }
 
+  // H5 walks a queued shot toward its target until it is in reach, dead, or out of sight, and walks again
+  // every 400 ms however often it is halted, which held the character at the edge. Walking a route of
+  // our own drops the shot: a step toward the starting tile, or the chase's own first step from there.
+  function dropChase() {
+    const home = game.findRoute(anchorX, anchorY);
+    const route = isTileRoute(home) && home.length >= 4 && home.length % 2 === 0 ? home : game.route;
+    if (queued) queued.dropped = true;
+    if (isTileRoute(route) && route.length >= 4 && startWalk(route.slice(0, 4))) followLeg();
+    else game.haltHere();
+  }
+
   // Something else left the character outside where it may stand. Walk back instead of stopping.
   function strayed(at) {
     strayLimit = reach(player.tx, player.ty);
     note(`Ended up outside the training area at ${player.tx}, ${player.ty}. Walking back.`);
-    if (player.moving || game.route) game.haltHere();
+    if (hotbar.pending()) dropChase();
+    else if (player.moving || game.route) game.haltHere();
     releasePickup();
     approach = leg = target = null;
     returnAfter = Math.min(returnAfter, at);
@@ -1287,11 +1301,16 @@ export function combatPage(command, origin, characterId, runId, settings = {}) {
       lootExcursion = true;
       return false;
     }
-    game.haltHere();
-    // If H5 kept walking, the next tick halts it again, and a step past the edge is walked back.
-    if (isTileRoute(game.route) && !routeInArea(game.route, limit)) {
-      message = 'Stopping at the training area boundary…';
-      note('The client kept walking past the training area boundary. Halting it.');
+    if (hotbar.pending()) {
+      dropChase();
+      note('The game chased a shot past the training area. Dropped it.');
+    } else {
+      game.haltHere();
+      // If H5 kept walking, the next tick halts it again, and a step past the edge is walked back.
+      if (isTileRoute(game.route) && !routeInArea(game.route, limit)) {
+        message = 'Stopping at the training area boundary…';
+        note('The client kept walking past the training area boundary. Halting it.');
+      }
     }
     approach = null;
     if (leg) {
@@ -1413,6 +1432,7 @@ export function combatPage(command, origin, characterId, runId, settings = {}) {
     if (!active) return;
     if (!leap && (player.jumping || (jumps && leaper.isFlying(player)))) pause('a jump Tự Đánh did not send', false);
     if (paused(at)) return;
+    if (huntChase()) huntOut = true;
     if (!airborne && !inArea(player.tx, player.ty, outerLimit())) strayed(at);
     const moving = player.moving || game.route;
     if (moving || airborne) stillSince = null;
@@ -1475,7 +1495,7 @@ export function combatPage(command, origin, characterId, runId, settings = {}) {
     pickupBusy(at);
     dropsLeft = !!loot && !pickup && ground.want === 0 && !dueling() && !!pickDrop();
     if (lootExcursion && !pickup && inArea(player.tx, player.ty)) lootExcursion = false;
-    if (huntOut && inArea(player.tx, player.ty) && !approach?.out && !leap) huntOut = false;
+    if (huntOut && inArea(player.tx, player.ty) && !approach?.out && !leap && !huntChase()) huntOut = false;
     if (inArea(player.tx, player.ty)) strayLimit = returnStalls = 0;
     if (hotbar.pending() || (moving && !approach && !leg)) {
       if (hotbar.pending() || !looting()) {
@@ -1484,8 +1504,8 @@ export function combatPage(command, origin, characterId, runId, settings = {}) {
       return;
     }
     if (queued) {
+      if (!queued.dropped) rejectedCast(at, 'The client could not cast the queued skill.');
       queued = null;
-      rejectedCast(at, 'The client could not cast the queued skill.');
     }
     if (game.canAct !== true || at < retryAt) return;
     if (!moving || leg) {
