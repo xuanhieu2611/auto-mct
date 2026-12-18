@@ -1323,6 +1323,74 @@ test('players-first mode skips players the PK rules protect and still fights bac
   assert.equal(t.scene.target, monster);
 });
 
+const peaceRefusal = { type: 7, text: 'Trạng thái hòa bình, không thể tấn công', srv: true };
+
+test('a player the server refuses for Trạng thái hòa bình is skipped for 30 minutes', async () => {
+  const t = fixture((await loadPage).combatPage);
+  const monster = t.addMonster(11, 11);
+  const rival = t.addMonster(20, 12, 10, { kind: 1, name: 'Tranh Quai' });
+  t.startWith({ targetMode: 'players', range: 6, playerRange: 15, leaseMs: 3_600_000 });
+  t.step();
+  assert.deepEqual(t.attempts, [[20, 1]]);
+  t.bus.emit('notice', peaceRefusal);
+  t.bus.emit('notice', peaceRefusal);
+  await Promise.resolve();
+  assert.equal(t.scene.target, monster, 'retargets right after the notice');
+  const notes = t.command('status').events.filter(event => /hòa bình/.test(event.text));
+  assert.equal(notes.map(({ text, count }) => `${text} x${count}`).join('\n'),
+    'Tranh Quai is in Trạng thái hòa bình. Skipping them for 30 minutes. x1', 'a repeated notice adds nothing');
+  t.step(30 * 60_000 - 1000);
+  assert.equal(t.scene.target, monster, 'still skipped just before 30 minutes');
+  t.step(1000);
+  assert.equal(t.scene.target, rival, 'a target again after 30 minutes');
+});
+
+test('the Trạng thái hòa bình skip outlasts the session, and ends when that player attacks', async () => {
+  const t = fixture((await loadPage).combatPage);
+  const monster = t.addMonster(11, 11);
+  const rival = t.addMonster(20, 12, 10, { kind: 1 });
+  t.startPlayers();
+  t.step();
+  t.bus.emit('notice', peaceRefusal);
+  t.step();
+  assert.equal(t.scene.target, monster);
+  t.command('stop');
+  t.startPlayers();
+  t.step();
+  assert.equal(t.scene.target, monster, 'a restart on the same page keeps the skip');
+  t.bus.emit('combat:hit', { attackerId: 20, targetId: 3, dmg: 5 });
+  t.step();
+  assert.equal(t.scene.target, rival, 'attacking ended their Trạng thái hòa bình');
+});
+
+test('a Trạng thái hòa bình notice is blamed only on the one player just shot, and only from the server', async () => {
+  const t = fixture((await loadPage).combatPage);
+  const monster = t.addMonster(11, 11);
+  const first = t.addMonster(20, 12, 10, { kind: 1 });
+  const second = t.addMonster(21, 12, 12, { kind: 1 });
+  t.startWith({ targetMode: 'players', range: 6, playerRange: 15, leaseMs: 60_000 });
+  t.step();
+  assert.equal(t.scene.target, first);
+  t.bus.emit('notice', { ...peaceRefusal, srv: false });
+  t.bus.emit('notice', { ...peaceRefusal, text: 'Trạng thái bảo vệ không thể tấn công' });
+  t.step();
+  assert.equal(t.scene.target, first, 'a client notice or another text skips no one');
+  first.dead = true;
+  t.step(300);
+  assert.equal(t.scene.target, second);
+  first.dead = false;
+  t.bus.emit('notice', peaceRefusal);
+  t.step();
+  assert.match(t.command('status').events.at(-1).text, /more than one was just shot/);
+  t.step(5000);
+  t.bus.emit('notice', peaceRefusal);
+  t.step();
+  assert.equal(t.scene.target, first, 'once the first shot has aged out, the second player is blamed');
+  t.bus.emit('notice', peaceRefusal);
+  t.step();
+  assert.equal(t.scene.target, monster, 'then the first');
+});
+
 test('jumping to players flies into skill reach instead of walking, then fights and walks back', async () => {
   const t = fixture((await loadPage).combatPage);
   const monster = t.addMonster(11, 15);

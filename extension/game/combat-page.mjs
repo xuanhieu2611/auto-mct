@@ -110,6 +110,15 @@ export function combatPage(command, origin, characterId, runId, settings = {}) {
   const handBackMs = 1500;
   // How long after sending a shot H5 casts it again if the server can't find the target.
   const castRetryMs = 2500;
+  // A player in Trạng thái hòa bình, which the user reports lasts about 30 minutes after a revive,
+  // can't be hit, and the server answers each attack with this notice. It names no one, so it's
+  // blamed on the one player shot within the last few seconds, who is then skipped for that long.
+  // The skips outlast the session, so a restart on this page doesn't try them again.
+  const peaceNotice = /^Trạng thái h(?:òa|oà) bình, không thể tấn công\.?$/;
+  const peaceBlameMs = 5000;
+  const peaceSkipMs = 30 * 60_000;
+  const peaceKey = Symbol.for('auto-mct.peace-skips');
+  const peaceSkips = window[peaceKey] instanceof Map ? window[peaceKey] : (window[peaceKey] = new Map());
   const finite = (value, min = 0) => Number.isFinite(value) && value >= min;
   const isVisible = el => el.getClientRects().length > 0 && getComputedStyle(el).visibility === 'visible';
   const visible = selector => [...document.querySelectorAll(selector)].some(isVisible);
@@ -458,6 +467,7 @@ export function combatPage(command, origin, characterId, runId, settings = {}) {
       bus.off('combat:swing', onAttacked);
       bus.off('combat:hit', onAttacked);
       bus.off('self:attr', onAttr);
+      bus.off('notice', onNotice);
     }
     window.removeEventListener('pagehide', pageHidden);
   }
@@ -549,8 +559,15 @@ export function combatPage(command, origin, characterId, runId, settings = {}) {
     const guild = guilds.self;
     return !!guild?.id && scene.guildTags.get(actor.id) === `[Bang hội]${guild.name}`;
   };
+  const peaceful = actor => {
+    const until = peaceSkips.get(actor.id);
+    if (until === undefined) return false;
+    if (until > now()) return true;
+    peaceSkips.delete(actor.id);
+    return false;
+  };
   const attackable = actor => !!actor && actor !== player && Number.isSafeInteger(actor.id)
-    && actor.id > 0 && actor.id !== characterId && !(isPlayer(actor) && spared(actor))
+    && actor.id > 0 && actor.id !== characterId && !(isPlayer(actor) && (spared(actor) || peaceful(actor)))
     && !actor.dead && !actor.noHit && (finite(actor.hp, 1) || downed(actor))
     && finite(actor.tx) && finite(actor.ty) && scene.chars.get(actor.id) === actor
     && distance(anchorX, anchorY, actor) <= (hunted(actor) ? huntRadius : radius) && game.canAttack(actor);
@@ -581,10 +598,12 @@ export function combatPage(command, origin, characterId, runId, settings = {}) {
   // Clearing a map, a monster the phase skips, such as a boss while clearing, is fought back instead.
   // A map whose bosses must wait for their own phase, like Chủ Lưỡng Nghi before the last round is
   // cleared, stops rather than fight one back.
+  // A player who opens PK leaves Trạng thái hòa bình, so a skipped player who attacks us can be fought back.
   function onAttacked(event) {
-    if ((monstersOnly && !map) || event?.targetId !== characterId || event.attackerId === characterId
-      || attackable(aggressor)) return;
+    if (event?.targetId !== characterId || event.attackerId === characterId) return;
     const actor = scene.chars.get(event.attackerId);
+    if (actor && isPlayer(actor)) peaceSkips.delete(actor.id);
+    if ((monstersOnly && !map) || attackable(aggressor)) return;
     if (map?.bossesLast && actor && isElite(actor)) {
       stop(`${actor.name || 'A boss'} attacked before its turn. Training stopped.`);
       return;
@@ -606,6 +625,25 @@ export function combatPage(command, origin, characterId, runId, settings = {}) {
       reacting = false;
       if (active && ticks === since) runTick();
     });
+  }
+
+  // Players shot recently, by when, to blame a Trạng thái hòa bình refusal on. With more than one,
+  // the next refusal, once the others have aged out, decides.
+  const playerShots = new Map();
+  function onNotice(event) {
+    if (!active || !event?.srv || !peaceNotice.test(String(event.text ?? '').normalize('NFC').trim())) return;
+    const at = now();
+    for (const [actor, shotAt] of playerShots) if (at - shotAt > peaceBlameMs) playerShots.delete(actor);
+    if (playerShots.size !== 1) {
+      if (playerShots.size) note('A player is in Trạng thái hòa bình, but more than one was just shot. Skipping none yet.');
+      return;
+    }
+    const [actor] = playerShots.keys();
+    playerShots.clear();
+    if (peaceful(actor)) return;
+    peaceSkips.set(actor.id, at + peaceSkipMs);
+    note(`${actor.name || 'A player'} is in Trạng thái hòa bình. Skipping them for 30 minutes.`);
+    reactNow();
   }
 
   // A targeted monster in sight keeps the sweep from counting as empty.
@@ -856,12 +894,14 @@ export function combatPage(command, origin, characterId, runId, settings = {}) {
     return usable.find(entry => entry.kind === 'heal') ?? usable[0];
   }
 
-  function sent(entry, at, actor) {
+  // aim is the target H5 casts an attack at, whether or not one-shot farming tracks it as actor.
+  function sent(entry, at, actor, aim = null) {
     const { kind, known } = entry;
     casts++;
     rejected = 0;
     lastSentAt = at;
-    if (kind === 'attack') lastShot = { entry, actor };
+    if (kind === 'attack') lastShot = { entry, actor, aim };
+    if (aim && isPlayer(aim)) playerShots.set(aim, at);
     // One shot won't kill a Tinh Anh, so it isn't skipped like a normal monster.
     if (actor && !isElite(actor)) shotUntil.set(actor, at + shotGraceMs);
     if (kind === 'buff') confirming = { id: known.def.id, name: known.def.name || 'The buff', until: at + buffConfirmMs };
@@ -872,12 +912,13 @@ export function combatPage(command, origin, characterId, runId, settings = {}) {
     const { known } = entry;
     const sentAt = known.sentAt;
     lastTried.set(known, at);
+    const aim = entry.kind === 'attack' ? scene.target : null;
     // Same skill routine as the hotbar, without selecting a new default attack or using quick items.
     casting = true;
     try { hotbar.cast(known); }
     finally { casting = false; }
     if (known.sentAt > sentAt) {
-      sent(entry, at, actor);
+      sent(entry, at, actor, aim);
       if (actor || loot) {
         // Keep a ready follow-up shot ahead of movement. Otherwise use the gap to walk.
         if (active && game.canAct && !aggressor && !game.autoAttack && !game.keyWalking && !game.stickHeld
@@ -887,7 +928,7 @@ export function combatPage(command, origin, characterId, runId, settings = {}) {
         watchShotFrame();
       }
     } else if (hotbar.pending()) {
-      queued = { entry, sentAt, actor, walk };
+      queued = { entry, sentAt, actor, walk, aim };
       if (stopRedirectedShot()) return;
       if (actor || walk) watchShotFrame();
     } else rejectedCast(at, 'The client did not accept the skills.');
@@ -1170,8 +1211,8 @@ export function combatPage(command, origin, characterId, runId, settings = {}) {
   // to 2.5 s after sending it, and walks closer first if it has to. That walk and cast are ours.
   function adoptRetry() {
     if (!lastShot || !hotbar.pending() || game.nowMs - lastShot.entry.known.sentAt > castRetryMs) return false;
-    const { entry, actor } = lastShot;
-    queued = { entry, sentAt: entry.known.sentAt, actor, walk: null };
+    const { entry, actor, aim } = lastShot;
+    queued = { entry, sentAt: entry.known.sentAt, actor, walk: null, aim };
     lastShot = null;
     note('The server refused a shot, so the game walked closer to cast it again.');
     if (actor) watchShotFrame();
@@ -1414,7 +1455,7 @@ export function combatPage(command, origin, characterId, runId, settings = {}) {
 
     // A submitted cast advances sentAt; damage, hit animations, and HP deltas are not gates.
     if (queued && queued.entry.known.sentAt > queued.sentAt) {
-      sent(queued.entry, at, queued.actor);
+      sent(queued.entry, at, queued.actor, queued.aim);
       queued = null;
     }
     // A sent buff that never shows up is an ambiguous outcome; don't keep paying MP for it on every
@@ -1634,6 +1675,7 @@ export function combatPage(command, origin, characterId, runId, settings = {}) {
     bus.on('combat:swing', onAttacked);
     bus.on('combat:hit', onAttacked);
     bus.on('self:attr', onAttr);
+    bus.on('notice', onNotice);
   }
   window.addEventListener('pagehide', pageHidden);
   note(`Started at ${anchorX}, ${anchorY}.`, true);
