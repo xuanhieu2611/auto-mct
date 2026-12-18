@@ -1,6 +1,6 @@
 // One chrome.storage area for an account: in a JSON file when given a path, otherwise in memory.
 // Pure: no electron import, so tests load it directly. Values are JSON, as in Chrome.
-import { mkdir, readFile, rename, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
 import { dirname } from 'node:path';
 
 const copy = value => JSON.parse(JSON.stringify(value));
@@ -29,6 +29,7 @@ async function writeItems(path, items) {
 export function createStorageArea(path = null) {
   let loading = null;
   let writing = Promise.resolve();
+  let removed = false;
   // Every call shares the one loaded object.
   const ready = () => (loading ??= path ? readItems(path) : Promise.resolve({}));
 
@@ -43,12 +44,19 @@ export function createStorageArea(path = null) {
     async set(newItems) {
       if (!newItems || typeof newItems !== 'object' || Array.isArray(newItems)) throw new TypeError('Storage items must be an object.');
       const stored = await ready();
+      if (removed) throw new Error('This storage area was removed.');
       Object.assign(stored, copy(newItems));
       if (!path) return;
       const snapshot = copy(stored);
       const write = writing.catch(() => {}).then(() => writeItems(path, snapshot));
       writing = write;
       await write;
+    },
+    // Refuses later writes, lets a pending one finish, then deletes the file, so no write brings it back.
+    async remove() {
+      removed = true;
+      await writing.catch(() => {});
+      if (path) await rm(path, { force: true });
     },
   };
 }

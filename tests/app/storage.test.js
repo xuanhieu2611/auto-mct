@@ -72,3 +72,21 @@ test('an unreadable file throws instead of being replaced', async (t) => {
   await assert.rejects(area.set({ a: 1 }), SyntaxError);
   assert.equal(await readFile(path, 'utf8'), '{ not json');
 });
+
+test('remove outlasts a write in flight, deletes the file, and refuses later writes', async (t) => {
+  const { createStorageArea } = await load;
+  const path = join(await tempDir(t), 'account.json');
+  const area = createStorageArea(path);
+  await area.set({ a: 1 });
+  // One write is already queued and one is still loading when remove starts. Neither brings the file back.
+  const writing = area.set({ a: 2 });
+  await new Promise(resolve => setImmediate(resolve));
+  const loading = area.set({ a: 3 }).catch(error => error);
+  await area.remove();
+  await writing;
+  assert.match((await loading).message, /removed/);
+  await assert.rejects(readFile(path, 'utf8'), { code: 'ENOENT' });
+  await assert.rejects(area.set({ b: 2 }), /removed/);
+  await assert.rejects(readFile(path, 'utf8'), { code: 'ENOENT' });
+  await createStorageArea().remove();
+});

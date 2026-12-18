@@ -62,7 +62,7 @@ Electron main process      accounts, settings, metrics, keep-awake
   - `permissions` are always granted, because the app only loads the game.
   - Port connections and file injection (skill notices, the broadcast filter) come later.
 - **Background accounts run at full speed without drawing.** The app starts Chromium with background timer throttling, renderer backgrounding, occluded-window backgrounding, and intensive wake-up throttling turned off. An account you aren't looking at stays hidden to the page, so it draws nothing. Its timers keep full speed, so the game advances on its own timer fallback (see [official automation](findings/official-automation.md)) and Tự Đánh keeps its 80 ms step. Routines still start on the visible account and keep running after you switch away.
-- **One account, one login.** Each account has its own storage partition, so logins never mix. The user logs in by hand in that account's tab.
+- **One account, one login.** Each account has its own storage partition, so logins never mix. The user logs in by hand in that account's tab. Removing an account asks first, then closes its views and deletes its partition data and settings file.
 - **The computer stays awake** while any routine runs.
 
 **Go/no-go:** run three accounts on a 4 GB machine for two hours, one visible and two hidden. It passes when:

@@ -1,10 +1,10 @@
 // The desktop app: one window, a tab strip, and per account a game view with its own login storage
 // and the extension's side panel beside it.
-import { app, BaseWindow, dialog, ipcMain, powerSaveBlocker, protocol, shell, WebContentsView } from 'electron';
+import { app, BaseWindow, dialog, ipcMain, powerSaveBlocker, protocol, session, shell, WebContentsView } from 'electron';
 import { appendFile, mkdir } from 'node:fs/promises';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { addAccount, loadAccounts, renameAccount, saveAccounts } from './accounts.mjs';
+import { addAccount, loadAccounts, neighborOf, removeAccount, renameAccount, saveAccounts } from './accounts.mjs';
 import { createDocumentIds } from './documents.mjs';
 import { CSV_HEADER, csvLines, metricsFileName, summarize } from './metrics.mjs';
 import { GAME_URL, isExternalWebUrl, isGamePage, isGameUrl, newTabTarget } from './navigation.mjs';
@@ -119,6 +119,17 @@ function createAccountViews(account) {
   });
 }
 
+// Closing the pages ends their routines as closing the panel or game tab does in Chrome.
+function closeAccountViews(id) {
+  const views = accountViews.get(id);
+  accountViews.delete(id);
+  for (const view of [views.game, views.panel]) {
+    window.contentView.removeChildView(view);
+    view.webContents.close();
+  }
+  return views;
+}
+
 function layout() {
   const [width, height] = window.getContentSize();
   tabStrip.setBounds({ x: 0, y: 0, width, height: TAB_STRIP_HEIGHT });
@@ -178,6 +189,36 @@ handle('tabs:rename', async (id, label) => {
   accounts = renameAccount(accounts, id, label);
   sendState();
   await save();
+});
+// Asks first, because the account's login and panel settings in the app go with it. The game account itself stays.
+handle('tabs:remove', async (id) => {
+  const account = accounts.find(entry => entry.id === id);
+  if (!account) return;
+  const { response } = await dialog.showMessageBox(window, {
+    type: 'warning',
+    buttons: ['Remove', 'Cancel'],
+    defaultId: 1,
+    cancelId: 1,
+    message: `Remove ${account.label}?`,
+    detail: 'Its tab closes and any routine running there stops. Auto MCT forgets its login and its panel settings, so adding it again means logging in again. The game account itself is not changed.',
+  });
+  if (response !== 0 || !accountViews.has(id)) return;
+  const next = selected === id ? neighborOf(accounts, id) : selected;
+  accounts = removeAccount(accounts, id);
+  const { storage } = closeAccountViews(id);
+  if (next) select(next);
+  else {
+    selected = null;
+    sendState();
+  }
+  await save();
+  // The list is saved first, so a failed clear leaves unused data behind rather than a half-removed account.
+  try {
+    const partition = session.fromPartition(`persist:${id}`);
+    await Promise.all([partition.clearStorageData(), partition.clearCache(), storage.local.remove()]);
+  } catch (error) {
+    console.error(`Auto MCT could not delete the data of account ${id}:`, error);
+  }
 });
 handle('tabs:keep-awake', (on) => {
   setKeepAwake(on);

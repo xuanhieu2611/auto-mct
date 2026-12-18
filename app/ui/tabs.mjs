@@ -1,4 +1,5 @@
-// The tab strip: a tab per account, double-click to rename, an Add account button, total memory, and keep-awake.
+// The tab strip: a tab per account, double-click to rename, a close button to remove it, an Add account
+// button, total memory, and keep-awake.
 const tabs = document.getElementById('tabs');
 const empty = document.getElementById('empty');
 const memory = document.getElementById('memory');
@@ -12,6 +13,10 @@ function render({ accounts, selected, memoryMB, keepAwake: awake }) {
   keepAwake.checked = awake;
   if (editing) return;
   tabs.replaceChildren(...accounts.map((account) => {
+    const item = document.createElement('div');
+    item.className = 'tab-item';
+    item.role = 'presentation';
+    item.dataset.selected = String(account.id === selected);
     const tab = document.createElement('button');
     tab.type = 'button';
     tab.className = 'tab';
@@ -20,13 +25,22 @@ function render({ accounts, selected, memoryMB, keepAwake: awake }) {
     tab.title = `${account.label} - double-click to rename`;
     tab.setAttribute('aria-selected', String(account.id === selected));
     tab.addEventListener('click', () => mctTabs.select(account.id));
-    tab.addEventListener('dblclick', () => startRename(tab, account));
-    return tab;
+    tab.addEventListener('dblclick', () => startRename(item, account));
+    // Main asks before removing anything.
+    const close = document.createElement('button');
+    close.type = 'button';
+    close.className = 'tab-close';
+    close.textContent = '×';
+    close.title = `Remove ${account.label}`;
+    close.setAttribute('aria-label', `Remove ${account.label}`);
+    close.addEventListener('click', () => mctTabs.remove(account.id));
+    item.append(tab, close);
+    return item;
   }));
   empty.hidden = accounts.length > 0;
 }
 
-function startRename(tab, account) {
+function startRename(item, account) {
   editing = account.id;
   const input = document.createElement('input');
   input.className = 'tab-input';
@@ -46,7 +60,7 @@ function startRename(tab, account) {
     if (event.key === 'Escape') finish(false);
   });
   input.addEventListener('blur', () => finish(true));
-  tab.replaceWith(input);
+  item.replaceWith(input);
   input.select();
 }
 

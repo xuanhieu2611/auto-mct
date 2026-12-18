@@ -6,6 +6,7 @@ contextBridge.exposeInMainWorld('mctTabs', {
   add: () => ipcRenderer.invoke('tabs:add'),
   select: id => ipcRenderer.invoke('tabs:select', String(id)),
   rename: (id, label) => ipcRenderer.invoke('tabs:rename', String(id), String(label)),
+  remove: id => ipcRenderer.invoke('tabs:remove', String(id)),
   keepAwake: on => ipcRenderer.invoke('tabs:keep-awake', Boolean(on)),
   onState: (callback) => {
     ipcRenderer.on('tabs:state', (_event, state) => callback(state));

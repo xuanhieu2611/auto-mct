@@ -50,3 +50,14 @@ export function renameAccount(accounts, id, label) {
   const clean = cleanLabel(label);
   return accounts.map(account => (account.id === id && clean ? { ...account, label: clean } : account));
 }
+
+export function removeAccount(accounts, id) {
+  return accounts.filter(account => account.id !== id);
+}
+
+// The tab to show after removing one: the next tab, else the previous one, else none.
+export function neighborOf(accounts, id) {
+  const index = accounts.findIndex(account => account.id === id);
+  if (index === -1) return null;
+  return (accounts[index + 1] ?? accounts[index - 1])?.id ?? null;
+}

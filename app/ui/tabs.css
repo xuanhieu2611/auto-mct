@@ -37,14 +37,25 @@ html, body {
   scrollbar-width: none;
 }
 
-.tab {
+/* A tab and its close button share one background and the selected underline. */
+.tab-item {
+  display: flex;
   flex: none;
-  max-width: 200px;
-  padding: 6px 12px;
-  border: 0;
+  align-items: center;
+  max-width: 220px;
   border-bottom: 2px solid transparent;
   border-radius: 6px 6px 0 0;
   background: var(--tab);
+}
+
+.tab-item:hover { background: var(--tab-hover); }
+.tab-item[data-selected="true"] { background: var(--selected); border-bottom-color: var(--accent); }
+
+.tab {
+  min-width: 0;
+  padding: 6px 4px 6px 12px;
+  border: 0;
+  background: transparent;
   color: var(--muted);
   font: inherit;
   white-space: nowrap;
@@ -53,8 +64,23 @@ html, body {
   cursor: pointer;
 }
 
-.tab:hover { background: var(--tab-hover); color: var(--text); }
-.tab[aria-selected="true"] { background: var(--selected); color: var(--text); border-bottom-color: var(--accent); }
+.tab-item:hover .tab, .tab[aria-selected="true"] { color: var(--text); }
+
+.tab-close {
+  flex: none;
+  width: 20px;
+  height: 20px;
+  margin-right: 4px;
+  padding: 0;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--muted);
+  font: 15px/1 system-ui, sans-serif;
+  cursor: pointer;
+}
+
+.tab-close:hover { background: var(--bg); color: var(--text); }
 
 .tab-input {
   width: 160px;

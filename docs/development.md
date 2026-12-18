@@ -46,7 +46,7 @@ npm install
 npm start
 ```
 
-Electron downloads its binary on the first start. Add an account with **Add account**, then log in to the game by hand in its tab. Double-click a tab to rename it.
+Electron downloads its binary on the first start. Add an account with **Add account**, then log in to the game by hand in its tab. Double-click a tab to rename it. Its **×** removes the account after a confirmation. That stops its routines and deletes the account's login and panel settings from the app. The game account itself isn't affected.
 
 The app keeps its files in Electron's user data folder, `~/Library/Application Support/Auto MCT` on macOS and `%APPDATA%\Auto MCT` on Windows:
 - `accounts.json` holds the account list.

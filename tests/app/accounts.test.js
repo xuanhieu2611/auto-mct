@@ -76,3 +76,15 @@ test('saved accounts round-trip, creating the folder', async (t) => {
   assert.deepEqual(await loadAccounts(path), accounts);
   assert.deepEqual(JSON.parse(await readFile(path, 'utf8')), accounts);
 });
+
+test('removing drops only that account and picks the tab to show next', async () => {
+  const { neighborOf, removeAccount } = await load;
+  const accounts = [{ id: 'a', label: 'A' }, { id: 'b', label: 'B' }, { id: 'c', label: 'C' }];
+  assert.deepEqual(removeAccount(accounts, 'b'), [{ id: 'a', label: 'A' }, { id: 'c', label: 'C' }]);
+  assert.deepEqual(removeAccount(accounts, 'missing'), accounts);
+  assert.equal(accounts.length, 3);
+  assert.equal(neighborOf(accounts, 'b'), 'c');
+  assert.equal(neighborOf(accounts, 'c'), 'b');
+  assert.equal(neighborOf([{ id: 'a', label: 'A' }], 'a'), null);
+  assert.equal(neighborOf(accounts, 'missing'), null);
+});
