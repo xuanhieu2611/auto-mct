@@ -21,15 +21,20 @@ export const spotLabel = spot => `${spot.sceneName || `Map ${spot.sceneId}`} (${
 
 // Maps with no portal in, entered from an NPC's paid teleport menu instead.
 // Cổ Mộ Mật Thất 1–5: Truyền Tống in Tương Dương, menu function 37 (the client's Cổ Mộ Mật Thất panel).
+// The user lets floors 1 and 2 go without approval. Floors 3–5 always ask first, even when listed as free.
 const npcEntries = [
-  { floors: [20217, 20218, 20219, 20220, 20221], npcId: 1656, npcName: 'Truyền Tống', npcSceneId: 20002, npcSceneName: 'Tương Dương', func: 37 },
+  {
+    floors: [20217, 20218, 20219, 20220, 20221], unapproved: [20217, 20218],
+    npcId: 1656, npcName: 'Truyền Tống', npcSceneId: 20002, npcSceneName: 'Tương Dương', func: 37,
+  },
 ];
 
+// `approval` says whether the teleport waits for the user to approve its exact cost.
 export function entryFor(sceneId) {
   const entry = npcEntries.find(({ floors }) => floors.includes(sceneId));
   if (!entry) return null;
-  const { floors, ...rest } = entry;
-  return { ...rest, sceneId };
+  const { floors, unapproved, ...rest } = entry;
+  return { ...rest, sceneId, approval: !unapproved.includes(sceneId) };
 }
 
 // The NPC leg of a trip walks to the NPC itself rather than a tile.

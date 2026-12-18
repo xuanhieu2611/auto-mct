@@ -12,6 +12,7 @@ export const DEFAULT_TRAINING_SETTINGS = Object.freeze({
   jumpToPlayers: false,
   spare: 'none',
   revive: false,
+  walkBack: false,
   loot: Object.freeze({ enabled: false, categories: CATEGORIES, minLevel: 0, minQuality: 0, ownSect: false }),
 });
 
@@ -31,6 +32,7 @@ export function normalizeTrainingSettings(raw) {
     jumpToPlayers: flag(settings.jumpToPlayers, defaults.jumpToPlayers),
     spare: ['none', 'guild', 'party'].includes(settings.spare) ? settings.spare : defaults.spare,
     revive: flag(settings.revive, defaults.revive),
+    walkBack: flag(settings.walkBack, defaults.walkBack),
     loot: {
       enabled: flag(loot.enabled, defaults.loot.enabled),
       categories: Array.isArray(loot.categories)

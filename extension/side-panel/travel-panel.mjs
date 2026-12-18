@@ -106,5 +106,13 @@ export function mountTravelPanel({ document, window, api, otherBusy, holder, onC
   return {
     busy, sync,
     rememberTrainingSpot: (target, here) => save(makeSpot(target, here)),
+    // Tự Đánh's walk back after a death: the same trip as Go back, waiting out a loading map.
+    async goBack({ target, spot: here }) {
+      const home = makeSpot(target, here);
+      if (!home) return { arrived: false, message: 'The training spot could not be read.' };
+      if (busy() || otherBusy()) return { arrived: false, message: 'Another routine is running.' };
+      save(home);
+      return trip.start(home, { patient: true });
+    },
   };
 }

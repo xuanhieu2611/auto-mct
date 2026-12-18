@@ -38,6 +38,9 @@ export function createChromeApi(bridge) {
 
   return {
     runtime,
+    // Not part of Chrome. The app turns off timer throttling, so a hidden game view keeps full speed,
+    // and the shared code lets routines start or go on there.
+    host: { hiddenPagesRunFullSpeed: true },
     tabs: {
       async query() {
         return [{ id: bridge.tabId, url: await bridge.url(), active: true }];

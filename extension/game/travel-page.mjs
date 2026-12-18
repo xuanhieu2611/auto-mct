@@ -41,10 +41,13 @@ export function travelPage(command, origin, characterId, runId, spot = {}) {
     return { sceneId: info.id, sceneName: typeof info.name === 'string' ? info.name : '', tx: player.tx, ty: player.ty };
   }
   if (!client || !scene) return report('Game client not found. Enter the game and try again.');
+  // A map still loading is worth another try, for example right after the game sends a dead character to town.
   if (command === 'here') {
     const here = current();
-    return here ? { active: false, message: '', spot: here } : report('Wait until your character is on a loaded map, then try again.');
+    return here ? { active: false, message: '', spot: here } : { ...report('Wait until your character is on a loaded map, then try again.'), retry: true };
   }
+  // A host that keeps hidden pages at full speed, like the desktop app, can walk while the page is hidden.
+  const runsHidden = spot?.runsHidden === true;
 
   if (previous?.status().active) return report('A trip is already running in this tab.');
   const npcId = Number.isSafeInteger(spot?.npcId) && spot.npcId > 0 ? spot.npcId : 0;
@@ -74,10 +77,10 @@ export function travelPage(command, origin, characterId, runId, spot = {}) {
     return report('Auto-travel is unavailable. Enter the game and try again.');
   }
   const start = current();
-  if (!start) return report('Wait until the map has loaded, then try again.');
+  if (!start) return { ...report('Wait until the map has loaded, then try again.'), retry: true };
   const player = scene.main;
   if (client.socket?.open !== true) return report('The game connection closed.');
-  if (document.visibilityState !== 'visible') return report('Keep the game tab visible.');
+  if (!runsHidden && document.visibilityState !== 'visible') return report('Keep the game tab visible.');
   if (player.dead) return report('Revive first, then go back.');
   if (window[Symbol.for('auto-mct.combat-run')]?.status?.().active) return report('Stop Tự Đánh first.');
   if (game.auto?.state?.isStart === true) return report('Turn off the game’s built-in Tự Đánh first.');
@@ -153,7 +156,7 @@ export function travelPage(command, origin, characterId, runId, spot = {}) {
     setTimeout(() => bus.off('travel:started', late), 30000);
   }
   const pageHidden = () => stop('The game tab is no longer visible. Trip cancelled.', true);
-  const visibility = () => { if (document.visibilityState !== 'visible') pageHidden(); };
+  const visibility = () => { if (!runsHidden && document.visibilityState !== 'visible') pageHidden(); };
 
   function finished() {
     const event = ended;

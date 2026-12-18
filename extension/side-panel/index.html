@@ -152,6 +152,14 @@
             </div>
 
             <div class="row" lang="vi">
+              <span class="row-label"><label for="training-walk-back"><span>Quay lại chỗ luyện<small>khi chết về thành</small></span></label>
+                <button type="button" class="q" aria-expanded="false" aria-controls="training-walk-back-note" aria-label="About walking back">?</button>
+              </span>
+              <input id="training-walk-back" class="switch" type="checkbox" role="switch" aria-describedby="training-walk-back-note">
+              <p id="training-walk-back-note" class="hint" hidden lang="en">When Hoa Hồng won't revive you, presses Về thành, walks back to where training started with Return to spot, then trains again with the same settings. Cổ Mộ Mật Thất 3 to 5 still wait 30 seconds for your approval. Stops after 3 trips back within 30 minutes.</p>
+            </div>
+
+            <div class="row" lang="vi">
               <label class="row-label" for="training-loot">Nhặt đồ</label>
               <input id="training-loot" class="switch" type="checkbox" role="switch" aria-controls="training-loot-filters">
             </div>
@@ -245,7 +253,7 @@
           <span id="travel-state" class="state" data-mode="off" role="status" hidden>Off</span>
           <span id="travel-lock" class="lock-note" hidden></span>
         </div>
-        <p id="travel-note" class="hint" hidden>Walks back with the game’s own auto-travel. Starting <span lang="vi">Tự Đánh</span> also saves its spot. Cổ Mộ Mật Thất is entered through an NPC teleport, and a floor that costs đồng needs your approval each time.</p>
+        <p id="travel-note" class="hint" hidden>Walks back with the game’s own auto-travel. Starting <span lang="vi">Tự Đánh</span> also saves its spot. Cổ Mộ Mật Thất is entered through an NPC teleport. Floors 1 and 2 go straight in, and floors 3 to 5 need your approval each time.</p>
 
         <div class="spot">
           <span class="mini-label">Saved spot</span>

@@ -14,7 +14,7 @@ export async function teleportPage(command, origin, characterId, runId, settings
     if (!recognized) return report('This game build has not been checked for NPC teleports.');
   }
 
-  const { npcId, func, sceneId, cost: approved } = settings ?? {};
+  const { npcId, func, sceneId, cost: approved, runsHidden = false } = settings ?? {};
   const id = value => Number.isSafeInteger(value) && value > 0;
   const count = value => Number.isSafeInteger(value) && value >= 0;
   if (!id(npcId) || !id(func) || !id(sceneId) || (command === 'enter' && !count(approved))) return report('The teleport request is incomplete.');
@@ -30,7 +30,8 @@ export async function teleportPage(command, origin, characterId, runId, settings
   const actor = scene.chars.get(0xc0000000 + npcId);
   const distance = (a, b) => Math.max(Math.abs(a.tx - b.tx), Math.abs(a.ty - b.ty));
   if (client.socket?.open !== true) return report('The game connection closed.');
-  if (document.visibilityState !== 'visible') return report('Keep the game tab visible.');
+  // A host that keeps hidden pages at full speed, like the desktop app, can teleport while the page is hidden.
+  if (runsHidden !== true && document.visibilityState !== 'visible') return report('Keep the game tab visible.');
   if (game.loading || !Number.isSafeInteger(scene.info?.id)) return report('Wait until the map has loaded, then try again.');
   if (player.dead) return report('Revive first, then go back.');
   if (window[Symbol.for('auto-mct.combat-run')]?.status?.().active || window[Symbol.for('auto-mct.travel-run')]?.status?.().active) {

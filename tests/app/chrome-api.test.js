@@ -111,6 +111,20 @@ test('site permissions are always granted', async () => {
   assert.equal(await api.permissions.request({ origins: ['https://h5.mongchiton.vn/*'] }), true);
 });
 
+test('hidden pages run at full speed, so page routines may start or go on there', async () => {
+  const { createChromeApi } = await load;
+  const { createPageAdapter } = await import('../../extension/game/page-adapter.mjs');
+  const api = createChromeApi(fakeBridge());
+  assert.equal(api.host.hiddenPagesRunFullSpeed, true);
+  const target = { tabId: 7, documentId: 'a1:1', origin: 'https://h5.mongchiton.vn', characterId: 3 };
+  const echo = (command, origin, characterId, runId, settings) => settings;
+  assert.deepEqual(await createPageAdapter(api, echo, { leaseMs: 5 }).command(target, 'run', 'status', { a: 1 }),
+    { a: 1, leaseMs: 5, runsHidden: true });
+  // Chrome has no such flag.
+  const chrome = { ...api, host: undefined };
+  assert.deepEqual(await createPageAdapter(chrome, echo).command(target, 'run', 'status', { a: 1 }), { a: 1 });
+});
+
 test('a connected port disconnects on the next macrotask with lastError set', async () => {
   const { createChromeApi } = await load;
   const api = createChromeApi(fakeBridge());

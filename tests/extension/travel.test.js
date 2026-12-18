@@ -243,6 +243,29 @@ test('refuses unsafe or ambiguous starts', async () => {
   }
 });
 
+test('a loading map is worth another try', async () => {
+  const t = fixture((await loadPage).travelPage);
+  t.game.loading = true;
+  assert.equal(t.command('here').retry, true);
+  const result = t.command('start', spot());
+  assert.match(result.message, /map has loaded/);
+  assert.equal(result.retry, true);
+  t.player.dead = true;
+  t.game.loading = false;
+  assert.equal(t.command('start', spot()).retry, undefined, 'a dead character is not');
+});
+
+test('a host that keeps hidden pages at full speed walks while hidden', async () => {
+  const t = fixture((await loadPage).travelPage);
+  t.dom.visibilityState = 'hidden';
+  assert.match(t.command('start', spot()).message, /Keep the game tab visible/);
+  assert.equal(t.command('start', spot({ runsHidden: true })).active, true);
+  t.event('visibilitychange');
+  t.step();
+  assert.equal(t.command('status').active, true);
+  assert.equal(t.sent('travel:cancel').length, 0);
+});
+
 test('only runs on the inspected live build', async () => {
   const t = fixture((await loadPage).travelPage, { pageOrigin: 'https://h5.mongchiton.vn' });
   assert.match(t.command('start', spot({ origin: 'https://h5.mongchiton.vn' })).message, /build has not been checked/);
@@ -291,7 +314,7 @@ test('walks up to an NPC and checks it is in reach', async () => {
 });
 
 // A stand-in for the NPC plugin: talking makes the server answer with the menu, emitted as `npc:menu-open`.
-function teleportFixture(teleportPage) {
+function teleportFixture(teleportPage, { visibilityState = 'visible' } = {}) {
   let time = 1000;
   const timers = [];
   const gameEvents = new Map();
@@ -334,7 +357,7 @@ function teleportFixture(teleportPage) {
   };
   const win = { vlcm: { game, scene, bus, socket: { open: true } } };
   const invoke = runInNewContext(`(${teleportPage.toString()})`, {
-    window: win, document: { scripts: [], visibilityState: 'visible' }, location: { origin, pathname: '/choi/' },
+    window: win, document: { scripts: [], visibilityState }, location: { origin, pathname: '/choi/' },
     performance: { getEntriesByName: () => [] },
     setTimeout: (fn, ms = 0) => { const t = { fn, at: time + ms }; timers.push(t); return t; },
     clearTimeout: t => { const i = timers.indexOf(t); if (i >= 0) timers.splice(i, 1); },
@@ -428,7 +451,8 @@ test('knows which maps need the paid NPC teleport and checks quotes', async () =
   const { entryFor, npcStop, quoteProblem } = await import('../../extension/routines/travel.mjs');
   assert.equal(entryFor(20005), null);
   const entry = entryFor(20218);
-  assert.deepEqual(entry, { npcId: 1656, npcName: 'Truyền Tống', npcSceneId: 20002, npcSceneName: 'Tương Dương', func: 37, sceneId: 20218 });
+  assert.deepEqual(entry, { npcId: 1656, npcName: 'Truyền Tống', npcSceneId: 20002, npcSceneName: 'Tương Dương', func: 37, sceneId: 20218, approval: false });
+  assert.deepEqual([20217, 20218, 20219, 20220, 20221].map(floor => entryFor(floor).approval), [false, false, true, true, true]);
   assert.deepEqual(npcStop(spot({ sceneId: 20218 }), entry), {
     origin, characterId: 3, sceneId: 20002, sceneName: 'Tương Dương', npcId: 1656, npcName: 'Truyền Tống',
   });
@@ -443,7 +467,7 @@ test('knows which maps need the paid NPC teleport and checks quotes', async () =
 });
 
 // Fake page adapters for the trip runner. `walks` answers each started walk in order.
-function tripFixture({ here = 20002, walks = [], quote, entered = { entered: true, message: 'Teleported to Cổ Mộ Mật Thất 2. Paid 1000 đồng.' } } = {}) {
+function tripFixture({ here = 20002, walks = [], quote, entered = { entered: true, message: 'Teleported to Cổ Mộ Mật Thất 3. Paid 1000 đồng.' } } = {}) {
   const calls = [];
   const states = [];
   const target = { origin, characterId: 3, tabId: 1, documentId: 'd' };
@@ -461,7 +485,7 @@ function tripFixture({ here = 20002, walks = [], quote, entered = { entered: tru
     async command(_target, _id, name, settings) {
       calls.push([name, settings]);
       return name === 'quote'
-        ? { active: false, message: '', quote: quote ?? { sceneId: 20218, name: 'Cổ Mộ Mật Thất 2', cost: 1000, levelMin: 50, levelMax: 60, open: true, copper: 5000, level: 55 } }
+        ? { active: false, message: '', quote: quote ?? { sceneId: 20219, name: 'Cổ Mộ Mật Thất 3', cost: 1000, levelMin: 50, levelMax: 60, open: true, copper: 5000, level: 55 } }
         : entered;
     },
   };
@@ -475,9 +499,9 @@ async function until(states, phase) {
 
 test('a Mật Thất spot walks to Truyền Tống, waits for approval, teleports, then walks to the tile', async () => {
   const { createReturnTrip } = await import('../../extension/runner/return-trip.mjs');
-  const f = tripFixture({ walks: [{ active: false, arrived: true, message: 'Arrived at Truyền Tống in Tương Dương.' }, { active: false, arrived: true, message: 'Arrived at Cổ Mộ Mật Thất 2 (40, 50).' }] });
+  const f = tripFixture({ walks: [{ active: false, arrived: true, message: 'Arrived at Truyền Tống in Tương Dương.' }, { active: false, arrived: true, message: 'Arrived at Cổ Mộ Mật Thất 3 (40, 50).' }] });
   const trip = createReturnTrip(f);
-  const running = trip.start(spot({ sceneId: 20218, sceneName: 'Cổ Mộ Mật Thất 2', tx: 40, ty: 50 }));
+  const running = trip.start(spot({ sceneId: 20219, sceneName: 'Cổ Mộ Mật Thất 3', tx: 40, ty: 50 }));
   await until(f.states, 'approval');
   assert.equal(f.states.at(-1).quote.cost, 1000);
   assert.deepEqual(f.calls.map(([name]) => name), ['here', 'start', 'quote'], 'nothing is sent before approval');
@@ -486,10 +510,10 @@ test('a Mật Thất spot walks to Truyền Tống, waits for approval, teleport
   trip.approve();
   await running;
   assert.deepEqual(f.calls.map(([name]) => name), ['here', 'start', 'quote', 'enter', 'start']);
-  assert.deepEqual(f.calls[3][1], { npcId: 1656, npcName: 'Truyền Tống', npcSceneId: 20002, npcSceneName: 'Tương Dương', func: 37, sceneId: 20218, cost: 1000 });
+  assert.deepEqual(f.calls[3][1], { npcId: 1656, npcName: 'Truyền Tống', npcSceneId: 20002, npcSceneName: 'Tương Dương', func: 37, sceneId: 20219, approval: true, cost: 1000 });
   assert.equal(f.calls[4][1].tx, 40);
   assert.deepEqual(f.states.at(-1), {
-    phase: 'off', message: 'Teleported to Cổ Mộ Mật Thất 2. Paid 1000 đồng. Arrived at Cổ Mộ Mật Thất 2 (40, 50).', quote: null,
+    phase: 'off', message: 'Teleported to Cổ Mộ Mật Thất 3. Paid 1000 đồng. Arrived at Cổ Mộ Mật Thất 3 (40, 50).', quote: null,
   });
 });
 
@@ -498,14 +522,14 @@ test('an ordinary spot, or one already on its floor, never reads the NPC menu', 
   const plainSpot = tripFixture();
   await createReturnTrip(plainSpot).start(spot());
   assert.deepEqual(plainSpot.calls.map(([name]) => name), ['start']);
-  const onFloor = tripFixture({ here: 20218 });
-  await createReturnTrip(onFloor).start(spot({ sceneId: 20218 }));
+  const onFloor = tripFixture({ here: 20219 });
+  await createReturnTrip(onFloor).start(spot({ sceneId: 20219 }));
   assert.deepEqual(onFloor.calls.map(([name]) => name), ['here', 'start']);
 });
 
 test('cancelling, expiry, and a quote problem send no teleport', async t => {
   const { createReturnTrip, APPROVAL_MS } = await import('../../extension/runner/return-trip.mjs');
-  const floorSpot = spot({ sceneId: 20218 });
+  const floorSpot = spot({ sceneId: 20219 });
 
   const cancelled = tripFixture();
   const trip = createReturnTrip(cancelled);
@@ -516,7 +540,7 @@ test('cancelling, expiry, and a quote problem send no teleport', async t => {
   assert.equal(cancelled.states.at(-1).message, 'Cancelled. Nothing was sent.');
   assert.equal(cancelled.calls.some(([name]) => name === 'enter'), false);
 
-  const poor = tripFixture({ quote: { sceneId: 20218, name: 'Cổ Mộ Mật Thất 2', cost: 1000, levelMin: 50, levelMax: 60, open: true, copper: 10, level: 55 } });
+  const poor = tripFixture({ quote: { sceneId: 20219, name: 'Cổ Mộ Mật Thất 3', cost: 1000, levelMin: 50, levelMax: 60, open: true, copper: 10, level: 55 } });
   await createReturnTrip(poor).start(floorSpot);
   assert.match(poor.states.at(-1).message, /Not enough đồng/);
   assert.equal(poor.states.some(state => state.phase === 'approval'), false);
@@ -537,7 +561,7 @@ test('a failed or stopped teleport does not walk on', async () => {
   const { createReturnTrip } = await import('../../extension/runner/return-trip.mjs');
   const refused = tripFixture({ entered: { active: false, message: 'The game refused the teleport: Không đủ đồng' } });
   const trip = createReturnTrip(refused);
-  const running = trip.start(spot({ sceneId: 20218 }));
+  const running = trip.start(spot({ sceneId: 20219 }));
   await until(refused.states, 'approval');
   trip.approve();
   await running;
@@ -547,10 +571,10 @@ test('a failed or stopped teleport does not walk on', async () => {
   let release;
   const slow = tripFixture();
   slow.teleport.command = async (_t, _i, name) => name === 'quote'
-    ? { quote: { sceneId: 20218, name: 'Cổ Mộ Mật Thất 2', cost: 1000, levelMin: 50, levelMax: 60, open: true, copper: 5000, level: 55 } }
-    : new Promise(resolve => { release = () => resolve({ entered: true, message: 'Teleported to Cổ Mộ Mật Thất 2. Paid 1000 đồng.' }); });
+    ? { quote: { sceneId: 20219, name: 'Cổ Mộ Mật Thất 3', cost: 1000, levelMin: 50, levelMax: 60, open: true, copper: 5000, level: 55 } }
+    : new Promise(resolve => { release = () => resolve({ entered: true, message: 'Teleported to Cổ Mộ Mật Thất 3. Paid 1000 đồng.' }); });
   const stoppable = createReturnTrip(slow);
-  const going = stoppable.start(spot({ sceneId: 20218 }));
+  const going = stoppable.start(spot({ sceneId: 20219 }));
   await until(slow.states, 'approval');
   stoppable.approve();
   await until(slow.states, 'entering');
@@ -581,7 +605,7 @@ test('Stop during a walk leg stops the page and skips the rest of the trip', asy
     return command(target, id, name, settings);
   };
   const trip = createReturnTrip(f);
-  const running = trip.start(spot({ sceneId: 20218 }));
+  const running = trip.start(spot({ sceneId: 20219 }));
   await until(f.states, 'on');
   for (let i = 0; i < 3; i++) { t.mock.timers.tick(500); await settle(); await settle(); }
   assert.ok(statuses.length >= 2, 'status renews the page lease while walking');
@@ -593,7 +617,7 @@ test('Stop during a walk leg stops the page and skips the rest of the trip', asy
   assert.equal(f.states.at(-1).message, 'Stopped. The character halts on its current tile.');
 });
 
-test('a free floor teleports without asking, like the in-game panel', async () => {
+test('floors 1 and 2 teleport without asking, whatever they cost', async () => {
   const { createReturnTrip } = await import('../../extension/runner/return-trip.mjs');
   const free = { sceneId: 20217, name: 'Cổ Mộ Mật Thất 1', cost: 0, levelMin: 50, levelMax: 60, open: true, copper: 0, level: 55 };
   const f = tripFixture({ quote: free, entered: { entered: true, message: 'Teleported to Cổ Mộ Mật Thất 1. No đồng spent.' } });
@@ -602,6 +626,50 @@ test('a free floor teleports without asking, like the in-game panel', async () =
   assert.deepEqual(f.calls.map(([name]) => name), ['here', 'start', 'quote', 'enter', 'start']);
   assert.equal(f.calls[3][1].cost, 0, 'enter only proceeds if the floor is still free');
   assert.match(f.states.at(-1).message, /^Teleported to Cổ Mộ Mật Thất 1\. No đồng spent\. Arrived/);
+
+  const priced = { sceneId: 20218, name: 'Cổ Mộ Mật Thất 2', cost: 1000, levelMin: 50, levelMax: 60, open: true, copper: 5000, level: 55 };
+  const p = tripFixture({ quote: priced, entered: { entered: true, message: 'Teleported to Cổ Mộ Mật Thất 2. Paid 1000 đồng.' } });
+  await createReturnTrip(p).start(spot({ sceneId: 20218, sceneName: 'Cổ Mộ Mật Thất 2' }));
+  assert.equal(p.states.some(state => state.phase === 'approval'), false);
+  assert.equal(p.calls[3][1].cost, 1000, 'enter only proceeds at the cost just read');
+  assert.match(p.states.at(-1).message, /^Teleported to Cổ Mộ Mật Thất 2\. Paid 1000 đồng\. Arrived/);
+});
+
+test('floors 3 to 5 ask first, even when listed as free', async () => {
+  const { createReturnTrip } = await import('../../extension/runner/return-trip.mjs');
+  const free = { sceneId: 20221, name: 'Cổ Mộ Mật Thất 5', cost: 0, levelMin: 50, levelMax: 0, open: true, copper: 0, level: 55 };
+  const f = tripFixture({ quote: free, entered: { entered: true, message: 'Teleported to Cổ Mộ Mật Thất 5. No đồng spent.' } });
+  const trip = createReturnTrip(f);
+  const running = trip.start(spot({ sceneId: 20221, sceneName: 'Cổ Mộ Mật Thất 5' }));
+  await until(f.states, 'approval');
+  assert.equal(f.states.at(-1).quote.cost, 0);
+  assert.deepEqual(f.calls.map(([name]) => name), ['here', 'start', 'quote'], 'nothing is sent before approval');
+  trip.approve();
+  await running;
+  assert.deepEqual(f.calls.map(([name]) => name), ['here', 'start', 'quote', 'enter', 'start']);
+});
+
+test('a hidden page reads the menu only when the host keeps hidden pages at full speed', async () => {
+  const { teleportPage } = await loadTeleport;
+  const t = teleportFixture(teleportPage, { visibilityState: 'hidden' });
+  assert.match((await t.run('quote', floor2)).message, /Keep the game tab visible/);
+  assert.equal((await t.run('quote', { ...floor2, runsHidden: true })).quote.cost, 1000);
+});
+
+test('a patient trip waits out a loading map, and start reports whether it arrived', async t => {
+  const { createReturnTrip } = await import('../../extension/runner/return-trip.mjs');
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const loading = { active: false, retry: true, message: 'Wait until the map has loaded, then try again.' };
+  const f = tripFixture({ walks: [loading, loading, { active: false, arrived: true, message: 'Arrived.' }] });
+  const trip = createReturnTrip(f);
+  const going = trip.start(spot(), { patient: true });
+  for (let i = 0; i < 2; i++) { await settle(); t.mock.timers.tick(1000); }
+  assert.deepEqual(await going, { arrived: true, message: 'Arrived.' });
+  assert.equal(f.calls.filter(([name]) => name === 'start').length, 3);
+
+  const impatient = tripFixture({ walks: [loading] });
+  assert.deepEqual(await createReturnTrip(impatient).start(spot()), { arrived: false, message: loading.message });
+  assert.equal(impatient.calls.length, 1, 'a trip the player starts reports at once');
 });
 
 test('a floor that is free when read but priced when entering sends nothing', async () => {

@@ -1,25 +1,45 @@
 import { entryFor, npcStop, quoteProblem, spotLabel } from '../routines/travel.mjs';
 
 export const APPROVAL_MS = 30000;
+// A patient trip, like the walk back after a death sends the character to town, starts while the map may
+// still be loading. A command the page says is worth another try is sent again this often, this many times.
+const PATIENT_TRIES = 30;
+const PATIENT_RETRY_MS = 1000;
 
 // Walks back to a saved spot. A spot on a map with no portal in first walks to the NPC that sends
-// players there, reads that floor's exact cost, and waits for a one-time approval before the teleport.
+// players there, reads that floor's exact cost, and, for a floor that asks, waits for a one-time approval before the teleport.
 // `walker` runs the leased travel page; `teleport` runs the one-shot NPC page.
+// `start` resolves with whether the character arrived, and the trip's last message.
 export function createReturnTrip({ walker, teleport, onState }) {
   let session = null;
   let state = { phase: 'off', message: '', quote: null };
   const update = patch => { state = { ...state, ...patch }; onState(state); };
-  function finish(s, message) {
+  function finish(s, message, arrived = false) {
     if (session !== s) return;
     clearTimeout(s.timer);
     session = null;
+    s.arrived = arrived;
     update({ phase: 'off', message, quote: null });
   }
   const pause = ms => new Promise(resolve => setTimeout(resolve, ms));
 
+  // Sends a walker command, and on a patient trip sends it again while the page asks for another try.
+  async function patiently(s, name, settings) {
+    for (let tries = 1; ; tries++) {
+      const result = await walker.command(s.target, s.id, name, settings);
+      if (!s.patient || !result.retry || tries >= PATIENT_TRIES || s.stopping) return result;
+      update({ message: `${result.message} Waiting for the game…` });
+      await pause(PATIENT_RETRY_MS);
+    }
+  }
+
   // One leased walk. Resolves with the page's final result, or null if stopped or disconnected.
   async function walk(s, destination) {
-    let result = await walker.command(s.target, s.id, 'start', destination);
+    let result = await patiently(s, 'start', destination);
+    if (s.stopping) {
+      if (result.active) await walker.command(s.target, s.id, 'stop').catch(() => null);
+      return null;
+    }
     if (!result.active) return result;
     s.walking = true;
     try {
@@ -55,7 +75,7 @@ export function createReturnTrip({ walker, teleport, onState }) {
     s.target = target;
     const entry = entryFor(spot.sceneId);
     if (entry) {
-      const here = await walker.command(target, s.id, 'here');
+      const here = await patiently(s, 'here');
       if (s.stopping) return finish(s, 'Cancelled.');
       if (!here.spot) return finish(s, here.message);
       if (here.spot.sceneId !== spot.sceneId) {
@@ -70,9 +90,9 @@ export function createReturnTrip({ walker, teleport, onState }) {
         const problem = read.quote ? quoteProblem(read.quote, entry) : read.message;
         if (problem) return finish(s, problem);
         const { quote } = read;
-        // Like the in-game Cổ Mộ Mật Thất panel, only a floor that costs đồng asks first.
+        // Only a floor the user hasn't let go unattended asks first, whatever its cost.
         // The enter step still re-reads the menu and sends nothing unless the cost is unchanged.
-        if (quote.cost > 0) {
+        if (entry.approval) {
           update({ phase: 'approval', quote, message: `Approve the ${quote.name} teleport within ${APPROVAL_MS / 1000} seconds.` });
           const approved = await approval(s);
           clearTimeout(s.timer);
@@ -90,14 +110,17 @@ export function createReturnTrip({ walker, teleport, onState }) {
     update({ phase: 'on', message: `Walking to ${spotLabel(spot)}…` });
     const result = await walk(s, spot);
     const walked = result ? result.message : 'Stopped. The character halts on its current tile.';
-    finish(s, s.teleported ? `${s.teleported} ${walked}` : walked);
+    finish(s, s.teleported ? `${s.teleported} ${walked}` : walked, result?.arrived === true);
   }
 
   return {
     getState: () => state,
-    async start(spot) {
-      if (session) return;
-      const s = { id: crypto.randomUUID(), stopping: false, walking: false, decide: null, timer: 0, target: null, teleported: '' };
+    // A patient trip waits out a loading map; see PATIENT_TRIES.
+    async start(spot, { patient = false } = {}) {
+      if (session) return { arrived: false, message: 'A trip is already running.' };
+      const s = {
+        id: crypto.randomUUID(), stopping: false, walking: false, decide: null, timer: 0, target: null, teleported: '', patient, arrived: false,
+      };
       session = s;
       update({ phase: 'starting', message: 'Checking game…', quote: null });
       try {
@@ -108,6 +131,7 @@ export function createReturnTrip({ walker, teleport, onState }) {
           ? 'Lost contact during the teleport. Check the game before trying again.'
           : 'The game tab changed. Trip stopped.');
       }
+      return { arrived: s.arrived, message: state.message };
     },
     approve() {
       if (state.phase === 'approval' && session?.decide) session.decide(true);

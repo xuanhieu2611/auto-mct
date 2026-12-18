@@ -1,6 +1,11 @@
 import { COMBAT_LEASE_MS } from '../game/combat-page.mjs';
 
-export function createCombatRun(adapter, onState, onStarted = () => {}) {
+// An automatic start, like training again after walking back, can come just as the last walk ends.
+const PATIENT_TRIES = 20;
+const PATIENT_RETRY_MS = 300;
+
+// `onEnded` gets the page's final status when a session ends by itself, not by Stop.
+export function createCombatRun(adapter, onState, onStarted = () => {}, onEnded = () => {}) {
   let session = null;
   let state = { phase: 'off', message: '', casts: 0, events: [], stats: null };
   const update = patch => { state = { ...state, ...patch }; onState(state); };
@@ -35,8 +40,10 @@ export function createCombatRun(adapter, onState, onStarted = () => {}) {
       try {
         const result = await adapter.command(s.target, s.id, 'status');
         if (session !== s || s.stopping) return;
-        if (!result.active) finish(s, result.message, result);
-        else { update({ message: result.message, casts: result.casts, events: result.events, stats: result.stats }); monitor(s); }
+        if (!result.active) {
+          finish(s, result.message, result);
+          onEnded(result);
+        } else { update({ message: result.message, casts: result.casts, events: result.events, stats: result.stats }); monitor(s); }
       } catch {
         if (session === s && !s.stopping) await stop('The game tab changed. Training stopped.');
       }
@@ -45,7 +52,8 @@ export function createCombatRun(adapter, onState, onStarted = () => {}) {
   return {
     getState: () => state,
     stop,
-    async start(settings = {}) {
+    // A patient start sends the start again while the page asks for another try.
+    async start(settings = {}, { patient = false } = {}) {
       if (session) return;
       const s = { id: crypto.randomUUID(), started: false, stopping: false };
       session = s;
@@ -55,7 +63,11 @@ export function createCombatRun(adapter, onState, onStarted = () => {}) {
         if (s.stopping) return finish(s, 'Cancelled.');
         if (!target) return finish(s, needsH5Access ? 'Use Read skills to allow H5 access first.' : message);
         s.target = target;
-        const result = await adapter.command(target, s.id, 'start', settings);
+        let result = await adapter.command(target, s.id, 'start', settings);
+        for (let tries = 1; patient && !result.active && result.retry && tries < PATIENT_TRIES && !s.stopping; tries++) {
+          await new Promise(resolve => setTimeout(resolve, PATIENT_RETRY_MS));
+          result = await adapter.command(target, s.id, 'start', settings);
+        }
         if (!result.active) return finish(s, result.message, { casts: 0, events: result.events, stats: null });
         s.started = true;
         if (s.stopping) return stopPage(s);

@@ -200,14 +200,19 @@ function fixture(combatPage, origin = 'http://localhost:3100') {
       const elements = lines.map(([text, shown = true]) => ({ textContent: text, getClientRects: () => shown ? [{}] : [] }));
       dom.querySelectorAll = selector => selector === '.pb-hud-line' ? elements : [];
     },
-    revivePrompt({ disabled = false, special = false, hidden = false, onClick = () => {} } = {}) {
+    // Returns the Hồi sinh click count; its `town` method counts Về thành clicks.
+    revivePrompt({ disabled = false, special = false, hidden = false, town = 'Về thành', townDisabled = false, onClick = () => {} } = {}) {
       let clicks = 0;
+      let townClicks = 0;
       const rects = () => hidden ? [] : [{}];
       const button = { disabled, classList: { contains: () => false }, getClientRects: rects,
         click() { clicks++; onClick(); } };
-      const prompt = { getClientRects: rects, matches: () => !special, querySelector: () => button };
+      const townButton = { disabled: townDisabled, textContent: town, classList: { contains: () => false }, getClientRects: rects,
+        click() { townClicks++; } };
+      const prompt = { getClientRects: rects, matches: () => !special,
+        querySelector: selector => selector.includes('pk-rv-town') ? townButton : button };
       dom.querySelectorAll = selector => selector === '.pk-revive, .pb-revive' ? [prompt] : [];
-      return () => clicks;
+      return Object.assign(() => clicks, { town: () => townClicks });
     },
     startLoot(loot, targetMode = 'monsters') { return this.command('start', 'trial', targetMode, loot); },
     drop(id, item, tx = 10, overrides = {}) {
@@ -292,16 +297,44 @@ test('without auto-revive, training waits for a manual revive and resumes', asyn
   assert.deepEqual(t.attempts, [[11, 1]]);
 });
 
-test('cannot start while dead, and waiting for a manual revive stops on a map change', async () => {
+test('cannot start while dead, and a death that ends on another map reports the trip to town', async () => {
   const { combatPage } = await loadPage;
   const t = fixture(combatPage);
   assert.equal(t.command('start').active, true);
+  assert.equal(t.command('status').sentToTown, false);
   Object.assign(t.player, { hp: 0, dead: true });
   t.step();
+  // The load can start before the map changes. The session waits it out.
+  t.game.loading = true;
+  t.step();
+  assert.equal(t.command('status').active, true);
+  assert.match(t.command('status').message, /Loading the map/);
+  t.game.sceneId++;
+  t.game.loading = false;
+  t.step();
+  const ended = t.command('status');
+  assert.equal(ended.active, false);
+  assert.equal(ended.sentToTown, true);
+  assert.match(ended.message, /Sent to town after dying/);
+  assert.match(t.startRevive().message, /Revive your character/);
+});
+
+test('a map change while alive is not a trip to town', async () => {
+  const t = fixture((await loadPage).combatPage);
+  assert.equal(t.command('start').active, true);
   t.game.sceneId++;
   t.step();
-  assert.match(t.command('status').message, /map changed/);
-  assert.match(t.startRevive().message, /Revive your character/);
+  const ended = t.command('status');
+  assert.match(ended.message, /map changed/);
+  assert.equal(ended.sentToTown, false);
+});
+
+test('a host that keeps hidden pages at full speed can start training on a hidden page', async () => {
+  const { combatPage } = await loadPage;
+  const t = fixture(combatPage);
+  t.dom.visibilityState = 'hidden';
+  assert.match(t.command('start').message, /Open the game tab/);
+  assert.equal(t.startWith({ runsHidden: true }).active, true);
 });
 
 test('training can start and keep casting at low HP without auto-revive', async () => {
@@ -362,19 +395,75 @@ test('auto-revive asks once per death, resumes inside the area, and walks back f
 
 test('choosing town or Stop while waiting prevents any automatic revive', async () => {
   const { combatPage } = await loadPage;
-  for (const cancel of [
-    t => t.command('stop'),
-    t => t.event('click', { isTrusted: true, button: 0, target: { closest: selector => selector.includes('button.pk-rv-here') ? null : {} } }),
+  const stopped = fixture(combatPage);
+  stopped.startRevive();
+  Object.assign(stopped.player, { hp: 0, dead: true });
+  stopped.step();
+  const unclicked = stopped.revivePrompt();
+  stopped.command('stop');
+  stopped.step();
+  assert.equal(stopped.command('status').active, false);
+  assert.equal(unclicked(), 0);
+
+  // Về thành: the session waits for the game to move the character, then ends as a trip to town.
+  const t = fixture(combatPage);
+  t.startRevive();
+  Object.assign(t.player, { hp: 0, dead: true });
+  t.step();
+  const clicks = t.revivePrompt();
+  t.event('click', { isTrusted: true, button: 0, target: { closest: selector => selector.includes('button.pk-rv-here') ? null : {} } });
+  for (let i = 0; i < 5; i++) { t.saveProgress(); t.step(1000); }
+  assert.equal(clicks(), 0);
+  assert.equal(t.command('status').active, true);
+  assert.match(t.command('status').message, /Returning to town/);
+  t.game.sceneId++;
+  t.step();
+  assert.equal(t.command('status').sentToTown, true);
+});
+
+test('with the walk back on, a death that Hoa Hồng will not revive presses Về thành once', async () => {
+  const { combatPage } = await loadPage;
+  for (const [settings, options, message] of [
+    [{ revive: false }, {}, null],
+    [{ revive: true }, { disabled: true }, /^No Hoa Hồng available\. Returning to town/],
   ]) {
     const t = fixture(combatPage);
-    t.startRevive();
+    const clicks = t.revivePrompt(options);
+    t.startWith({ range: 20, townOnDeath: true, ...settings });
     Object.assign(t.player, { hp: 0, dead: true });
-    t.step();
-    const clicks = t.revivePrompt();
-    cancel(t);
-    t.step();
-    assert.equal(t.command('status').active, false);
+    for (let i = 0; i < 5; i++) { t.saveProgress(); t.step(1000); }
     assert.equal(clicks(), 0);
+    assert.equal(clicks.town(), 1, 'one Về thành per death');
+    assert.match(t.command('status').message, message ?? /^Returning to town/);
+    t.game.sceneId++;
+    t.step();
+    assert.equal(t.command('status').sentToTown, true);
+  }
+
+  // Roses still come first.
+  const roses = fixture(combatPage);
+  const roseClicks = roses.revivePrompt();
+  roses.startWith({ range: 20, revive: true, townOnDeath: true });
+  Object.assign(roses.player, { hp: 0, dead: true });
+  roses.step();
+  assert.deepEqual([roseClicks(), roseClicks.town()], [1, 0]);
+});
+
+test('Về thành is left to the player in special modes, a relabelled or disabled button, or with the walk back off', async () => {
+  const { combatPage } = await loadPage;
+  for (const [settings, options, message] of [
+    [{}, {}, /^Character died\. Revive here/],
+    [{ townOnDeath: true }, { special: true }, /does not support returning to town/],
+    [{ townOnDeath: true }, { town: 'Hồi thành' }, /Về thành button is unavailable/],
+    [{ townOnDeath: true }, { townDisabled: true }, /Về thành button is unavailable/],
+  ]) {
+    const t = fixture(combatPage);
+    const clicks = t.revivePrompt(options);
+    t.startWith({ range: 20, ...settings });
+    Object.assign(t.player, { hp: 0, dead: true });
+    for (let i = 0; i < 5; i++) { t.saveProgress(); t.step(1000); }
+    assert.deepEqual([clicks(), clicks.town()], [0, 0]);
+    assert.match(t.command('status').message, message);
   }
 });
 
@@ -2309,6 +2398,49 @@ test('the runner keeps the last metrics after a session ends and clears them on 
   await run.start();
   assert.equal(states.find(state => state.phase === 'starting' && states.indexOf(state) > 2).stats, null);
   assert.equal(run.getState().stats, null);
+});
+
+test('the runner reports a session that ended by itself, but not one ended by Stop', async t => {
+  const { createCombatRun } = await import('../../extension/runner/combat-run.mjs');
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const replies = { start: { active: true, message: 'On', casts: 0, events: [] },
+    status: { active: false, message: 'Sent to town after dying. Training stopped.', sentToTown: true, casts: 3, events: [] },
+    stop: { active: false, message: 'Stopped.', casts: 0, events: [] } };
+  const ended = [];
+  const run = createCombatRun({ prepare: async () => ({ target: {} }), command: async (target, id, command) => replies[command] },
+    () => {}, () => {}, result => ended.push(result));
+  await run.start();
+  t.mock.timers.tick(500);
+  for (let i = 0; i < 5; i++) await new Promise(resolve => setImmediate(resolve));
+  assert.deepEqual(ended.map(result => result.sentToTown), [true]);
+  assert.equal(run.getState().phase, 'off');
+  await run.start();
+  await run.stop();
+  assert.equal(ended.length, 1);
+});
+
+test('a patient start tries again while the page asks, and an ordinary start does not', async t => {
+  const { createCombatRun } = await import('../../extension/runner/combat-run.mjs');
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const moving = { active: false, retry: true, message: 'Stop moving and finish the current action first.', events: [] };
+  const replies = [moving, moving, { active: true, message: 'On', casts: 0, events: [] }];
+  const sent = [];
+  const run = createCombatRun({ prepare: async () => ({ target: {} }), command: async (target, id, command) => {
+    sent.push(command);
+    return command === 'start' ? replies.shift() : { active: true, message: 'On', casts: 0, events: [] };
+  } }, () => {});
+  const starting = run.start({}, { patient: true });
+  for (let i = 0; i < 2; i++) {
+    for (let j = 0; j < 5; j++) await new Promise(resolve => setImmediate(resolve));
+    t.mock.timers.tick(300);
+  }
+  await starting;
+  assert.equal(run.getState().phase, 'on');
+  assert.equal(sent.filter(command => command === 'start').length, 3);
+
+  const once = createCombatRun({ prepare: async () => ({ target: {} }), command: async () => moving }, () => {});
+  await once.start();
+  assert.equal(once.getState().message, moving.message);
 });
 
 test('reports the training spot on start so the panel can walk back to it', async () => {

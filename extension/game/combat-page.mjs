@@ -5,7 +5,7 @@ export const COMBAT_LEASE_MS = 75_000;
 export function combatPage(command, origin, characterId, runId, settings = {}) {
   const {
     targetMode = 'monsters', loot = null, range = 20, playerRange = range, revive = false, oneShot = false, elites = true,
-    jumpToPlayers = false, spare = 'none', leaseMs = 2000, map = null,
+    jumpToPlayers = false, spare = 'none', leaseMs = 2000, map = null, runsHidden = false, townOnDeath = false,
   } = settings ?? {};
   const key = Symbol.for('auto-mct.combat-run');
   const now = () => performance.now();
@@ -205,10 +205,11 @@ export function combatPage(command, origin, characterId, runId, settings = {}) {
   const blockingDialog = () => visible('[aria-modal="true"], .it-prompt, .npc-dialog, .modal, .confirm');
 
   // Reasons to end the session: the player's own choice, or a game that is no longer the one it started in.
+  const gameChanged = 'The game or map changed.';
   function guard() {
     if (window.vlcm !== client || !tiedToCharacter() || scene !== client.scene || player !== scene.main
       || hotbar !== game.skillBar || model !== game.skills?.model || buffs !== game.buffStore || buffs.selfId !== characterId
-      || game.sceneId !== sceneId || game.loading) return 'The game or map changed.';
+      || game.sceneId !== sceneId || game.loading) return gameChanged;
     if (location.origin !== origin || !['/choi', '/choi/'].includes(location.pathname)) return 'The game page changed.';
     if (game.auto.state.isStart !== false || visible('.af-tip')) return 'Turn off the game’s built-in Tự Đánh first.';
     if (window.__autoTrain || window.__skillUpgrader || window.__missionBot || window.__dailyMissionBot) return 'Stop the standalone automation first.';
@@ -223,7 +224,8 @@ export function combatPage(command, origin, characterId, runId, settings = {}) {
     return '';
   }
 
-  if (document.visibilityState !== 'visible') return report('Open the game tab to start training.');
+  // A host that keeps hidden pages at full speed, like the desktop app, can start a session on a hidden page.
+  if (runsHidden !== true && document.visibilityState !== 'visible') return report('Open the game tab to start training.');
   const initial = guard() || unsettled();
   if (initial) return report(initial);
   // A running trainer does not interact with unrelated dialogs. Check them when starting or reviving.
@@ -306,6 +308,8 @@ export function combatPage(command, origin, characterId, runId, settings = {}) {
   let shotFrame = null;
   let walking = false;
   let death = null;
+  // Set when the session ends because a death took the character to another map.
+  let sentToTown = false;
   const attempted = new WeakSet();
   const refusals = new WeakMap();
   // Targets we can't reach without leaving the area, skipped until the time stored here.
@@ -437,7 +441,11 @@ export function combatPage(command, origin, characterId, runId, settings = {}) {
   function manualClick(event) {
     if (!event.isTrusted || event.button !== 0) return;
     if (player.dead && event.target?.closest?.('.pk-revive, .pb-revive')) {
-      if (event.target.closest('.pk-rv-town, .pb-revive-town')) stop('Returning to town. Training stopped.');
+      // The player chose town, so no automatic revive follows. The session ends once the game moves the character.
+      if (death && event.target.closest('.pk-rv-town, .pb-revive-town')) {
+        death.town = true;
+        message = 'Returning to town…';
+      }
       return;
     }
     const slot = Number(event.target?.closest?.('.skill-slot[data-slot]')?.dataset?.slot);
@@ -1171,17 +1179,18 @@ export function combatPage(command, origin, characterId, runId, settings = {}) {
     if (!death) {
       note('Character died.');
       releasePickup();
-      death = { requested: false, manual: false };
+      death = { requested: false, manual: false, town: false };
       target = aggressor = queued = confirming = approach = leg = leap = null;
       legStopping = recheckShot = false;
       shotUntil = new WeakMap();
       movingSince = null;
       rejected = 0;
     }
-    if (death.requested || death.manual) return;
-    if (revive !== true) return waitForRevive('Character died.');
+    if (death.requested || death.manual || death.town) return;
+    const rose = revive === true;
+    if (!rose && townOnDeath !== true) return waitForRevive('Character died.');
     if (blockingDialog()) {
-      message = 'Close the game dialog to revive automatically…';
+      message = `Close the game dialog to ${rose ? 'revive' : 'return to town'} automatically…`;
       return;
     }
     // Normal field revive: the client enables this button only if a rose is available
@@ -1192,15 +1201,31 @@ export function combatPage(command, origin, characterId, runId, settings = {}) {
       return;
     }
     if (prompts.length !== 1 || !prompts[0].matches('.pk-revive:not(.is-cisha)')) {
-      return waitForRevive('This mode does not support automatic Hoa Hồng revival.');
+      return waitForRevive(`This mode does not support ${rose ? 'automatic Hoa Hồng revival' : 'returning to town automatically'}.`);
     }
-    const here = prompts[0].querySelector('button.pk-rv-here');
-    if (!here || !isVisible(here)) return waitForRevive('The in-place revive button is unavailable.');
-    if (here.disabled || here.classList.contains('is-off')) return waitForRevive('No Hoa Hồng available.');
-    // One request per death. If it doesn't take, the game's own choices and countdown stay in charge.
-    death.requested = true;
-    message = 'Reviving with Hoa Hồng…';
-    here.click();
+    let reason = 'Character died.';
+    if (rose) {
+      const here = prompts[0].querySelector('button.pk-rv-here');
+      reason = !here || !isVisible(here) ? 'The in-place revive button is unavailable.'
+        : here.disabled || here.classList.contains('is-off') ? 'No Hoa Hồng available.' : '';
+      if (!reason) {
+        // One request per death. If it doesn't take, the game's own choices and countdown stay in charge.
+        death.requested = true;
+        message = 'Reviving with Hoa Hồng…';
+        here.click();
+        return;
+      }
+    }
+    // The player asked to walk back after a death in town, so skip the countdown: press Về thành once.
+    // The session then ends as a trip to town once the game moves the character.
+    if (townOnDeath !== true) return waitForRevive(reason);
+    const town = prompts[0].querySelector('button.pk-rv-town');
+    if (!town || !isVisible(town) || town.disabled || town.textContent?.trim() !== 'Về thành') {
+      return waitForRevive(rose ? reason : 'The Về thành button is unavailable.');
+    }
+    death.town = true;
+    message = `${rose ? `${reason} ` : ''}Returning to town…`;
+    town.click();
   }
 
   function waitForRevive(reason) {
@@ -1213,6 +1238,16 @@ export function combatPage(command, origin, characterId, runId, settings = {}) {
     const at = now();
     if (at >= expires) return stop('Panel disconnected. Training stopped.');
     const reason = guard();
+    // While dead, only the game's own return to town, after its countdown or Về thành, moves the character
+    // to a new map. The session waits out the load, then ends.
+    if (reason === gameChanged && death && window.vlcm === client && tiedToCharacter()) {
+      if (game.loading) {
+        message = 'Loading the map…';
+        return;
+      }
+      sentToTown = true;
+      return stop('Sent to town after dying. Training stopped.');
+    }
     if (reason) return stop(reason);
     const waiting = unsettled();
     if (waiting) {
@@ -1451,7 +1486,7 @@ export function combatPage(command, origin, characterId, runId, settings = {}) {
   }
 
   const status = () => ({
-    active, message, casts, events: events.map(event => ({ ...event })),
+    active, message, casts, sentToTown, events: events.map(event => ({ ...event })),
     stats: {
       ms: (stats.endedAt ?? now()) - stats.startedAt, copper: stats.copper, exp: stats.exp,
     },

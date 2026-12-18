@@ -1,8 +1,10 @@
 import { createCombatAdapter } from '../game/combat-adapter.mjs';
 import { createCombatRun } from '../runner/combat-run.mjs';
+import { createWalkBack } from '../runner/walk-back.mjs';
 import { loadTrainingSettings, saveTrainingSettings } from './training-settings.mjs';
 
-export function mountCombatPanel({ document, window, api, otherBusy, onTrainingSpot, onChange }) {
+// `goBack(home)` walks to where training started, `{ target, spot }`, and resolves with { arrived, message }.
+export function mountCombatPanel({ document, window, api, otherBusy, onTrainingSpot, goBack, onChange }) {
   const start = document.getElementById('start-training');
   const stop = document.getElementById('stop-training');
   const settings = document.getElementById('training-settings');
@@ -21,6 +23,7 @@ export function mountCombatPanel({ document, window, api, otherBusy, onTrainingS
   const spareRow = document.getElementById('training-spare-row');
   const spare = document.getElementById('training-spare');
   const revive = document.getElementById('training-revive');
+  const walkBack = document.getElementById('training-walk-back');
   const lootToggle = document.getElementById('training-loot');
   const lootFilters = document.getElementById('training-loot-filters');
   const lootOptions = [...lootFilters.querySelectorAll('.loot-options input[type=checkbox]')];
@@ -41,8 +44,16 @@ export function mountCombatPanel({ document, window, api, otherBusy, onTrainingS
   const badge = document.getElementById('training-state');
   const storage = api.storage.local;
   let loaded = false;
-  const runner = createCombatRun(createCombatAdapter(api), render,
-    (result, target) => { if (result.spot) onTrainingSpot(target, result.spot); });
+  // The session the player started: its settings, whether to walk back after a death, and where it started.
+  // Sessions started again after walking back keep that first spot, so it doesn't drift.
+  let chain = null;
+  let resuming = false;
+  const walkBacks = createWalkBack({ goBack, resume });
+  const runner = createCombatRun(createCombatAdapter(api), render, (result, target) => {
+    if (resuming || !result.spot || !chain) return;
+    chain.home = { target, spot: result.spot };
+    onTrainingSpot(target, result.spot);
+  }, ended);
   const busy = () => runner.getState().phase !== 'off';
   const categories = () => lootOptions.filter(option => option.checked).map(option => option.value);
   // Tinh Anh and one-shot farming are about monsters, which Chỉ đánh người chơi never targets.
@@ -51,7 +62,7 @@ export function mountCombatPanel({ document, window, api, otherBusy, onTrainingS
     return {
       targetMode: targetMode.value, range: Number(range.value), playerRange: Number(playerRange.value),
       oneShot: oneShot.checked, elites: elites.checked, jumpToPlayers: jumpToPlayers.checked, spare: spare.value,
-      revive: revive.checked,
+      revive: revive.checked, walkBack: walkBack.checked,
       loot: {
         enabled: lootToggle.checked, categories: categories(), minLevel: Number(lootLevel.value),
         minQuality: Number(lootQuality.value), ownSect: lootSect.checked,
@@ -83,6 +94,7 @@ export function mountCombatPanel({ document, window, api, otherBusy, onTrainingS
     jumpToPlayers.checked = saved.jumpToPlayers;
     spare.value = saved.spare;
     revive.checked = saved.revive;
+    walkBack.checked = saved.walkBack;
     lootToggle.checked = saved.loot.enabled;
     for (const option of lootOptions) option.checked = saved.loot.categories.includes(option.value);
     lootLevel.value = saved.loot.minLevel;
@@ -108,6 +120,7 @@ export function mountCombatPanel({ document, window, api, otherBusy, onTrainingS
         fightsMonsters() && oneShot.checked && ['One-shot', 'en'],
         lootToggle.checked && ['Nhặt đồ', 'vi', !categories().length],
         revive.checked && ['Hồi sinh', 'vi', true],
+        walkBack.checked && ['Quay lại', 'vi'],
       ]],
     ];
     summary.replaceChildren(...rows.flatMap(([label, items]) => {
@@ -135,7 +148,7 @@ export function mountCombatPanel({ document, window, api, otherBusy, onTrainingS
     lootFilters.hidden = !lootToggle.checked || busy();
     lootFilters.disabled = lootFilters.hidden || locked;
     lootNote.hidden = selected.length > 0;
-    revive.disabled = lootToggle.disabled = targetMode.disabled = range.disabled = playerRange.disabled = locked;
+    revive.disabled = walkBack.disabled = lootToggle.disabled = targetMode.disabled = range.disabled = playerRange.disabled = locked;
     oneShot.disabled = elites.disabled = jumpToPlayers.disabled = spare.disabled = locked;
     playerRow.hidden = targetMode.value !== 'players';
     jumpRow.hidden = spareRow.hidden = targetMode.value === 'monsters';
@@ -226,13 +239,34 @@ export function mountCombatPanel({ document, window, api, otherBusy, onTrainingS
       return;
     }
     settings.open = false;
-    void runner.start({
+    const session = {
       targetMode: targetMode.value, loot: lootSettings(), range: Number(range.value), playerRange: Number(playerRange.value),
-      revive: revive.checked,
+      revive: revive.checked, townOnDeath: walkBack.checked,
       oneShot: fightsMonsters() && oneShot.checked, elites: elites.checked, jumpToPlayers: jumpToPlayers.checked,
       spare: spare.value,
-    });
+    };
+    chain = { settings: session, walkBack: walkBack.checked, home: null };
+    walkBacks.reset();
+    void runner.start(session);
   });
+  // A session that a death ended in town walks back and trains again, if the player chose that when starting.
+  async function ended(result) {
+    const { walkBack: wanted, home, settings: session } = chain ?? {};
+    if (!result.sentToTown || !wanted || !home) return;
+    const died = status.textContent;
+    status.textContent = `${died} Walking back to the training spot…`;
+    const note = await walkBacks.afterDeath(home, session);
+    if (note) status.textContent = `${died} ${note}`;
+  }
+  async function resume(session) {
+    if (busy() || otherBusy()) return 'Another routine is running, so training did not start again.';
+    resuming = true;
+    try {
+      await runner.start(session, { patient: true });
+    } finally {
+      resuming = false;
+    }
+  }
   settings.addEventListener('change', changed);
   settings.addEventListener('input', changed);
   stop.addEventListener('click', () => void runner.stop());
