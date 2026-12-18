@@ -1,12 +1,24 @@
-// Phó bản clearing: kill every normal monster on the map, then each boss in turn, then walk out.
-// Scene IDs, the boss name, and the exit come from VLCM-Offline's copy of the client data. The monster
-// and boss counts are user-reported for the live server, and one-shot clearing is the user's choice for it.
+// Phó bản clearing. On one map: kill every normal monster, then each boss in turn, then walk out. On a
+// chain of floors: clear each floor until its gate to the next one opens, go through, and walk out
+// after the last. Scene IDs, boss names, gates, and exits come from VLCM-Offline's copy of the client
+// data. Liên Trảm's monster and boss counts are user-reported for the live server, and one-shot
+// clearing is the user's choice for it.
+const TUONG_DUONG = Object.freeze({ sceneId: 20002, sceneName: 'Tương Dương' });
+
+// Doanh Trại floors alternate between two maps: odd floors are scenes 20060–20069 with the next gate at
+// (86, 29), even floors 20110–20119 with it at (79, 46). Floor 20's gate at (79, 46) leads to Tương Dương.
+const campFloors = Object.freeze(Array.from({ length: 20 }, (_, i) => Object.freeze({
+  sceneId: i % 2 ? 20110 + (i - 1) / 2 : 20060 + i / 2, mapName: `Doanh Trại ${i + 1}`,
+  gate: Object.freeze(i % 2 ? { tx: 79, ty: 46 } : { tx: 86, ty: 29 }),
+})));
+
 export const DUNGEONS = Object.freeze([
   Object.freeze({
     id: 'lien-tram', name: 'Liên Trảm', mapName: 'Khu Liên Trảm', sceneId: 20032, level: 15,
     normals: 1200, bosses: 8, bossNames: Object.freeze(['Quan Liên Trảm']), oneShot: true,
-    exit: Object.freeze({ sceneId: 20002, sceneName: 'Tương Dương' }), gate: Object.freeze({ tx: 133, ty: 17 }),
+    exit: TUONG_DUONG, gate: Object.freeze({ tx: 133, ty: 17 }),
   }),
+  Object.freeze({ id: 'doanh-trai', name: 'Doanh Trại', level: 25, floors: campFloors, oneShot: false, exit: TUONG_DUONG }),
 ]);
 
 export const dungeonById = id => DUNGEONS.find(dungeon => dungeon.id === id) ?? null;
@@ -87,8 +99,77 @@ export const exitSpot = (target, dungeon) => ({
 });
 
 // At the gate, the server asks whether to leave, and the walk stops there. The leave page confirms that
-// one prompt once.
-export const leaveSettings = dungeon => ({
-  sceneId: dungeon.sceneId, mapName: dungeon.mapName, gate: { ...dungeon.gate },
-  exitSceneId: dungeon.exit.sceneId, exitName: dungeon.exit.sceneName,
+// one prompt once. `map` is a one-map dungeon or the last floor of a chain.
+export const leaveSettings = (map, exit = map.exit) => ({
+  sceneId: map.sceneId, mapName: map.mapName, gate: { ...map.gate },
+  exitSceneId: exit.sceneId, exitName: exit.sceneName,
+});
+
+// Floor chains.
+
+// The floor the character stands on, or -1.
+export const floorIndex = (dungeon, sceneId) => dungeon.floors.findIndex(floor => floor.sceneId === sceneId);
+
+// If nothing is in sight for this long and the floor still isn't cleared, something else is going on.
+export const FLOOR_WAIT_MS = 120_000;
+
+// One Tự Đánh session per floor, fighting every monster on it. A floor with a next gate reports
+// whether the server has opened it.
+export function floorSettings(dungeon, index, loot = null) {
+  const floor = dungeon.floors[index];
+  const last = index === dungeon.floors.length - 1;
+  return {
+    targetMode: 'monsters', loot, revive: false, oneShot: dungeon.oneShot, jumpToPlayers: false,
+    map: {
+      sceneId: floor.sceneId, name: floor.mapName, bossNames: [], normals: true, elites: true, idle: 'sweep',
+      ...(!last && { gate: { ...floor.gate } }),
+    },
+  };
+}
+
+const hudCleared = hud => !!hud && hud.killed >= hud.total;
+
+// 'done' when the floor is cleared, a reason to stop, or null to keep going. A floor is cleared once
+// the server opens its gate to the next one. The last floor's gate is open from the start, so it is
+// cleared when the HUD shows every monster dead, or without the HUD, after a whole sweep finds nothing.
+export function floorOutcome(dungeon, index, progress) {
+  const last = index === dungeon.floors.length - 1;
+  const hud = progress?.hud ?? null;
+  if (last ? hudCleared(hud) || (!hud && progress?.emptySweeps > 0) : progress?.gateOpen === true) return 'done';
+  if (!(progress?.idleMs >= FLOOR_WAIT_MS)) return null;
+  const minutes = FLOOR_WAIT_MS / 60000;
+  const floor = dungeon.floors[index];
+  if (last) {
+    const shown = hud ? `, but the HUD shows ${hud.killed}/${hud.total} killed` : '';
+    return `No monster in sight for ${minutes} minutes${shown}. Stopped inside ${floor.mapName}.`;
+  }
+  const next = dungeon.floors[index + 1].mapName;
+  return progress?.gateOpen === false
+    ? `No monster in sight for ${minutes} minutes, and the gate to ${next} is still closed. Stopped inside ${floor.mapName}.`
+    : `No monster in sight for ${minutes} minutes, and the game hasn't said whether the gate to ${next} is open. Stopped inside ${floor.mapName}.`;
+}
+
+// While the session runs, a cleared floor still picks up the wanted drops in sight before moving on.
+export function floorRunningOutcome(dungeon, index, progress) {
+  const outcome = floorOutcome(dungeon, index, progress);
+  return outcome === 'done' && (progress?.looting === true || progress?.bossDown === true) ? null : outcome;
+}
+
+// Kills come from the HUD's Đã hạ when shown, otherwise from what this floor's session saw die.
+export function floorProgressText(dungeon, index, progress) {
+  const hud = progress?.hud;
+  const kills = hud ? `Đã hạ ${hud.killed}/${hud.total}` : `Quái ${(progress?.normals ?? 0) + (progress?.elites ?? 0)}`;
+  return `Tầng ${index + 1}/${dungeon.floors.length} · ${kills}`;
+}
+
+// The walk onto a floor's gate, a tile on the floor itself.
+export const gateSpot = (target, floor) => ({
+  origin: target.origin, characterId: target.characterId,
+  sceneId: floor.sceneId, sceneName: floor.mapName, tx: floor.gate.tx, ty: floor.gate.ty,
+});
+
+// Standing at an open gate, the client goes through on its own. The cross page waits for the next floor.
+export const crossSettings = (floor, next) => ({
+  sceneId: floor.sceneId, mapName: floor.mapName, gate: { ...floor.gate },
+  nextSceneId: next.sceneId, nextName: next.mapName,
 });

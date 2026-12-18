@@ -20,12 +20,13 @@ export function combatPage(command, origin, characterId, runId, settings = {}) {
   }
   if (!['monsters', 'all', 'players', 'playersOnly'].includes(targetMode)) return report('Choose a training target mode.');
   // Map clearing (a phó bản): the whole map is the area for targets and drops, and each phase fights
-  // normal monsters or bosses.
+  // normal monsters or bosses. A map given its next gate reports whether the server has opened it.
   if (map !== null && (targetMode !== 'monsters' || jumpToPlayers
     || !Number.isSafeInteger(map?.sceneId) || typeof map.name !== 'string' || !map.name
     || typeof map.normals !== 'boolean' || typeof map.elites !== 'boolean' || !(map.normals || map.elites)
     || !['sweep', 'rally'].includes(map.idle) || !Array.isArray(map.bossNames)
-    || !map.bossNames.every(name => typeof name === 'string' && name))) {
+    || !map.bossNames.every(name => typeof name === 'string' && name)
+    || (map.gate !== undefined && !(Number.isSafeInteger(map.gate?.tx) && map.gate.tx >= 0 && Number.isSafeInteger(map.gate.ty) && map.gate.ty >= 0)))) {
     return report('Invalid map clearing settings.');
   }
   // Same bounds as the game's own Tự Đánh range setting (afkRangeCount).
@@ -322,10 +323,15 @@ export function combatPage(command, origin, characterId, runId, settings = {}) {
   // Map clearing. With nothing in sight, the sweep walks a snake of waypoints over the whole map,
   // starting from the nearest one. A full lap that sees no target counts as an empty sweep.
   // The rally waits where a boss was last seen, or at the middle of the map.
+  // Standing still next to an open gate, H5 asks the server to go through, so no waypoint is that close.
   const sweepGap = 16;
   const sweepSteps = 12;
+  const gateGap = 2;
   const waypoints = [];
   if (map) {
+    const gates = (Array.isArray(scene.info?.trans) ? scene.info.trans : [])
+      .filter(gate => Number.isSafeInteger(gate?.x) && Number.isSafeInteger(gate.y));
+    const byGate = ([x, y]) => gates.some(gate => Math.max(Math.abs(gate.x - x), Math.abs(gate.y - y)) <= gateGap);
     const half = Math.floor(sweepGap / 2);
     for (let y = half, row = 0; y < grid.h + half; y += sweepGap, row++) {
       const xs = [];
@@ -333,7 +339,7 @@ export function combatPage(command, origin, characterId, runId, settings = {}) {
       if (row % 2) xs.reverse();
       for (const x of xs) {
         const end = grid.nearestWalkable(x, Math.min(y, grid.h - 1));
-        if (Array.isArray(end) && !waypoints.some(([wx, wy]) => wx === end[0] && wy === end[1])) waypoints.push(end);
+        if (Array.isArray(end) && !byGate(end) && !waypoints.some(([wx, wy]) => wx === end[0] && wy === end[1])) waypoints.push(end);
       }
     }
   }
@@ -1485,6 +1491,14 @@ export function combatPage(command, origin, characterId, runId, settings = {}) {
     return null;
   }
 
+  // A gate the server opens once the map is cleared, like the way to the next Doanh Trại floor. H5 marks
+  // each of the map's gates closed or open from the server's gate list. Null until it has.
+  function gateOpen() {
+    const trans = Array.isArray(scene.info?.trans) ? scene.info.trans : [];
+    const gate = trans.find(entry => entry?.x === map.gate.tx && entry.y === map.gate.ty);
+    return typeof gate?.closed === 'boolean' ? !gate.closed : null;
+  }
+
   const status = () => ({
     active, message, casts, sentToTown, events: events.map(event => ({ ...event })),
     stats: {
@@ -1496,6 +1510,7 @@ export function combatPage(command, origin, characterId, runId, settings = {}) {
       progress: {
         ...kills, emptySweeps, idleMs: Math.max(0, now() - lastSeenAt), looting: active && looting(),
         bossDown: active && scene.list.some(actor => actor?.hp === 0 && valid(actor)), hud: readHud(),
+        ...(map.gate && { gateOpen: gateOpen() }),
       },
     }),
   });

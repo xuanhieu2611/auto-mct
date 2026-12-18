@@ -108,6 +108,11 @@ export function leavePage(command, origin, characterId, runId, settings = {}) {
       message = `Leaving for ${exitName}…`;
       return;
     }
+    // A gate can also let the character out without asking.
+    if (client.scene?.info?.id === exitSceneId && !game.loading) {
+      arrived = true;
+      return stop(`Left through the gate to ${exitName}.`);
+    }
     if (client.scene !== scene || scene.info?.id !== sceneId) return stop('The map changed before the leave prompt.');
     const button = leavePrompt();
     if (!button) {

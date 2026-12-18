@@ -1,17 +1,23 @@
 import { COMBAT_LEASE_MS } from '../game/combat-page.mjs';
-import { addKills, emptyTotals, exitSpot, kills, leaveSettings, phaseOutcome, phaseSettings, progressText, runningOutcome } from '../routines/dungeon.mjs';
+import {
+  addKills, crossSettings, emptyTotals, exitSpot, floorIndex, floorOutcome, floorProgressText, floorRunningOutcome, floorSettings,
+  gateSpot, kills, leaveSettings, phaseOutcome, phaseSettings, progressText, runningOutcome,
+} from '../routines/dungeon.mjs';
 
 // The previous phase's last walk or cast can still be finishing when the next one starts.
 const START_TRIES = 20;
 const START_RETRY_MS = 300;
 const WALK_LEASE_MS = 2000;
 
-// Clears a phó bản the character is already inside: every normal monster, then the bosses, then the
-// walk out through the dungeon's gate. Each phase is its own Tự Đánh session, and its kills add up.
+// Clears a phó bản the character is already inside. On one map: every normal monster, then the bosses,
+// then the walk out through the dungeon's gate. Each phase is its own Tự Đánh session, and its kills add
+// up. On a chain of floors: from the floor the character is on, each floor until its next gate opens,
+// then through that gate, and out through the last floor's gate.
 // `loot` is the Tự Đánh pickup filter for every phase, or null.
-// `fighter` runs the leased combat page, `walker` the leased travel page, and `leaver` the page that
-// confirms the leave prompt at the gate.
-export function createDungeonRun({ fighter, walker, leaver, onState }) {
+// `fighter` runs the leased combat page, `walker` the leased travel page, `leaver` the page that
+// confirms the leave prompt at the gate, `prober` the read-only map check, and `crosser` the page that
+// waits at an open gate for the next floor.
+export function createDungeonRun({ fighter, walker, leaver, prober, crosser, onState }) {
   let session = null;
   let state = { phase: 'off', message: '', progress: '' };
   const update = patch => { state = { ...state, ...patch }; onState(state); };
@@ -65,6 +71,11 @@ export function createDungeonRun({ fighter, walker, leaver, onState }) {
     if (s.stopping) return finish(s, 'Cancelled.');
     if (!target) return finish(s, needsH5Access ? 'Use Read skills to allow H5 access first.' : message);
     s.target = target;
+    return dungeon.floors ? runFloors(s, dungeon, loot) : runMap(s, dungeon, loot);
+  }
+
+  async function runMap(s, dungeon, loot) {
+    const { target } = s;
     let totals = emptyTotals();
     update({ progress: progressText(dungeon, totals) });
 
@@ -99,6 +110,66 @@ export function createDungeonRun({ fighter, walker, leaver, onState }) {
     const leave = await trip(leaver, s, leaveSettings(dungeon));
     if (leave.stopped) return finish(s, 'Stopped. A confirmed leave may still go through.');
     finish(s, leave.result.arrived ? `Cleared ${dungeon.name}. ${leave.result.message}` : `${walk.result.message} ${leave.result.message}`);
+  }
+
+  async function runFloors(s, dungeon, loot) {
+    const { target } = s;
+    const here = await prober.command(target, '', 'read');
+    if (s.stopping) return finish(s, 'Stopped.');
+    let index = floorIndex(dungeon, here.facts?.sceneId);
+    if (index < 0) return finish(s, here.facts ? `Enter ${dungeon.name} first.` : here.message);
+    const { floors } = dungeon;
+    for (;; index++) {
+      const floor = floors[index];
+      // The floor's latest progress. A moment without the HUD keeps the last reading.
+      let shown = null;
+      const show = progress => {
+        if (progress) shown = { ...progress, hud: progress.hud ?? shown?.hud ?? null };
+        update({ progress: floorProgressText(dungeon, index, shown) });
+      };
+      update({ phase: 'clear', message: `Clearing ${floor.mapName}…` });
+      show(null);
+      const started = await begin(fighter, s, floorSettings(dungeon, index, loot));
+      if (!started.active) return finish(s, s.stopping ? 'Stopped.' : started.message);
+      const { result, reason, stopped } = await follow(fighter, s, started, status => {
+        update({ message: status.message });
+        show(status.progress);
+        return floorRunningOutcome(dungeon, index, shown);
+      });
+      show(result.progress);
+      if (stopped) return finish(s, 'Stopped. A queued cast may still finish.');
+      const outcome = floorOutcome(dungeon, index, shown) ?? reason;
+      const next = floors[index + 1];
+      // Fighting next to the gate once it opens, the client can go through on its own, which ends the
+      // session. The next floor is then already reached.
+      const after = await prober.command(target, '', 'read');
+      if (s.stopping) return finish(s, 'Stopped.');
+      const at = after.facts?.sceneId;
+      if (next && at === next.sceneId) continue;
+      if (outcome !== 'done') return finish(s, outcome ?? result.message);
+      if (at !== floor.sceneId) return finish(s, after.facts ? `Left ${floor.mapName} before reaching its gate. Stopped.` : after.message);
+
+      update({ phase: next ? 'gate' : 'exit', message: `Walking to the gate of ${floor.mapName}…` });
+      const walk = await trip(walker, s, gateSpot(target, floor));
+      if (walk.stopped) return finish(s, 'Stopped. The character halts on its current tile.');
+      if (s.stopping) return finish(s, 'Stopped.');
+      // At the gate, the client goes through on its own. The walk can end once the next map has loaded,
+      // or short of the gate, and the next page says which.
+      if (!next) {
+        update({ message: 'Confirming the leave prompt at the gate…' });
+        const leave = await trip(leaver, s, leaveSettings(floor, dungeon.exit));
+        if (leave.stopped) return finish(s, 'Stopped. A confirmed leave may still go through.');
+        return finish(s, leave.result.arrived
+          ? `Cleared ${dungeon.name}. ${leave.result.message}`
+          : `${walk.result.arrived ? '' : `${walk.result.message} `}${leave.result.message}`);
+      }
+      const cross = await trip(crosser, s, crossSettings(floor, next));
+      if (cross.stopped) return finish(s, 'Stopped. The game may still take you through the gate.');
+      if (s.stopping) return finish(s, 'Stopped.');
+      if (!cross.result.arrived) {
+        return finish(s, `${walk.result.arrived ? '' : `${walk.result.message} `}${cross.result.message}`);
+      }
+    }
   }
 
   // Runs a page to its end, showing its messages.

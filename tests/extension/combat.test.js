@@ -2616,6 +2616,39 @@ test('with nothing in sight, clearing sweeps the map and reports a lap that foun
   assert.equal(t.command('status').active, true, 'the runner decides when the map is clear');
 });
 
+test('the sweep keeps away from the gates, where standing still would ask to go through', async () => {
+  const t = fixture((await loadPage).combatPage);
+  // A 32×32 map snakes (8, 8), (24, 8), (24, 24), (8, 24). A gate at (25, 9) rules out (24, 8), so after
+  // the first waypoint, 2 tiles away, the sweep heads for (24, 24).
+  t.scene.info = { trans: [{ x: 25, y: 9 }] };
+  t.startMap({}, [32, 32]);
+  t.step();
+  assert.deepEqual(t.routes[0].slice(-2), [22, 22]);
+});
+
+test('map clearing given its next gate reports whether the server has opened it', async () => {
+  const { combatPage } = await loadPage;
+  let t = fixture(combatPage);
+  const gate = { x: 30, y: 5, closed: true };
+  t.scene.info = { trans: [{ x: 6, y: 27, closed: false }, gate] };
+  t.startMap({ gate: { tx: 30, ty: 5 } });
+  assert.equal(progressOf(t).gateOpen, false);
+  gate.closed = false;
+  assert.equal(progressOf(t).gateOpen, true);
+  delete gate.closed;
+  assert.equal(progressOf(t).gateOpen, null, 'not yet listed by the server');
+  t.scene.info = {};
+  assert.equal(progressOf(t).gateOpen, null);
+
+  t = fixture(combatPage);
+  t.startMap();
+  assert.equal('gateOpen' in progressOf(t), false, 'without a gate to watch');
+  t = fixture(combatPage);
+  assert.equal(t.startMap({ gate: { tx: -1, ty: 5 } }).message, 'Invalid map clearing settings.');
+  t = fixture(combatPage);
+  assert.equal(t.startMap({ gate: null }).message, 'Invalid map clearing settings.');
+});
+
 test('the boss phase waits in the middle of the map, then where the last boss stood', async () => {
   const t = fixture((await loadPage).combatPage);
   t.addMonster(11, 12);

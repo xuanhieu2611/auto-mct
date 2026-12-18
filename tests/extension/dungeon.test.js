@@ -44,7 +44,8 @@ test('Liên Trảm clears 1200 monsters, then 8 bosses, then walks out to Tươn
 });
 
 // Fake page adapters. Each combat session answers its start, then its statuses in order, then its stop.
-function runFixture({ sessions = [], walks = [], walkStatuses = [], leaves = [], leaveStatuses = [] } = {}) {
+// `scenes` are the map checks' scene IDs in order; the last one repeats.
+function runFixture({ sessions = [], walks = [], walkStatuses = [], leaves = [], leaveStatuses = [], scenes = [20032], crosses = [], crossStatuses = [] } = {}) {
   const calls = [];
   const states = [];
   const target = { origin, characterId: 3, tabId: 1, documentId: 'd' };
@@ -81,7 +82,23 @@ function runFixture({ sessions = [], walks = [], walkStatuses = [], leaves = [],
       return { active: false, arrived: false, message: 'Stopped.' };
     },
   };
-  return { fighter, walker, leaver, calls, states, onState: state => states.push(structuredClone(state)) };
+  const sceneQueue = [...scenes];
+  const prober = {
+    async command(_target, _id, name) {
+      calls.push(['probe', name]);
+      const sceneId = sceneQueue.length > 1 ? sceneQueue.shift() : sceneQueue[0];
+      return { active: false, message: '', facts: { sceneId } };
+    },
+  };
+  const crosser = {
+    async command(_target, _id, name, settings) {
+      calls.push(['cross', name, settings]);
+      if (name === 'start') return crosses.shift() ?? { active: false, arrived: true, message: 'Already in the next floor.' };
+      if (name === 'status') return crossStatuses.shift() ?? { active: true, arrived: false, message: 'Going through the gate…' };
+      return { active: false, arrived: false, message: 'Stopped.' };
+    },
+  };
+  return { fighter, walker, leaver, prober, crosser, calls, states, onState: state => states.push(structuredClone(state)) };
 }
 const settle = () => new Promise(resolve => setImmediate(resolve));
 async function drive(t, running, check = () => false) {
@@ -301,6 +318,154 @@ test('Stop ends the running phase and starts nothing after it', async t => {
   assert.deepEqual(named(f.calls, 'fight').slice(-1), ['stop']);
   assert.equal(named(f.calls, 'fight').filter(name => name === 'start').length, 1);
   assert.deepEqual(plain(f.states.at(-1)), { phase: 'off', message: 'Stopped. A queued cast may still finish.', progress: 'Quái 40/1200 · Boss 0/8' });
+});
+
+test('Doanh Trại is 20 floors on two maps, each cleared once its next gate opens', async () => {
+  const { dungeonById, floorIndex, floorSettings, floorOutcome, floorRunningOutcome, floorProgressText, gateSpot, crossSettings,
+    leaveSettings, FLOOR_WAIT_MS } = await loadRoutine;
+  const dungeon = dungeonById('doanh-trai');
+  assert.equal(dungeon.level, 25);
+  assert.deepEqual(dungeon.floors.map(floor => floor.sceneId), [20060, 20110, 20061, 20111, 20062, 20112, 20063, 20113,
+    20064, 20114, 20065, 20115, 20066, 20116, 20067, 20117, 20068, 20118, 20069, 20119]);
+  assert.deepEqual(plain(dungeon.floors[0]), { sceneId: 20060, mapName: 'Doanh Trại 1', gate: { tx: 86, ty: 29 } });
+  assert.deepEqual(plain(dungeon.floors[19]), { sceneId: 20119, mapName: 'Doanh Trại 20', gate: { tx: 79, ty: 46 } });
+  assert.equal(floorIndex(dungeon, 20111), 3);
+  assert.equal(floorIndex(dungeon, 20002), -1);
+
+  const settings = floorSettings(dungeon, 2);
+  assert.deepEqual(settings.map,
+    { sceneId: 20061, name: 'Doanh Trại 3', bossNames: [], normals: true, elites: true, idle: 'sweep', gate: { tx: 86, ty: 29 } },
+    'every monster on the floor, and whether its gate has opened');
+  assert.deepEqual([settings.oneShot, settings.revive, settings.loot], [false, false, null]);
+  assert.equal(floorSettings(dungeon, 19).map.gate, undefined, 'the last gate is open from the start');
+
+  const idle = { normals: 3, elites: 0, emptySweeps: 0, idleMs: 0, gateOpen: false, hud: null };
+  assert.equal(floorOutcome(dungeon, 2, idle), null);
+  assert.equal(floorOutcome(dungeon, 2, { ...idle, gateOpen: true }), 'done');
+  assert.equal(floorOutcome(dungeon, 2, { ...idle, emptySweeps: 3 }), null, 'only the gate says the floor is cleared');
+  assert.equal(floorOutcome(dungeon, 2, { ...idle, hud: { killed: 40, total: 40, round: null } }), null);
+  assert.equal(floorOutcome(dungeon, 2, { ...idle, idleMs: FLOOR_WAIT_MS }),
+    'No monster in sight for 2 minutes, and the gate to Doanh Trại 4 is still closed. Stopped inside Doanh Trại 3.');
+  assert.match(floorOutcome(dungeon, 2, { ...idle, gateOpen: null, idleMs: FLOOR_WAIT_MS }), /hasn't said whether the gate to Doanh Trại 4 is open/);
+  assert.equal(floorRunningOutcome(dungeon, 2, { ...idle, gateOpen: true, looting: true }), null, 'picks up the drops first');
+  assert.equal(floorRunningOutcome(dungeon, 2, { ...idle, gateOpen: true }), 'done');
+
+  const last = { normals: 0, elites: 0, emptySweeps: 0, idleMs: 0 };
+  assert.equal(floorOutcome(dungeon, 19, { ...last, hud: { killed: 39, total: 40, round: null } }), null);
+  assert.equal(floorOutcome(dungeon, 19, { ...last, hud: { killed: 40, total: 40, round: null } }), 'done');
+  assert.equal(floorOutcome(dungeon, 19, { ...last, hud: null, emptySweeps: 1 }), 'done', 'without the HUD, a sweep that finds nothing');
+  assert.equal(floorOutcome(dungeon, 19, { ...last, hud: { killed: 39, total: 40, round: null }, emptySweeps: 1 }), null);
+  assert.equal(floorOutcome(dungeon, 19, { ...last, hud: { killed: 39, total: 40, round: null }, idleMs: FLOOR_WAIT_MS }),
+    'No monster in sight for 2 minutes, but the HUD shows 39/40 killed. Stopped inside Doanh Trại 20.');
+
+  assert.equal(floorProgressText(dungeon, 2, { normals: 5, elites: 1, hud: null }), 'Tầng 3/20 · Quái 6');
+  assert.equal(floorProgressText(dungeon, 2, { normals: 5, elites: 1, hud: { killed: 12, total: 40, round: null } }), 'Tầng 3/20 · Đã hạ 12/40');
+  assert.equal(floorProgressText(dungeon, 0, null), 'Tầng 1/20 · Quái 0');
+  assert.deepEqual(gateSpot({ origin, characterId: 3 }, dungeon.floors[1]),
+    { origin, characterId: 3, sceneId: 20110, sceneName: 'Doanh Trại 2', tx: 79, ty: 46 });
+  assert.deepEqual(crossSettings(dungeon.floors[1], dungeon.floors[2]),
+    { sceneId: 20110, mapName: 'Doanh Trại 2', gate: { tx: 79, ty: 46 }, nextSceneId: 20061, nextName: 'Doanh Trại 3' });
+  assert.deepEqual(leaveSettings(dungeon.floors[19], dungeon.exit),
+    { sceneId: 20119, mapName: 'Doanh Trại 20', gate: { tx: 79, ty: 46 }, exitSceneId: 20002, exitName: 'Tương Dương' });
+});
+
+test('Doanh Trại runs from the current floor, through each opened gate, and out after floor 20', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const { dungeonById } = await loadRoutine;
+  const { createDungeonRun } = await loadRunner;
+  const loot = { categories: ['money'], minLevel: 0, minQuality: 0, ownSect: false };
+  const f = runFixture({
+    scenes: [20069, 20069, 20119],
+    sessions: [
+      { statuses: [{ active: true, message: 'Fighting Bách Trưởng', progress: { normals: 4, elites: 0, gateOpen: false, hud: { killed: 4, total: 30, round: null } } },
+        { active: true, message: 'Fighting…', progress: { normals: 30, elites: 0, gateOpen: true, hud: null } }],
+      last: { normals: 30, elites: 0, gateOpen: true } },
+      { statuses: [{ active: true, message: 'Fighting…', progress: { normals: 40, elites: 0, hud: { killed: 40, total: 40, round: null } } }],
+        last: { normals: 40, elites: 0, hud: { killed: 40, total: 40, round: null } } },
+    ],
+    walks: [{ active: false, arrived: true, message: 'Arrived at Doanh Trại 19 (86, 29).' }, { active: false, arrived: true, message: 'Arrived.' }],
+    crosses: [{ active: true, arrived: false, message: 'Going through the gate to Doanh Trại 20…' }],
+    crossStatuses: [{ active: false, arrived: true, message: 'Went through to Doanh Trại 20.' }],
+    leaves: [{ active: false, arrived: true, message: 'Already at Tương Dương.' }],
+  });
+  const running = createDungeonRun(f).start(dungeonById('doanh-trai'), loot);
+  await drive(t, running);
+  await running;
+  const fights = f.calls.filter(([w, name]) => w === 'fight' && name === 'start').map(([, , settings]) => settings);
+  assert.deepEqual(fights.map(settings => settings.map.sceneId), [20069, 20119]);
+  assert.deepEqual(fights.map(settings => settings.loot), [loot, loot]);
+  assert.deepEqual(f.calls.filter(([w, name]) => w === 'walk' && name === 'start').map(([, , spot]) => [spot.sceneId, spot.tx, spot.ty]),
+    [[20069, 86, 29], [20119, 79, 46]], 'walks onto each gate');
+  assert.deepEqual(f.calls.find(([w, name]) => w === 'cross' && name === 'start')[2],
+    { sceneId: 20069, mapName: 'Doanh Trại 19', gate: { tx: 86, ty: 29 }, nextSceneId: 20119, nextName: 'Doanh Trại 20' });
+  assert.deepEqual(f.calls.find(([w, name]) => w === 'leave' && name === 'start')[2],
+    { sceneId: 20119, mapName: 'Doanh Trại 20', gate: { tx: 79, ty: 46 }, exitSceneId: 20002, exitName: 'Tương Dương' });
+  assert.ok(f.states.some(state => state.progress === 'Tầng 19/20 · Đã hạ 4/30'));
+  assert.ok(f.states.some(state => state.phase === 'gate'));
+  assert.ok(f.states.some(state => state.progress === 'Tầng 19/20 · Đã hạ 4/30' && state.message === 'Fighting…'),
+    'a moment without the HUD keeps the last reading');
+  assert.deepEqual(plain(f.states.at(-1)),
+    { phase: 'off', message: 'Cleared Doanh Trại. Already at Tương Dương.', progress: 'Tầng 20/20 · Đã hạ 40/40' });
+});
+
+test('Doanh Trại stops outside the dungeon, at a prompt at the gate, and on a floor whose gate stays shut', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const { dungeonById, FLOOR_WAIT_MS } = await loadRoutine;
+  const { createDungeonRun } = await loadRunner;
+  const dungeon = dungeonById('doanh-trai');
+
+  const outside = runFixture({ scenes: [20002] });
+  await createDungeonRun(outside).start(dungeon);
+  assert.equal(outside.states.at(-1).message, 'Enter Doanh Trại first.');
+  assert.deepEqual(named(outside.calls, 'fight'), []);
+
+  const asked = runFixture({
+    scenes: [20060],
+    sessions: [{ statuses: [{ active: true, message: 'Fighting…', progress: { normals: 9, elites: 0, gateOpen: true } }], last: { normals: 9, elites: 0, gateOpen: true } }],
+    walks: [{ active: false, arrived: true, message: 'Arrived.' }],
+    crosses: [{ active: false, arrived: false, message: 'The gate asked "Vào tầng sau?". Not answering it, so you can decide.' }],
+  });
+  const asking = createDungeonRun(asked).start(dungeon);
+  await drive(t, asking);
+  await asking;
+  assert.equal(asked.states.at(-1).message, 'The gate asked "Vào tầng sau?". Not answering it, so you can decide.');
+  assert.deepEqual(named(asked.calls, 'cross'), ['start'], 'tried once');
+  assert.equal(named(asked.calls, 'fight').filter(name => name === 'start').length, 1);
+
+  const shut = runFixture({
+    scenes: [20110],
+    sessions: [{ statuses: [{ active: true, message: 'Searching the map for monsters…', progress: { normals: 9, elites: 0, gateOpen: false, idleMs: FLOOR_WAIT_MS } }],
+      last: { normals: 9, elites: 0, gateOpen: false, idleMs: FLOOR_WAIT_MS } }],
+  });
+  const waiting = createDungeonRun(shut).start(dungeon);
+  await drive(t, waiting);
+  await waiting;
+  assert.equal(shut.states.at(-1).message,
+    'No monster in sight for 2 minutes, and the gate to Doanh Trại 3 is still closed. Stopped inside Doanh Trại 2.');
+  assert.deepEqual(named(shut.calls, 'walk'), []);
+});
+
+test('a Doanh Trại floor the client already left through its gate goes on to the next one without walking', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const { dungeonById } = await loadRoutine;
+  const { createDungeonRun } = await loadRunner;
+  const f = runFixture({
+    scenes: [20060, 20110, 20110],
+    sessions: [
+      { statuses: [{ active: false, message: 'The game or map changed.', progress: { normals: 20, elites: 0, gateOpen: false } }] },
+      { statuses: [{ active: true, message: 'Fighting…', progress: { normals: 1, elites: 0, gateOpen: false } }], last: { normals: 1, elites: 0, gateOpen: false } },
+    ],
+  });
+  const run = createDungeonRun(f);
+  const running = run.start(dungeonById('doanh-trai'));
+  await drive(t, running, () => named(f.calls, 'fight').filter(name => name === 'start').length >= 2);
+  run.stop();
+  await drive(t, running);
+  await running;
+  const fights = f.calls.filter(([w, name]) => w === 'fight' && name === 'start').map(([, , settings]) => settings.map.sceneId);
+  assert.deepEqual(fights, [20060, 20110]);
+  assert.deepEqual(named(f.calls, 'walk'), []);
+  assert.equal(f.states.at(-1).message, 'Stopped. A queued cast may still finish.');
 });
 
 test('the map check only reads monsters, the map, and the dungeon HUD', async () => {

@@ -22,6 +22,21 @@ Phó bản are private dungeon copies: a party gets its own copy of a map, with 
 | VLCM-Offline server | It does not implement Liên Trảm, and its other dungeons' level gates, daily counts, and rewards are local inventions. It shows monsters within about 64–95 tiles (32-tile cells, radius 2), which from the middle covers most of a 160×120 map. | Not evidence for live rules or visibility. |
 | Readable client, `travel:to` | Given only a `sceneId`, auto-travel walks to that map through its portals and reports the trip with tile `-1`. The world map's gate rows do the same. The routine leaves this way. | Static. Not yet run live from a dungeon. |
 
+## Doanh Trại (level 25)
+
+The user reports Doanh Trại as the level 25 phó bản, entered from the same NPC in Tương Dương, and that clearing a floor's monsters opens its gate to the next. Unlike Liên Trảm it is a chain of 20 floors (tầng) on two alternating maps. The [Phó bản routine](../../extension/README.md#doanh-trại) relies on the findings below, and has only run in fixture tests.
+
+| Evidence | Finding | Status |
+| --- | --- | --- |
+| VLCM-Offline client data, commit `c1f3828`, `scenes.json` | Odd floors 1, 3, …, 19 are scenes `20060`–`20069` on map `babaililianying1`. Even floors 2, 4, …, 20 are scenes `20110`–`20119` on map `babaililianying2`. Both maps are 96×56 tiles, `isFuben`, and allow jumping, riding, and PvP. The chain is 20060 → 20110 → 20061 → 20111 → … → 20069 → 20119. Scenes `20058`, `20059`, and `20142` are spare copies with no next gate. | Static. |
+| Same data, gates | An odd floor's gate to the next floor is at (86, 29), an even floor's at (79, 46), both `enable: false`. Every floor also has an open gate to Tương Dương (`20002`): (6, 27) on odd floors, (8, 8) on even ones. Floor 20 has two Tương Dương gates, (8, 8) and (79, 46). | Static. Whether walking into the exit gate mid-chain ends the run is unknown. |
+| Readable client, build `0d9fd47ae15f`, `Ports` packet | The server lists a map's gates with an open flag (bit 1) and a hidden flag (bit 2). The client marks each `scene.info.trans` entry `closed` from it, adding an entry for a gate it didn't know. When the character stands still within 1 tile of an open, visible gate, it sends one portal request, and sends another only after stepping out of range. This is the client's only portal request. The routine reads `closed` to tell that a floor is cleared, and keeps its sweep 2 tiles from every gate. | Static. Whether the server sends this list for Doanh Trại is unconfirmed. |
+| VLCM-Offline `notice-table.json` | Notice 3789: "Điểm truyền tống đến doanh trại tiếp theo đã mở", so the server announces the next gate opening. | Static. The live build's JS doesn't contain it, so the notice comes from server-side text. |
+| Readable client, build `0d9fd47ae15f` | Scenes 20060–20069 and 20110–20119 count as Doanh Trại for the client's own **Tự nhảy trong Doanh Trại** option (Ctrl+F4), which jumps toward the pointer while walking. Doanh Trại has its own daily ranking. The HUD label is `BOSS` only when the dungeon's boss flag is set; dungeon id 13 shows `Tầng`, every other one `Lượt`. | Static. Which label Doanh Trại shows is unknown. |
+| VLCM-Offline `monster-points.json` | Reference spawn points exist for 12 of the 20 floors, one to four per floor, all named normal or elite camp troops: Thủ Vệ (floor 1), Thập Phu Vệ Sĩ (2), Thập Phu Tiên Phong and Thập Phu Trưởng (4), Vượn Chiến Chúa (6), Nhện Độc To (7), Pháp Sư Luyện Thú (8), Lính Trộm Bảo (10 and 20), Bách Vệ Sĩ (11), Bách Tiên Phong (13), Sắc Tiên Phong (14), Bách Trưởng and Bách Cận Vệ (16), Dũng Sĩ Tiên Phong (18). | Static, partial. These are capture markers, not full spawn lists. |
+| Same data, item `726101` **Chiến Kỳ** | "Hạ quái trong Doanh Trại, tỉ lệ 5% mỗi con. Đổi ở tab Phá Doanh Trại." Item `20248` **Vương Kỳ** is a quest item from the Mông Cổ camp. | Static. |
+| VLCM-Offline server, `instances.json` | Lists Doanh Trại as one dungeon over the 20 floors, with level 30, 1 entry a day, 60 minutes, and "Hạ hết quái trên mỗi tầng để mở cổng sang tầng sau". | Local inventions. Not evidence for live rules. |
+
 ## Still to check live
 
 Run **Phó bản → Check map** once inside Liên Trảm, and again while a boss is up. Then record:
@@ -35,3 +50,10 @@ Run **Phó bản → Check map** once inside Liên Trảm, and again while a bos
 7. The entry NPC and its menu (free entries and Phó Bản Lệnh), before entering is automated.
 
 The client's built-in **Trợ Chiến** panel has its own **Phó bản** tab ("Tự vượt các phó bản"), in Miễn phí, Premium, and VIP tiers. Whether the live client offers it, and which dungeons it covers, is unknown.
+
+For Doanh Trại, run **Check map** on floor 1, and again on a later floor, then record:
+
+1. The scene id and name, and the HUD lines: whether it shows `Tầng`, `Lượt`, or `BOSS`, and whether `Đã hạ` counts one floor or the whole chain.
+2. How many monsters a floor has, their names and `mobType`, and whether any floor has a boss.
+3. What happens at the next-floor gate once a floor is cleared: whether the character crosses straight away or the server shows a prompt, and its exact text. The extension confirms no prompt there until the user approves that one.
+4. The time limit and daily entries shown at the entry NPC.

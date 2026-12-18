@@ -107,3 +107,13 @@ test('leaves only a cleared dungeon, from its gate', async () => {
   assert.equal(t.start().message, 'Not in Khu Liên Trảm. Nothing to leave.');
   assert.deepEqual(t.clicks, []);
 });
+
+test('a gate that lets the character out without asking counts as left', async () => {
+  const t = fixture((await loadPage).leavePage);
+  assert.equal(t.start().active, true);
+  t.play(600);
+  t.client.scene = { info: { id: 20002 }, main: { tx: 60, ty: 60 } };
+  t.step();
+  assert.deepEqual(t.status(), { active: false, message: 'Left through the gate to Tương Dương.', arrived: true });
+  assert.deepEqual(t.clicks, []);
+});

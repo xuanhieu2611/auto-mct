@@ -76,7 +76,9 @@ Filtered pickup uses the client's item definitions and skips items it can't yet 
 
 ## Clear a phó bản
 
-**Phó bản** clears a dungeon you are already inside. It supports **Liên Trảm** (level 15). Entering is still up to you: the routine never talks to the entry NPC or uses a Phó Bản Lệnh, and the only dialog it confirms is the leave prompt at the gate.
+**Phó bản** clears a dungeon you are already inside. It supports **Liên Trảm** (level 15) and **Doanh Trại** (level 25). Entering is still up to you: the routine never talks to the entry NPC or uses a Phó Bản Lệnh, and the only dialog it confirms is the leave prompt at the gate.
+
+### Liên Trảm
 
 1. Enter Liên Trảm, then click **Check map**. It only reads the game and lists the monsters in sight by name and `mobType`, how far the farthest one is, and the dungeon HUD lines. Each boss nearby is also listed with its HP, whether the client marks it dead, whether the client would let you attack it, and when its body will disappear. Use this for a dry run before the first real one.
 2. Click **Start**. The routine runs three phases, each shown in the panel with a running count such as **Quái 812/1200 · Boss 0/8**:
@@ -89,6 +91,16 @@ Kills come from the dungeon HUD's **Đã hạ** line, the server's count of ever
 Pickup uses the **Nhặt đồ** switch and filters from the Tự Đánh settings, read when you click **Start**. If that switch is off, nothing is picked up. When it's on, pickup works as in [Tự Đánh](#how-pickup-works), except the whole map is the pickup area: each phase goes for the nearest wanted drop in sight first, firing only at what's already in reach on the way. A phase that has reached its count still picks up the wanted drops in sight before the next phase starts or the walk out begins, so the last boss's loot isn't left behind. Unreachable drops are tried once, and a refused pickup is sent again, as in Tự Đánh. Pickup in the dungeon has only run in fixture tests.
 
 The monster and boss counts come from the user. The map, gate, and boss name come from the offline client data, and the HUD format from the live client. All of this passed fixture tests. The user has run it live, but the HUD count, one-shot clearing, and pickup there haven't been confirmed in a run yet. See [phó bản findings](../docs/findings/pho-ban.md) for what to check on the first supervised run.
+
+### Doanh Trại
+
+Doanh Trại is 20 floors on two alternating maps. Each floor's gate to the next one stays closed until every monster on the floor is dead. Start on any floor; the routine works out which one from the map.
+
+1. **Clearing:** one Tự Đánh session per floor, with the whole map as its area. It fights every monster, normal or Tinh Anh, with every skill, not one shot each. With nothing in sight, it walks the same snake of waypoints as Liên Trảm, but skips any waypoint within 2 tiles of a gate, because standing still next to an open gate makes the game ask to go through. The floor is cleared once the game marks its next gate open. The game learns that from the server's gate list, the same one that opens the gate on screen. If nothing is in sight for 2 minutes and the gate is still closed, or the game hasn't said either way, it stops on that floor. The panel shows **Tầng 3/20** with the HUD's **Đã hạ**, or the kills it saw without the HUD.
+2. **Next floor:** the game's own auto-travel walks onto the open gate: (86, 29) on odd floors, (79, 46) on even ones. Standing there, the game itself asks the server to go through; the routine sends nothing and presses nothing. It waits up to 10 seconds for the next floor, plus up to 30 seconds while the map loads. If any dialog with **Xác nhận** shows up instead, it stops and shows the dialog's text, so you can answer it. If the game takes you through while you are still fighting next to the gate, it goes straight on to the next floor.
+3. **Floor 20:** it is cleared when the HUD's **Đã hạ** shows every monster dead, or, without the HUD, after a whole sweep finds nothing. Then it walks onto the gate at (79, 46) and leaves through it as in Liên Trảm: it presses **Xác nhận** once on the exact **Đồng ý rời khỏi bản đồ?** prompt, only with the HUD showing every monster dead. A gate that lets you out without asking counts as leaving.
+
+Pickup, death, Stop, and the other Tự Đánh rules work as in Liên Trảm. The floors, gates, and map sizes come from the offline client data, and the gate list from the live client. All of this passed fixture tests only. Whether the next-floor gate asks anything, what the HUD shows there, and how many monsters a floor has haven't been seen live. See [phó bản findings](../docs/findings/pho-ban.md#doanh-trại-level-25).
 
 ## Walk back to a saved spot
 

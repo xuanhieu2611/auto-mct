@@ -1,4 +1,5 @@
 import { createCombatAdapter } from '../game/combat-adapter.mjs';
+import { crossPage } from '../game/cross-page.mjs';
 import { dungeonProbe } from '../game/dungeon-probe.mjs';
 import { leavePage } from '../game/leave-page.mjs';
 import { createPageAdapter } from '../game/page-adapter.mjs';
@@ -22,7 +23,7 @@ export function mountDungeonPanel({ document, window, api, loot, otherBusy, hold
   const probe = createPageAdapter(api, dungeonProbe);
   const runner = createDungeonRun({
     fighter: createCombatAdapter(api), walker: createPageAdapter(api, travelPage), leaver: createPageAdapter(api, leavePage),
-    onState: render,
+    prober: probe, crosser: createPageAdapter(api, crossPage), onState: render,
   });
   let checking = false;
   const busy = () => checking || runner.getState().phase !== 'off';
@@ -42,7 +43,7 @@ export function mountDungeonPanel({ document, window, api, loot, otherBusy, hold
   function render({ phase, message, progress: counts }) {
     const focused = document.activeElement;
     badge.textContent = {
-      starting: 'Starting', clear: 'Clearing', bosses: 'Bosses', exit: 'Leaving', stopping: 'Stopping', off: 'Off',
+      starting: 'Starting', clear: 'Clearing', bosses: 'Bosses', gate: 'Next floor', exit: 'Leaving', stopping: 'Stopping', off: 'Off',
     }[phase];
     badge.dataset.mode = phase === 'off' ? 'off' : 'on';
     badge.hidden = phase === 'off';
