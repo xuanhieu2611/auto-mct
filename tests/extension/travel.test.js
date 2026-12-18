@@ -97,6 +97,64 @@ test('asks the client to walk to the exact tile, then verifies the arrival', asy
   assert.equal(t.sent('travel:cancel').length, 0);
 });
 
+test('return to spot requests the client’s free VIP flight, then walks from the destination map', async () => {
+  const t = fixture((await loadPage).travelPage);
+  t.game.buffStore = { selfId: 3, own: [{ id: 80000, endAt: 50000 }] };
+  const result = t.command('start', spot({ vipFlight: true }));
+  assert.equal(result.active, true);
+  assert.deepEqual(plain(t.sent('auto:bay')), [['auto:bay', { sceneId: 20005, walk: { sceneId: 20005, tx: 120, ty: 40 } }]]);
+  assert.equal(t.sent('travel:to').length, 0);
+  t.arrive(20005, 30, 30);
+  t.step();
+  assert.deepEqual(plain(t.sent('travel:to')), [['travel:to', { sceneId: 20005, tx: 120, ty: 40 }]]);
+  t.arrive(20005, 120, 40);
+  t.end(true, 'arrived');
+  t.step();
+  assert.equal(t.command('status').arrived, true);
+});
+
+test('the client can fall back from a VIP request to an ordinary walk', async () => {
+  const t = fixture((await loadPage).travelPage);
+  t.game.buffStore = { selfId: 3, own: [{ id: 80000, endAt: 50000 }] };
+  t.gameEvents.set('auto:bay', [request => {
+    for (const fn of t.gameEvents.get('travel:to') ?? []) fn(request.walk);
+  }]);
+  assert.equal(t.command('start', spot({ vipFlight: true })).active, true);
+  t.arrive(20005, 120, 40);
+  t.end(true, 'arrived');
+  t.step();
+  assert.equal(t.command('status').arrived, true);
+});
+
+test('without a current VIP pass or a supported map the return walks instead', async () => {
+  for (const [buffs, destination] of [
+    [null, spot({ vipFlight: true })],
+    [{ selfId: 3, own: [{ id: 80000, endAt: 999 }] }, spot({ vipFlight: true })],
+    [{ selfId: 4, own: [{ id: 80000, endAt: 50000 }] }, spot({ vipFlight: true })],
+    [{ selfId: 3, own: [{ id: 80000, endAt: 50000 }] }, spot({ vipFlight: true, sceneId: 20100 })],
+  ]) {
+    const t = fixture((await loadPage).travelPage);
+    t.game.buffStore = buffs;
+    t.command('start', destination);
+    assert.equal(t.sent('auto:bay').length, 0);
+    assert.equal(t.sent('travel:to').length, 1);
+  }
+});
+
+test('Stop during the VIP request prevents our follow-up walk; a late client walk is cancelled', async () => {
+  const t = fixture((await loadPage).travelPage);
+  t.game.buffStore = { selfId: 3, own: [{ id: 80000, endAt: 50000 }] };
+  t.command('start', spot({ vipFlight: true }));
+  t.command('stop');
+  t.arrive(20005, 30, 30);
+  t.step();
+  assert.equal(t.sent('travel:to').length, 0);
+  // The client's pending request may itself fall back to a walk after Stop.
+  for (const fn of t.gameEvents.get('travel:started') ?? []) fn({ sceneId: 20005, tx: 120, ty: 40 });
+  t.step();
+  assert.equal(t.sent('travel:cancel').length, 1);
+});
+
 test('walks to a whole map through its gate, like the world map’s gate rows', async () => {
   const t = fixture((await loadPage).travelPage);
   t.arrive(20032, 80, 60, 'Khu Liên Trảm');

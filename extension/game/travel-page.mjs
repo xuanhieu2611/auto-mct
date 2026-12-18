@@ -1,7 +1,7 @@
 // Runs in the existing game's main world. Keep this function self-contained for Chrome scripting.
 // Walks to a remembered spot, or up to an NPC, with the client's own auto-travel (`travel:to`), the
-// route finder behind the world map's walk and the task links. It crosses maps only through portals.
-// The paid world-map flight and NPC teleports sit behind other events and are never used here.
+// route finder behind the world map's walk and the task links. For return to a saved spot, the
+// client's auto:bay may first request a server-confirmed free VIP flight. It never selects paid flight.
 export function travelPage(command, origin, characterId, runId, spot = {}) {
   const key = Symbol.for('auto-mct.travel-run');
   const now = () => performance.now();
@@ -103,7 +103,16 @@ export function travelPage(command, origin, characterId, runId, spot = {}) {
   let arrived = false;
   // Set when the client's walk was halted by something other than the player; see finished().
   let halted = false;
-  let message = `Walking to ${label}…`;
+  // These are the destinations in the inspected client's own auto:bay candidate list. Restricting
+  // the request to an exact candidate makes the saved map the closest possible destination.
+  const flightMaps = new Set([20002, 20010, 20006, 20009, 20003, 20004, 20005, 20007, 20001, 20015, 20011, 20012, 20013, 20014, 20212]);
+  const buffs = game.buffStore;
+  const flight = spot.vipFlight === true && !npcId && !anywhere && start.sceneId !== destination.sceneId
+    && flightMaps.has(destination.sceneId) && buffs?.selfId === characterId && Array.isArray(buffs.own)
+    && buffs.own.some(buff => buff?.id === 80000 && buff.endAt > now());
+  let flightWaiting = flight;
+  let walkRequestedAt = began;
+  let message = flight ? `Checking free VIP travel to ${mapName}…` : `Walking to ${label}…`;
   let started = null;
   let ended = null;
   let timer;
@@ -201,11 +210,27 @@ export function travelPage(command, origin, characterId, runId, spot = {}) {
     if (window.vlcm !== client || client.scene !== scene || !tiedToCharacter()) return stop('The game or character changed. Trip cancelled.', true);
     if (location.origin !== origin || !['/choi', '/choi/'].includes(location.pathname)) return stop('The game page changed.', true);
     if (client.socket?.open !== true) return stop('The game connection closed.');
+    if (flightWaiting && !started) {
+      const here = current();
+      if (here && here.sceneId === destination.sceneId) {
+        flightWaiting = false;
+        walkRequestedAt = at;
+        message = `Walking to ${label}…`;
+        try { bus.emit('travel:to', { ...destination }); }
+        catch { return stop('The game’s auto-travel failed to start.', true); }
+        if (ended) return finished();
+      } else {
+        if (at - began >= 15000) return stop('VIP travel was not confirmed. Check the game before trying again.', true);
+        return;
+      }
+    }
+    // The client's free-flight request can fall back to its ordinary walk instead.
+    if (flightWaiting && started) flightWaiting = false;
     if (started && !ours(started)) {
       return stop('No walking route to that map. The game pointed to a teleport NPC instead; entering may cost đồng.', true);
     }
     if (!started) {
-      if (at - began >= answerMs) stop('The game did not start auto-travel.', true);
+      if (at - walkRequestedAt >= answerMs) stop('The game did not start auto-travel.', true);
       return;
     }
     const here = current();
@@ -214,7 +239,7 @@ export function travelPage(command, origin, characterId, runId, spot = {}) {
       : `Walking to ${label}…`;
   }
 
-  const status = () => (halted ? { active, message, arrived, halted } : { active, message, arrived });
+  const status = () => ({ active, message, arrived, ...(halted ? { halted } : {}), ...(active && flightWaiting ? { vipPending: true } : {}) });
   window[key] = {
     runId, stop, status,
     renew() {
@@ -229,7 +254,8 @@ export function travelPage(command, origin, characterId, runId, spot = {}) {
   document.addEventListener('visibilitychange', visibility);
   try {
     // No range: walk to the nearest walkable tile of the spot itself.
-    bus.emit('travel:to', { ...destination });
+    if (flight) bus.emit('auto:bay', { sceneId: destination.sceneId, walk: { ...destination } });
+    else bus.emit('travel:to', { ...destination });
   } catch {
     stop('The game’s auto-travel failed to start.', true);
     return status();
