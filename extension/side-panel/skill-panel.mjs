@@ -1,4 +1,4 @@
-import { inspectActiveTab, inspectPinnedSkills, requestH5Access } from '../game/inspect.mjs';
+import { inspectActiveTab, inspectPinnedSkills } from '../game/inspect.mjs';
 import { createNativeUpgrade } from '../game/native-upgrade.mjs';
 import { watchSkillNotices } from '../game/watch-skill-notices.mjs';
 import { createNotificationUpgrades } from '../runner/notification-upgrades.mjs';
@@ -21,7 +21,7 @@ export function mountSkillPanel({ document, window, api, trainingBusy, onControl
   const nativeUpgrade = createNativeUpgrade(api);
   const autoToggle = byId('auto-upgrade');
   const autoStatus = byId('auto-status');
-  const allowH5 = byId('allow-h5');
+  // The compatibility check is developer-only, so its rows stay in English.
   const fields = {
     clientFound: 'Game object found',
     touchLayout: 'Touch layout',
@@ -36,7 +36,6 @@ export function mountSkillPanel({ document, window, api, trainingBusy, onControl
   const skillPreview = createSkillPreview(document, vnNumber);
   byId('test-chi-label').textContent = `Allow up to ${vnNumber.format(TEST_CHI_LIMIT - 1)} chân khí once`;
   let skillSnapshot = null;
-  let retryWithSkills = false;
   let nativeTarget = null;
   let nativePlan = null;
   let nativeBusy = false;
@@ -62,7 +61,7 @@ export function mountSkillPanel({ document, window, api, trainingBusy, onControl
     allowTestChi.disabled = prepareNative.disabled;
     const { active, stopping } = notificationUpgrades.getState();
     const focused = document.activeElement;
-    readSkills.disabled = inspect.disabled = allowH5.disabled = manualBusy;
+    readSkills.disabled = inspect.disabled = manualBusy;
     skillSelect.disabled = manualBusy || !skillSnapshot?.skills.length;
     // The switch shows whether auto-upgrade is on. While an upgrade drains after Off, it stays off and locked.
     autoToggle.checked = active;
@@ -78,8 +77,8 @@ export function mountSkillPanel({ document, window, api, trainingBusy, onControl
   function renderAuto({ stopping, completed, message }, initial = false) {
     const count = byId('auto-count');
     count.hidden = !completed;
-    count.textContent = `${vnNumber.format(completed)} this run`;
-    autoStatus.textContent = initial ? '' : stopping ? 'Stopping after the current step…' : message;
+    count.textContent = `Đã nâng ${vnNumber.format(completed)}`;
+    autoStatus.textContent = initial ? '' : stopping ? 'Sẽ dừng sau bước đang làm…' : message;
     byId('auto-line').hidden = !autoStatus.textContent && count.hidden;
     renderNativeControls();
   }
@@ -98,15 +97,15 @@ export function mountSkillPanel({ document, window, api, trainingBusy, onControl
     nativeQuote.hidden = approveNative.hidden = !nativePlan;
     approveNative.disabled = nativeBusy;
     cancelNative.hidden = !nativePlan && !nativeBusy;
-    cancelNative.textContent = nativeBusy ? 'Stop' : 'Cancel';
+    cancelNative.textContent = nativeBusy ? 'Dừng' : 'Hủy';
     if (nativePlan) {
       byId('quote-name').textContent = nativePlan.name;
-      byId('quote-level').textContent = `Lv. ${vnNumber.format(nativePlan.level)} → ${vnNumber.format(nativePlan.nextLevel)}`;
+      byId('quote-level').textContent = `Cấp ${vnNumber.format(nativePlan.level)} → ${vnNumber.format(nativePlan.nextLevel)}`;
       byId('quote-copper').textContent = vnNumber.format(nativePlan.copperCost);
       byId('quote-chi').textContent = vnNumber.format(nativePlan.chiCost);
     }
     nativeStatus.textContent = message ?? (nativeUpgrade.locked
-      ? 'Check the previous upgrade in-game. No retry was sent.'
+      ? 'Hãy xem lại lần nâng trước trong game. Không gửi lại.'
       : '');
     syncTabControls();
   }
@@ -128,23 +127,17 @@ export function mountSkillPanel({ document, window, api, trainingBusy, onControl
     renderSkillDetails();
   }
 
-  const checkStatus = includeSkills => byId(includeSkills ? 'inspect-status' : 'compat-status');
-
   async function checkGame(includeSkills) {
-    const status = checkStatus(includeSkills);
+    const status = byId(includeSkills ? 'inspect-status' : 'compat-status');
     const list = byId('capabilities');
     list.replaceChildren();
     list.hidden = true;
-    allowH5.hidden = true;
-    status.after(allowH5);
-    retryWithSkills = includeSkills;
     checkingGame = true;
     showSkillSnapshot(null);
-    status.textContent = includeSkills ? 'Reading learned skills…' : 'Checking…';
+    status.textContent = includeSkills ? 'Đang đọc võ công…' : 'Checking…';
     try {
-      const { message, result, needsH5Access, target } = await inspectActiveTab(api, includeSkills);
+      const { message, result, target } = await inspectActiveTab(api, includeSkills);
       status.textContent = message;
-      allowH5.hidden = !needsH5Access;
       if (!result) return;
       if (includeSkills) {
         if (result.clientFound) {
@@ -160,7 +153,7 @@ export function mountSkillPanel({ document, window, api, trainingBusy, onControl
       }
       list.hidden = false;
     } catch {
-      status.textContent = 'The tab could not be checked.';
+      status.textContent = 'Không kiểm tra được tab này.';
     } finally {
       checkingGame = false;
       renderNativeControls();
@@ -179,7 +172,7 @@ export function mountSkillPanel({ document, window, api, trainingBusy, onControl
     if (prepareNative.disabled) return;
     const spendChiForTest = allowTestChi.checked;
     allowTestChi.checked = false;
-    setNativeBusy(true, 'Checking cost…');
+    setNativeBusy(true, 'Đang xem giá…');
     nativeStatus.focus();
     const result = await nativeUpgrade.prepare(nativeTarget, selectedSkill()?.id, { allowTestChi: spendChiForTest });
     nativePlan = result.kind === 'preview' ? result.plan : null;
@@ -190,7 +183,7 @@ export function mountSkillPanel({ document, window, api, trainingBusy, onControl
   approveNative.addEventListener('click', async () => {
     if (!nativePlan || nativeBusy) return;
     nativePlan = null;
-    setNativeBusy(true, 'Verifying upgrade…');
+    setNativeBusy(true, 'Đang xác minh lần nâng…');
     nativeStatus.focus();
     const result = await nativeUpgrade.submit();
     if (result.kind === 'verified') {
@@ -200,8 +193,8 @@ export function mountSkillPanel({ document, window, api, trainingBusy, onControl
         Object.assign(skill, { level: result.plan.nextLevel, details: 'unknown', need: null, copper: null, chi: null });
         renderSkillDetails();
       }
-      const chiResult = result.plan.chiCost > 0 ? ` Used ${vnNumber.format(result.plan.chiCost)} chân khí.` : '';
-      setNativeBusy(false, `Verified ${result.plan.name} at level ${result.plan.nextLevel}.${chiResult}`);
+      const chiResult = result.plan.chiCost > 0 ? ` Đã dùng ${vnNumber.format(result.plan.chiCost)} chân khí.` : '';
+      setNativeBusy(false, `Đã xác minh ${result.plan.name} lên cấp ${result.plan.nextLevel}.${chiResult}`);
     } else {
       setNativeBusy(false, result.message);
     }
@@ -210,23 +203,8 @@ export function mountSkillPanel({ document, window, api, trainingBusy, onControl
   cancelNative.addEventListener('click', () => {
     nativeUpgrade.clear();
     nativePlan = null;
-    renderNativeControls(nativeBusy ? 'Stopping. An already submitted upgrade cannot be undone.' : 'Cancelled. Nothing was sent.');
+    renderNativeControls(nativeBusy ? 'Đang dừng. Lần nâng đã gửi thì không hoàn tác được.' : 'Đã hủy. Chưa gửi gì.');
     nativeStatus.focus();
-  });
-  allowH5.addEventListener('click', async () => {
-    allowH5.disabled = true;
-    checkingGame = true;
-    renderNativeControls();
-    try {
-      if (await requestH5Access(api)) await checkGame(retryWithSkills);
-      else checkStatus(retryWithSkills).textContent = 'Site access was not granted.';
-    } catch {
-      checkStatus(retryWithSkills).textContent = 'Could not grant access. Check Chrome’s Site access setting.';
-    } finally {
-      allowH5.disabled = false;
-      checkingGame = false;
-      renderNativeControls();
-    }
   });
 
   autoToggle.addEventListener('change', () => {

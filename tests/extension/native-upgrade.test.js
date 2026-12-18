@@ -144,7 +144,7 @@ test('desktop without the expected callback or pinned build cannot prepare or se
   const { action, submitted } = await setup({ callback: false });
   const preview = await action.prepare(target, 100);
   assert.equal(preview.kind, 'blocked');
-  assert.match(preview.message, /not supported/);
+  assert.match(preview.message, /không hỗ trợ/);
   assert.equal((await action.submit()).kind, 'blocked');
   assert.equal(submitted(), 0);
 });
@@ -226,7 +226,7 @@ test('desktop sender rejection reports not queued rather than retrying', async (
   assert.equal((await action.prepare(target, 100)).kind, 'preview');
   const result = await action.submit();
   assert.equal(result.kind, 'blocked');
-  assert.match(result.message, /did not queue/);
+  assert.match(result.message, /không nhận lần nâng/);
   assert.equal(submitted(), 0);
 });
 

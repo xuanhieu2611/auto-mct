@@ -6,20 +6,20 @@ export function travelPage(command, origin, characterId, runId, spot = {}) {
   const key = Symbol.for('auto-mct.travel-run');
   const now = () => performance.now();
   const report = (message, arrived = false) => ({ active: false, message, arrived });
-  if (location.origin !== origin || !['/choi', '/choi/'].includes(location.pathname)) return report('The game page changed.');
+  if (location.origin !== origin || !['/choi', '/choi/'].includes(location.pathname)) return report('Trang game đã thay đổi.');
   const previous = window[key];
   if (command === 'stop' || command === 'status') {
-    if (!previous || previous.runId !== runId) return report('No trip is running.');
-    if (command === 'stop') previous.stop('Stopped. The character halts on its current tile.', true);
+    if (!previous || previous.runId !== runId) return report('Không có chuyến đi nào đang chạy.');
+    if (command === 'stop') previous.stop('Đã dừng. Nhân vật đứng lại ở ô hiện tại.', true);
     else previous.renew();
     return previous.status();
   }
-  if (command !== 'here' && command !== 'start') return report('Unknown trip command.');
+  if (command !== 'here' && command !== 'start') return report('Lệnh chuyến đi không hợp lệ.');
   if (origin === 'https://h5.mongchiton.vn') {
     const main = 'https://cdn-mct.tepaylink.vn/h5/v/0d9fd47ae15f/src/main.js';
     const recognized = [...document.scripts].some(script => script.src === main)
       || performance.getEntriesByName(main, 'resource').some(entry => entry.initiatorType === 'script');
-    if (!recognized) return report('This game build has not been checked for auto-travel.');
+    if (!recognized) return report('Phiên bản game này chưa được kiểm tra với tự tìm đường.');
   }
 
   const client = window.vlcm;
@@ -40,16 +40,16 @@ export function travelPage(command, origin, characterId, runId, spot = {}) {
       || !tile(player?.tx) || !tile(player?.ty)) return null;
     return { sceneId: info.id, sceneName: typeof info.name === 'string' ? info.name : '', tx: player.tx, ty: player.ty };
   }
-  if (!client || !scene) return report('Game client not found. Enter the game and try again.');
+  if (!client || !scene) return report('Không thấy trò chơi. Hãy vào game rồi thử lại.');
   // A map still loading is worth another try, for example right after the game sends a dead character to town.
   if (command === 'here') {
     const here = current();
-    return here ? { active: false, message: '', spot: here } : { ...report('Wait until your character is on a loaded map, then try again.'), retry: true };
+    return here ? { active: false, message: '', spot: here } : { ...report('Hãy chờ nhân vật vào bản đồ đã tải xong rồi thử lại.'), retry: true };
   }
   // A host that keeps hidden pages at full speed, like the desktop app, can walk while the page is hidden.
   const runsHidden = spot?.runsHidden === true;
 
-  if (previous?.status().active) return report('A trip is already running in this tab.');
+  if (previous?.status().active) return report('Đang có một chuyến đi trong tab này rồi.');
   const npcId = Number.isSafeInteger(spot?.npcId) && spot.npcId > 0 ? spot.npcId : 0;
   // A whole map, like the world map's gate rows: the client walks through the portal and stops on arrival.
   const anywhere = !npcId && spot?.anywhere === true;
@@ -58,12 +58,12 @@ export function travelPage(command, origin, characterId, runId, spot = {}) {
     : anywhere ? { sceneId: spot.sceneId } : { sceneId: spot?.sceneId, tx: spot?.tx, ty: spot?.ty };
   if (!Number.isSafeInteger(destination.sceneId) || destination.sceneId <= 0
     || (!npcId && !anywhere && (!tile(destination.tx) || !tile(destination.ty)))) {
-    return report('Remember a spot first.');
+    return report('Hãy lưu một điểm trước.');
   }
-  if (spot.origin !== origin || spot.characterId !== characterId) return report('That spot was saved for another character or server.');
-  const mapName = typeof spot.sceneName === 'string' && spot.sceneName ? spot.sceneName : `map ${destination.sceneId}`;
+  if (spot.origin !== origin || spot.characterId !== characterId) return report('Điểm này được lưu cho nhân vật hoặc máy chủ khác.');
+  const mapName = typeof spot.sceneName === 'string' && spot.sceneName ? spot.sceneName : `bản đồ ${destination.sceneId}`;
   const label = npcId
-    ? `${typeof spot.npcName === 'string' && spot.npcName ? spot.npcName : 'the NPC'} in ${mapName}`
+    ? `${typeof spot.npcName === 'string' && spot.npcName ? spot.npcName : 'NPC'} ở ${mapName}`
     : anywhere ? mapName : `${mapName} (${destination.tx}, ${destination.ty})`;
   // The client stops within a couple of tiles of an NPC; talking works from a little further.
   const npcReach = 4;
@@ -74,23 +74,23 @@ export function travelPage(command, origin, characterId, runId, spot = {}) {
   };
   if (!tiedToCharacter() || typeof bus?.on !== 'function' || typeof bus.off !== 'function' || typeof bus.emit !== 'function'
     || typeof game.travelActive !== 'function' || typeof game.canAct !== 'boolean') {
-    return report('Auto-travel is unavailable. Enter the game and try again.');
+    return report('Chưa dùng được tự tìm đường. Hãy vào game rồi thử lại.');
   }
   const start = current();
-  if (!start) return { ...report('Wait until the map has loaded, then try again.'), retry: true };
+  if (!start) return { ...report('Hãy chờ bản đồ tải xong rồi thử lại.'), retry: true };
   const player = scene.main;
-  if (client.socket?.open !== true) return report('The game connection closed.');
-  if (!runsHidden && document.visibilityState !== 'visible') return report('Keep the game tab visible.');
-  if (player.dead) return report('Revive first, then go back.');
-  if (window[Symbol.for('auto-mct.combat-run')]?.status?.().active) return report('Stop Tự Đánh first.');
-  if (game.auto?.state?.isStart === true) return report('Turn off the game’s built-in Tự Đánh first.');
-  if (window.__autoTrain || window.__skillUpgrader || window.__missionBot || window.__dailyMissionBot) return report('Stop the standalone automation first.');
-  if (game.travelActive()) return report('The game is already auto-traveling. Cancel that trip first.');
+  if (client.socket?.open !== true) return report('Kết nối với game đã đóng.');
+  if (!runsHidden && document.visibilityState !== 'visible') return report('Hãy để tab game hiện trên màn hình.');
+  if (player.dead) return report('Hãy hồi sinh trước rồi mới đi về.');
+  if (window[Symbol.for('auto-mct.combat-run')]?.status?.().active) return report('Hãy dừng Tự Đánh trước.');
+  if (game.auto?.state?.isStart === true) return report('Hãy tắt Tự Đánh của game trước.');
+  if (window.__autoTrain || window.__skillUpgrader || window.__missionBot || window.__dailyMissionBot) return report('Hãy tắt script tự động chạy riêng trước.');
+  if (game.travelActive()) return report('Game đang tự tìm đường rồi. Hãy hủy chuyến đó trước.');
   if (game.canAct !== true || player.moving || game.route || game.keyWalking) {
     // A runner handing over from Tự Đánh can try again once the last walk finishes.
-    return { ...report('Stop moving and finish the current action first.'), retry: true };
+    return { ...report('Hãy đứng yên và làm xong thao tác đang dở trước.'), retry: true };
   }
-  if (arrivedNear(start)) return report(`Already at ${label}.`, true);
+  if (arrivedNear(start)) return report(`Đã ở ${label} rồi.`, true);
 
   const leaseMs = 2000;
   // Long enough for several maps on foot; the client stops on its own when a hop stalls.
@@ -112,7 +112,7 @@ export function travelPage(command, origin, characterId, runId, spot = {}) {
     && buffs.own.some(buff => buff?.id === 80000 && buff.endAt > now());
   let flightWaiting = flight;
   let walkRequestedAt = began;
-  let message = flight ? `Checking free VIP travel to ${mapName}…` : `Walking to ${label}…`;
+  let message = flight ? `Đang kiểm tra dịch chuyển miễn phí tới ${mapName}…` : `Đang đi tới ${label}…`;
   let started = null;
   let ended = null;
   let timer;
@@ -124,21 +124,21 @@ export function travelPage(command, origin, characterId, runId, spot = {}) {
   const onStarted = event => { if (active && !ended) started = event ?? {}; };
   const onEnded = event => { if (active && !ended) ended = event ?? {}; };
   const reasons = {
-    dead: 'The character died. Trip stopped.',
-    corrected: 'The server corrected your position. Trip stopped.',
-    'wrong-scene': 'Ended up on an unexpected map. Trip stopped.',
-    timeout: 'Could not get through a portal. Trip stopped.',
-    stalled: 'The character stopped making progress. Trip stopped.',
-    'no-path': 'The game found no walking route to the spot.',
-    manual: 'Manual movement. Trip stopped.',
-    cancelled: 'Trip cancelled.',
-    replaced: 'Another trip replaced this one.',
-    error: 'The game’s auto-travel failed. Trip stopped.',
-    busy: 'The character can’t move right now.',
-    level: 'Your level is too low for a map on the route.',
-    unreachable: 'The game found no walking route to that map.',
-    unknown: 'The game doesn’t know that map.',
-    'no-world': 'The game could not load its world map. Try again later.',
+    dead: 'Nhân vật đã chết. Đã dừng chuyến đi.',
+    corrected: 'Máy chủ đã chỉnh lại vị trí của bạn. Đã dừng chuyến đi.',
+    'wrong-scene': 'Bị tới một bản đồ không mong đợi. Đã dừng chuyến đi.',
+    timeout: 'Không qua được cổng dịch chuyển. Đã dừng chuyến đi.',
+    stalled: 'Nhân vật không đi tiếp được. Đã dừng chuyến đi.',
+    'no-path': 'Game không tìm được đường đi bộ tới điểm này.',
+    manual: 'Bạn tự di chuyển. Đã dừng chuyến đi.',
+    cancelled: 'Đã hủy chuyến đi.',
+    replaced: 'Một chuyến đi khác đã thay chuyến này.',
+    error: 'Tự tìm đường của game bị lỗi. Đã dừng chuyến đi.',
+    busy: 'Nhân vật hiện không di chuyển được.',
+    level: 'Cấp của bạn quá thấp cho một bản đồ trên đường đi.',
+    unreachable: 'Game không tìm được đường đi bộ tới bản đồ đó.',
+    unknown: 'Game không biết bản đồ đó.',
+    'no-world': 'Game không tải được bản đồ thế giới. Hãy thử lại sau.',
   };
 
   function stop(reason, cancel = false) {
@@ -166,7 +166,7 @@ export function travelPage(command, origin, characterId, runId, spot = {}) {
     bus.on('travel:started', late);
     setTimeout(() => bus.off('travel:started', late), 30000);
   }
-  const pageHidden = () => stop('The game tab is no longer visible. Trip cancelled.', true);
+  const pageHidden = () => stop('Tab game không còn hiện trên màn hình. Đã hủy chuyến đi.', true);
   const visibility = () => { if (!runsHidden && document.visibilityState !== 'visible') pageHidden(); };
 
   function finished() {
@@ -174,8 +174,8 @@ export function travelPage(command, origin, characterId, runId, spot = {}) {
     if (!ours(event)) {
       // With no walking route, the client may walk to an NPC that teleports there instead.
       return stop(event.npcId > 0
-        ? 'No walking route to that map. The game pointed to a teleport NPC instead; entering may cost đồng.'
-        : 'The game’s auto-travel ended for a different destination.');
+        ? 'Không có đường đi bộ tới bản đồ đó. Game chỉ tới một NPC dịch chuyển, và vào đó có thể tốn đồng.'
+        : 'Tự tìm đường của game đã kết thúc ở một đích khác.');
     }
     if (event.ok !== true) {
       // The client reports `manual` whenever its route changes under it. With no click route or key walk
@@ -183,60 +183,60 @@ export function travelPage(command, origin, characterId, runId, spot = {}) {
       // A server correction never comes from the player either.
       const gameHalted = event.reason === 'manual' && game.route === null && !game.keyWalking;
       halted = gameHalted || event.reason === 'corrected';
-      if (gameHalted) return stop('The game halted the character mid-walk. Trip stopped.');
+      if (gameHalted) return stop('Game dừng nhân vật giữa đường. Đã dừng chuyến đi.');
       const detail = typeof event.detail === 'string' && event.detail ? ` ${event.detail}` : '';
-      return stop(event.reason === 'refused' ? `The game refused a portal.${detail}` : reasons[event.reason] ?? 'The game stopped auto-travel.');
+      return stop(event.reason === 'refused' ? `Game từ chối một cổng dịch chuyển.${detail}` : reasons[event.reason] ?? 'Game đã dừng tự tìm đường.');
     }
     const here = current();
-    if (!here || here.sceneId !== destination.sceneId) return stop('The game reported arrival, but on a different map.');
+    if (!here || here.sceneId !== destination.sceneId) return stop('Game báo đã tới, nhưng ở bản đồ khác.');
     if (npcId) {
       arrived = arrivedNear(here);
-      return stop(arrived ? `Arrived at ${label}.` : `The game reported arrival, but ${label} isn’t in reach.`);
+      return stop(arrived ? `Đã tới ${label}.` : `Game báo đã tới, nhưng ${label} chưa ở gần.`);
     }
     if (anywhere) {
       arrived = true;
-      return stop(`Arrived at ${label}.`);
+      return stop(`Đã tới ${label}.`);
     }
     const off = distance(here, destination);
     arrived = off <= 2;
-    stop(arrived ? `Arrived at ${label}.` : `Stopped ${off} tiles from ${label}. That tile may be blocked.`);
+    stop(arrived ? `Đã tới ${label}.` : `Dừng cách ${label} ${off} ô. Ô đó có thể bị chặn.`);
   }
 
   function tick() {
     const at = now();
     if (ended) return finished();
-    if (at >= expires) return stop('Panel disconnected. Trip cancelled.', true);
-    if (at - began >= maxTripMs) return stop('The trip took too long and was cancelled.', true);
-    if (window.vlcm !== client || client.scene !== scene || !tiedToCharacter()) return stop('The game or character changed. Trip cancelled.', true);
-    if (location.origin !== origin || !['/choi', '/choi/'].includes(location.pathname)) return stop('The game page changed.', true);
-    if (client.socket?.open !== true) return stop('The game connection closed.');
+    if (at >= expires) return stop('Bảng điều khiển đã ngắt. Đã hủy chuyến đi.', true);
+    if (at - began >= maxTripMs) return stop('Chuyến đi quá lâu nên đã hủy.', true);
+    if (window.vlcm !== client || client.scene !== scene || !tiedToCharacter()) return stop('Game hoặc nhân vật đã thay đổi. Đã hủy chuyến đi.', true);
+    if (location.origin !== origin || !['/choi', '/choi/'].includes(location.pathname)) return stop('Trang game đã thay đổi.', true);
+    if (client.socket?.open !== true) return stop('Kết nối với game đã đóng.');
     if (flightWaiting && !started) {
       const here = current();
       if (here && here.sceneId === destination.sceneId) {
         flightWaiting = false;
         walkRequestedAt = at;
-        message = `Walking to ${label}…`;
+        message = `Đang đi tới ${label}…`;
         try { bus.emit('travel:to', { ...destination }); }
-        catch { return stop('The game’s auto-travel failed to start.', true); }
+        catch { return stop('Tự tìm đường của game không bắt đầu được.', true); }
         if (ended) return finished();
       } else {
-        if (at - began >= 15000) return stop('VIP travel was not confirmed. Check the game before trying again.', true);
+        if (at - began >= 15000) return stop('Chưa xác nhận được dịch chuyển miễn phí. Hãy kiểm tra game trước khi thử lại.', true);
         return;
       }
     }
     // The client's free-flight request can fall back to its ordinary walk instead.
     if (flightWaiting && started) flightWaiting = false;
     if (started && !ours(started)) {
-      return stop('No walking route to that map. The game pointed to a teleport NPC instead; entering may cost đồng.', true);
+      return stop('Không có đường đi bộ tới bản đồ đó. Game chỉ tới một NPC dịch chuyển, và vào đó có thể tốn đồng.', true);
     }
     if (!started) {
-      if (at - walkRequestedAt >= answerMs) stop('The game did not start auto-travel.', true);
+      if (at - walkRequestedAt >= answerMs) stop('Game không bắt đầu tự tìm đường.', true);
       return;
     }
     const here = current();
     message = here && here.sceneId !== destination.sceneId && here.sceneName
-      ? `Walking to ${label}… Now in ${here.sceneName}.`
-      : `Walking to ${label}…`;
+      ? `Đang đi tới ${label}… Đang ở ${here.sceneName}.`
+      : `Đang đi tới ${label}…`;
   }
 
   const status = () => ({ active, message, arrived, ...(halted ? { halted } : {}), ...(active && flightWaiting ? { vipPending: true } : {}) });
@@ -244,7 +244,7 @@ export function travelPage(command, origin, characterId, runId, spot = {}) {
     runId, stop, status,
     renew() {
       if (!active) return;
-      if (now() >= expires) stop('Panel disconnected. Trip cancelled.', true);
+      if (now() >= expires) stop('Bảng điều khiển đã ngắt. Đã hủy chuyến đi.', true);
       else expires = now() + leaseMs;
     },
   };
@@ -257,7 +257,7 @@ export function travelPage(command, origin, characterId, runId, spot = {}) {
     if (flight) bus.emit('auto:bay', { sceneId: destination.sceneId, walk: { ...destination } });
     else bus.emit('travel:to', { ...destination });
   } catch {
-    stop('The game’s auto-travel failed to start.', true);
+    stop('Tự tìm đường của game không bắt đầu được.', true);
     return status();
   }
   // Refusals, same-spot arrivals, and teleport-NPC fallbacks are decided inside the emit call.
@@ -266,7 +266,7 @@ export function travelPage(command, origin, characterId, runId, spot = {}) {
   if (active) {
     timer = setInterval(() => {
       try { tick(); }
-      catch { stop('Travel state changed. Trip cancelled.', true); }
+      catch { stop('Trạng thái chuyến đi đã thay đổi. Đã hủy chuyến đi.', true); }
     }, 200);
   }
   return status();

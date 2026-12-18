@@ -14,6 +14,14 @@ node --test tests/extension/native-upgrade.test.js
 
 Load [`extension/`](../extension/) unpacked in Chrome. After a change, reload the extension under `chrome://extensions`, then reopen the panel. Use the built-in demo for UI iteration without a game server. See the [extension guide](../extension/README.md) for live read-only checks.
 
+## Developer view
+
+A source checkout shows the panel's developer view: Check map under **Phó bản**, the chân khí test option under **Võ công**, and the compatibility check and simulated skill demo under **Khác**. These controls have a dashed border and English labels, since they are for us. A **Developer** badge sits in the header, and **Khác → Preview the user view** hides them to show what players get. The switch is saved per profile or account.
+
+[`extension/build.mjs`](../extension/build.mjs) decides it: `RELEASE` is `false` in the repository, so loading `extension/` unpacked or running the app with `npm start` gives the developer view. The [release workflow](#releasing) runs [`scripts/stamp-release.mjs`](../scripts/stamp-release.mjs) before it zips the extension and before it packages the app, so both shipped files show only the user view.
+
+Everything else is the user view, in Vietnamese, in both builds. Tự Đánh's **Nhật ký** stays in the user view, and its **Sao chép nhật ký** copies the version, settings, metrics, status, and every note as plain text, so a player can paste it into a bug report.
+
 ## Verify behavior in layers
 
 1. **Fixtures:** Test workflow decisions, stale or invalid state, cancellation, duplicate notifications, and outcomes that must not be retried. Prefer sanitized snapshots or a fake adapter over real game traffic in automated tests.
@@ -73,7 +81,7 @@ Record the run under [desktop app go/no-go runs](findings/official-automation.md
 
 ## Releasing
 
-A release is a GitHub Release with the extension as `auto-mct-extension-<version>.zip` and the Windows app as an unsigned `Auto-MCT-Setup-<version>.exe`. The [release workflow](../.github/workflows/release.yml) builds both on GitHub when a `v<version>` tag is pushed, so nothing is built on the Mac. The release text comes from [`.github/release-notes.md`](../.github/release-notes.md): the unofficial-tool notice and install steps, followed by GitHub's generated notes. The macOS app isn't released yet; see the [roadmap](roadmap.md#sharing-with-other-people).
+A release is a GitHub Release with the extension as `auto-mct-extension-<version>.zip` and the Windows app as an unsigned `Auto-MCT-Setup-<version>.exe`. The [release workflow](../.github/workflows/release.yml) builds both on GitHub when a `v<version>` tag is pushed, so nothing is built on the Mac. Both builds mark `extension/build.mjs` as a release first, so they show the [user view](#developer-view). The release text comes from [`.github/release-notes.md`](../.github/release-notes.md): the unofficial-tool notice and install steps, followed by GitHub's generated notes. The macOS app isn't released yet; see the [roadmap](roadmap.md#sharing-with-other-people).
 
 To roll out a version, for example 0.5.0:
 

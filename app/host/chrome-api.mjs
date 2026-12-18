@@ -1,6 +1,7 @@
 // The app's stand-in for the Chrome subset the shared extension code reaches through `api`.
 // Pure: no electron import. It runs in the panel's main world and reaches main only through `bridge`:
 // - tabId: this account's tab number.
+// - version: the app's version, which is also the extension's.
 // - url(): the game view's current URL.
 // - run({ code, documentId }): runs code in the game view's main world and resolves { documentId, result },
 //   or rejects when documentId is given and isn't the current document.
@@ -38,7 +39,8 @@ function createStorageArea(bridge, area) {
 }
 
 export function createChromeApi(bridge) {
-  const runtime = { lastError: undefined };
+  // The manifest's version only, which the panel names in a copied log.
+  const runtime = { lastError: undefined, getManifest: () => ({ version: bridge.version }) };
   // Open ports by ID: { port, onMessage, onDisconnect }.
   const ports = new Map();
   let nextPortId = 1;

@@ -6,12 +6,12 @@
 // It sends nothing and changes nothing.
 export function dungeonProbe(command, origin, characterId) {
   const report = message => ({ active: false, message });
-  if (command !== 'read') return report('Unknown probe command.');
-  if (location.origin !== origin || !['/choi', '/choi/'].includes(location.pathname)) return report('The game page changed.');
+  if (command !== 'read') return report('Lệnh đọc bản đồ không hợp lệ.');
+  if (location.origin !== origin || !['/choi', '/choi/'].includes(location.pathname)) return report('Trang game đã thay đổi.');
   const { game, scene } = window.vlcm ?? {};
   const player = scene?.main;
   if (game?.self?.id !== characterId || !player || !Array.isArray(scene.list) || game.loading) {
-    return report('Enter the game and wait for the map to load.');
+    return report('Hãy vào game và chờ bản đồ tải xong.');
   }
   const sceneId = scene.info?.id ?? game.sceneId ?? null;
   const tile = value => Number.isSafeInteger(value) && value >= 0;

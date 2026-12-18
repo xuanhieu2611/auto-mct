@@ -8,7 +8,7 @@ export function createWalkBack({ goBack, resume }) {
     // Resolves with a note for the training status, or '' once training is running again.
     async afterDeath(home, settings) {
       const trip = await goBack(home);
-      if (!trip.arrived) return `Did not get back to the training spot. ${trip.message}`.trim();
+      if (!trip.arrived) return `Chưa về được chỗ luyện. ${trip.message}`.trim();
       return (await resume(settings, home)) || '';
     },
   };

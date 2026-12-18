@@ -8,8 +8,17 @@ import { DUNGEONS, dungeonById } from '../routines/dungeon.mjs';
 import { createDungeonRun } from '../runner/dungeon-run.mjs';
 import { showHolder } from './ui.mjs';
 
+// What each run does, for the player choosing one.
+const ABOUT = {
+  'lien-tram': 'Diệt hết quái, rồi đánh từng boss khi xuất hiện, sau đó đi ra cổng.',
+  'thien-quan': 'Dọn từng ải. Ở cổng có phí, bạn tự bấm Xác nhận, và Auto MCT đánh tiếp khi ải sau tải xong.',
+  'doanh-trai': 'Từ tầng bạn đang đứng, diệt quái đến khi cổng sang tầng sau mở, đi qua, và đi ra sau tầng 20.',
+  'luong-nghi': 'Dọn 5 lượt Thủ Vệ Lưỡng Nghi, rồi đánh Chủ Lưỡng Nghi, sau đó đi ra cổng.',
+};
+
 // `loot` gives the Tự Đánh pickup filter, null with Nhặt đồ off, or undefined while it can't start.
-export function mountDungeonPanel({ document, window, api, loot, otherBusy, holder, onChange }) {
+// `lootLabel` says in a few words what that filter picks up.
+export function mountDungeonPanel({ document, window, api, loot, lootLabel, otherBusy, holder, onChange }) {
   const byId = id => document.getElementById(id);
   const choice = byId('dungeon-choice');
   const check = byId('check-dungeon');
@@ -20,6 +29,9 @@ export function mountDungeonPanel({ document, window, api, loot, otherBusy, hold
   const facts = byId('dungeon-facts');
   const badge = byId('dungeon-state');
   const lockNote = byId('dungeon-lock');
+  const about = byId('dungeon-about');
+  const lootText = byId('dungeon-loot');
+  const lootLink = lootText.nextElementSibling;
   const probe = createPageAdapter(api, dungeonProbe);
   const runner = createDungeonRun({
     fighter: createCombatAdapter(api), walker: createPageAdapter(api, travelPage), leaver: createPageAdapter(api, leavePage),
@@ -38,12 +50,15 @@ export function mountDungeonPanel({ document, window, api, loot, otherBusy, hold
   function sync() {
     const locked = busy() || otherBusy();
     choice.disabled = check.disabled = start.disabled = locked;
+    lootLink.disabled = busy();
+    about.textContent = ABOUT[choice.value] ?? '';
+    lootText.textContent = lootLabel();
     showHolder(lockNote, busy() ? null : holder());
   }
   function render({ phase, message, progress: counts }) {
     const focused = document.activeElement;
     badge.textContent = {
-      starting: 'Starting', clear: 'Clearing', bosses: 'Bosses', gate: 'Next floor', exit: 'Leaving', stopping: 'Stopping', off: 'Off',
+      starting: 'Đang khởi động', clear: 'Đang dọn quái', bosses: 'Đánh boss', gate: 'Qua cổng', exit: 'Đang ra', stopping: 'Đang dừng', off: 'Tắt',
     }[phase];
     badge.dataset.mode = phase === 'off' ? 'off' : 'on';
     badge.hidden = phase === 'off';
@@ -89,8 +104,8 @@ export function mountDungeonPanel({ document, window, api, loot, otherBusy, hold
     sync();
     onChange();
     try {
-      const { target, needsH5Access, message } = await probe.prepare();
-      if (!target) status.textContent = needsH5Access ? 'Use Read skills to allow H5 access first.' : message;
+      const { target, message } = await probe.prepare();
+      if (!target) status.textContent = message;
       else {
         const result = await probe.command(target, '', 'read');
         status.textContent = result.message;
@@ -109,12 +124,13 @@ export function mountDungeonPanel({ document, window, api, loot, otherBusy, hold
     if (start.disabled || start.hidden || event.detail >= 2 || !dungeon) return;
     const pickup = loot();
     if (pickup === undefined) {
-      status.textContent = 'Check the Nhặt đồ settings in Tự Đánh first.';
+      status.textContent = 'Kiểm tra cài đặt Nhặt đồ trong Tự Đánh trước.';
       return;
     }
     facts.hidden = true;
     void runner.start(dungeon, pickup);
   });
+  choice.addEventListener('change', sync);
   stop.addEventListener('click', () => runner.stop());
   window.addEventListener('pagehide', () => runner.stop());
   sync();

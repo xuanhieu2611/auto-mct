@@ -127,13 +127,13 @@ test('the skill-notice watcher reports new training notices to the panel and sto
 
   page.handlers.pagehide();
   await settle();
-  assert.deepEqual(w.stops, ['The game page was closed or navigated away from.']);
+  assert.deepEqual(w.stops, ['Trang game đã bị đóng hoặc chuyển đi.']);
 });
 
 test('one panel watches at a time, and closing frees the page for the next', async () => {
   const { m, api, target } = await app();
   const close = await m.watchSkillNotices(api, target, watcher().handlers);
-  await assert.rejects(m.watchSkillNotices(api, target, watcher().handlers), { message: 'Another panel is already watching this game tab.' });
+  await assert.rejects(m.watchSkillNotices(api, target, watcher().handlers), { message: 'Một bảng khác đang theo dõi tab game này.' });
   close();
   await settle();
   const again = await m.watchSkillNotices(api, target, watcher().handlers);
@@ -146,7 +146,7 @@ test('a new page ends the watch for the panel', async () => {
   await m.watchSkillNotices(api, target, w.handlers);
   ports.pageGone();
   await settle();
-  assert.deepEqual(w.stops, ['The game tab disconnected.']);
+  assert.deepEqual(w.stops, ['Tab game đã ngắt kết nối.']);
 });
 
 test('a reloaded panel ends the watch for the page, so the next panel can watch', async () => {

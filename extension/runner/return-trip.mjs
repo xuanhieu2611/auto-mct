@@ -28,7 +28,7 @@ export function createReturnTrip({ walker, teleport, onState }) {
     for (let tries = 1; ; tries++) {
       const result = await walker.command(s.target, s.id, name, settings);
       if (!patient || !result.retry || tries >= PATIENT_TRIES || s.stopping) return result;
-      update({ message: `${result.message} Waiting for the game…` });
+      update({ message: `${result.message} Đang chờ game…` });
       await pause(PATIENT_RETRY_MS);
     }
   }
@@ -80,51 +80,51 @@ export function createReturnTrip({ walker, teleport, onState }) {
   }
 
   async function run(s, spot) {
-    const { target, needsH5Access, message } = await walker.prepare();
-    if (s.stopping) return finish(s, 'Cancelled.');
-    if (!target) return finish(s, needsH5Access ? 'Use Read skills to allow H5 access first.' : message);
+    const { target, message } = await walker.prepare();
+    if (s.stopping) return finish(s, 'Đã hủy.');
+    if (!target) return finish(s, message);
     if (target.characterId !== spot.characterId || target.origin !== spot.origin) {
-      return finish(s, 'That spot was saved for another character or server.');
+      return finish(s, 'Điểm này được lưu cho nhân vật hoặc máy chủ khác.');
     }
     s.target = target;
     const entry = entryFor(spot.sceneId);
     if (entry) {
       const here = await patiently(s, 'here');
-      if (s.stopping) return finish(s, 'Cancelled.');
+      if (s.stopping) return finish(s, 'Đã hủy.');
       if (!here.spot) return finish(s, here.message);
       if (here.spot.sceneId !== spot.sceneId) {
-        update({ phase: 'on', message: `Walking to ${entry.npcName} in ${entry.npcSceneName}…` });
+        update({ phase: 'on', message: `Đang đi tới ${entry.npcName} ở ${entry.npcSceneName}…` });
         const atNpc = await walk(s, npcStop(spot, entry));
-        if (!atNpc) return finish(s, 'Stopped. The character halts on its current tile.');
+        if (!atNpc) return finish(s, 'Đã dừng. Nhân vật đứng lại ở ô hiện tại.');
         if (!atNpc.arrived) return finish(s, atNpc.message);
 
-        update({ phase: 'reading', message: `Asking ${entry.npcName} for the price…` });
+        update({ phase: 'reading', message: `Đang hỏi giá ${entry.npcName}…` });
         const read = await teleport.command(target, s.id, 'quote', entry);
-        if (s.stopping) return finish(s, 'Cancelled. Nothing was sent.');
+        if (s.stopping) return finish(s, 'Đã hủy. Chưa gửi gì.');
         const problem = read.quote ? quoteProblem(read.quote, entry) : read.message;
         if (problem) return finish(s, problem);
         const { quote } = read;
         // Only a floor the user hasn't let go unattended asks first, whatever its cost.
         // The enter step still re-reads the menu and sends nothing unless the cost is unchanged.
         if (entry.approval) {
-          update({ phase: 'approval', quote, message: `Approve the ${quote.name} teleport within ${APPROVAL_MS / 1000} seconds.` });
+          update({ phase: 'approval', quote, message: `Duyệt dịch chuyển tới ${quote.name} trong ${APPROVAL_MS / 1000} giây.` });
           const approved = await approval(s);
           clearTimeout(s.timer);
           s.decide = null;
-          if (s.stopping || !approved) return finish(s, approved === false && !s.stopping ? 'Approval expired. Nothing was sent.' : 'Cancelled. Nothing was sent.');
+          if (s.stopping || !approved) return finish(s, approved === false && !s.stopping ? 'Hết thời gian duyệt. Chưa gửi gì.' : 'Đã hủy. Chưa gửi gì.');
         }
 
-        update({ phase: 'entering', quote: null, message: `Teleporting to ${quote.name}…` });
+        update({ phase: 'entering', quote: null, message: `Đang dịch chuyển tới ${quote.name}…` });
         const entered = await teleport.command(target, s.id, 'enter', { ...entry, cost: quote.cost });
         if (!entered.entered) return finish(s, entered.message);
-        if (s.stopping) return finish(s, `${entered.message} Stopped before walking to the spot.`);
+        if (s.stopping) return finish(s, `${entered.message} Đã dừng trước khi đi tới điểm.`);
         s.teleported = entered.message;
       }
     }
-    update({ phase: 'on', message: `Walking to ${spotLabel(spot)}…` });
+    update({ phase: 'on', message: `Đang đi tới ${spotLabel(spot)}…` });
     const result = await walk(s, { ...spot, vipFlight: true });
     const walked = result ? result.message : s.vipPending
-      ? 'Stopped. A requested VIP teleport may still happen.' : 'Stopped. The character halts on its current tile.';
+      ? 'Đã dừng. Yêu cầu dịch chuyển đã gửi vẫn có thể hoàn tất.' : 'Đã dừng. Nhân vật đứng lại ở ô hiện tại.';
     finish(s, s.teleported ? `${s.teleported} ${walked}` : walked, result?.arrived === true);
   }
 
@@ -132,19 +132,19 @@ export function createReturnTrip({ walker, teleport, onState }) {
     getState: () => state,
     // A patient trip waits out a loading map; see PATIENT_TRIES.
     async start(spot, { patient = false } = {}) {
-      if (session) return { arrived: false, message: 'A trip is already running.' };
+      if (session) return { arrived: false, message: 'Đang có một chuyến đi khác.' };
       const s = {
         id: crypto.randomUUID(), stopping: false, walking: false, decide: null, timer: 0, target: null, teleported: '', patient, arrived: false,
       };
       session = s;
-      update({ phase: 'starting', message: 'Checking game…', quote: null });
+      update({ phase: 'starting', message: 'Đang kiểm tra game…', quote: null });
       try {
         await run(s, spot);
       } catch {
         if (s.walking || s.target) await walker.command(s.target, s.id, 'stop').catch(() => {});
         finish(s, state.phase === 'entering'
-          ? 'Lost contact during the teleport. Check the game before trying again.'
-          : 'The game tab changed. Trip stopped.');
+          ? 'Mất liên lạc trong lúc dịch chuyển. Hãy xem lại game trước khi thử lại.'
+          : 'Tab game đã thay đổi. Đã dừng chuyến đi.');
       }
       return { arrived: s.arrived, message: state.message };
     },
@@ -156,7 +156,7 @@ export function createReturnTrip({ walker, teleport, onState }) {
       if (!s || s.stopping) return;
       // A teleport already sent can't be taken back; the run ends once its result arrives.
       s.stopping = true;
-      if (state.phase !== 'entering') update({ phase: 'stopping', message: 'Stopping…', quote: null });
+      if (state.phase !== 'entering') update({ phase: 'stopping', message: 'Đang dừng…', quote: null });
       if (s.decide) s.decide(false);
     },
   };

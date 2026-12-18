@@ -76,7 +76,7 @@ test('reads the current map and tile without sending anything', async () => {
   assert.deepEqual(t.emitted, []);
   t.game.loading = true;
   assert.equal(t.command('here').spot, undefined);
-  assert.match(t.command('here').message, /loaded map/);
+  assert.match(t.command('here').message, /bản đồ đã tải xong/);
 });
 
 test('asks the client to walk to the exact tile, then verifies the arrival', async () => {
@@ -84,14 +84,14 @@ test('asks the client to walk to the exact tile, then verifies the arrival', asy
   const started = t.command('start', spot());
   assert.equal(started.active, true);
   assert.deepEqual(plain(t.sent('travel:to')), [['travel:to', { sceneId: 20005, tx: 120, ty: 40 }]], 'no range, NPC, or flight');
-  assert.match(started.message, /Walking to Tuyệt Tình Cốc \(120, 40\)/);
+  assert.match(started.message, /Đang đi tới Tuyệt Tình Cốc \(120, 40\)/);
   t.arrive(20012, 30, 30, 'Chung Nam Sơn');
   t.step();
-  assert.match(t.command('status').message, /Now in Chung Nam Sơn/);
+  assert.match(t.command('status').message, /Đang ở Chung Nam Sơn/);
   t.arrive(20005, 120, 41);
   t.end(true, 'arrived');
   t.step();
-  assert.deepEqual(plain(t.command('status')), { active: false, message: 'Arrived at Tuyệt Tình Cốc (120, 40).', arrived: true });
+  assert.deepEqual(plain(t.command('status')), { active: false, message: 'Đã tới Tuyệt Tình Cốc (120, 40).', arrived: true });
   assert.equal(t.ticking, false);
   assert.deepEqual(t.gameEvents.get('travel:ended').length, 0, 'listeners removed');
   assert.equal(t.sent('travel:cancel').length, 0);
@@ -102,6 +102,8 @@ test('return to spot requests the client’s free VIP flight, then walks from th
   t.game.buffStore = { selfId: 3, own: [{ id: 80000, endAt: 50000 }] };
   const result = t.command('start', spot({ vipFlight: true }));
   assert.equal(result.active, true);
+  assert.equal(result.vipPending, true);
+  assert.match(result.message, /Đang kiểm tra dịch chuyển miễn phí/);
   assert.deepEqual(plain(t.sent('auto:bay')), [['auto:bay', { sceneId: 20005, walk: { sceneId: 20005, tx: 120, ty: 40 } }]]);
   assert.equal(t.sent('travel:to').length, 0);
   t.arrive(20005, 30, 30);
@@ -162,12 +164,12 @@ test('walks to a whole map through its gate, like the world map’s gate rows', 
   const started = t.command('start', exit);
   assert.equal(started.active, true);
   assert.deepEqual(plain(t.sent('travel:to')), [['travel:to', { sceneId: 20002 }]], 'no tile, range, NPC, or flight');
-  assert.match(started.message, /Walking to Tương Dương…/);
+  assert.match(started.message, /Đang đi tới Tương Dương…/);
   t.arrive(20002, 133, 20, 'Tương Dương');
   t.end(true, 'arrived');
   t.step();
-  assert.deepEqual(plain(t.command('status')), { active: false, message: 'Arrived at Tương Dương.', arrived: true });
-  assert.deepEqual(plain(t.command('start', exit)), { active: false, message: 'Already at Tương Dương.', arrived: true });
+  assert.deepEqual(plain(t.command('status')), { active: false, message: 'Đã tới Tương Dương.', arrived: true });
+  assert.deepEqual(plain(t.command('start', exit)), { active: false, message: 'Đã ở Tương Dương rồi.', arrived: true });
   t.arrive(20032, 80, 60, 'Khu Liên Trảm');
   t.player.moving = true;
   assert.equal(t.command('start', exit).retry, true, 'a runner can wait out the last walk');
@@ -179,13 +181,13 @@ test('reports a stop away from the spot instead of claiming arrival', async () =
   t.arrive(20005, 110, 40);
   t.end(true, 'arrived');
   t.step();
-  assert.match(t.command('status').message, /Stopped 10 tiles from/);
+  assert.match(t.command('status').message, /Dừng cách .* 10 ô/);
   assert.equal(t.command('status').arrived, false);
   t.command('start', spot());
   t.arrive(20006, 120, 40, 'Ngư Thôn');
   t.end(true, 'arrived');
   t.step();
-  assert.match(t.command('status').message, /different map/);
+  assert.match(t.command('status').message, /bản đồ khác/);
 });
 
 test('Stop cancels the client trip, which halts on the current tile', async () => {
@@ -194,7 +196,7 @@ test('Stop cancels the client trip, which halts on the current tile', async () =
   t.step();
   const result = t.command('stop');
   assert.equal(result.active, false);
-  assert.match(result.message, /Stopped/);
+  assert.match(result.message, /Đã dừng/);
   assert.equal(t.sent('travel:cancel').length, 1);
   assert.equal(t.travel.trip, null);
   assert.equal(t.command('status').message, result.message, 'a late status keeps the stop reason');
@@ -203,8 +205,8 @@ test('Stop cancels the client trip, which halts on the current tile', async () =
 test('maps the client’s own stop reasons and never retries', async () => {
   const t = fixture((await loadPage).travelPage);
   for (const [reason, pattern, detail] of [
-    ['manual', /Manual movement/], ['dead', /died/], ['timeout', /portal/], ['stalled', /progress/],
-    ['refused', /refused a portal\. Không thể vào/, 'Không thể vào'], ['cancelled', /cancelled/], ['mystery', /stopped auto-travel/],
+    ['manual', /Bạn tự di chuyển/], ['dead', /đã chết/], ['timeout', /cổng dịch chuyển/], ['stalled', /không đi tiếp được/],
+    ['refused', /từ chối một cổng dịch chuyển\. Không thể vào/, 'Không thể vào'], ['cancelled', /Đã hủy chuyến đi/], ['mystery', /Game đã dừng tự tìm đường/],
   ]) {
     t.command('start', spot());
     // A player's click replaces the route, which the client reports as `manual`.
@@ -218,27 +220,27 @@ test('maps the client’s own stop reasons and never retries', async () => {
   assert.equal(t.sent('travel:cancel').length, 0);
 });
 
-test('a walk the game or server halts is told apart from manual movement', async () => {
+test('a walk the game or server halts is told apart from bạn tự di chuyển', async () => {
   const t = fixture((await loadPage).travelPage);
   t.command('start', spot());
   t.end(false, 'manual');
   t.step();
   assert.deepEqual(plain(t.command('status')), {
-    active: false, message: 'The game halted the character mid-walk. Trip stopped.', arrived: false, halted: true,
+    active: false, message: 'Game dừng nhân vật giữa đường. Đã dừng chuyến đi.', arrived: false, halted: true,
   });
   for (const [field, value] of [['route', [70, 60, 71, 60]], ['keyWalking', true]]) {
     t.command('start', spot());
     t.game[field] = value;
     t.end(false, 'manual');
     t.step();
-    assert.deepEqual(plain(t.command('status')), { active: false, message: 'Manual movement. Trip stopped.', arrived: false }, field);
+    assert.deepEqual(plain(t.command('status')), { active: false, message: 'Bạn tự di chuyển. Đã dừng chuyến đi.', arrived: false }, field);
     t.game[field] = field === 'route' ? null : false;
   }
   t.command('start', spot());
   t.end(false, 'corrected');
   t.step();
   assert.deepEqual(plain(t.command('status')), {
-    active: false, message: 'The server corrected your position. Trip stopped.', arrived: false, halted: true,
+    active: false, message: 'Máy chủ đã chỉnh lại vị trí của bạn. Đã dừng chuyến đi.', arrived: false, halted: true,
   }, 'a server correction is never the player either');
 });
 
@@ -246,7 +248,7 @@ test('an immediate refusal ends the request without starting a run', async () =>
   const t = fixture((await loadPage).travelPage);
   t.travel.answer = target => t.end(false, 'unreachable', target);
   const result = t.command('start', spot());
-  assert.deepEqual(plain(result), { active: false, message: 'The game found no walking route to that map.', arrived: false });
+  assert.deepEqual(plain(result), { active: false, message: 'Game không tìm được đường đi bộ tới bản đồ đó.', arrived: false });
   assert.equal(t.ticking, false);
 });
 
@@ -259,12 +261,12 @@ test('a teleport-NPC fallback is cancelled, not followed', async () => {
   };
   const result = t.command('start', spot({ sceneId: 20217, sceneName: 'Cổ Mộ Mật Thất 1' }));
   assert.equal(result.active, false);
-  assert.match(result.message, /teleport NPC.*đồng/);
+  assert.match(result.message, /NPC dịch chuyển.*đồng/);
   assert.equal(t.sent('travel:cancel').length, 1);
   assert.equal(t.travel.trip, null);
 
   t.travel.answer = target => t.end(true, 'arrived', { sceneId: 20002, tx: -1, ty: -1, npcId: 1656 });
-  assert.match(t.command('start', spot({ sceneId: 20217 })).message, /teleport NPC/);
+  assert.match(t.command('start', spot({ sceneId: 20217 })).message, /NPC dịch chuyển/);
 });
 
 test('cancels when the panel stops renewing the lease or the game changes', async () => {
@@ -272,20 +274,20 @@ test('cancels when the panel stops renewing the lease or the game changes', asyn
   t.command('start', spot());
   t.step(1000);
   t.step(1200);
-  assert.match(t.command('status').message, /Panel disconnected/);
+  assert.match(t.command('status').message, /Bảng điều khiển đã ngắt/);
   assert.equal(t.sent('travel:cancel').length, 1);
 
   t.command('start', spot(), 'second');
   t.game.self = { id: 9 };
   t.step();
-  assert.match(t.command('status', undefined, 'second').message, /character changed/);
+  assert.match(t.command('status', undefined, 'second').message, /nhân vật đã thay đổi/);
   assert.equal(t.sent('travel:cancel').length, 2);
 
   t.game.self = { id: 3 };
   t.command('start', spot(), 'third');
   t.dom.visibilityState = 'hidden';
   t.event('visibilitychange');
-  assert.match(t.command('status', undefined, 'third').message, /no longer visible/);
+  assert.match(t.command('status', undefined, 'third').message, /không còn hiện trên màn hình/);
   assert.equal(t.sent('travel:cancel').length, 3);
 });
 
@@ -295,7 +297,7 @@ test('a trip the client starts late, after world.json loads, is still cancelled'
   t.travel.answer = target => { pending = target; };
   assert.equal(t.command('start', spot()).active, true);
   for (let i = 0; i < 40; i++) { t.command('status'); t.step(); }
-  assert.match(t.command('status').message, /did not start auto-travel/);
+  assert.match(t.command('status').message, /không bắt đầu tự tìm đường/);
   t.travel.trip = pending;
   t.win.vlcm.bus.emit('travel:started', { ...pending, hops: 1 });
   t.step();
@@ -306,17 +308,17 @@ test('a trip the client starts late, after world.json loads, is still cancelled'
 test('refuses unsafe or ambiguous starts', async () => {
   const { travelPage } = await loadPage;
   const cases = [
-    [t => {}, spot({ characterId: 4 }), /another character/],
-    [t => {}, spot({ origin: 'https://h5.mongchiton.vn' }), /another character or server/],
-    [t => {}, { origin, characterId: 3 }, /Remember a spot/],
-    [t => { t.player.dead = true; }, spot(), /Revive/],
-    [t => { t.game.auto.state.isStart = true; }, spot(), /built-in Tự Đánh/],
-    [t => { t.win[Symbol.for('auto-mct.combat-run')] = { status: () => ({ active: true }) }; }, spot(), /Stop Tự Đánh/],
-    [t => { t.travel.trip = { sceneId: 1 }; }, spot(), /already auto-traveling/],
-    [t => { t.player.moving = true; }, spot(), /Stop moving/],
-    [t => { t.arrive(20005, 121, 40); }, spot(), /Already at/],
-    [t => { delete t.game.travelActive; }, spot(), /unavailable/],
-    [t => { t.win.vlcm.socket.open = false; }, spot(), /connection closed/],
+    [t => {}, spot({ characterId: 4 }), /nhân vật hoặc máy chủ khác/],
+    [t => {}, spot({ origin: 'https://h5.mongchiton.vn' }), /nhân vật hoặc máy chủ khác/],
+    [t => {}, { origin, characterId: 3 }, /Hãy lưu một điểm/],
+    [t => { t.player.dead = true; }, spot(), /Hãy hồi sinh/],
+    [t => { t.game.auto.state.isStart = true; }, spot(), /Tự Đánh của game/],
+    [t => { t.win[Symbol.for('auto-mct.combat-run')] = { status: () => ({ active: true }) }; }, spot(), /Hãy dừng Tự Đánh/],
+    [t => { t.travel.trip = { sceneId: 1 }; }, spot(), /đang tự tìm đường/],
+    [t => { t.player.moving = true; }, spot(), /Hãy đứng yên/],
+    [t => { t.arrive(20005, 121, 40); }, spot(), /Đã ở/],
+    [t => { delete t.game.travelActive; }, spot(), /Chưa dùng được tự tìm đường/],
+    [t => { t.win.vlcm.socket.open = false; }, spot(), /Kết nối với game đã đóng/],
   ];
   for (const [arrange, settings, pattern] of cases) {
     const t = fixture(travelPage);
@@ -333,7 +335,7 @@ test('a loading map is worth another try', async () => {
   t.game.loading = true;
   assert.equal(t.command('here').retry, true);
   const result = t.command('start', spot());
-  assert.match(result.message, /map has loaded/);
+  assert.match(result.message, /bản đồ tải xong/);
   assert.equal(result.retry, true);
   t.player.dead = true;
   t.game.loading = false;
@@ -343,7 +345,7 @@ test('a loading map is worth another try', async () => {
 test('a host that keeps hidden pages at full speed walks while hidden', async () => {
   const t = fixture((await loadPage).travelPage);
   t.dom.visibilityState = 'hidden';
-  assert.match(t.command('start', spot()).message, /Keep the game tab visible/);
+  assert.match(t.command('start', spot()).message, /Hãy để tab game hiện trên màn hình/);
   assert.equal(t.command('start', spot({ runsHidden: true })).active, true);
   t.event('visibilitychange');
   t.step();
@@ -353,7 +355,7 @@ test('a host that keeps hidden pages at full speed walks while hidden', async ()
 
 test('only runs on the inspected live build', async () => {
   const t = fixture((await loadPage).travelPage, { pageOrigin: 'https://h5.mongchiton.vn' });
-  assert.match(t.command('start', spot({ origin: 'https://h5.mongchiton.vn' })).message, /build has not been checked/);
+  assert.match(t.command('start', spot({ origin: 'https://h5.mongchiton.vn' })).message, /chưa được kiểm tra/);
   assert.deepEqual(t.emitted, []);
 });
 
@@ -363,7 +365,7 @@ test('remembered spots are tied to one character and server', async () => {
   const made = makeSpot(target, { sceneId: 20005, sceneName: ' Tuyệt Tình Cốc ', tx: 120, ty: 40 });
   assert.deepEqual(made, spot());
   assert.equal(spotLabel(made), 'Tuyệt Tình Cốc (120, 40)');
-  assert.equal(spotLabel({ ...made, sceneName: '' }), 'Map 20005 (120, 40)');
+  assert.equal(spotLabel({ ...made, sceneName: '' }), 'Bản đồ 20005 (120, 40)');
   assert.equal(makeSpot(target, { sceneId: 20005, tx: -1, ty: 40 }), null);
   assert.equal(makeSpot({ origin }, { sceneId: 20005, tx: 1, ty: 1 }), null);
   assert.equal(validSpot({ ...made, tx: 1.5 }), false);
@@ -376,16 +378,16 @@ test('walks up to an NPC and checks it is in reach', async () => {
   const started = t.command('start', npc);
   assert.equal(started.active, true);
   assert.deepEqual(plain(t.sent('travel:to')), [['travel:to', { sceneId: 20002, npcId: 1656 }]]);
-  assert.match(started.message, /Walking to Truyền Tống in Tương Dương/);
+  assert.match(started.message, /Đang đi tới Truyền Tống ở Tương Dương/);
   t.addNpc(1656, 59, 67);
   t.arrive(20002, 60, 69, 'Tương Dương');
   t.end(true, 'arrived');
   t.step();
-  assert.deepEqual(plain(t.command('status')), { active: false, message: 'Arrived at Truyền Tống in Tương Dương.', arrived: true });
+  assert.deepEqual(plain(t.command('status')), { active: false, message: 'Đã tới Truyền Tống ở Tương Dương.', arrived: true });
 
   // Already next to the NPC: nothing to send.
   const again = t.command('start', npc, 'again');
-  assert.deepEqual(plain(again), { active: false, message: 'Already at Truyền Tống in Tương Dương.', arrived: true });
+  assert.deepEqual(plain(again), { active: false, message: 'Đã ở Truyền Tống ở Tương Dương rồi.', arrived: true });
   assert.equal(t.sent('travel:to').length, 1);
 
   // The client says it arrived, but the NPC isn't there.
@@ -395,7 +397,7 @@ test('walks up to an NPC and checks it is in reach', async () => {
   t.arrive(20002, 60, 69, 'Tương Dương');
   t.end(true, 'arrived');
   t.step();
-  assert.match(t.command('status', undefined, 'third').message, /isn’t in reach/);
+  assert.match(t.command('status', undefined, 'third').message, /chưa ở gần/);
 });
 
 // A stand-in for the NPC plugin: talking makes the server answer with the menu, emitted as `npc:menu-open`.
@@ -481,17 +483,17 @@ test('reads one floor from the NPC menu without opening the dialog or sending a 
   assert.equal(t.gameEvents.get('npc:menu-open').length, 0, 'listener removed');
 
   t.server.answer = false;
-  assert.match((await t.run('quote', floor2)).message, /did not answer/);
+  assert.match((await t.run('quote', floor2)).message, /không trả lời/);
   t.server.answer = true;
-  assert.match((await t.run('quote', { ...floor2, sceneId: 20221 })).message, /did not list that floor/);
-  assert.match((await t.run('quote', { ...floor2, func: 16 })).message, /did not list that floor/, 'the floor must come from the Cổ Mộ menu');
+  assert.match((await t.run('quote', { ...floor2, sceneId: 20221 })).message, /không có tầng đó/);
+  assert.match((await t.run('quote', { ...floor2, func: 16 })).message, /không có tầng đó/, 'the floor must come from the Cổ Mộ menu');
 });
 
 test('enters once at the approved cost and confirms the new map', async () => {
   const t = teleportFixture((await loadTeleport).teleportPage);
   const result = await t.run('enter', { ...floor2, cost: 1000 });
   assert.equal(result.entered, true);
-  assert.equal(result.message, 'Teleported to Cổ Mộ Mật Thất 2. Paid 1000 đồng.');
+  assert.equal(result.message, 'Đã dịch chuyển tới Cổ Mộ Mật Thất 2. Đã trả 1000 đồng.');
   assert.deepEqual(t.server.sent, [20218]);
   assert.equal(t.server.dialogs, 0);
 });
@@ -499,14 +501,14 @@ test('enters once at the approved cost and confirms the new map', async () => {
 test('re-reads the menu and sends nothing if the cost or requirements changed', async () => {
   const { teleportPage } = await loadTeleport;
   const cases = [
-    [t => { t.server.trans[1].cost = 1200; }, /cost changed/],
-    [t => { t.server.trans[1].open = false; }, /not open/],
-    [t => { t.game.attr.level = 40; }, /level/],
-    [t => { t.game.attr.copper = 999; }, /Not enough đồng/],
-    [t => { t.scene.info = { id: 20218 }; t.npcActor.tx = 59; }, /Walk up to the teleport NPC|game changed/],
-    [t => { t.npcActor.tx = 20; }, /Walk up to the teleport NPC/],
-    [t => { t.player.dead = true; }, /Revive/],
-    [t => { t.game.travelActive = () => true; }, /auto-traveling/],
+    [t => { t.server.trans[1].cost = 1200; }, /Giá dịch chuyển đã thay đổi/],
+    [t => { t.server.trans[1].open = false; }, /chưa mở/],
+    [t => { t.game.attr.level = 40; }, /Cấp của bạn/],
+    [t => { t.game.attr.copper = 999; }, /Không đủ đồng/],
+    [t => { t.scene.info = { id: 20218 }; t.npcActor.tx = 59; }, /Hãy đi tới NPC dịch chuyển|Game đã thay đổi/],
+    [t => { t.npcActor.tx = 20; }, /Hãy đi tới NPC dịch chuyển/],
+    [t => { t.player.dead = true; }, /Hãy hồi sinh/],
+    [t => { t.game.travelActive = () => true; }, /đang tự tìm đường/],
   ];
   for (const [arrange, pattern] of cases) {
     const t = teleportFixture(teleportPage);
@@ -522,13 +524,13 @@ test('reports a refused or unconfirmed teleport without retrying', async () => {
   const { teleportPage } = await loadTeleport;
   const refused = teleportFixture(teleportPage);
   refused.server.refuse = 'Không đủ đồng';
-  assert.match((await refused.run('enter', { ...floor2, cost: 1000 })).message, /refused the teleport: Không đủ đồng/);
+  assert.match((await refused.run('enter', { ...floor2, cost: 1000 })).message, /từ chối dịch chuyển: Không đủ đồng/);
   assert.deepEqual(refused.server.sent, [20218]);
 
   const silent = teleportFixture(teleportPage);
   silent.server.land = false;
   const result = await silent.run('enter', { ...floor2, cost: 1000 });
-  assert.match(result.message, /sent but not confirmed/);
+  assert.match(result.message, /Đã gửi dịch chuyển nhưng chưa xác nhận được/);
   assert.deepEqual(silent.server.sent, [20218]);
 });
 
@@ -543,16 +545,16 @@ test('knows which maps need the paid NPC teleport and checks quotes', async () =
   });
   const quote = { sceneId: 20218, name: 'Cổ Mộ Mật Thất 2', cost: 1000, levelMin: 50, levelMax: 60, open: true, copper: 5000, level: 55 };
   assert.equal(quoteProblem(quote, entry), '');
-  assert.match(quoteProblem({ ...quote, cost: -1 }, entry), /could not be verified/);
-  assert.match(quoteProblem({ ...quote, cost: undefined }, entry), /could not be verified/);
-  assert.match(quoteProblem({ ...quote, open: false }, entry), /not open/);
-  assert.match(quoteProblem({ ...quote, level: 49 }, entry), /needs level 50/);
-  assert.match(quoteProblem({ ...quote, copper: 999 }, entry), /Not enough đồng/);
-  assert.match(quoteProblem({ ...quote, sceneId: 20217 }, entry), /did not list/);
+  assert.match(quoteProblem({ ...quote, cost: -1 }, entry), /Không xác minh được/);
+  assert.match(quoteProblem({ ...quote, cost: undefined }, entry), /Không xác minh được/);
+  assert.match(quoteProblem({ ...quote, open: false }, entry), /chưa mở/);
+  assert.match(quoteProblem({ ...quote, level: 49 }, entry), /cần cấp 50/);
+  assert.match(quoteProblem({ ...quote, copper: 999 }, entry), /Không đủ đồng/);
+  assert.match(quoteProblem({ ...quote, sceneId: 20217 }, entry), /không có tầng đó/);
 });
 
 // Fake page adapters for the trip runner. `walks` answers each started walk in order.
-function tripFixture({ here = 20002, walks = [], quote, entered = { entered: true, message: 'Teleported to Cổ Mộ Mật Thất 3. Paid 1000 đồng.' } } = {}) {
+function tripFixture({ here = 20002, walks = [], quote, entered = { entered: true, message: 'Teleported to Cổ Mộ Mật Thất 3. Đã trả 1000 đồng.' } } = {}) {
   const calls = [];
   const states = [];
   const target = { origin, characterId: 3, tabId: 1, documentId: 'd' };
@@ -584,7 +586,7 @@ async function until(states, phase) {
 
 test('a Mật Thất spot walks to Truyền Tống, waits for approval, teleports, then walks to the tile', async () => {
   const { createReturnTrip } = await import('../../extension/runner/return-trip.mjs');
-  const f = tripFixture({ walks: [{ active: false, arrived: true, message: 'Arrived at Truyền Tống in Tương Dương.' }, { active: false, arrived: true, message: 'Arrived at Cổ Mộ Mật Thất 3 (40, 50).' }] });
+  const f = tripFixture({ walks: [{ active: false, arrived: true, message: 'Đã tới Truyền Tống ở Tương Dương.' }, { active: false, arrived: true, message: 'Đã tới Cổ Mộ Mật Thất 3 (40, 50).' }] });
   const trip = createReturnTrip(f);
   const running = trip.start(spot({ sceneId: 20219, sceneName: 'Cổ Mộ Mật Thất 3', tx: 40, ty: 50 }));
   await until(f.states, 'approval');
@@ -598,7 +600,7 @@ test('a Mật Thất spot walks to Truyền Tống, waits for approval, teleport
   assert.deepEqual(f.calls[3][1], { npcId: 1656, npcName: 'Truyền Tống', npcSceneId: 20002, npcSceneName: 'Tương Dương', func: 37, sceneId: 20219, approval: true, cost: 1000 });
   assert.equal(f.calls[4][1].tx, 40);
   assert.deepEqual(f.states.at(-1), {
-    phase: 'off', message: 'Teleported to Cổ Mộ Mật Thất 3. Paid 1000 đồng. Arrived at Cổ Mộ Mật Thất 3 (40, 50).', quote: null,
+    phase: 'off', message: 'Teleported to Cổ Mộ Mật Thất 3. Đã trả 1000 đồng. Đã tới Cổ Mộ Mật Thất 3 (40, 50).', quote: null,
   });
 });
 
@@ -622,12 +624,12 @@ test('cancelling, expiry, and a quote problem send no teleport', async t => {
   await until(cancelled.states, 'approval');
   trip.stop();
   await running;
-  assert.equal(cancelled.states.at(-1).message, 'Cancelled. Nothing was sent.');
+  assert.equal(cancelled.states.at(-1).message, 'Đã hủy. Chưa gửi gì.');
   assert.equal(cancelled.calls.some(([name]) => name === 'enter'), false);
 
   const poor = tripFixture({ quote: { sceneId: 20219, name: 'Cổ Mộ Mật Thất 3', cost: 1000, levelMin: 50, levelMax: 60, open: true, copper: 10, level: 55 } });
   await createReturnTrip(poor).start(floorSpot);
-  assert.match(poor.states.at(-1).message, /Not enough đồng/);
+  assert.match(poor.states.at(-1).message, /Không đủ đồng/);
   assert.equal(poor.states.some(state => state.phase === 'approval'), false);
 
   t.mock.timers.enable({ apis: ['setTimeout'] });
@@ -637,27 +639,27 @@ test('cancelling, expiry, and a quote problem send no teleport', async t => {
   await until(expired.states, 'approval');
   t.mock.timers.tick(APPROVAL_MS);
   await waiting;
-  assert.equal(expired.states.at(-1).message, 'Approval expired. Nothing was sent.');
+  assert.equal(expired.states.at(-1).message, 'Hết thời gian duyệt. Chưa gửi gì.');
   late.approve();
   assert.equal(expired.calls.some(([name]) => name === 'enter'), false);
 });
 
 test('a failed or stopped teleport does not walk on', async () => {
   const { createReturnTrip } = await import('../../extension/runner/return-trip.mjs');
-  const refused = tripFixture({ entered: { active: false, message: 'The game refused the teleport: Không đủ đồng' } });
+  const refused = tripFixture({ entered: { active: false, message: 'Game từ chối dịch chuyển: Không đủ đồng' } });
   const trip = createReturnTrip(refused);
   const running = trip.start(spot({ sceneId: 20219 }));
   await until(refused.states, 'approval');
   trip.approve();
   await running;
-  assert.match(refused.states.at(-1).message, /refused/);
+  assert.match(refused.states.at(-1).message, /từ chối/);
   assert.deepEqual(refused.calls.map(([name]) => name), ['here', 'start', 'quote', 'enter']);
 
   let release;
   const slow = tripFixture();
   slow.teleport.command = async (_t, _i, name) => name === 'quote'
     ? { quote: { sceneId: 20219, name: 'Cổ Mộ Mật Thất 3', cost: 1000, levelMin: 50, levelMax: 60, open: true, copper: 5000, level: 55 } }
-    : new Promise(resolve => { release = () => resolve({ entered: true, message: 'Teleported to Cổ Mộ Mật Thất 3. Paid 1000 đồng.' }); });
+    : new Promise(resolve => { release = () => resolve({ entered: true, message: 'Teleported to Cổ Mộ Mật Thất 3. Đã trả 1000 đồng.' }); });
   const stoppable = createReturnTrip(slow);
   const going = stoppable.start(spot({ sceneId: 20219 }));
   await until(slow.states, 'approval');
@@ -667,7 +669,7 @@ test('a failed or stopped teleport does not walk on', async () => {
   assert.equal(slow.states.at(-1).phase, 'entering', 'a sent teleport is not shown as stoppable');
   release();
   await going;
-  assert.match(slow.states.at(-1).message, /Teleported.*Stopped before walking/);
+  assert.match(slow.states.at(-1).message, /Teleported.*Đã dừng trước khi đi tới điểm/);
   assert.equal(slow.calls.filter(([name]) => name === 'start').length, 1);
 });
 
@@ -675,18 +677,18 @@ test('refuses a spot saved for another character', async () => {
   const { createReturnTrip } = await import('../../extension/runner/return-trip.mjs');
   const f = tripFixture();
   await createReturnTrip(f).start(spot({ characterId: 9 }));
-  assert.match(f.states.at(-1).message, /another character/);
+  assert.match(f.states.at(-1).message, /nhân vật hoặc máy chủ khác/);
   assert.deepEqual(f.calls, []);
 });
 
 test('Stop during a walk leg stops the page and skips the rest of the trip', async t => {
   const { createReturnTrip } = await import('../../extension/runner/return-trip.mjs');
   t.mock.timers.enable({ apis: ['setTimeout'] });
-  const f = tripFixture({ walks: [{ active: true, message: 'Walking to Truyền Tống in Tương Dương…' }] });
+  const f = tripFixture({ walks: [{ active: true, message: 'Đang đi tới Truyền Tống ở Tương Dương…' }] });
   const statuses = [];
   const command = f.walker.command;
   f.walker.command = async (target, id, name, settings) => {
-    if (name === 'status') { statuses.push(id); return { active: true, message: 'Walking to Truyền Tống in Tương Dương… Now in Chung Nam Sơn.' }; }
+    if (name === 'status') { statuses.push(id); return { active: true, message: 'Đang đi tới Truyền Tống ở Tương Dương… Đang ở Chung Nam Sơn.' }; }
     return command(target, id, name, settings);
   };
   const trip = createReturnTrip(f);
@@ -694,36 +696,36 @@ test('Stop during a walk leg stops the page and skips the rest of the trip', asy
   await until(f.states, 'on');
   for (let i = 0; i < 3; i++) { t.mock.timers.tick(500); await settle(); await settle(); }
   assert.ok(statuses.length >= 2, 'status renews the page lease while walking');
-  assert.match(f.states.at(-1).message, /Now in Chung Nam Sơn/);
+  assert.match(f.states.at(-1).message, /Đang ở Chung Nam Sơn/);
   trip.stop();
   t.mock.timers.tick(500);
   await running;
   assert.deepEqual(f.calls.map(([name]) => name), ['here', 'start', 'stop']);
-  assert.equal(f.states.at(-1).message, 'Stopped. The character halts on its current tile.');
+  assert.equal(f.states.at(-1).message, 'Đã dừng. Nhân vật đứng lại ở ô hiện tại.');
 });
 
 test('floors 1 and 2 teleport without asking, whatever they cost', async () => {
   const { createReturnTrip } = await import('../../extension/runner/return-trip.mjs');
   const free = { sceneId: 20217, name: 'Cổ Mộ Mật Thất 1', cost: 0, levelMin: 50, levelMax: 60, open: true, copper: 0, level: 55 };
-  const f = tripFixture({ quote: free, entered: { entered: true, message: 'Teleported to Cổ Mộ Mật Thất 1. No đồng spent.' } });
+  const f = tripFixture({ quote: free, entered: { entered: true, message: 'Đã dịch chuyển tới Cổ Mộ Mật Thất 1. Không tốn đồng.' } });
   await createReturnTrip(f).start(spot({ sceneId: 20217, sceneName: 'Cổ Mộ Mật Thất 1' }));
   assert.equal(f.states.some(state => state.phase === 'approval'), false);
   assert.deepEqual(f.calls.map(([name]) => name), ['here', 'start', 'quote', 'enter', 'start']);
   assert.equal(f.calls[3][1].cost, 0, 'enter only proceeds if the floor is still free');
-  assert.match(f.states.at(-1).message, /^Teleported to Cổ Mộ Mật Thất 1\. No đồng spent\. Arrived/);
+  assert.match(f.states.at(-1).message, /^Đã dịch chuyển tới Cổ Mộ Mật Thất 1\. Không tốn đồng\. Arrived/);
 
   const priced = { sceneId: 20218, name: 'Cổ Mộ Mật Thất 2', cost: 1000, levelMin: 50, levelMax: 60, open: true, copper: 5000, level: 55 };
-  const p = tripFixture({ quote: priced, entered: { entered: true, message: 'Teleported to Cổ Mộ Mật Thất 2. Paid 1000 đồng.' } });
+  const p = tripFixture({ quote: priced, entered: { entered: true, message: 'Đã dịch chuyển tới Cổ Mộ Mật Thất 2. Đã trả 1000 đồng.' } });
   await createReturnTrip(p).start(spot({ sceneId: 20218, sceneName: 'Cổ Mộ Mật Thất 2' }));
   assert.equal(p.states.some(state => state.phase === 'approval'), false);
   assert.equal(p.calls[3][1].cost, 1000, 'enter only proceeds at the cost just read');
-  assert.match(p.states.at(-1).message, /^Teleported to Cổ Mộ Mật Thất 2\. Paid 1000 đồng\. Arrived/);
+  assert.match(p.states.at(-1).message, /^Đã dịch chuyển tới Cổ Mộ Mật Thất 2\. Đã trả 1000 đồng\. Arrived/);
 });
 
 test('floors 3 to 5 ask first, even when listed as free', async () => {
   const { createReturnTrip } = await import('../../extension/runner/return-trip.mjs');
   const free = { sceneId: 20221, name: 'Cổ Mộ Mật Thất 5', cost: 0, levelMin: 50, levelMax: 0, open: true, copper: 0, level: 55 };
-  const f = tripFixture({ quote: free, entered: { entered: true, message: 'Teleported to Cổ Mộ Mật Thất 5. No đồng spent.' } });
+  const f = tripFixture({ quote: free, entered: { entered: true, message: 'Teleported to Cổ Mộ Mật Thất 5. Không tốn đồng.' } });
   const trip = createReturnTrip(f);
   const running = trip.start(spot({ sceneId: 20221, sceneName: 'Cổ Mộ Mật Thất 5' }));
   await until(f.states, 'approval');
@@ -737,14 +739,14 @@ test('floors 3 to 5 ask first, even when listed as free', async () => {
 test('a hidden page reads the menu only when the host keeps hidden pages at full speed', async () => {
   const { teleportPage } = await loadTeleport;
   const t = teleportFixture(teleportPage, { visibilityState: 'hidden' });
-  assert.match((await t.run('quote', floor2)).message, /Keep the game tab visible/);
+  assert.match((await t.run('quote', floor2)).message, /Hãy để tab game hiện trên màn hình/);
   assert.equal((await t.run('quote', { ...floor2, runsHidden: true })).quote.cost, 1000);
 });
 
 test('a patient trip waits out a loading map, and start reports whether it arrived', async t => {
   const { createReturnTrip } = await import('../../extension/runner/return-trip.mjs');
   t.mock.timers.enable({ apis: ['setTimeout'] });
-  const loading = { active: false, retry: true, message: 'Wait until the map has loaded, then try again.' };
+  const loading = { active: false, retry: true, message: 'Hãy chờ bản đồ tải xong rồi thử lại.' };
   const f = tripFixture({ walks: [loading, loading, { active: false, arrived: true, message: 'Arrived.' }] });
   const trip = createReturnTrip(f);
   const going = trip.start(spot(), { patient: true });
@@ -760,22 +762,22 @@ test('a patient trip waits out a loading map, and start reports whether it arriv
 test('a trip walks again after the game or server halts the character, up to a limit per leg', async t => {
   const { createReturnTrip } = await import('../../extension/runner/return-trip.mjs');
   t.mock.timers.enable({ apis: ['setTimeout'] });
-  const halted = { active: false, arrived: false, halted: true, message: 'The game halted the character mid-walk. Trip stopped.' };
+  const halted = { active: false, arrived: false, halted: true, message: 'Game dừng nhân vật giữa đường. Đã dừng chuyến đi.' };
   const free = { sceneId: 20217, name: 'Cổ Mộ Mật Thất 1', cost: 0, levelMin: 50, levelMax: 60, open: true, copper: 0, level: 55 };
-  const f = tripFixture({ quote: free, walks: [halted, { active: false, arrived: true, message: 'Arrived at Truyền Tống in Tương Dương.' }] });
+  const f = tripFixture({ quote: free, walks: [halted, { active: false, arrived: true, message: 'Đã tới Truyền Tống ở Tương Dương.' }] });
   const going = createReturnTrip(f).start(spot({ sceneId: 20217, sceneName: 'Cổ Mộ Mật Thất 1' }), { patient: true });
   for (let i = 0; i < 3; i++) { await settle(); t.mock.timers.tick(1000); }
   assert.equal((await going).arrived, true);
   assert.deepEqual(f.calls.map(([name]) => name), ['here', 'start', 'start', 'quote', 'enter', 'start']);
   assert.equal(f.calls[2][1].npcId, 1656, 'the same leg again');
-  assert.ok(f.states.some(state => state.message === 'The game halted the character mid-walk. Walking again…'));
+  assert.ok(f.states.some(state => state.message === 'Game dừng nhân vật giữa đường. Đang đi lại…'));
 
-  const corrected = { active: false, arrived: false, halted: true, message: 'The server corrected your position. Trip stopped.' };
+  const corrected = { active: false, arrived: false, halted: true, message: 'Máy chủ đã chỉnh lại vị trí của bạn. Đã dừng chuyến đi.' };
   const c = tripFixture({ walks: [corrected] });
   const back = createReturnTrip(c).start(spot(), { patient: true });
   for (let i = 0; i < 2; i++) { await settle(); t.mock.timers.tick(1000); }
   assert.equal((await back).arrived, true);
-  assert.ok(c.states.some(state => state.message === 'The server corrected your position. Walking again…'));
+  assert.ok(c.states.some(state => state.message === 'Máy chủ đã chỉnh lại vị trí của bạn. Đang đi lại…'));
 
   const { WALK_RESTARTS } = await import('../../extension/routines/travel.mjs');
   assert.equal(WALK_RESTARTS, 10);
@@ -798,11 +800,11 @@ test('a floor that is free when read but priced when entering sends nothing', as
   t.server.trans[0].cost = 0;
   assert.equal((await t.run('quote', floor1)).quote.cost, 0);
   const entered = await t.run('enter', { ...floor1, cost: 0 });
-  assert.equal(entered.message, 'Teleported to Cổ Mộ Mật Thất 1. No đồng spent.');
+  assert.equal(entered.message, 'Đã dịch chuyển tới Cổ Mộ Mật Thất 1. Không tốn đồng.');
   assert.deepEqual(t.server.sent, [20217]);
 
   const priced = teleportFixture(teleportPage);
   priced.server.trans[0].cost = 300;
-  assert.match((await priced.run('enter', { ...floor1, cost: 0 })).message, /cost changed\. Nothing was sent/);
+  assert.match((await priced.run('enter', { ...floor1, cost: 0 })).message, /Giá dịch chuyển đã thay đổi\. Chưa gửi gì/);
   assert.deepEqual(priced.server.sent, []);
 });

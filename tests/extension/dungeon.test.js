@@ -30,14 +30,14 @@ test('Liên Trảm clears 1200 monsters, then 8 bosses, then walks out to Tươn
   assert.equal(phaseOutcome(dungeon, 'bosses', { normals: 1200, elites: 7 }, { ...idle, idleMs: BOSS_WAIT_MS - 1 }), null);
   assert.equal(phaseOutcome(dungeon, 'bosses', { normals: 1200, elites: 8 }, idle), 'done');
   assert.match(phaseOutcome(dungeon, 'bosses', { normals: 1200, elites: 3 }, { ...idle, idleMs: BOSS_WAIT_MS }),
-    /No boss appeared for 2 minutes after 3\/8\. Stopped inside/);
+    /Không có boss xuất hiện trong 2 phút sau 3\/8\. Đã dừng trong/);
   assert.equal(runningOutcome(dungeon, 'bosses', { normals: 1200, elites: 8 }, { ...idle, looting: true }), null,
     'picks up the last drops first');
   assert.equal(runningOutcome(dungeon, 'bosses', { normals: 1200, elites: 8 }, idle), 'done');
   assert.equal(runningOutcome(dungeon, 'bosses', { normals: 1200, elites: 8 }, { ...idle, bossDown: true }), null,
     'the last boss at 0 HP can still be hit for drops');
   assert.match(runningOutcome(dungeon, 'bosses', { normals: 1200, elites: 3 }, { ...idle, idleMs: BOSS_WAIT_MS, looting: true }),
-    /No boss appeared/, 'a reason to stop still stops');
+    /Không có boss xuất hiện/, 'a reason to stop still stops');
   assert.equal(progressText(dungeon, { normals: 1300, elites: 2 }), 'Quái 1200/1200 · Boss 2/8');
   assert.deepEqual(exitSpot({ origin, characterId: 3 }, dungeon),
     { origin, characterId: 3, anywhere: true, sceneId: 20002, sceneName: 'Tương Dương' });
@@ -58,7 +58,7 @@ function runFixture({ sessions = [], walks = [], walkStatuses = [], leaves = [],
       calls.push(['fight', name, settings]);
       if (name === 'start') {
         const next = queue[0];
-        const reply = next.retry?.shift() ?? next.start ?? { active: true, message: 'Looking for monsters…', progress: {} };
+        const reply = next.retry?.shift() ?? next.start ?? { active: true, message: 'Đang tìm monster…', progress: {} };
         if (reply.active) current = queue.shift();
         return reply;
       }
@@ -69,8 +69,8 @@ function runFixture({ sessions = [], walks = [], walkStatuses = [], leaves = [],
   const walker = {
     async command(_target, _id, name, settings) {
       calls.push(['walk', name, settings]);
-      if (name === 'start') return walkQueue.shift() ?? { active: false, arrived: true, message: 'Already at Tương Dương.' };
-      if (name === 'status') return walkStatuses.shift() ?? { active: true, message: 'Walking to Tương Dương…' };
+      if (name === 'start') return walkQueue.shift() ?? { active: false, arrived: true, message: 'Đã ở Tương Dương rồi.' };
+      if (name === 'status') return walkStatuses.shift() ?? { active: true, message: 'Đang đi tới Tương Dương…' };
       return { active: false, arrived: false, message: 'Stopped.' };
     },
   };
@@ -78,7 +78,7 @@ function runFixture({ sessions = [], walks = [], walkStatuses = [], leaves = [],
     async command(_target, _id, name, settings) {
       calls.push(['leave', name, settings]);
       if (name === 'start') return leaves.shift() ?? { active: false, arrived: false, message: 'No prompt.' };
-      if (name === 'status') return leaveStatuses.shift() ?? { active: true, arrived: false, message: 'Leaving for Tương Dương…' };
+      if (name === 'status') return leaveStatuses.shift() ?? { active: true, arrived: false, message: 'Đang ra Tương Dương…' };
       return { active: false, arrived: false, message: 'Stopped.' };
     },
   };
@@ -93,7 +93,7 @@ function runFixture({ sessions = [], walks = [], walkStatuses = [], leaves = [],
   const crosser = {
     async command(_target, _id, name, settings) {
       calls.push(['cross', name, settings]);
-      if (name === 'start') return crosses.shift() ?? { active: false, arrived: true, message: 'Already in the next floor.' };
+      if (name === 'start') return crosses.shift() ?? { active: false, arrived: true, message: 'Đã ở the next floor rồi.' };
       if (name === 'status') return crossStatuses.shift() ?? { active: true, arrived: false, message: 'Going through the gate…' };
       return { active: false, arrived: false, message: 'Stopped.' };
     },
@@ -118,14 +118,14 @@ test('runs each phase as its own session and adds up the kills', async t => {
   const { createDungeonRun } = await loadRunner;
   const f = runFixture({
     sessions: [
-      { statuses: [{ active: true, message: 'Fighting Lính Liên Trảm', progress: { normals: 600, elites: 0 } },
-        { active: true, message: 'Fighting Lính Liên Trảm', progress: { normals: 1200, elites: 1 } }],
+      { statuses: [{ active: true, message: 'Đang đánh Lính Liên Trảm', progress: { normals: 600, elites: 0 } },
+        { active: true, message: 'Đang đánh Lính Liên Trảm', progress: { normals: 1200, elites: 1 } }],
       stop: { active: false, message: 'Stopped.', progress: { normals: 1200, elites: 1 } } },
-      { statuses: [{ active: true, message: 'Fighting Quan Liên Trảm', progress: { normals: 0, elites: 4 } }],
+      { statuses: [{ active: true, message: 'Đang đánh Quan Liên Trảm', progress: { normals: 0, elites: 4 } }],
       last: { normals: 0, elites: 7 }, stop: { active: false, message: 'Stopped.', progress: { normals: 0, elites: 7 } } },
     ],
-    walks: [{ active: true, message: 'Walking to Tương Dương…' }],
-    walkStatuses: [{ active: false, arrived: true, message: 'Arrived at Tương Dương.' }],
+    walks: [{ active: true, message: 'Đang đi tới Tương Dương…' }],
+    walkStatuses: [{ active: false, arrived: true, message: 'Đã tới Tương Dương.' }],
   });
   const run = createDungeonRun(f);
   const running = run.start(dungeonById('lien-tram'));
@@ -138,31 +138,31 @@ test('runs each phase as its own session and adds up the kills', async t => {
     { origin, characterId: 3, anywhere: true, sceneId: 20002, sceneName: 'Tương Dương' });
   assert.ok(f.states.some(state => state.progress === 'Quái 600/1200 · Boss 0/8'));
   assert.deepEqual(plain(f.states.at(-1)),
-    { phase: 'off', message: 'Cleared Liên Trảm. Arrived at Tương Dương.', progress: 'Quái 1200/1200 · Boss 8/8' });
+    { phase: 'off', message: 'Đã xong Liên Trảm. Đã tới Tương Dương.', progress: 'Quái 1200/1200 · Boss 8/8' });
 });
 
 test('a walk out that the server corrects is walked again, up to a limit', async t => {
   t.mock.timers.enable({ apis: ['setTimeout'] });
   const { dungeonById } = await loadRoutine;
   const { createDungeonRun } = await loadRunner;
-  const corrected = { active: false, arrived: false, halted: true, message: 'The server corrected your position. Trip stopped.' };
+  const corrected = { active: false, arrived: false, halted: true, message: 'Máy chủ đã chỉnh lại vị trí của bạn. Đã dừng chuyến đi.' };
   const session = () => ({ statuses: [{ active: true, message: 'Fighting…', progress: { normals: 1200, elites: 8 } }], last: { normals: 1200, elites: 8 } });
   const f = runFixture({
     sessions: [session(), session()],
-    walks: [{ active: true, message: 'Walking to Tương Dương…' }, { active: true, message: 'Walking to Tương Dương…' }],
-    walkStatuses: [corrected, { active: false, arrived: true, message: 'Arrived at Tương Dương.' }],
+    walks: [{ active: true, message: 'Đang đi tới Tương Dương…' }, { active: true, message: 'Đang đi tới Tương Dương…' }],
+    walkStatuses: [corrected, { active: false, arrived: true, message: 'Đã tới Tương Dương.' }],
   });
   const running = createDungeonRun(f).start(dungeonById('lien-tram'));
   await drive(t, running);
   await running;
   assert.deepEqual(named(f.calls, 'walk'), ['start', 'status', 'start', 'status']);
-  assert.ok(f.states.some(state => state.message === 'The server corrected your position. Walking again…'));
-  assert.equal(f.states.at(-1).message, 'Cleared Liên Trảm. Arrived at Tương Dương.');
+  assert.ok(f.states.some(state => state.message === 'Máy chủ đã chỉnh lại vị trí của bạn. Đang đi lại…'));
+  assert.equal(f.states.at(-1).message, 'Đã xong Liên Trảm. Đã tới Tương Dương.');
 
   const { WALK_RESTARTS } = await import('../../extension/routines/travel.mjs');
   const stubborn = runFixture({
     sessions: [session(), session()],
-    walks: Array.from({ length: WALK_RESTARTS + 1 }, () => ({ active: true, message: 'Walking to Tương Dương…' })),
+    walks: Array.from({ length: WALK_RESTARTS + 1 }, () => ({ active: true, message: 'Đang đi tới Tương Dương…' })),
     walkStatuses: Array.from({ length: WALK_RESTARTS + 1 }, () => corrected),
   });
   const giving = createDungeonRun(stubborn).start(dungeonById('lien-tram'));
@@ -185,7 +185,7 @@ test('the dungeon HUD count wins over the routine count, and only an empty map e
   assert.equal(phaseOutcome(dungeon, 'clear', at(1201, 2), idle), 'done');
   assert.equal(phaseOutcome(dungeon, 'bosses', at(1207, 8, 8), idle), null, 'a straggler is still alive');
   assert.match(phaseOutcome(dungeon, 'bosses', at(1207, 8, 8), { ...idle, idleMs: BOSS_WAIT_MS }),
-    /No monster in sight for 2 minutes, but the HUD shows 1207\/1208 killed\. Stopped inside/);
+    /Không thấy quái trong 2 phút, nhưng bảng phó bản mới hiện Đã hạ 1207\/1208\. Đã dừng trong/);
   assert.equal(phaseOutcome(dungeon, 'bosses', at(1208, 8, 3), idle), 'done', 'the HUD shows every monster dead');
   assert.equal(progressText(dungeon, at(1208, 8)), 'Quái 1200/1200 · Boss 8/8');
   assert.equal(phaseOutcome(dungeon, 'bosses', { normals: 1200, elites: 8, hud: null }, idle), 'done', 'without the HUD, the routine count');
@@ -214,7 +214,7 @@ test('kills shown and judged follow the latest HUD reading across phases', async
     'a moment without the HUD keeps the last reading');
   assert.deepEqual(named(f.calls, 'fight'), ['start', 'status', 'status', 'stop', 'start', 'status', 'status', 'status', 'stop']);
   assert.deepEqual(plain(f.states.at(-1)),
-    { phase: 'off', message: 'Cleared Liên Trảm. Already at Tương Dương.', progress: 'Quái 1200/1200 · Boss 8/8' });
+    { phase: 'off', message: 'Đã xong Liên Trảm. Đã ở Tương Dương rồi.', progress: 'Quái 1200/1200 · Boss 8/8' });
 });
 
 test('every phase picks up with the Tự Đánh filter, and the last one finishes looting before it walks out', async t => {
@@ -226,7 +226,7 @@ test('every phase picks up with the Tự Đánh filter, and the last one finishe
     sessions: [
       { statuses: [{ active: true, message: 'Fighting…', progress: { normals: 1200, elites: 0 } }], last: { normals: 1200, elites: 0 } },
       { statuses: [{ active: true, message: 'Picking up Đồng…', progress: { normals: 0, elites: 8, looting: true } },
-        { active: true, message: 'Picking up loot…', progress: { normals: 0, elites: 8, looting: true } }],
+        { active: true, message: 'Đang nhặt đồ…', progress: { normals: 0, elites: 8, looting: true } }],
       last: { normals: 0, elites: 8, looting: false } },
     ],
   });
@@ -237,14 +237,14 @@ test('every phase picks up with the Tự Đánh filter, and the last one finishe
   assert.deepEqual(starts, [loot, loot]);
   assert.deepEqual(named(f.calls, 'fight').slice(3), ['start', 'status', 'status', 'status', 'stop'],
     'the boss phase ends only once nothing is left to pick up');
-  assert.match(f.states.at(-1).message, /^Cleared Liên Trảm\./);
+  assert.match(f.states.at(-1).message, /^Đã xong Liên Trảm\./);
 });
 
 test('waits for the last walk or cast before the next phase starts', async t => {
   t.mock.timers.enable({ apis: ['setTimeout'] });
   const { dungeonById } = await loadRoutine;
   const { createDungeonRun } = await loadRunner;
-  const busy = { active: false, retry: true, message: 'Stop moving and finish the current action first.' };
+  const busy = { active: false, retry: true, message: 'Hãy đứng yên và làm xong thao tác đang dở trước.' };
   const f = runFixture({ sessions: [
     { statuses: [{ active: true, message: 'Fighting…', progress: { normals: 1200, elites: 0 } }], last: { normals: 1200, elites: 0 } },
     { retry: [busy, busy], statuses: [{ active: true, message: 'Fighting…', progress: { normals: 0, elites: 8 } }], last: { normals: 0, elites: 8 } },
@@ -253,7 +253,7 @@ test('waits for the last walk or cast before the next phase starts', async t => 
   await drive(t, running);
   await running;
   assert.equal(named(f.calls, 'fight').filter(name => name === 'start').length, 4);
-  assert.match(f.states.at(-1).message, /^Cleared Liên Trảm\. Already at Tương Dương\./);
+  assert.match(f.states.at(-1).message, /^Đã xong Liên Trảm\. Đã ở Tương Dương\ rồi./);
 });
 
 test('a map left before the end, or a boss that never comes, stops inside without walking out', async t => {
@@ -263,29 +263,29 @@ test('a map left before the end, or a boss that never comes, stops inside withou
   const dungeon = dungeonById('lien-tram');
 
   const left = runFixture({ sessions: [
-    { statuses: [{ active: false, message: 'The game or map changed.', progress: { normals: 300, elites: 0 } }] },
+    { statuses: [{ active: false, message: 'Game hoặc bản đồ đã thay đổi.', progress: { normals: 300, elites: 0 } }] },
   ] });
   const leaving = createDungeonRun(left).start(dungeon);
   await drive(t, leaving);
   await leaving;
-  assert.deepEqual(plain(left.states.at(-1)), { phase: 'off', message: 'The game or map changed.', progress: 'Quái 300/1200 · Boss 0/8' });
+  assert.deepEqual(plain(left.states.at(-1)), { phase: 'off', message: 'Game hoặc bản đồ đã thay đổi.', progress: 'Quái 300/1200 · Boss 0/8' });
   assert.deepEqual(named(left.calls, 'walk'), []);
 
   const waiting = runFixture({ sessions: [
     { statuses: [{ active: true, message: 'Fighting…', progress: { normals: 1200, elites: 0 } }], last: { normals: 1200, elites: 0 } },
-    { statuses: [{ active: true, message: 'Waiting for the next boss…', progress: { normals: 0, elites: 5, idleMs: BOSS_WAIT_MS } }],
+    { statuses: [{ active: true, message: 'Đang chờ boss tiếp theo…', progress: { normals: 0, elites: 5, idleMs: BOSS_WAIT_MS } }],
       last: { normals: 0, elites: 5 } },
   ] });
   const stuck = createDungeonRun(waiting).start(dungeon);
   await drive(t, stuck);
   await stuck;
-  assert.match(waiting.states.at(-1).message, /No boss appeared for 2 minutes after 5\/8\. Stopped inside the dungeon\./);
+  assert.match(waiting.states.at(-1).message, /Không có boss xuất hiện trong 2 phút sau 5\/8\. Đã dừng trong phó bản\./);
   assert.equal(named(waiting.calls, 'fight').at(-1), 'stop');
   assert.deepEqual(named(waiting.calls, 'walk'), []);
 
-  const elsewhere = runFixture({ sessions: [{ start: { active: false, message: 'Enter Khu Liên Trảm first.' } }] });
+  const elsewhere = runFixture({ sessions: [{ start: { active: false, message: 'Hãy vào Khu Liên Trảm trước.' } }] });
   await createDungeonRun(elsewhere).start(dungeon);
-  assert.equal(elsewhere.states.at(-1).message, 'Enter Khu Liên Trảm first.');
+  assert.equal(elsewhere.states.at(-1).message, 'Hãy vào Khu Liên Trảm trước.');
   assert.deepEqual(named(elsewhere.calls, 'fight'), ['start']);
 });
 
@@ -295,12 +295,12 @@ test('a map that closes after the last boss still counts and walks out', async t
   const { createDungeonRun } = await loadRunner;
   const f = runFixture({ sessions: [
     { statuses: [{ active: true, message: 'Fighting…', progress: { normals: 1200, elites: 0 } }], last: { normals: 1200, elites: 0 } },
-    { statuses: [{ active: false, message: 'The game or map changed.', progress: { normals: 0, elites: 8, looting: true } }] },
+    { statuses: [{ active: false, message: 'Game hoặc bản đồ đã thay đổi.', progress: { normals: 0, elites: 8, looting: true } }] },
   ] });
   const running = createDungeonRun(f).start(dungeonById('lien-tram'));
   await drive(t, running);
   await running;
-  assert.equal(f.states.at(-1).message, 'Cleared Liên Trảm. Already at Tương Dương.');
+  assert.equal(f.states.at(-1).message, 'Đã xong Liên Trảm. Đã ở Tương Dương rồi.');
 });
 
 test('a walk stopped at the gate hands over to the leave prompt, and a missing prompt says both reasons', async t => {
@@ -310,27 +310,27 @@ test('a walk stopped at the gate hands over to the leave prompt, and a missing p
   const dungeon = dungeonById('lien-tram');
   const done = { normals: 0, elites: 0, hud: { killed: 1208, total: 1208, round: 8 } };
   const cleared = [{ last: done }, { last: done }];
-  const gate = { active: true, message: 'Walking to Tương Dương…' };
-  const timedOut = { active: false, arrived: false, message: 'Could not get through a portal. Trip stopped.' };
+  const gate = { active: true, message: 'Đang đi tới Tương Dương…' };
+  const timedOut = { active: false, arrived: false, message: 'Không qua được cổng dịch chuyển. Đã dừng chuyến đi.' };
   const f = runFixture({
     sessions: structuredClone(cleared), walks: [gate], walkStatuses: [timedOut],
-    leaves: [{ active: true, arrived: false, message: 'Waiting for the leave prompt at the gate…' }],
-    leaveStatuses: [{ active: false, arrived: true, message: 'Left through the gate to Tương Dương.' }],
+    leaves: [{ active: true, arrived: false, message: 'Đang chờ hộp thoại rời bản đồ ở cổng…' }],
+    leaveStatuses: [{ active: false, arrived: true, message: 'Đã qua cổng ra Tương Dương.' }],
   });
   const running = createDungeonRun(f).start(dungeon);
   await drive(t, running);
   await running;
   assert.deepEqual(f.calls.find(([w, name]) => w === 'leave' && name === 'start')[2],
     { sceneId: 20032, mapName: 'Khu Liên Trảm', gate: { tx: 133, ty: 17 }, exitSceneId: 20002, exitName: 'Tương Dương' });
-  assert.equal(f.states.at(-1).message, 'Cleared Liên Trảm. Left through the gate to Tương Dương.');
+  assert.equal(f.states.at(-1).message, 'Đã xong Liên Trảm. Đã qua cổng ra Tương Dương.');
 
   const none = runFixture({ sessions: structuredClone(cleared), walks: [gate], walkStatuses: [timedOut],
-    leaves: [{ active: false, arrived: false, message: 'No "Đồng ý rời khỏi bản đồ?" prompt at the gate. Not leaving.' }] });
+    leaves: [{ active: false, arrived: false, message: 'Không có hộp thoại “Đồng ý rời khỏi bản đồ?” ở cổng. Không rời.' }] });
   const missing = createDungeonRun(none).start(dungeon);
   await drive(t, missing);
   await missing;
   assert.equal(none.states.at(-1).message,
-    'Could not get through a portal. Trip stopped. No "Đồng ý rời khỏi bản đồ?" prompt at the gate. Not leaving.');
+    'Không qua được cổng dịch chuyển. Đã dừng chuyến đi. Không có hộp thoại “Đồng ý rời khỏi bản đồ?” ở cổng. Không rời.');
   assert.deepEqual(named(none.calls, 'leave'), ['start'], 'tried once');
 });
 
@@ -349,7 +349,7 @@ test('Stop ends the running phase and starts nothing after it', async t => {
   await running;
   assert.deepEqual(named(f.calls, 'fight').slice(-1), ['stop']);
   assert.equal(named(f.calls, 'fight').filter(name => name === 'start').length, 1);
-  assert.deepEqual(plain(f.states.at(-1)), { phase: 'off', message: 'Stopped. A queued cast may still finish.', progress: 'Quái 40/1200 · Boss 0/8' });
+  assert.deepEqual(plain(f.states.at(-1)), { phase: 'off', message: 'Đã dừng. Chiêu đã xếp hàng có thể vẫn ra.', progress: 'Quái 40/1200 · Boss 0/8' });
 });
 
 const rounds = (stage, round) => ({ killed: null, total: null, stage, round, rounds: 5 });
@@ -374,17 +374,17 @@ test('Lưỡng Nghi clears 5 rounds, only then fights its boss, and leaves once 
   assert.equal(phaseOutcome(dungeon, 'clear', at(rounds('BOSS', 5)), idle), 'done', 'the HUD turns to BOSS');
   assert.equal(phaseOutcome(dungeon, 'clear', at(null), idle), null);
   assert.equal(phaseOutcome(dungeon, 'clear', at(rounds('Lượt', 4)), { ...idle, idleMs: BOSS_WAIT_MS }),
-    'No monster in sight for 2 minutes, and the HUD shows Lượt 4/5. Stopped inside the dungeon.');
+    'Không thấy quái trong 2 phút, và bảng phó bản đang hiện Lượt 4/5. Đã dừng trong phó bản.');
   assert.equal(phaseOutcome(dungeon, 'clear', at(null), { ...idle, idleMs: BOSS_WAIT_MS }),
-    'No monster in sight for 2 minutes, and the HUD is not showing its rounds. Stopped inside the dungeon.');
+    'Không thấy quái trong 2 phút, và bảng phó bản không hiện lượt. Đã dừng trong phó bản.');
   assert.equal(phaseOutcome(dungeon, 'bosses', at(rounds('BOSS', 5)), idle), null);
   assert.equal(phaseOutcome(dungeon, 'bosses', at(rounds('BOSS', 5), 40, 1), idle), 'done', 'the boss is dead');
   assert.equal(runningOutcome(dungeon, 'bosses', at(rounds('BOSS', 5), 40, 1), { ...idle, bossDown: true }), null,
     'hit at 0 HP for drops first');
-  assert.match(phaseOutcome(dungeon, 'bosses', at(rounds('BOSS', 5)), { ...idle, idleMs: BOSS_WAIT_MS }), /No boss appeared for 2 minutes after 0\/1/);
+  assert.match(phaseOutcome(dungeon, 'bosses', at(rounds('BOSS', 5)), { ...idle, idleMs: BOSS_WAIT_MS }), /Không có boss xuất hiện trong 2 phút sau 0\/1/);
 
   assert.equal(progressText(dungeon, at(rounds('Lượt', 3), 57)), 'Lượt 3/5 · Quái 57 · Boss 0/1');
-  assert.equal(progressText(dungeon, at(rounds('BOSS', 5), 90, 1)), 'Lượt 5/5 cleared · Quái 90 · Boss 1/1');
+  assert.equal(progressText(dungeon, at(rounds('BOSS', 5), 90, 1)), 'Lượt 5/5 xong · Quái 90 · Boss 1/1');
   assert.equal(progressText(dungeon, at(null, 0)), 'Lượt ?/5 · Quái 0 · Boss 0/1');
   assert.deepEqual(leaveSettings(dungeon), {
     sceneId: 20176, mapName: 'Lưỡng Nghi Trận', gate: { tx: 45, ty: 111 }, exitSceneId: 20002, exitName: 'Tương Dương',
@@ -400,17 +400,17 @@ test('Lưỡng Nghi runs through the rounds, the boss, and the leave prompt', as
     scenes: [20176],
     sessions: [
       { statuses: [
-        { active: true, message: 'Fighting Thủ Vệ Lưỡng Nghi', progress: { normals: 30, elites: 0, emptySweeps: 1, hud: rounds('Lượt', 3) } },
-        { active: true, message: 'Searching the map for monsters…', progress: { normals: 75, elites: 0, hud: rounds('BOSS', 5) } },
+        { active: true, message: 'Đang đánh Thủ Vệ Lưỡng Nghi', progress: { normals: 30, elites: 0, emptySweeps: 1, hud: rounds('Lượt', 3) } },
+        { active: true, message: 'Đang quét bản đồ tìm monster…', progress: { normals: 75, elites: 0, hud: rounds('BOSS', 5) } },
       ], stop: { active: false, message: 'Stopped.', progress: { normals: 75, elites: 0, hud: rounds('BOSS', 5) } } },
-      { statuses: [{ active: true, message: 'Fighting Chủ Lưỡng Nghi', progress: { normals: 0, elites: 0, hud: rounds('BOSS', 5) } },
-        { active: true, message: 'Fighting Chủ Lưỡng Nghi', progress: { normals: 0, elites: 1, hud: rounds('BOSS', 5) } }],
+      { statuses: [{ active: true, message: 'Đang đánh Chủ Lưỡng Nghi', progress: { normals: 0, elites: 0, hud: rounds('BOSS', 5) } },
+        { active: true, message: 'Đang đánh Chủ Lưỡng Nghi', progress: { normals: 0, elites: 1, hud: rounds('BOSS', 5) } }],
       stop: { active: false, message: 'Stopped.', progress: { normals: 0, elites: 1, hud: rounds('BOSS', 5) } } },
     ],
-    walks: [{ active: true, message: 'Walking to Tương Dương…' }],
-    walkStatuses: [{ active: false, arrived: false, message: 'Could not get through a portal. Trip stopped.' }],
-    leaves: [{ active: true, arrived: false, message: 'Leaving for Tương Dương…' }],
-    leaveStatuses: [{ active: false, arrived: true, message: 'Left through the gate to Tương Dương.' }],
+    walks: [{ active: true, message: 'Đang đi tới Tương Dương…' }],
+    walkStatuses: [{ active: false, arrived: false, message: 'Không qua được cổng dịch chuyển. Đã dừng chuyến đi.' }],
+    leaves: [{ active: true, arrived: false, message: 'Đang ra Tương Dương…' }],
+    leaveStatuses: [{ active: false, arrived: true, message: 'Đã qua cổng ra Tương Dương.' }],
   });
   const running = createDungeonRun(f).start(dungeonById('luong-nghi'));
   await drive(t, running);
@@ -418,10 +418,10 @@ test('Lưỡng Nghi runs through the rounds, the boss, and the leave prompt', as
   const starts = f.calls.filter(([w, name]) => w === 'fight' && name === 'start').map(([, , settings]) => settings.map);
   assert.deepEqual(starts.map(map => [map.elites, map.bossesLast]), [[false, true], [true, undefined]]);
   assert.ok(f.states.some(state => state.progress === 'Lượt 3/5 · Quái 30 · Boss 0/1'));
-  assert.ok(f.states.some(state => state.message === 'Fighting the bosses…'), 'no count to fall short of');
+  assert.ok(f.states.some(state => state.message === 'Đang đánh boss…'), 'no count to fall short of');
   assert.deepEqual(f.calls.find(([w, name]) => w === 'leave' && name === 'start')[2].bossNames, ['Chủ Lưỡng Nghi']);
   assert.deepEqual(plain(f.states.at(-1)), {
-    phase: 'off', message: 'Cleared Lưỡng Nghi. Left through the gate to Tương Dương.', progress: 'Lượt 5/5 cleared · Quái 75 · Boss 1/1',
+    phase: 'off', message: 'Đã xong Lưỡng Nghi. Đã qua cổng ra Tương Dương.', progress: 'Lượt 5/5 xong · Quái 75 · Boss 1/1',
   });
 });
 
@@ -430,14 +430,14 @@ test('a Lưỡng Nghi boss that attacks during the rounds stops the run inside',
   const { dungeonById } = await loadRoutine;
   const { createDungeonRun } = await loadRunner;
   const f = runFixture({ sessions: [{ statuses: [{
-    active: false, message: 'Chủ Lưỡng Nghi attacked before its turn. Training stopped.', progress: { normals: 12, elites: 0, hud: rounds('Lượt', 2) },
+    active: false, message: 'Chủ Lưỡng Nghi đã tấn công trước lượt của nó. Tự Đánh đã dừng.', progress: { normals: 12, elites: 0, hud: rounds('Lượt', 2) },
   }] }] });
   const running = createDungeonRun(f).start(dungeonById('luong-nghi'));
   await drive(t, running);
   await running;
   assert.equal(named(f.calls, 'fight').filter(name => name === 'start').length, 1, 'no boss phase');
   assert.deepEqual(named(f.calls, 'walk'), [], 'stays inside');
-  assert.equal(f.states.at(-1).message, 'Chủ Lưỡng Nghi attacked before its turn. Training stopped.');
+  assert.equal(f.states.at(-1).message, 'Chủ Lưỡng Nghi đã tấn công trước lượt của nó. Tự Đánh đã dừng.');
 });
 
 test('Thiên Quan waits for the paid popup and resumes after the expected next stage loads', async t => {
@@ -449,13 +449,13 @@ test('Thiên Quan waits for the paid popup and resumes after the expected next s
   const hud = { stage: 'Lượt', round: 2, rounds: 13, total: null, killed: null };
   const waiting = { gateOpen: false, hud, emptySweeps: 1 };
   const open = { ...waiting, gateOpen: true, elites: 1 };
-  const paid = 'Click Xác nhận yourself to spend 1 Hoa Hồng. Clearing resumes when Thiên Quan 3 loads.';
+  const paid = 'Hãy tự bấm Xác nhận để dùng 1 Hoa Hồng. Auto MCT sẽ dọn tiếp khi Thiên Quan 3 tải xong.';
   const f = runFixture({ scenes: [20039, 20039, 20040], sessions: [{ statuses: [
     { active: true, message: 'Searching for monsters…', progress: waiting },
     { active: true, message: 'Gate opened.', progress: open },
   ], last: open }, { statuses: [{ active: false, message: 'Stopped on the next stage.' }] }],
   crosses: [{ active: true, arrived: false, message: paid }],
-  crossStatuses: [{ active: false, arrived: true, message: 'Went through to Thiên Quan 3.' }] });
+  crossStatuses: [{ active: false, arrived: true, message: 'Đã qua Thiên Quan 3.' }] });
   const run = createDungeonRun(f);
   const running = run.start(dungeon);
   await drive(t, running);
@@ -477,8 +477,8 @@ test('Thiên Quan stops inside if gate state or the final clear is unverified', 
   const { dungeonById, FLOOR_WAIT_MS } = await loadRoutine;
   const { createDungeonRun } = await loadRunner;
   for (const [sceneId, progress, expected] of [
-    [20039, { gateOpen: null, idleMs: FLOOR_WAIT_MS, emptySweeps: 2 }, /hasn't said whether the gate/],
-    [20050, { emptySweeps: 1 }, /Finished sweeping Thiên Quan 13.*take the exit to Tương Dương yourself/],
+    [20039, { gateOpen: null, idleMs: FLOOR_WAIT_MS, emptySweeps: 2 }, /chưa cho biết cổng/],
+    [20050, { emptySweeps: 1 }, /Đã quét xong Thiên Quan 13.*tự ra Tương Dương/],
   ]) {
     const f = runFixture({ scenes: [sceneId], sessions: [{ last: progress }] });
     const running = createDungeonRun(f).start(dungeonById('thien-quan'));
@@ -496,14 +496,14 @@ test('Thiên Quan returns to Tương Dương after an explicit final-stage HUD c
   const { createDungeonRun } = await loadRunner;
   const hud = { killed: 12, total: 12, stage: 'Lượt', round: 13, rounds: 13 };
   const f = runFixture({ scenes: [20050], sessions: [{ last: { hud } }],
-    leaves: [{ active: false, arrived: true, message: 'Left through the gate to Tương Dương.' }] });
+    leaves: [{ active: false, arrived: true, message: 'Đã qua cổng ra Tương Dương.' }] });
   const running = createDungeonRun(f).start(dungeonById('thien-quan'));
   await drive(t, running);
   await running;
   assert.deepEqual(f.calls.find(([who, name]) => who === 'leave' && name === 'start')[2], {
     sceneId: 20050, mapName: 'Thiên Quan 13', gate: { tx: 16, ty: 15 }, exitSceneId: 20002, exitName: 'Tương Dương',
   });
-  assert.equal(f.states.at(-1).message, 'Cleared Thiên Quan. Left through the gate to Tương Dương.');
+  assert.equal(f.states.at(-1).message, 'Đã xong Thiên Quan. Đã qua cổng ra Tương Dương.');
 });
 
 test('Doanh Trại is 20 floors on two maps, each cleared once its next gate opens', async () => {
@@ -531,8 +531,8 @@ test('Doanh Trại is 20 floors on two maps, each cleared once its next gate ope
   assert.equal(floorOutcome(dungeon, 2, { ...idle, emptySweeps: 3 }), null, 'only the gate says the floor is cleared');
   assert.equal(floorOutcome(dungeon, 2, { ...idle, hud: { killed: 40, total: 40, round: null } }), null);
   assert.equal(floorOutcome(dungeon, 2, { ...idle, idleMs: FLOOR_WAIT_MS }),
-    'No monster in sight for 2 minutes, and the gate to Doanh Trại 4 is still closed. Stopped inside Doanh Trại 3.');
-  assert.match(floorOutcome(dungeon, 2, { ...idle, gateOpen: null, idleMs: FLOOR_WAIT_MS }), /hasn't said whether the gate to Doanh Trại 4 is open/);
+    'Không thấy quái trong 2 phút, và cổng sang Doanh Trại 4 vẫn đóng. Đã dừng trong Doanh Trại 3.');
+  assert.match(floorOutcome(dungeon, 2, { ...idle, gateOpen: null, idleMs: FLOOR_WAIT_MS }), /chưa cho biết cổng sang Doanh Trại 4 đã mở chưa/);
   assert.equal(floorRunningOutcome(dungeon, 2, { ...idle, gateOpen: true, looting: true }), null, 'picks up the drops first');
   assert.equal(floorRunningOutcome(dungeon, 2, { ...idle, gateOpen: true }), 'done');
 
@@ -542,7 +542,7 @@ test('Doanh Trại is 20 floors on two maps, each cleared once its next gate ope
   assert.equal(floorOutcome(dungeon, 19, { ...last, hud: null, emptySweeps: 1 }), 'done', 'without the HUD, a sweep that finds nothing');
   assert.equal(floorOutcome(dungeon, 19, { ...last, hud: { killed: 39, total: 40, round: null }, emptySweeps: 1 }), null);
   assert.equal(floorOutcome(dungeon, 19, { ...last, hud: { killed: 39, total: 40, round: null }, idleMs: FLOOR_WAIT_MS }),
-    'No monster in sight for 2 minutes, but the HUD shows 39/40 killed. Stopped inside Doanh Trại 20.');
+    'Không thấy quái trong 2 phút, nhưng bảng phó bản mới hiện Đã hạ 39/40. Đã dừng trong Doanh Trại 20.');
 
   assert.equal(floorProgressText(dungeon, 2, { normals: 5, elites: 1, hud: null }), 'Tầng 3/20 · Quái 6');
   assert.equal(floorProgressText(dungeon, 2, { normals: 5, elites: 1, hud: { killed: 12, total: 40, round: null } }), 'Tầng 3/20 · Đã hạ 12/40');
@@ -563,16 +563,16 @@ test('Doanh Trại runs from the current floor, through each opened gate, and ou
   const f = runFixture({
     scenes: [20069, 20069, 20119],
     sessions: [
-      { statuses: [{ active: true, message: 'Fighting Bách Trưởng', progress: { normals: 4, elites: 0, gateOpen: false, hud: { killed: 4, total: 30, round: null } } },
+      { statuses: [{ active: true, message: 'Đang đánh Bách Trưởng', progress: { normals: 4, elites: 0, gateOpen: false, hud: { killed: 4, total: 30, round: null } } },
         { active: true, message: 'Fighting…', progress: { normals: 30, elites: 0, gateOpen: true, hud: null } }],
       last: { normals: 30, elites: 0, gateOpen: true } },
       { statuses: [{ active: true, message: 'Fighting…', progress: { normals: 40, elites: 0, hud: { killed: 40, total: 40, round: null } } }],
         last: { normals: 40, elites: 0, hud: { killed: 40, total: 40, round: null } } },
     ],
-    walks: [{ active: false, arrived: true, message: 'Arrived at Doanh Trại 19 (86, 29).' }, { active: false, arrived: true, message: 'Arrived.' }],
-    crosses: [{ active: true, arrived: false, message: 'Going through the gate to Doanh Trại 20…' }],
-    crossStatuses: [{ active: false, arrived: true, message: 'Went through to Doanh Trại 20.' }],
-    leaves: [{ active: false, arrived: true, message: 'Already at Tương Dương.' }],
+    walks: [{ active: false, arrived: true, message: 'Đã tới Doanh Trại 19 (86, 29).' }, { active: false, arrived: true, message: 'Arrived.' }],
+    crosses: [{ active: true, arrived: false, message: 'Đang qua cổng sang Doanh Trại 20…' }],
+    crossStatuses: [{ active: false, arrived: true, message: 'Đã qua Doanh Trại 20.' }],
+    leaves: [{ active: false, arrived: true, message: 'Đã ở Tương Dương rồi.' }],
   });
   const running = createDungeonRun(f).start(dungeonById('doanh-trai'), loot);
   await drive(t, running);
@@ -591,7 +591,7 @@ test('Doanh Trại runs from the current floor, through each opened gate, and ou
   assert.ok(f.states.some(state => state.progress === 'Tầng 19/20 · Đã hạ 4/30' && state.message === 'Fighting…'),
     'a moment without the HUD keeps the last reading');
   assert.deepEqual(plain(f.states.at(-1)),
-    { phase: 'off', message: 'Cleared Doanh Trại. Already at Tương Dương.', progress: 'Tầng 20/20 · Đã hạ 40/40' });
+    { phase: 'off', message: 'Đã xong Doanh Trại. Đã ở Tương Dương rồi.', progress: 'Tầng 20/20 · Đã hạ 40/40' });
 });
 
 test('Doanh Trại stops outside the dungeon, at a prompt at the gate, and on a floor whose gate stays shut', async t => {
@@ -602,32 +602,32 @@ test('Doanh Trại stops outside the dungeon, at a prompt at the gate, and on a 
 
   const outside = runFixture({ scenes: [20002] });
   await createDungeonRun(outside).start(dungeon);
-  assert.equal(outside.states.at(-1).message, 'Enter Doanh Trại first.');
+  assert.equal(outside.states.at(-1).message, 'Hãy vào Doanh Trại trước.');
   assert.deepEqual(named(outside.calls, 'fight'), []);
 
   const asked = runFixture({
     scenes: [20060],
     sessions: [{ statuses: [{ active: true, message: 'Fighting…', progress: { normals: 9, elites: 0, gateOpen: true } }], last: { normals: 9, elites: 0, gateOpen: true } }],
     walks: [{ active: false, arrived: true, message: 'Arrived.' }],
-    crosses: [{ active: false, arrived: false, message: 'The gate asked "Vào tầng sau?". Not answering it, so you can decide.' }],
+    crosses: [{ active: false, arrived: false, message: 'Cổng hỏi “Vào tầng sau?”. Auto MCT không trả lời để bạn tự quyết.' }],
   });
   const asking = createDungeonRun(asked).start(dungeon);
   await drive(t, asking);
   await asking;
-  assert.equal(asked.states.at(-1).message, 'The gate asked "Vào tầng sau?". Not answering it, so you can decide.');
+  assert.equal(asked.states.at(-1).message, 'Cổng hỏi “Vào tầng sau?”. Auto MCT không trả lời để bạn tự quyết.');
   assert.deepEqual(named(asked.calls, 'cross'), ['start'], 'tried once');
   assert.equal(named(asked.calls, 'fight').filter(name => name === 'start').length, 1);
 
   const shut = runFixture({
     scenes: [20110],
-    sessions: [{ statuses: [{ active: true, message: 'Searching the map for monsters…', progress: { normals: 9, elites: 0, gateOpen: false, idleMs: FLOOR_WAIT_MS } }],
+    sessions: [{ statuses: [{ active: true, message: 'Đang quét bản đồ tìm monster…', progress: { normals: 9, elites: 0, gateOpen: false, idleMs: FLOOR_WAIT_MS } }],
       last: { normals: 9, elites: 0, gateOpen: false, idleMs: FLOOR_WAIT_MS } }],
   });
   const waiting = createDungeonRun(shut).start(dungeon);
   await drive(t, waiting);
   await waiting;
   assert.equal(shut.states.at(-1).message,
-    'No monster in sight for 2 minutes, and the gate to Doanh Trại 3 is still closed. Stopped inside Doanh Trại 2.');
+    'Không thấy quái trong 2 phút, và cổng sang Doanh Trại 3 vẫn đóng. Đã dừng trong Doanh Trại 2.');
   assert.deepEqual(named(shut.calls, 'walk'), []);
 });
 
@@ -638,7 +638,7 @@ test('a Doanh Trại floor the client already left through its gate goes on to t
   const f = runFixture({
     scenes: [20060, 20110, 20110],
     sessions: [
-      { statuses: [{ active: false, message: 'The game or map changed.', progress: { normals: 20, elites: 0, gateOpen: false } }] },
+      { statuses: [{ active: false, message: 'Game hoặc bản đồ đã thay đổi.', progress: { normals: 20, elites: 0, gateOpen: false } }] },
       { statuses: [{ active: true, message: 'Fighting…', progress: { normals: 1, elites: 0, gateOpen: false } }], last: { normals: 1, elites: 0, gateOpen: false } },
     ],
   });
@@ -651,7 +651,7 @@ test('a Doanh Trại floor the client already left through its gate goes on to t
   const fights = f.calls.filter(([w, name]) => w === 'fight' && name === 'start').map(([, , settings]) => settings.map.sceneId);
   assert.deepEqual(fights, [20060, 20110]);
   assert.deepEqual(named(f.calls, 'walk'), []);
-  assert.equal(f.states.at(-1).message, 'Stopped. A queued cast may still finish.');
+  assert.equal(f.states.at(-1).message, 'Đã dừng. Chiêu đã xếp hàng có thể vẫn ra.');
 });
 
 test('the map check only reads monsters, the map, and the dungeon HUD', async () => {
@@ -684,7 +684,7 @@ test('the map check only reads monsters, the map, and the dungeon HUD', async ()
     ],
     hud: ['Đã hạ: 2/1208', 'BOSS: 1/8'],
   });
-  assert.match(probe('read', origin, 4).message, /Enter the game/);
+  assert.match(probe('read', origin, 4).message, /Hãy vào game/);
 });
 
 test('Thiên Quan map check reports the next gate state, not the open town exit', async () => {
