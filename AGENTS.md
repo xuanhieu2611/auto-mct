@@ -11,6 +11,7 @@ Both run the game's own client and leave its login and connection to the game. T
 
 ## Engineering rules
 
+- Players see Vietnamese; code, docs, commits, and our conversations are English. Name features and write panel text with the [vocabulary](docs/vocabulary.md), and add a new feature or label there first. Controls only the developer view shows stay English.
 - Keep routine decisions separate from game adapters, run coordination, and side-panel rendering. See [architecture](docs/architecture.md).
 - Write each routine once for both shells. Game and panel code reach the browser only through the injected `api` object: the extension passes `chrome`, and the app passes a stand-in with the same subset. Keep the app's Electron dependency in `app/package.json` so the root checks stay install-free.
 - The app may later log an account back in after a disconnect or maintenance through the game's own saved login (**Lưu mật khẩu**) in that account's separate storage. It must never read, store, or send the password itself. Until the game's login flow is traced and the exact rule is written here, the app doesn't log in on its own; a dropped account shows that it needs login.

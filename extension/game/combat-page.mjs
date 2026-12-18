@@ -11,15 +11,15 @@ export function combatPage(command, origin, characterId, runId, settings = {}) {
   const key = Symbol.for('auto-mct.combat-run');
   const now = () => performance.now();
   const report = (message, casts = 0) => ({ active: false, message, casts });
-  if (location.origin !== origin || !['/choi', '/choi/'].includes(location.pathname)) return report('The game page changed.');
+  if (location.origin !== origin || !['/choi', '/choi/'].includes(location.pathname)) return report('Trang game đã thay đổi.');
   const previous = window[key];
   if (command !== 'start') {
-    if (!previous || previous.runId !== runId) return report('Training is not running.');
-    if (command === 'stop') previous.stop('Stopped. A queued cast may still finish.');
+    if (!previous || previous.runId !== runId) return report('Tự Đánh không chạy.');
+    if (command === 'stop') previous.stop('Đã dừng. Chiêu đã xếp hàng có thể vẫn ra.');
     if (command === 'status') previous.renew();
     return previous.status();
   }
-  if (!['monsters', 'all', 'players', 'playersOnly'].includes(targetMode)) return report('Choose a training target mode.');
+  if (!['monsters', 'all', 'players', 'playersOnly'].includes(targetMode)) return report('Hãy chọn mục tiêu.');
   // Map clearing (a phó bản): the whole map is the area for targets and drops, and each phase fights
   // normal monsters or bosses. A map given its next gate reports whether the server has opened it.
   if (map !== null && (targetMode !== 'monsters' || jumpToPlayers
@@ -29,34 +29,34 @@ export function combatPage(command, origin, characterId, runId, settings = {}) {
     || !map.bossNames.every(name => typeof name === 'string' && name)
     || (map.bossesLast !== undefined && (typeof map.bossesLast !== 'boolean' || map.elites))
     || (map.gate !== undefined && !(Number.isSafeInteger(map.gate?.tx) && map.gate.tx >= 0 && Number.isSafeInteger(map.gate.ty) && map.gate.ty >= 0)))) {
-    return report('Invalid map clearing settings.');
+    return report('Cài đặt dọn bản đồ không hợp lệ.');
   }
   // Whole map: Tự Đánh with the current map as its area, like map clearing, in any target mode.
-  if (typeof wholeMap !== 'boolean' || (map && wholeMap)) return report('Invalid whole map setting.');
+  if (typeof wholeMap !== 'boolean' || (map && wholeMap)) return report('Cài đặt Toàn bản đồ không hợp lệ.');
   const anywhere = !!map || wholeMap;
   // The game's own Tự Đánh range box (afkRangeCount) stops at 99.
-  if (!anywhere && (!Number.isSafeInteger(range) || range < 1 || range > 100)) return report('Choose a training range from 1 to 100 tiles.');
+  if (!anywhere && (!Number.isSafeInteger(range) || range < 1 || range > 100)) return report('Hãy chọn phạm vi từ 1 đến 100 ô.');
   const monstersOnly = targetMode === 'monsters';
   const playersFirst = targetMode === 'players';
   // Players only never targets or fights back a monster. Area attacks can still hit them.
   const playersOnly = targetMode === 'playersOnly';
   if (playersFirst && !anywhere && (!Number.isSafeInteger(playerRange) || playerRange < range || playerRange > 100)) {
-    return report('Choose a player range from the training range to 100 tiles.');
+    return report('Hãy chọn phạm vi người chơi từ phạm vi luyện đến 100 ô.');
   }
-  if (typeof oneShot !== 'boolean') return report('Invalid One-shot farming setting.');
-  if (playersOnly && oneShot) return report('One-shot farming is for monsters. Turn it off to fight only players.');
-  if (typeof elites !== 'boolean') return report('Invalid Tinh Anh setting.');
-  if (typeof jumpToPlayers !== 'boolean') return report('Invalid jump setting.');
-  if (!['none', 'guild', 'party'].includes(spare)) return report('Invalid player sparing setting.');
+  if (typeof oneShot !== 'boolean') return report('Cài đặt Một chiêu một quái không hợp lệ.');
+  if (playersOnly && oneShot) return report('Một chiêu một quái chỉ dành cho quái. Hãy tắt nó để chỉ đánh người chơi.');
+  if (typeof elites !== 'boolean') return report('Cài đặt Tinh Anh không hợp lệ.');
+  if (typeof jumpToPlayers !== 'boolean') return report('Cài đặt nhảy không hợp lệ.');
+  if (!['none', 'guild', 'party'].includes(spare)) return report('Cài đặt chừa người chơi không hợp lệ.');
   const sparesGuild = !monstersOnly && spare === 'guild';
   const sparesParty = !monstersOnly && spare === 'party';
-  const targetLabel = monstersOnly ? 'monster' : playersOnly ? 'player' : 'target';
-  if (previous?.status().active) return report('Training is already running in this tab.');
+  const targetLabel = monstersOnly ? 'quái' : playersOnly ? 'người chơi' : 'mục tiêu';
+  if (previous?.status().active) return report('Tự Đánh đang chạy trong tab này rồi.');
   if (origin === 'https://h5.mongchiton.vn') {
     const main = 'https://cdn-mct.tepaylink.vn/h5/v/0d9fd47ae15f/src/main.js';
     const recognized = [...document.scripts].some(script => script.src === main)
       || performance.getEntriesByName(main, 'resource').some(entry => entry.initiatorType === 'script');
-    if (!recognized) return report('This game build has not been checked for Tự Đánh.');
+    if (!recognized) return report('Phiên bản game này chưa được kiểm tra với Tự Đánh.');
   }
 
   const client = window.vlcm;
@@ -144,15 +144,15 @@ export function combatPage(command, origin, characterId, runId, settings = {}) {
     || typeof scene.grid?.nearestWalkable !== 'function'
     || typeof game.canAct !== 'boolean' || typeof game.auto?.state?.isStart !== 'boolean'
     || !Array.isArray(buffs?.own) || buffs.selfId !== characterId) {
-    return report('Combat controls are unavailable. Enter the game and try again.');
+    return report('Chưa đọc được điều khiển chiến đấu. Hãy vào game rồi thử lại.');
   }
   const partyReadable = () => Array.isArray(scene.pins?.get?.('team'));
   const guildReadable = () => guilds?.known === true && typeof scene.guildTags?.get === 'function';
-  if (sparesParty && !partyReadable()) return report('Your party list is unavailable. Enter the game and try again.');
-  if (sparesGuild && !guildReadable()) return report('Your guild list is unavailable. Enter the game and try again.');
-  if (map && sceneId !== map.sceneId) return report(`Enter ${map.name} first.`);
+  if (sparesParty && !partyReadable()) return report('Chưa đọc được danh sách tổ đội. Hãy vào game rồi thử lại.');
+  if (sparesGuild && !guildReadable()) return report('Chưa đọc được danh sách bang hội. Hãy vào game rồi thử lại.');
+  if (map && sceneId !== map.sceneId) return report(`Hãy vào ${map.name} trước.`);
   if (anywhere && (!Number.isSafeInteger(grid.w) || grid.w < 1 || !Number.isSafeInteger(grid.h) || grid.h < 1)) {
-    return report('The map size is unavailable.');
+    return report('Chưa đọc được kích thước bản đồ.');
   }
   // H5's Khinh công plugin (game.jump), the same calls its jump button and treo máy use.
   // Monster-only training never targets a player, so it never jumps.
@@ -160,7 +160,7 @@ export function combatPage(command, origin, characterId, runId, settings = {}) {
   const leaper = game.jump;
   if (jumps && (typeof leaper?.tryJump !== 'function' || typeof leaper.preview !== 'function'
     || typeof leaper.isFlying !== 'function')) {
-    return report('Jumping is unavailable in this game build.');
+    return report('Phiên bản game này không cho nhảy.');
   }
 
   // Ground add carries item ID and quality, but not the server's drop category or owner.
@@ -169,7 +169,7 @@ export function combatPage(command, origin, characterId, runId, settings = {}) {
     || !loot.categories.every(category => categories.includes(category))
     || !Number.isSafeInteger(loot.minLevel) || loot.minLevel < 0 || loot.minLevel > 65535
     || ![0, 2, 3, 4].includes(loot.minQuality) || typeof loot.ownSect !== 'boolean')) {
-    return report('Choose at least one valid loot category and check the equipment filters.');
+    return report('Hãy chọn ít nhất một loại vật phẩm và kiểm tra bộ lọc trang bị.');
   }
   const wanted = new Set(loot?.categories);
   const filterEquip = wanted.has('equip') && (loot.minLevel > 0 || loot.minQuality > 0 || loot.ownSect);
@@ -180,7 +180,7 @@ export function combatPage(command, origin, characterId, runId, settings = {}) {
     || typeof ground.items.get !== 'function' || typeof ground.goPick !== 'function'
     || typeof ground.waitLeft !== 'function' || typeof ground.justSent !== 'function'
     || (needsDefs && typeof store?.def !== 'function') || (filterEquip && loot.ownSect && !finite(store?.party)))) {
-    return report('Pickup controls or item filters are unavailable in this game tab.');
+    return report('Tab game này chưa đọc được điều khiển nhặt đồ hoặc thông tin vật phẩm.');
   }
 
   const attackSkill = def => def?.mode === 1 || (def?.mode === 0 && (def.flags & 4) !== 0);
@@ -225,15 +225,15 @@ export function combatPage(command, origin, characterId, runId, settings = {}) {
   const blockingDialog = () => visible('[aria-modal="true"], .it-prompt, .npc-dialog, .modal, .confirm');
 
   // Reasons to end the session: the player's own choice, or a game that is no longer the one it started in.
-  const gameChanged = 'The game or map changed.';
+  const gameChanged = 'Game hoặc bản đồ đã thay đổi.';
   function guard() {
     if (window.vlcm !== client || !tiedToCharacter() || scene !== client.scene || player !== scene.main
       || hotbar !== game.skillBar || model !== game.skills?.model || buffs !== game.buffStore || buffs.selfId !== characterId
       || game.sceneId !== sceneId || game.loading) return gameChanged;
-    if (location.origin !== origin || !['/choi', '/choi/'].includes(location.pathname)) return 'The game page changed.';
-    if (game.auto.state.isStart !== false || visible('.af-tip')) return 'Turn off the game’s built-in Tự Đánh first.';
-    if (window.__autoTrain || window.__skillUpgrader || window.__missionBot || window.__dailyMissionBot) return 'Stop the standalone automation first.';
-    if (loot && (ground !== game.items?.ground || (needsDefs && store !== game.items?.store))) return 'Pickup state changed.';
+    if (location.origin !== origin || !['/choi', '/choi/'].includes(location.pathname)) return 'Trang game đã thay đổi.';
+    if (game.auto.state.isStart !== false || visible('.af-tip')) return 'Hãy tắt Tự Đánh của game trước.';
+    if (window.__autoTrain || window.__skillUpgrader || window.__missionBot || window.__dailyMissionBot) return 'Hãy tắt script tự động chạy riêng trước.';
+    if (loot && (ground !== game.items?.ground || (needsDefs && store !== game.items?.store))) return 'Trạng thái nhặt đồ đã thay đổi.';
     return '';
   }
 
@@ -250,30 +250,30 @@ export function combatPage(command, origin, characterId, runId, settings = {}) {
 
   // Conditions that can clear on their own. A running session waits them out.
   function unsettled() {
-    if (client.socket?.open !== true) return 'The game connection closed.';
-    if (!finite(player.tx) || !finite(player.ty) || !finite(model?.mp) || !finite(game.nowMs)) return 'Combat state is unavailable.';
+    if (client.socket?.open !== true) return 'Kết nối với game đã đóng.';
+    if (!finite(player.tx) || !finite(player.ty) || !finite(model?.mp) || !finite(game.nowMs)) return 'Chưa đọc được trạng thái chiến đấu.';
     return '';
   }
 
   // A host that keeps hidden pages at full speed, like the desktop app, can start a session on a hidden page.
-  if (runsHidden !== true && document.visibilityState !== 'visible') return report('Open the game tab to start training.');
+  if (runsHidden !== true && document.visibilityState !== 'visible') return report('Hãy mở tab game để bắt đầu Tự Đánh.');
   const initial = guard() || unsettled();
   if (initial) return report(initial);
   // A running trainer does not interact with unrelated dialogs. Check them when starting or reviving.
-  if (blockingDialog()) return report('Close the game dialog first.');
-  if (autoJump()) return report(`Turn off the game’s ${autoJump()} first.`);
-  if (player.dead) return report('Revive your character before starting training.');
-  if (!validHealth()) return report('Character health is unavailable.');
-  if (!skills().length) return report('Put an attack skill on keys 1–0 first.');
+  if (blockingDialog()) return report('Hãy đóng hộp thoại trong game trước.');
+  if (autoJump()) return report(`Hãy tắt ${autoJump()} của game trước.`);
+  if (player.dead) return report('Hãy hồi sinh nhân vật trước khi bắt đầu.');
+  if (!validHealth()) return report('Chưa đọc được máu của nhân vật.');
+  if (!skills().length) return report('Hãy đặt một chiêu tấn công lên phím 1–0 trước.');
   if (hotbar.pending() || player.moving || player.jumping || game.autoAttack || game.keyWalking || game.stickHeld || game.route
     || (loot && ground.want !== 0)) {
     // A runner switching phases can try again once the last walk or cast finishes.
-    return { ...report('Stop moving and finish the current action first.'), retry: true };
+    return { ...report('Hãy đứng yên và làm xong thao tác đang dở trước.'), retry: true };
   }
 
   let expires = now() + leaseMs;
   let active = true;
-  let message = `Looking for ${targetLabel}s…`;
+  let message = `Đang tìm ${targetLabel}…`;
   let casts = 0;
   // Session metrics: the net change in đồng, and EXP gained as a percentage of a level. Each
   // stays null if its counter can't be read at start.
@@ -401,7 +401,7 @@ export function combatPage(command, origin, characterId, runId, settings = {}) {
     lapClean = true;
     lapReached = false;
   }
-  if (anywhere && (!waypoints.length || (map && !Array.isArray(middle)))) return report('No walkable tiles found on this map.');
+  if (anywhere && (!waypoints.length || (map && !Array.isArray(middle)))) return report('Không tìm thấy ô đi được nào trên bản đồ này.');
 
   // Recoveries and other notable moments for the panel's log, oldest first. A repeat of the last
   // entry counts up instead of adding a line. The start and end of a session are marked, so the
@@ -476,7 +476,7 @@ export function combatPage(command, origin, characterId, runId, settings = {}) {
   // what the game does on its own only starts one.
   function pause(reason, input = true) {
     if (!active || (pausedUntil && !input)) return;
-    if (!pausedUntil || reason !== pausedFor) note(`Paused: ${reason}.`);
+    if (!pausedUntil || reason !== pausedFor) note(`Tạm dừng: ${reason}.`);
     if (!pausedUntil) {
       releasePickup();
       target = aggressor = queued = approach = leg = leap = lastShot = null;
@@ -485,14 +485,14 @@ export function combatPage(command, origin, characterId, runId, settings = {}) {
     }
     pausedFor = reason;
     pausedUntil = Math.max(pausedUntil, now() + handBackMs);
-    message = `Paused: ${reason}. Resuming…`;
+    message = `Tạm dừng: ${reason}. Sắp tiếp tục…`;
   }
   const isAttackSlot = i => attackSkill(hotbar.bar[i]?.known?.def);
   function manualKey(event) {
     if (!event.isTrusted || event.altKey || event.metaKey || event.ctrlKey
       || typing(event.target) || typing(document.activeElement)) return;
-    if (motionKeys.has(event.code)) pause('manual movement');
-    else if (/^Digit[0-9]$/.test(event.code) && isAttackSlot((Number(event.code.slice(-1)) + 9) % 10)) pause('manual attack');
+    if (motionKeys.has(event.code)) pause('bạn tự di chuyển');
+    else if (/^Digit[0-9]$/.test(event.code) && isAttackSlot((Number(event.code.slice(-1)) + 9) % 10)) pause('bạn tự đánh');
   }
   function manualClick(event) {
     if (!event.isTrusted || event.button !== 0) return;
@@ -500,28 +500,28 @@ export function combatPage(command, origin, characterId, runId, settings = {}) {
       // The player chose town, so no automatic revive follows. The session ends once the game moves the character.
       if (death && event.target.closest('.pk-rv-town, .pb-revive-town')) {
         death.town = true;
-        message = 'Returning to town…';
+        message = 'Đang về thành…';
       }
       return;
     }
     const slot = Number(event.target?.closest?.('.skill-slot[data-slot]')?.dataset?.slot);
-    if (Number.isInteger(slot) && slot >= 1 && slot <= 10 && isAttackSlot(slot - 1)) pause('manual attack');
+    if (Number.isInteger(slot) && slot >= 1 && slot <= 10 && isAttackSlot(slot - 1)) pause('bạn tự đánh');
   }
   // The client labels click-to-move and keyboard movement as `tay`; our walks, queued
   // casts, and pickups emit this event too, but don't set that manual flag.
   function onWalk(event) {
-    if (event?.tay === true) pause('manual movement');
-    else if (!casting && !queued && !pickup && !walking && !adoptRetry()) pause('a walk Tự Đánh did not start', false);
+    if (event?.tay === true) pause('bạn tự di chuyển');
+    else if (!casting && !queued && !pickup && !walking && !adoptRetry()) pause('có bước đi không do Tự Đánh', false);
   }
   // H5 marks a jump `tay` only while the player holds Shift+click.
   function onJump(event) {
     if (leaping) return;
-    if (event?.tay === true) pause('manual jump');
-    else pause('a jump Tự Đánh did not send', false);
+    if (event?.tay === true) pause('bạn tự nhảy');
+    else pause('có cú nhảy không do Tự Đánh', false);
   }
   function onPad(event) {
-    if (event?.kind === 'attack' || event?.kind === 'skill') pause('manual attack');
-    else if (event?.kind === 'jump') pause('manual jump');
+    if (event?.kind === 'attack' || event?.kind === 'skill') pause('bạn tự đánh');
+    else if (event?.kind === 'jump') pause('bạn tự nhảy');
   }
 
   // Ends a pause once the input has stopped long enough and any jump has landed. Then it takes back
@@ -530,21 +530,21 @@ export function combatPage(command, origin, characterId, runId, settings = {}) {
   function paused(at) {
     if (!pausedUntil) return false;
     if (at < pausedUntil) {
-      message = `Paused: ${pausedFor}. Resuming in ${((pausedUntil - at) / 1000).toFixed(1)} s…`;
+      message = `Tạm dừng: ${pausedFor}. Tiếp tục sau ${((pausedUntil - at) / 1000).toFixed(1).replace('.', ',')} giây…`;
       return true;
     }
     if (player.jumping || (typeof leaper?.isFlying === 'function' && leaper.isFlying(player))) {
-      message = `Paused: ${pausedFor}. Resuming once the jump lands…`;
+      message = `Tạm dừng: ${pausedFor}. Tiếp tục khi nhảy xong…`;
       return true;
     }
     pausedUntil = 0;
     if (game.autoAttack) game.setTarget(null);
     if (player.moving || game.route) game.haltHere();
-    note('Resumed.');
-    message = `Looking for ${targetLabel}s…`;
+    note('Tiếp tục.');
+    message = `Đang tìm ${targetLabel}…`;
     return true;
   }
-  const pageHidden = () => stop('The game page was closed or navigated away from.');
+  const pageHidden = () => stop('Trang game đã bị đóng hoặc chuyển đi.');
   const isMonster = actor => actor.kind === 3;
   const isPlayer = actor => actor.kind === 1;
   const hunted = actor => playersFirst && isPlayer(actor);
@@ -605,7 +605,7 @@ export function combatPage(command, origin, characterId, runId, settings = {}) {
     if (actor && isPlayer(actor)) peaceSkips.delete(actor.id);
     if ((monstersOnly && !map) || attackable(aggressor)) return;
     if (map?.bossesLast && actor && isElite(actor)) {
-      stop(`${actor.name || 'A boss'} attacked before its turn. Training stopped.`);
+      stop(`${actor.name || 'Một boss'} đã tấn công trước lượt của nó. Tự Đánh đã dừng.`);
       return;
     }
     if (actor?.kind === (map ? 3 : 1) && attackable(actor)) {
@@ -635,14 +635,14 @@ export function combatPage(command, origin, characterId, runId, settings = {}) {
     const at = now();
     for (const [actor, shotAt] of playerShots) if (at - shotAt > peaceBlameMs) playerShots.delete(actor);
     if (playerShots.size !== 1) {
-      if (playerShots.size) note('A player is in Trạng thái hòa bình, but more than one was just shot. Skipping none yet.');
+      if (playerShots.size) note('Có người chơi đang ở Trạng thái hòa bình, nhưng vừa đánh nhiều hơn một người. Chưa bỏ qua ai.');
       return;
     }
     const [actor] = playerShots.keys();
     playerShots.clear();
     if (peaceful(actor)) return;
     peaceSkips.set(actor.id, at + peaceSkipMs);
-    note(`${actor.name || 'A player'} is in Trạng thái hòa bình. Skipping them for 30 minutes.`);
+    note(`${actor.name || 'Một người chơi'} đang ở Trạng thái hòa bình. Bỏ qua người này 30 phút.`);
     reactNow();
   }
 
@@ -669,18 +669,18 @@ export function combatPage(command, origin, characterId, runId, settings = {}) {
     if (map?.idle === 'rally') {
       const end = grid.nearestWalkable(...(bossSpot ?? middle)) ?? middle;
       if (distance(end[0], end[1], player) <= 2) {
-        message = 'Waiting for the next boss…';
+        message = 'Đang chờ boss tiếp theo…';
         return;
       }
-      message = 'Walking to the boss spot…';
+      message = 'Đang đi tới chỗ boss…';
       if (moving || at < patrolRetryAt) return;
       if (!walkToward(end)) {
         patrolRetryAt = at + 1000;
-        message = 'No route to the boss spot…';
+        message = 'Không có đường tới chỗ boss…';
       }
       return;
     }
-    message = `Searching the map for ${targetLabel}s…`;
+    message = `Đang quét bản đồ tìm ${targetLabel}…`;
     if (moving || at < patrolRetryAt) return;
     for (let tries = 0; tries < waypoints.length; tries++) {
       const end = waypoints[waypoint];
@@ -692,7 +692,7 @@ export function combatPage(command, origin, characterId, runId, settings = {}) {
       nextWaypoint();
       if (emptySweeps !== empty) return;
     }
-    stop('No route to search the rest of the map.');
+    stop('Không có đường để quét phần còn lại của bản đồ.');
   }
 
   // Short legs, so a stopped session doesn't keep walking far. A ready shot cuts a leg short.
@@ -831,7 +831,7 @@ export function combatPage(command, origin, characterId, runId, settings = {}) {
       lootAfter = at + (present ? 1500 : 300);
       return false;
     }
-    message = `Picking up ${drop.label || 'loot'}…`;
+    message = `Đang nhặt ${drop.label || 'đồ'}…`;
     return true;
   }
 
@@ -840,7 +840,7 @@ export function combatPage(command, origin, characterId, runId, settings = {}) {
     const sends = (refusals.get(drop) ?? 0) + 1;
     refusals.set(drop, sends);
     if (sends < pickupSends) attempted.delete(drop);
-    else note(`${drop.label || 'A drop'} was refused ${sends} times. Leaving it.`);
+    else note(`${drop.label || 'Một món đồ'} bị từ chối ${sends} lần. Bỏ qua.`);
   }
 
   function startPickup(at) {
@@ -862,7 +862,7 @@ export function combatPage(command, origin, characterId, runId, settings = {}) {
   // If H5 didn't start a walk, wait out the stall limit instead of asking again.
   function continueTrip(at) {
     if (pickup) {
-      message = `Picking up ${pickup.drop.label || 'loot'}…`;
+      message = `Đang nhặt ${pickup.drop.label || 'đồ'}…`;
       if (pickup.sent || pickup.stuck || ground.want !== pickup.drop.id || player.moving || game.route
         || hotbar.pending()) return true;
       walkToDrop();
@@ -904,7 +904,7 @@ export function combatPage(command, origin, characterId, runId, settings = {}) {
     if (aim && isPlayer(aim)) playerShots.set(aim, at);
     // One shot won't kill a Tinh Anh, so it isn't skipped like a normal monster.
     if (actor && !isElite(actor)) shotUntil.set(actor, at + shotGraceMs);
-    if (kind === 'buff') confirming = { id: known.def.id, name: known.def.name || 'The buff', until: at + buffConfirmMs };
+    if (kind === 'buff') confirming = { id: known.def.id, name: known.def.name || 'Chiêu hỗ trợ', until: at + buffConfirmMs };
     if (kind === 'heal') healAfter = at + 1000;
   }
 
@@ -931,7 +931,7 @@ export function combatPage(command, origin, characterId, runId, settings = {}) {
       queued = { entry, sentAt, actor, walk, aim };
       if (stopRedirectedShot()) return;
       if (actor || walk) watchShotFrame();
-    } else rejectedCast(at, 'The client did not accept the skills.');
+    } else rejectedCast(at, 'Game không nhận chiêu.');
   }
 
   // A stun or another client state can refuse casts for a while. Back off, then try again.
@@ -942,7 +942,7 @@ export function combatPage(command, origin, characterId, runId, settings = {}) {
     }
     rejected = 0;
     retryAt = at + 3000;
-    note(`${reason} Trying again in 3 s.`);
+    note(`${reason} Thử lại sau 3 giây.`);
   }
 
   // Like a Moonwalk patrol, walk only in the gap after a shot. A loot trip or a wanted drop
@@ -989,7 +989,7 @@ export function combatPage(command, origin, characterId, runId, settings = {}) {
 
   function approachTo(actor, def, at) {
     if (jumpTo(actor, def, at)) return;
-    message = `Approaching ${actor.name || targetLabel}…`;
+    message = `Đang tới gần ${actor.name || targetLabel}…`;
     if (approach?.actor === actor && player.moving
       && (at < approach.at + 400 || (approach.tx === actor.tx && approach.ty === actor.ty))) return;
     const route = routeTo(actor, def, hunted(actor) ? huntRadius : radius);
@@ -1025,7 +1025,7 @@ export function combatPage(command, origin, characterId, runId, settings = {}) {
     if (!landing?.ok || !Number.isSafeInteger(landing.x) || !Number.isSafeInteger(landing.y)
       || !inArea(landing.x, landing.y, hunted(actor) ? huntRadius : radius)
       || Math.hypot(actor.tx - landing.x, actor.ty - landing.y) > gap - 0.5) return false;
-    message = `Jumping to ${actor.name || targetLabel}…`;
+    message = `Đang nhảy tới ${actor.name || targetLabel}…`;
     if (player.moving || game.route) {
       game.haltHere();
       approach = null;
@@ -1078,9 +1078,9 @@ export function combatPage(command, origin, characterId, runId, settings = {}) {
         // A hidden tab can hold the client's flight. Wait for the landing, then walk for a while.
         leap.late = true;
         jumpAfter = hopAfter = at + jumpPauseMs;
-        note('A jump has not landed after 5 s. Waiting for it, then walking instead of jumping for a minute.');
+        note('Cú nhảy chưa đáp sau 5 giây. Chờ nó đáp, rồi đi bộ thay vì nhảy trong một phút.');
       }
-      if (leap.late) message = 'Waiting for the jump to land…';
+      if (leap.late) message = 'Đang chờ nhảy xong…';
       return true;
     }
     const refused = at - leap.at < minFlightMs || distance(leap.x, leap.y, player) > 1;
@@ -1102,7 +1102,7 @@ export function combatPage(command, origin, characterId, runId, settings = {}) {
     if (game.route === route) return true;
     // Each caller picks another walk or waits before asking again.
     patrolRetryAt = Math.max(patrolRetryAt, now() + 1000);
-    note('The client did not start a walk. Trying again.');
+    note('Game không bắt đầu đi. Đang thử lại.');
     return false;
   }
 
@@ -1111,7 +1111,7 @@ export function combatPage(command, origin, characterId, runId, settings = {}) {
     const path = game.findRoute(end[0], end[1]);
     if (!isTileRoute(path) || path.length < 4 || !routeInArea(path)) return false;
     // Short legs keep a walk from continuing far if the session ends mid-route.
-    message = 'Patrolling the training area…';
+    message = 'Đang tuần quanh chỗ luyện…';
     if (startWalk(path.slice(0, (steps + 1) * 2))) followLeg();
     return true;
   }
@@ -1119,7 +1119,7 @@ export function combatPage(command, origin, characterId, runId, settings = {}) {
   function patrol(at, steps = patrolSteps) {
     if (anywhere) return huntLeg(at, steps);
     const afterShot = steps < patrolSteps;
-    message = 'Waiting for a route inside the training area…';
+    message = 'Đang chờ đường đi trong phạm vi luyện…';
     if (at >= patrolRetryAt) {
       for (let i = 0; i < patrolPoints.length; i++, nextPatrolPoint()) {
         const [dx, dy] = patrolPoints[patrolIndex];
@@ -1159,10 +1159,10 @@ export function combatPage(command, origin, characterId, runId, settings = {}) {
     if (!actor) return search(at, false);
     // Already beside it: the next ready skill goes there.
     if (closestFresh < 2 || (!fresh && closest < 2)) {
-      message = `Waiting for a skill for ${actor.name || `the next ${targetLabel}`}…`;
+      message = `Đang chờ chiêu cho ${actor.name || `${targetLabel} tiếp theo`}…`;
       return;
     }
-    message = `Moving to the next ${targetLabel}…`;
+    message = `Đang tới ${targetLabel} tiếp theo…`;
     if (at < patrolRetryAt) return;
     const path = game.findRoute(actor.tx, actor.ty);
     if (!isTileRoute(path) || path.length < 4 || path.length % 2) {
@@ -1214,7 +1214,7 @@ export function combatPage(command, origin, characterId, runId, settings = {}) {
     const { entry, actor, aim } = lastShot;
     queued = { entry, sentAt: entry.known.sentAt, actor, walk: null, aim };
     lastShot = null;
-    note('The server refused a shot, so the game walked closer to cast it again.');
+    note('Máy chủ từ chối một chiêu, nên game đi lại gần để ra chiêu lần nữa.');
     if (actor) watchShotFrame();
     return true;
   }
@@ -1223,12 +1223,12 @@ export function combatPage(command, origin, characterId, runId, settings = {}) {
   function stopRedirectedShot() {
     if (!queued?.walk || !hotbar.pending() || !game.route || legPrefix(game.route, queued.walk)) return false;
     game.haltHere();
-    note('The client tried to chase a queued shot. Halted the chase.');
+    note('Game định đuổi theo một chiêu đang chờ. Đã dừng việc đuổi.');
     return true;
   }
 
   function returnToArea(at) {
-    message = 'Returning to the training area…';
+    message = 'Đang quay về phạm vi luyện…';
     if (player.moving || game.route || at < returnAfter) return;
     const clamp = (value, anchor) => Math.min(anchor + radius, Math.max(anchor - radius, value));
     const edge = scene.grid.nearestWalkable(clamp(player.tx, anchorX), clamp(player.ty, anchorY));
@@ -1252,12 +1252,12 @@ export function combatPage(command, origin, characterId, runId, settings = {}) {
     }
     if (detour) {
       for (let i = 0; i < detour.length; i += 2) strayLimit = Math.max(strayLimit, reach(detour[i], detour[i + 1]));
-      note('Walking back into the training area the long way around.');
+      note('Đang đi đường vòng về phạm vi luyện.');
       return walkBack(detour, at);
     }
     returnAfter = at + returnRetryMs;
-    message = 'No route back into the training area yet. Trying again…';
-    note('No route back into the training area. Trying again.');
+    message = 'Chưa có đường về phạm vi luyện. Đang thử lại…';
+    note('Không có đường về phạm vi luyện. Đang thử lại.');
   }
 
   function walkBack(route, at) {
@@ -1269,7 +1269,7 @@ export function combatPage(command, origin, characterId, runId, settings = {}) {
   // Something else left the character outside where it may stand. Walk back instead of stopping.
   function strayed(at) {
     strayLimit = reach(player.tx, player.ty);
-    note(`Ended up outside the training area at ${player.tx}, ${player.ty}. Walking back.`);
+    note(`Bị ra ngoài phạm vi luyện ở ${player.tx}, ${player.ty}. Đang đi về.`);
     if (player.moving || game.route) game.haltHere();
     releasePickup();
     approach = leg = target = null;
@@ -1290,8 +1290,8 @@ export function combatPage(command, origin, characterId, runId, settings = {}) {
     game.haltHere();
     // If H5 kept walking, the next tick halts it again, and a step past the edge is walked back.
     if (isTileRoute(game.route) && !routeInArea(game.route, limit)) {
-      message = 'Stopping at the training area boundary…';
-      note('The client kept walking past the training area boundary. Halting it.');
+      message = 'Đang dừng ở mép phạm vi luyện…';
+      note('Game cứ đi quá mép phạm vi luyện. Đã dừng lại.');
     }
     approach = null;
     if (leg) {
@@ -1309,7 +1309,7 @@ export function combatPage(command, origin, characterId, runId, settings = {}) {
   // same settings, wherever the game stands the character up and whoever chose Hồi sinh.
   function handleDeath() {
     if (!death) {
-      note('Character died.');
+      note('Nhân vật đã chết.');
       releasePickup();
       death = { requested: false, manual: false, town: false };
       target = aggressor = queued = confirming = approach = leg = leap = null;
@@ -1320,30 +1320,30 @@ export function combatPage(command, origin, characterId, runId, settings = {}) {
     }
     if (death.requested || death.manual || death.town) return;
     const rose = revive === true;
-    if (!rose && townOnDeath !== true) return waitForRevive('Character died.');
+    if (!rose && townOnDeath !== true) return waitForRevive('Nhân vật đã chết.');
     if (blockingDialog()) {
-      message = `Close the game dialog to ${rose ? 'revive' : 'return to town'} automatically…`;
+      message = `Hãy đóng hộp thoại trong game để tự ${rose ? 'hồi sinh' : 'về thành'}…`;
       return;
     }
     // Normal field revive: the client enables this button only if a rose is available
     // or the server marks the revive free. Other modes can use different items or rules.
     const prompts = [...document.querySelectorAll('.pk-revive, .pb-revive')].filter(isVisible);
     if (!prompts.length) {
-      message = 'Waiting for the Hồi sinh prompt…';
+      message = 'Đang chờ bảng Hồi sinh…';
       return;
     }
     if (prompts.length !== 1 || !prompts[0].matches('.pk-revive:not(.is-cisha)')) {
-      return waitForRevive(`This mode does not support ${rose ? 'automatic Hoa Hồng revival' : 'returning to town automatically'}.`);
+      return waitForRevive(`Chế độ này không hỗ trợ ${rose ? 'tự hồi sinh bằng Hoa Hồng' : 'tự về thành'}.`);
     }
-    let reason = 'Character died.';
+    let reason = 'Nhân vật đã chết.';
     if (rose) {
       const here = prompts[0].querySelector('button.pk-rv-here');
-      reason = !here || !isVisible(here) ? 'The in-place revive button is unavailable.'
-        : here.disabled || here.classList.contains('is-off') ? 'No Hoa Hồng available.' : '';
+      reason = !here || !isVisible(here) ? 'Không bấm được nút hồi sinh tại chỗ.'
+        : here.disabled || here.classList.contains('is-off') ? 'Không còn Hoa Hồng.' : '';
       if (!reason) {
         // One request per death. If it doesn't take, the game's own choices and countdown stay in charge.
         death.requested = true;
-        message = 'Reviving with Hoa Hồng…';
+        message = 'Đang hồi sinh bằng Hoa Hồng…';
         here.click();
         return;
       }
@@ -1353,65 +1353,65 @@ export function combatPage(command, origin, characterId, runId, settings = {}) {
     if (townOnDeath !== true) return waitForRevive(reason);
     const town = prompts[0].querySelector('button.pk-rv-town');
     if (!town || !isVisible(town) || town.disabled || town.textContent?.trim() !== 'Về thành') {
-      return waitForRevive(rose ? reason : 'The Về thành button is unavailable.');
+      return waitForRevive(rose ? reason : 'Không bấm được nút Về thành.');
     }
     death.town = true;
-    message = `${rose ? `${reason} ` : ''}Returning to town…`;
+    message = `${rose ? `${reason} ` : ''}Đang về thành…`;
     town.click();
   }
 
   function waitForRevive(reason) {
     death.manual = true;
-    message = `${reason} Revive here to keep training…`;
+    message = `${reason} Hãy hồi sinh tại đây để luyện tiếp…`;
   }
 
   function tick() {
     recheckShot = false;
     const at = now();
-    if (at >= expires) return stop('Panel disconnected. Training stopped.');
+    if (at >= expires) return stop('Bảng điều khiển đã ngắt. Tự Đánh đã dừng.');
     const reason = guard();
     // While dead, only the game's own return to town, after its countdown or Về thành, moves the character
     // to a new map. The session waits out the load, then ends.
     if (reason === gameChanged && death && window.vlcm === client && tiedToCharacter()) {
       if (game.loading) {
-        message = 'Loading the map…';
+        message = 'Đang tải bản đồ…';
         return;
       }
       sentToTown = true;
-      return stop('Sent to town after dying. Training stopped.');
+      return stop('Đã về thành sau khi chết. Tự Đánh đã dừng.');
     }
     if (reason) return stop(reason);
     const waiting = unsettled();
     if (waiting) {
-      message = `${waiting} Waiting for it to recover…`;
+      message = `${waiting} Đang chờ hồi phục…`;
       note(waiting);
       return;
     }
     const jumper = autoJump();
     if (jumper) {
-      message = `Turn off the game’s ${jumper} to keep training…`;
-      note(`The game’s ${jumper} is on.`);
+      message = `Hãy tắt ${jumper} của game để luyện tiếp…`;
+      note(`${jumper} của game đang bật.`);
       return;
     }
     if (player.dead) return handleDeath();
     if (death) {
       if (!validHealth() || game.canAct !== true) return;
       death = null;
-      note('Revived.');
-      message = `Revived. Looking for ${targetLabel}s…`;
+      note('Đã hồi sinh.');
+      message = `Đã hồi sinh. Đang tìm ${targetLabel}…`;
     }
     if (!validHealth()) {
-      message = 'Character health is unavailable. Waiting for it to recover…';
-      note('Character health is unavailable.');
+      message = 'Chưa đọc được máu của nhân vật. Đang chờ hồi phục…';
+      note('Chưa đọc được máu của nhân vật.');
       return;
     }
     if (map) tally(at);
-    if (game.autoAttack) pause('an attack Tự Đánh did not start', false);
-    else if (!queued && hotbar.pending() && !adoptRetry()) pause('a skill Tự Đánh did not cast', false);
-    else if (game.keyWalking) pause('manual movement', false);
+    if (game.autoAttack) pause('có đòn đánh không do Tự Đánh', false);
+    else if (!queued && hotbar.pending() && !adoptRetry()) pause('có chiêu không do Tự Đánh', false);
+    else if (game.keyWalking) pause('bạn tự di chuyển', false);
     const airborne = !!leap && inFlight(at);
     if (!active) return;
-    if (!leap && (player.jumping || (jumps && leaper.isFlying(player)))) pause('a jump Tự Đánh did not send', false);
+    if (!leap && (player.jumping || (jumps && leaper.isFlying(player)))) pause('có cú nhảy không do Tự Đánh', false);
     if (paused(at)) return;
     if (!airborne && !inArea(player.tx, player.ty, outerLimit())) strayed(at);
     const moving = player.moving || game.route;
@@ -1426,7 +1426,7 @@ export function combatPage(command, origin, characterId, runId, settings = {}) {
         // A stalled route is a failed approach, not a failed session. Do not submit
         // another action while the client still owns a queued cast.
         if (hotbar.pending()) {
-          message = 'Waiting for the queued cast…';
+          message = 'Đang chờ chiêu đã xếp hàng…';
           return;
         }
         if (approach) blocked.set(approach.actor, at + 3000);
@@ -1435,7 +1435,7 @@ export function combatPage(command, origin, characterId, runId, settings = {}) {
           // The next walk back starts from the other end.
           returnStalls++;
           returnAfter = at + 1000;
-          note('The walk back into the training area stalled. Trying another way.');
+          note('Đường về phạm vi luyện bị kẹt. Đang thử đường khác.');
         }
         approach = null;
         if (leg) {
@@ -1446,7 +1446,7 @@ export function combatPage(command, origin, characterId, runId, settings = {}) {
         }
         releasePickup();
         movingSince = at;
-        message = 'Route stalled. Looking for another target…';
+        message = 'Đường đi bị kẹt. Đang tìm mục tiêu khác…';
         return;
       }
     } else movingSince = null;
@@ -1467,7 +1467,7 @@ export function combatPage(command, origin, characterId, runId, settings = {}) {
       const fails = buffSkips.get(confirming.id)?.fails ?? 0;
       const wait = buffRetryMs[Math.min(fails, buffRetryMs.length - 1)];
       buffSkips.set(confirming.id, { fails: fails + 1, until: at + wait });
-      note(`${confirming.name} did not apply. Trying it again in ${wait / 1000} s.`);
+      note(`${confirming.name} chưa có hiệu lực. Thử lại sau ${wait / 1000} giây.`);
       confirming = null;
     }
     keepInArea(at);
@@ -1479,13 +1479,13 @@ export function combatPage(command, origin, characterId, runId, settings = {}) {
     if (inArea(player.tx, player.ty)) strayLimit = returnStalls = 0;
     if (hotbar.pending() || (moving && !approach && !leg)) {
       if (hotbar.pending() || !looting()) {
-        message = moving && !hotbar.pending() ? 'Moving…' : `Approaching ${target?.name || 'target'}…`;
+        message = moving && !hotbar.pending() ? 'Đang di chuyển…' : `Đang tới gần ${target?.name || 'mục tiêu'}…`;
       }
       return;
     }
     if (queued) {
       queued = null;
-      rejectedCast(at, 'The client could not cast the queued skill.');
+      rejectedCast(at, 'Game không ra được chiêu đã xếp hàng.');
     }
     if (game.canAct !== true || at < retryAt) return;
     if (!moving || leg) {
@@ -1493,12 +1493,12 @@ export function combatPage(command, origin, characterId, runId, settings = {}) {
       if (boost) {
         // Attacks hold for the rest of the gap, so a due buff isn't crowded out.
         if (boost.kind === 'buff' && at - lastSentAt < buffGapMs) {
-          message = `Waiting to cast ${boost.known.def.name || 'support skill'}…`;
+          message = `Đang chờ ra ${boost.known.def.name || 'chiêu hỗ trợ'}…`;
           return;
         }
         haltLeg();
         if (player.moving) return;
-        message = `Casting ${boost.known.def.name || 'support skill'}…`;
+        message = `Đang ra ${boost.known.def.name || 'chiêu hỗ trợ'}…`;
         return cast(boost, at);
       }
     }
@@ -1508,8 +1508,8 @@ export function combatPage(command, origin, characterId, runId, settings = {}) {
     const equipped = skills();
     if (aggressor && (!attackable(aggressor) || blocked.get(aggressor) > at)) aggressor = null;
     if (!equipped.length) {
-      message = 'No attack skills on the hotbar. Put one on keys 1–0 to keep training…';
-      note('No attack skills on the hotbar.');
+      message = 'Thanh phím không có chiêu tấn công. Hãy đặt một chiêu lên phím 1–0 để luyện tiếp…';
+      note('Thanh phím không có chiêu tấn công.');
       return;
     }
     const affordable = equipped.filter(({ known }) => known.mpCost <= model.mp);
@@ -1521,7 +1521,7 @@ export function combatPage(command, origin, characterId, runId, settings = {}) {
       approach = null;
       if (continueTrip(at) || (!moving && startPickup(at))) return;
       if (dropsLeft) {
-        message = 'Picking up loot…';
+        message = 'Đang nhặt đồ…';
         // A patrol leg gives way to a drop that can be picked up now.
         if (at >= lootAfter) haltLeg();
         return;
@@ -1531,20 +1531,20 @@ export function combatPage(command, origin, characterId, runId, settings = {}) {
         return search(at, moving);
       }
       if (!oneShot) {
-        message = `Waiting for ${targetLabel}s…`;
+        message = `Đang chờ ${targetLabel}…`;
         return;
       }
       if (leg) {
-        if (!anywhere) message = 'Patrolling the training area…';
+        if (!anywhere) message = 'Đang tuần quanh chỗ luyện…';
         return;
       }
       if (!moving) patrol(at);
       return;
     }
-    message = target === aggressor ? `Fighting back ${target.name || 'attacker'}` : `Fighting ${target.name || targetLabel}`;
+    message = target === aggressor ? `Đánh trả ${target.name || 'kẻ tấn công'}` : `Đang đánh ${target.name || targetLabel}`;
     if (scene.target !== target) game.setTarget(target);
     if (scene.target !== target || !eligible(target)) {
-      note(`Could not select ${target.name || `the ${targetLabel}`}. Skipping it for 3 s.`);
+      note(`Không chọn được ${target.name || targetLabel}. Bỏ qua 3 giây.`);
       blocked.set(target, at + 3000);
       if (target === aggressor) aggressor = null;
       target = null;
@@ -1555,7 +1555,7 @@ export function combatPage(command, origin, characterId, runId, settings = {}) {
       if (target === aggressor) haltLeg();
       if (approach && moving) game.haltHere();
       approach = null;
-      message = 'Waiting for MP to recover…';
+      message = 'Đang chờ hồi MP…';
       return;
     }
     // Of the attacks that can fire, the one tried longest ago goes next, so a skill passed over
@@ -1565,7 +1565,7 @@ export function combatPage(command, origin, characterId, runId, settings = {}) {
     const action = nextInRotation(readyAttacks.filter(({ known }) => inReach(known.def, target)));
     if (!action) {
       if (airborne) {
-        if (!leap.hop) message = `Jumping to ${leap.actor.name || targetLabel}…`;
+        if (!leap.hop) message = `Đang nhảy tới ${leap.actor.name || targetLabel}…`;
         return;
       }
       // A gap with no immediate shot goes to a wanted drop before any approach.
@@ -1605,8 +1605,8 @@ export function combatPage(command, origin, characterId, runId, settings = {}) {
     } catch (error) {
       // The client can be mid-update for a moment. Only an error that keeps coming back ends the session.
       errorSince ??= lastTick;
-      note(`Skipped a tick after an error: ${error?.message ?? error}`);
-      if (lastTick - errorSince >= errorLimitMs) stop('Combat state changed. Training stopped.');
+      note(`Bỏ qua một nhịp vì lỗi: ${error?.message ?? error}`);
+      if (lastTick - errorSince >= errorLimitMs) stop('Trạng thái chiến đấu đã thay đổi. Tự Đánh đã dừng.');
     }
   }
 
@@ -1660,7 +1660,7 @@ export function combatPage(command, origin, characterId, runId, settings = {}) {
     renew() {
       if (!active) return;
       const at = now();
-      if (at >= expires) return stop('Panel disconnected. Training stopped.');
+      if (at >= expires) return stop('Bảng điều khiển đã ngắt. Tự Đánh đã dừng.');
       expires = at + leaseMs;
       // A panel check can advance training if Chrome delayed the hidden game's timer.
       if (document.visibilityState === 'hidden' && at - lastTick >= 400) runTick();
@@ -1678,7 +1678,7 @@ export function combatPage(command, origin, characterId, runId, settings = {}) {
     bus.on('notice', onNotice);
   }
   window.addEventListener('pagehide', pageHidden);
-  note(`Started at ${anchorX}, ${anchorY}.`, true);
+  note(`Bắt đầu tại ${anchorX}, ${anchorY}.`, true);
   timer = setInterval(runTick, 80);
   // The panel can remember the training spot to walk back to.
   const info = scene.info;

@@ -6,24 +6,24 @@ export const TEST_CHI_LIMIT = 1000;
 export function previewUpgrade(state, { allowTestChi = false } = {}) {
   const skill = state?.skill;
   if (!nonnegative(skill?.id) || skill.id === 0 || typeof skill.name !== 'string' || !skill.name.trim()) {
-    return blocked('Could not verify the exact skill.');
+    return blocked('Không xác minh được đúng võ công.');
   }
   const { level, requiredCharacterLevel, copperCost, remainingTraining, atCap, canUpgradeWithoutItem } = skill;
   if (![level, requiredCharacterLevel, copperCost, remainingTraining, state.characterLevel, state.copper].every(nonnegative)
       || level === 0 || !Number.isSafeInteger(level + 1) || typeof atCap !== 'boolean') {
-    return blocked('Could not verify the level, requirements, or cost.');
+    return blocked('Không xác minh được cấp, điều kiện hoặc giá.');
   }
-  if (atCap) return blocked('The skill cannot be upgraded further at the current character level.');
-  if (state.characterLevel < requiredCharacterLevel) return blocked('Character level is too low.');
+  if (atCap) return blocked('Võ công không nâng thêm được ở cấp nhân vật hiện tại.');
+  if (state.characterLevel < requiredCharacterLevel) return blocked('Cấp nhân vật quá thấp.');
   const chiCost = remainingTraining;
   if (chiCost > 0) {
-    if (allowTestChi !== true) return blocked('This upgrade would spend chân khí. Enable the one-time test to allow it.');
-    if (chiCost >= TEST_CHI_LIMIT) return blocked(`The test only allows less than ${TEST_CHI_LIMIT} chân khí.`);
-    if (!nonnegative(state.chi)) return blocked('Could not verify the current chân khí balance.');
-    if (state.chi < chiCost) return blocked('Not enough chân khí.');
+    if (allowTestChi !== true) return blocked('Võ công chưa luyện đầy, lần nâng này sẽ tốn chân khí.');
+    if (chiCost >= TEST_CHI_LIMIT) return blocked(`Lần thử chỉ cho phép dưới ${TEST_CHI_LIMIT} chân khí.`);
+    if (!nonnegative(state.chi)) return blocked('Không xác minh được số chân khí hiện có.');
+    if (state.chi < chiCost) return blocked('Không đủ chân khí.');
   }
-  if (canUpgradeWithoutItem !== true) return blocked('Could not rule out use of Võ Công Đơn.');
-  if (state.copper < copperCost) return blocked('Not enough đồng.');
+  if (canUpgradeWithoutItem !== true) return blocked('Không loại trừ được việc dùng Võ Công Đơn.');
+  if (state.copper < copperCost) return blocked('Không đủ đồng.');
 
   return { ok: true, plan: {
     skillId: skill.id, name: skill.name, level, nextLevel: level + 1,

@@ -46,7 +46,7 @@ async function fixture({ skills = [first, second], backlog = false, prepare, sub
     onState() {},
   });
   return { controller, game, reads: () => reads, submits: () => submits, closed: () => closed, cleared: () => cleared,
-    prepared, notice: name => handlers.onNotice(name), disconnect: () => handlers.onStop('The game tab disconnected.'), advance: ms => { time += ms; } };
+    prepared, notice: name => handlers.onNotice(name), disconnect: () => handlers.onStop('Tab game đã ngắt kết nối.'), advance: ms => { time += ms; } };
 }
 
 test('skills fully trained at start are upgraded once through the same checks', async () => {
@@ -120,7 +120,7 @@ test('automatic upgrade skips positive chân khí and checks the prepared plan a
   await tick();
   assert.equal(f.submits(), 0);
   assert.equal(f.controller.getState().active, false);
-  assert.match(f.controller.getState().message, /cost changed/);
+  assert.match(f.controller.getState().message, /giá đã thay đổi/);
 });
 
 test('ambiguous name, unknown cost, and changed tab all stop before submission', async () => {
@@ -196,5 +196,5 @@ test('DOM watcher ignores existing notices, watches in the background, and stops
   assert.deepEqual(messages, [{ type: 'ready' }, { type: 'notice', name: 'Just trained' }]);
   handlers.pagehide();
   assert.equal(disconnected, 1);
-  assert.deepEqual(messages.at(-1), { type: 'stopped', reason: 'The game page was closed or navigated away from.' });
+  assert.deepEqual(messages.at(-1), { type: 'stopped', reason: 'Trang game đã bị đóng hoặc chuyển đi.' });
 });

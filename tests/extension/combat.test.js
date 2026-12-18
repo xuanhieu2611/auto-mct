@@ -270,7 +270,7 @@ test('opt-in training continues at low HP and resumes after an automatic revive'
   Object.assign(t.player, { hp: 0, dead: true });
   t.game.canAct = false;
   play(t, 7000);
-  assert.match(t.command('status').message, /Waiting for the Hồi sinh prompt/);
+  assert.match(t.command('status').message, /Đang chờ bảng Hồi sinh/);
   const clicks = t.revivePrompt();
   t.step();
   t.step();
@@ -295,7 +295,7 @@ test('without auto-revive, training waits for a manual revive and resumes', asyn
   assert.equal(t.command('start').active, true);
   Object.assign(t.player, { hp: 0, dead: true });
   play(t, 40000);
-  assert.match(t.command('status').message, /Revive here to keep training/);
+  assert.match(t.command('status').message, /Hãy hồi sinh tại đây để luyện tiếp/);
   assert.equal(clicks(), 0);
   assert.equal(t.attempts.length, 0);
   assert.equal(t.command('status').active, true);
@@ -316,15 +316,15 @@ test('cannot start while dead, and a death that ends on another map reports the 
   t.game.loading = true;
   t.step();
   assert.equal(t.command('status').active, true);
-  assert.match(t.command('status').message, /Loading the map/);
+  assert.match(t.command('status').message, /Đang tải bản đồ/);
   t.game.sceneId++;
   t.game.loading = false;
   t.step();
   const ended = t.command('status');
   assert.equal(ended.active, false);
   assert.equal(ended.sentToTown, true);
-  assert.match(ended.message, /Sent to town after dying/);
-  assert.match(t.startRevive().message, /Revive your character/);
+  assert.match(ended.message, /Đã về thành sau khi chết/);
+  assert.match(t.startRevive().message, /Hãy hồi sinh nhân vật/);
 });
 
 test('a map change while alive is not a trip to town', async () => {
@@ -333,7 +333,7 @@ test('a map change while alive is not a trip to town', async () => {
   t.game.sceneId++;
   t.step();
   const ended = t.command('status');
-  assert.match(ended.message, /map changed/);
+  assert.match(ended.message, /bản đồ đã thay đổi/);
   assert.equal(ended.sentToTown, false);
 });
 
@@ -341,7 +341,7 @@ test('a host that keeps hidden pages at full speed can start training on a hidde
   const { combatPage } = await loadPage;
   const t = fixture(combatPage);
   t.dom.visibilityState = 'hidden';
-  assert.match(t.command('start').message, /Open the game tab/);
+  assert.match(t.command('start').message, /Hãy mở tab game/);
   assert.equal(t.startWith({ runsHidden: true }).active, true);
 });
 
@@ -360,9 +360,9 @@ test('training can start and keep casting at low HP without auto-revive', async 
 test('auto-revive leaves disabled or special prompts to the player, and waits out hidden ones', async () => {
   const { combatPage } = await loadPage;
   for (const [options, message] of [
-    [{ disabled: true }, /No Hoa Hồng available\. Revive here/],
-    [{ special: true }, /does not support/],
-    [{ hidden: true }, /Waiting for the Hồi sinh prompt/],
+    [{ disabled: true }, /Không còn Hoa Hồng\. Hãy hồi sinh tại đây/],
+    [{ special: true }, /không hỗ trợ/],
+    [{ hidden: true }, /Đang chờ bảng Hồi sinh/],
   ]) {
     const t = fixture(combatPage);
     const clicks = t.revivePrompt(options);
@@ -423,7 +423,7 @@ test('choosing town or Stop while waiting prevents any automatic revive', async 
   for (let i = 0; i < 5; i++) { t.saveProgress(); t.step(1000); }
   assert.equal(clicks(), 0);
   assert.equal(t.command('status').active, true);
-  assert.match(t.command('status').message, /Returning to town/);
+  assert.match(t.command('status').message, /Đang về thành/);
   t.game.sceneId++;
   t.step();
   assert.equal(t.command('status').sentToTown, true);
@@ -433,7 +433,7 @@ test('with the walk back on, a death that Hoa Hồng will not revive presses V�
   const { combatPage } = await loadPage;
   for (const [settings, options, message] of [
     [{ revive: false }, {}, null],
-    [{ revive: true }, { disabled: true }, /^No Hoa Hồng available\. Returning to town/],
+    [{ revive: true }, { disabled: true }, /^Không còn Hoa Hồng\. Đang về thành/],
   ]) {
     const t = fixture(combatPage);
     const clicks = t.revivePrompt(options);
@@ -442,7 +442,7 @@ test('with the walk back on, a death that Hoa Hồng will not revive presses V�
     for (let i = 0; i < 5; i++) { t.saveProgress(); t.step(1000); }
     assert.equal(clicks(), 0);
     assert.equal(clicks.town(), 1, 'one Về thành per death');
-    assert.match(t.command('status').message, message ?? /^Returning to town/);
+    assert.match(t.command('status').message, message ?? /^Đang về thành/);
     t.game.sceneId++;
     t.step();
     assert.equal(t.command('status').sentToTown, true);
@@ -460,10 +460,10 @@ test('with the walk back on, a death that Hoa Hồng will not revive presses V�
 test('Về thành is left to the player in special modes, a relabelled or disabled button, or with the walk back off', async () => {
   const { combatPage } = await loadPage;
   for (const [settings, options, message] of [
-    [{}, {}, /^Character died\. Revive here/],
-    [{ townOnDeath: true }, { special: true }, /does not support returning to town/],
-    [{ townOnDeath: true }, { town: 'Hồi thành' }, /Về thành button is unavailable/],
-    [{ townOnDeath: true }, { townDisabled: true }, /Về thành button is unavailable/],
+    [{}, {}, /^Nhân vật đã chết\. Hãy hồi sinh tại đây/],
+    [{ townOnDeath: true }, { special: true }, /không hỗ trợ tự về thành/],
+    [{ townOnDeath: true }, { town: 'Hồi thành' }, /Không bấm được nút Về thành/],
+    [{ townOnDeath: true }, { townDisabled: true }, /Không bấm được nút Về thành/],
   ]) {
     const t = fixture(combatPage);
     const clicks = t.revivePrompt(options);
@@ -561,7 +561,7 @@ test('uses the anchored square and walks to a tile inside skill range before cas
   assert.deepEqual(t.attempts, [], 'no cast is queued for the client to chase');
   assert.equal(t.routes.length, 1);
   assert.deepEqual(t.routes[0].slice(-2), [28, 28], 'stops a tile inside the 4-tile range');
-  assert.match(t.command('status').message, /Approaching/);
+  assert.match(t.command('status').message, /Đang tới gần/);
   t.walk();
   t.step();
   t.step();
@@ -588,7 +588,7 @@ test('a target that leaves the area mid-approach is dropped, never followed out'
   assert.equal(t.halts, 1, 'halts when no target is left inside the area');
   assert.equal(t.player.moving, false);
   assert.deepEqual([t.player.tx, t.player.ty], [13, 12]);
-  assert.match(t.command('status').message, /Waiting/);
+  assert.match(t.command('status').message, /Đang chờ/);
   assert.deepEqual(t.attempts, []);
 });
 
@@ -720,7 +720,7 @@ test('one-shot farming halts H5 turning a queued patrol shot into a chase and ke
   assert.equal(t.halts, 1);
   const status = t.command('status');
   assert.equal(status.active, true);
-  assert.match(status.events.at(-1).text, /tried to chase a queued shot/);
+  assert.match(status.events.at(-1).text, /đuổi theo một chiêu đang chờ/);
   assert.equal(status.events.at(-1).session, false);
   assert.deepEqual(t.attempts, [[11, 1], [12, 3]]);
 });
@@ -829,7 +829,7 @@ test('one-shot farming waits only for the current step and rechecks cast range a
   assert.deepEqual(t.attempts, [[11, 1]]);
 });
 
-test('one-shot farming still interrupts the patrol to heal and yields to manual movement', async () => {
+test('one-shot farming still interrupts the patrol to heal and yields to bạn tự di chuyển', async () => {
   const t = fixture((await loadPage).combatPage);
   t.equip(4, 52006);
   t.startOneShot();
@@ -841,7 +841,7 @@ test('one-shot farming still interrupts the patrol to heal and yields to manual 
   t.step();
   assert.equal(t.routes.length, 2);
   t.bus.emit('self:walk', { tay: true });
-  assert.match(t.command('status').message, /Paused: manual movement/);
+  assert.match(t.command('status').message, /Tạm dừng: bạn tự di chuyển/);
 });
 
 test('one-shot farming is opt-in', async () => {
@@ -876,7 +876,7 @@ test('player retaliation can cut the patrol short after a monster shot', async (
   assert.deepEqual(t.attempts, [[11, 1], [12, 3], [12, 1]]);
   assert.equal(t.routes.length, 1, 'the walk started in the cooldown gap');
   assert.equal(t.halts, 1, 'halted to retaliate');
-  assert.match(t.command('status').message, /Fighting back/);
+  assert.match(t.command('status').message, /Đánh trả/);
 });
 
 test('one-shot farming can use a nearby tile when patrol waypoints are blocked', async () => {
@@ -942,7 +942,7 @@ test('halts any route that would cross the boundary, including pickups and clien
 
   t = fixture(combatPage);
   delete t.game.haltHere;
-  assert.match(t.command('start').message, /Combat controls/);
+  assert.match(t.command('start').message, /điều khiển chiến đấu/);
 });
 
 test('trains in PK mode without selecting nearby non-monster actors', async () => {
@@ -994,7 +994,7 @@ test('fights back against a player who attacks us in all-target mode', async () 
   t.step();
   assert.equal(t.scene.target, first);
   assert.deepEqual(t.attempts.at(-1), [20, 3]);
-  assert.match(t.command('status').message, /Fighting back Ke Xau/);
+  assert.match(t.command('status').message, /Đánh trả Ke Xau/);
   t.bus.emit('combat:hit', { attackerId: 21, targetId: 3, dmg: 5 });
   t.step(300);
   assert.equal(t.scene.target, first, 'keeps the first attacker while it is valid');
@@ -1135,9 +1135,9 @@ test('a player who joins the spared party or guild mid-fight stops being a targe
 test('sparing needs a readable list, and spares every player if it goes missing', async () => {
   const { combatPage } = await loadPage;
   for (const [spare, hide, message] of [
-    ['party', t => t.scene.pins.delete('team'), /party list is unavailable/],
-    ['guild', t => { t.game.guild.store.known = false; }, /guild list is unavailable/],
-    ['guild', t => { delete t.scene.guildTags; }, /guild list is unavailable/],
+    ['party', t => t.scene.pins.delete('team'), /danh sách tổ đội/],
+    ['guild', t => { t.game.guild.store.known = false; }, /danh sách bang hội/],
+    ['guild', t => { delete t.scene.guildTags; }, /danh sách bang hội/],
   ]) {
     const t = fixture(combatPage);
     hide(t);
@@ -1154,7 +1154,7 @@ test('sparing needs a readable list, and spares every player if it goes missing'
     t.step();
     assert.equal(t.scene.target, monster, spare);
   }
-  assert.match(fixture(combatPage).startWith({ targetMode: 'all', spare: 'both' }).message, /Invalid player sparing/);
+  assert.match(fixture(combatPage).startWith({ targetMode: 'all', spare: 'both' }).message, /chừa người chơi không hợp lệ/);
 });
 
 test('players-only mode fights only players and waits when none is left', async () => {
@@ -1166,7 +1166,7 @@ test('players-only mode fights only players and waits when none is left', async 
   assert.equal(t.startWith({ targetMode: 'playersOnly', range: 6 }).active, true);
   t.step();
   assert.equal(t.scene.target, near, 'the nearest player, over a nearer monster and a Tinh Anh in reach');
-  assert.match(t.command('status').message, /Fighting Ke Thu/);
+  assert.match(t.command('status').message, /Đang đánh Ke Thu/);
   near.dead = true;
   t.step(300);
   assert.equal(t.scene.target, far);
@@ -1174,7 +1174,7 @@ test('players-only mode fights only players and waits when none is left', async 
   t.step(300);
   t.bus.emit('combat:hit', { attackerId: 10, targetId: 3, dmg: 5 });
   t.step(300);
-  assert.match(t.command('status').message, /Waiting for players/);
+  assert.match(t.command('status').message, /Đang chờ người chơi/);
   assert.equal(t.routes.length, 0);
   assert.ok(t.attempts.every(([target]) => target >= 20), 'never casts at a monster, even one that attacks');
 });
@@ -1198,7 +1198,7 @@ test('players-only mode fights back an attacker and spares the chosen players', 
 test('players-only mode refuses one-shot farming', async () => {
   const t = fixture((await loadPage).combatPage);
   t.addMonster(21, 12, 10, { kind: 1 });
-  assert.match(t.startWith({ targetMode: 'playersOnly', oneShot: true }).message, /One-shot farming is for monsters/);
+  assert.match(t.startWith({ targetMode: 'playersOnly', oneShot: true }).message, /Một chiêu một quái chỉ dành cho quái/);
 });
 
 test('players-first mode hits a player in the area before monsters and Tinh Anh', async () => {
@@ -1210,7 +1210,7 @@ test('players-first mode hits a player in the area before monsters and Tinh Anh'
   t.step();
   assert.equal(t.scene.target, rival);
   assert.deepEqual(t.attempts, [[20, 1]]);
-  assert.match(t.command('status').message, /Fighting Tranh Quai/);
+  assert.match(t.command('status').message, /Đang đánh Tranh Quai/);
   t.step(300);
   assert.equal(t.scene.target, rival, 'keeps the player while it is valid');
   rival.dead = true;
@@ -1238,7 +1238,7 @@ test('players-first mode chases a player outside the training area but inside th
   t.step(300);
   assert.equal(t.routes.length, 2);
   assert.deepEqual([...t.routes.at(-1)].slice(-2), [16, 10], 'stops at the first tile back inside');
-  assert.match(t.command('status').message, /Returning to the training area/);
+  assert.match(t.command('status').message, /Đang quay về phạm vi luyện/);
   assert.equal(t.attempts.length, 1, 'the monster is not chased from outside');
   t.walk();
   t.step();
@@ -1286,7 +1286,7 @@ test('players-first mode walks back after ending up past the player range edge',
   t.step();
   const status = t.command('status');
   assert.equal(status.active, true);
-  assert.match(status.events.find(event => /outside the training area/.test(event.text)).text, /26, 10/);
+  assert.match(status.events.find(event => /ngoài phạm vi luyện/.test(event.text)).text, /26, 10/);
   assert.deepEqual(t.routes.at(-1).slice(-2), [16, 10], 'walks back to the training area edge');
   t.walk();
   t.step();
@@ -1296,7 +1296,7 @@ test('players-first mode walks back after ending up past the player range edge',
 test('player range applies only to players-first mode and must cover the training range', async () => {
   const { combatPage } = await loadPage;
   let t = fixture(combatPage);
-  assert.match(t.startPlayers(10, 9).message, /player range/);
+  assert.match(t.startPlayers(10, 9).message, /phạm vi người chơi/);
   t = fixture(combatPage);
   t.addMonster(20, 24, 10, { kind: 1 });
   assert.equal(t.command('start', 'trial', 'all', null, 6).active, true);
@@ -1338,7 +1338,7 @@ test('a player the server refuses for Trạng thái hòa bình is skipped for 30
   assert.equal(t.scene.target, monster, 'retargets right after the notice');
   const notes = t.command('status').events.filter(event => /hòa bình/.test(event.text));
   assert.equal(notes.map(({ text, count }) => `${text} x${count}`).join('\n'),
-    'Tranh Quai is in Trạng thái hòa bình. Skipping them for 30 minutes. x1', 'a repeated notice adds nothing');
+    'Tranh Quai đang ở Trạng thái hòa bình. Bỏ qua người này 30 phút. x1', 'a repeated notice adds nothing');
   t.step(30 * 60_000 - 1000);
   assert.equal(t.scene.target, monster, 'still skipped just before 30 minutes');
   t.step(1000);
@@ -1381,7 +1381,7 @@ test('a Trạng thái hòa bình notice is blamed only on the one player just sh
   first.dead = false;
   t.bus.emit('notice', peaceRefusal);
   t.step();
-  assert.match(t.command('status').events.at(-1).text, /more than one was just shot/);
+  assert.match(t.command('status').events.at(-1).text, /nhiều hơn một người/);
   t.step(5000);
   t.bus.emit('notice', peaceRefusal);
   t.step();
@@ -1401,8 +1401,8 @@ test('jumping to players flies into skill reach instead of walking, then fights 
   t.step(300);
   assert.deepEqual(t.jumps, [[21, 10]], 'aims inside the skill reach, not onto the player');
   assert.deepEqual(t.routes, [], 'does not walk');
-  assert.equal(t.command('status').active, true, 'its own jump is not manual movement');
-  assert.match(t.command('status').message, /Jumping to Keo Quai/);
+  assert.equal(t.command('status').active, true, 'its own jump is not bạn tự di chuyển');
+  assert.match(t.command('status').message, /Đang nhảy tới Keo Quai/);
   t.step(300);
   assert.deepEqual(t.attempts, [], 'nothing out of reach is cast in the air');
   t.step(300);
@@ -1555,7 +1555,7 @@ test('jumping to players waits out a jump that never lands and yields to a jump 
   play(t, t.game.nowMs + 1000);
   let status = t.command('status');
   assert.equal(status.active, true);
-  assert.match(status.events.at(-1).text, /jump has not landed after 5 s/);
+  assert.match(status.events.at(-1).text, /nhảy chưa đáp sau 5 giây/);
   t.game.jump.land();
   t.step();
   t.step(400);
@@ -1567,14 +1567,14 @@ test('jumping to players waits out a jump that never lands and yields to a jump 
   t.addMonster(20, 24, 10, { kind: 1 });
   t.startJumping();
   t.bus.emit('self:jump', { tx: 12, ty: 12, tay: true });
-  assert.match(t.command('status').message, /Paused: manual jump/);
+  assert.match(t.command('status').message, /Tạm dừng: bạn tự nhảy/);
 });
 
 test('jumping to players needs the client jump controls, and monster training never jumps', async () => {
   const { combatPage } = await loadPage;
   let t = fixture(combatPage);
   delete t.game.jump;
-  assert.match(t.startJumping().message, /Jumping is unavailable/);
+  assert.match(t.startJumping().message, /không cho nhảy/);
   t = fixture(combatPage);
   delete t.game.jump;
   t.addMonster(11, 15);
@@ -1617,14 +1617,14 @@ test('training range defaults to 20 tiles and bounds targets and non-pickup move
   assert.deepEqual(t.attempts, [[11, 1]]);
 
   for (const range of [0, 101, 2.5, '20', null]) {
-    assert.match(fixture(combatPage).command('start', 'trial', 'monsters', null, range).message, /training range/, String(range));
+    assert.match(fixture(combatPage).command('start', 'trial', 'monsters', null, range).message, /phạm vi từ 1 đến 100/, String(range));
   }
 });
 
 test('blocks invalid modes rather than silently broadening targeting', async () => {
   const t = fixture((await loadPage).combatPage);
   t.addMonster(11, 11);
-  assert.match(t.command('start', 'trial', 'bad-value').message, /target mode/);
+  assert.match(t.command('start', 'trial', 'bad-value').message, /chọn mục tiêu/);
   t.step();
   assert.deepEqual(t.attempts, []);
 });
@@ -1643,7 +1643,7 @@ test('obeys cooldown, action lock and MP; never tries quick items or unlisted su
   t.game.skills.model.mp = 0;
   t.step();
   play(t, 22000);
-  assert.match(t.command('status').message, /Waiting for MP/);
+  assert.match(t.command('status').message, /Đang chờ hồi MP/);
   assert.equal(t.command('status').active, true);
   assert.equal(t.attempts.length, 1);
   t.game.skills.model.mp = 1;
@@ -1671,7 +1671,7 @@ test('keeps listed buffs up on self and recasts only when they are about to expi
   assert.deepEqual(t.attempts.slice(1), [[11, 1], [11, 3]]);
   t.event('keydown', { isTrusted: true, code: 'Digit7' });
   play(t, 20000);
-  assert.ok(!t.command('status').events.some(event => /Paused/.test(event.text)), 'pressing a support key is not a manual attack');
+  assert.ok(!t.command('status').events.some(event => /Paused/.test(event.text)), 'pressing a support key is not a bạn tự đánh');
   assert.deepEqual([castsOf(t, 52008), castsOf(t, 52009)], [1, 0]);
   play(t, 30000);
   assert.deepEqual([castsOf(t, 52008), castsOf(t, 52009)], [1, 1]);
@@ -1714,7 +1714,7 @@ test('retries a cast buff that never appears later, backing off, instead of payi
   play(t, 7000);
   const status = t.command('status');
   assert.equal(status.active, true);
-  assert.match(status.events.at(-1).text, /Skill 58001 did not apply\. Trying it again in 10 s/);
+  assert.match(status.events.at(-1).text, /Skill 58001 chưa có hiệu lực\. Thử lại sau 10 giây/);
   assert.equal(castsOf(t, 58001), 1);
   assert.ok(castsOf(t, 1) + castsOf(t, 3) > 0, 'keeps attacking meanwhile');
   play(t, 17000);
@@ -1745,22 +1745,22 @@ test('requires the client buff state for this character', async () => {
   const t = fixture((await loadPage).combatPage);
   t.addMonster(11, 11);
   t.buffs.selfId = 4;
-  assert.match(t.command('start').message, /Combat controls/);
+  assert.match(t.command('start').message, /điều khiển chiến đấu/);
   t.buffs.selfId = 3;
   t.command('start');
   t.step();
   t.game.buffStore = { selfId: 3, own: [] };
   t.step();
-  assert.match(t.command('status').message, /game or map changed/);
+  assert.match(t.command('status').message, /Game hoặc bản đồ đã thay đổi/);
 });
 
 test('does not start on an unknown live build or alongside the built-in mode', async () => {
   const { combatPage } = await loadPage;
   const t = fixture(combatPage, 'https://h5.mongchiton.vn');
-  assert.match(t.command('start').message, /build/);
+  assert.match(t.command('start').message, /Phiên bản game/);
   t.dom.scripts.push({ src: 'https://cdn-mct.tepaylink.vn/h5/v/0d9fd47ae15f/src/main.js' });
   t.game.auto.state.isStart = true;
-  assert.match(t.command('start').message, /built-in/);
+  assert.match(t.command('start').message, /Tự Đánh của game/);
   t.game.auto.state.isStart = false;
   assert.equal(t.command('start').active, true);
 });
@@ -1813,14 +1813,14 @@ test('an open confirmation still blocks starting a new session and automatic rev
   let popup = true;
   t.dom.querySelectorAll = selector => popup && selector.includes('.it-prompt')
     ? [{ getClientRects: () => [{}] }] : findRevive(selector);
-  assert.match(t.startRevive().message, /dialog/);
+  assert.match(t.startRevive().message, /hộp thoại/);
   popup = false;
   assert.equal(t.startRevive().active, true);
   popup = true;
   t.player.dead = true;
   t.step();
   assert.equal(t.command('status').active, true);
-  assert.match(t.command('status').message, /Close the game dialog to revive/);
+  assert.match(t.command('status').message, /Hãy đóng hộp thoại trong game để tự hồi sinh/);
   assert.equal(reviveClicks(), 0);
   popup = false;
   t.step();
@@ -1829,14 +1829,14 @@ test('an open confirmation still blocks starting a new session and automatic rev
 
 test('movement and attacks pause training, which carries on by itself once they stop', async () => {
   const cases = [
-    [t => t.event('keydown', { isTrusted: true, code: 'ArrowLeft' }), /Paused: manual movement/],
-    [t => t.bus.emit('self:walk', { tay: true }), /Paused: manual movement/],
-    [t => t.bus.emit('self:walk', { tay: false }), /Paused: a walk Tự Đánh did not start/],
-    [t => t.event('keydown', { isTrusted: true, code: 'Digit1' }), /Paused: manual attack/],
-    [t => t.event('click', { isTrusted: true, button: 0, target: { closest: () => ({ dataset: { slot: '3' } }) } }), /Paused: manual attack/],
-    [t => t.bus.emit('pad:act', { kind: 'attack' }), /Paused: manual attack/],
-    [t => t.bus.emit('pad:act', { kind: 'jump' }), /Paused: manual jump/],
-    [t => { t.game.autoAttack = true; }, /Paused: an attack Tự Đánh did not start/],
+    [t => t.event('keydown', { isTrusted: true, code: 'ArrowLeft' }), /Tạm dừng: bạn tự di chuyển/],
+    [t => t.bus.emit('self:walk', { tay: true }), /Tạm dừng: bạn tự di chuyển/],
+    [t => t.bus.emit('self:walk', { tay: false }), /Tạm dừng: có bước đi không do Tự Đánh/],
+    [t => t.event('keydown', { isTrusted: true, code: 'Digit1' }), /Tạm dừng: bạn tự đánh/],
+    [t => t.event('click', { isTrusted: true, button: 0, target: { closest: () => ({ dataset: { slot: '3' } }) } }), /Tạm dừng: bạn tự đánh/],
+    [t => t.bus.emit('pad:act', { kind: 'attack' }), /Tạm dừng: bạn tự đánh/],
+    [t => t.bus.emit('pad:act', { kind: 'jump' }), /Tạm dừng: bạn tự nhảy/],
+    [t => { t.game.autoAttack = true; }, /Tạm dừng: có đòn đánh không do Tự Đánh/],
   ];
   for (const [action, message] of cases) {
     const t = fixture((await loadPage).combatPage);
@@ -1856,8 +1856,8 @@ test('movement and attacks pause training, which carries on by itself once they 
     t.step();
     status = t.command('status');
     assert.equal(t.attempts.length, 2);
-    assert.match(status.message, /Fighting/);
-    assert.equal(status.events.at(-1).text, 'Resumed.');
+    assert.match(status.message, /Đang đánh/);
+    assert.equal(status.events.at(-1).text, 'Tiếp tục.');
   }
 });
 
@@ -1872,19 +1872,19 @@ test('each new input keeps training paused, and a running jump lands first', asy
   t.event('keydown', { isTrusted: true, code: 'ArrowLeft' });
   t.step(1000);
   t.saveProgress();
-  assert.match(t.command('status').message, /Paused: manual movement. Resuming in 0.5 s/);
+  assert.match(t.command('status').message, /Tạm dừng: bạn tự di chuyển. Tiếp tục sau 0,5 giây/);
   // A jump the game makes by itself doesn't push the end back, but training waits for it to land.
   t.game.jump.tryJump(14, 10);
   t.step(600);
   t.saveProgress();
-  assert.match(t.command('status').message, /Resuming once the jump lands/);
+  assert.match(t.command('status').message, /Tiếp tục khi nhảy xong/);
   assert.equal(t.attempts.length, 1);
   t.game.jump.land();
   t.step();
   t.step();
   assert.equal(t.attempts.length, 2);
-  const pauses = t.command('status').events.filter(event => /Paused/.test(event.text));
-  assert.equal(pauses.map(event => event.text).join('\n'), 'Paused: manual movement.');
+  const pauses = t.command('status').events.filter(event => /Tạm dừng/.test(event.text));
+  assert.equal(pauses.map(event => event.text).join('\n'), 'Tạm dừng: bạn tự di chuyển.');
 });
 
 test('training takes back a walk the player clicked and walks back into the training area', async () => {
@@ -1902,7 +1902,7 @@ test('training takes back a walk the player clicked and walks back into the trai
   t.step();
   const back = t.routes.at(-1);
   assert.deepEqual([...back.slice(-2)], [16, 10], 'walks back to the edge of the area');
-  assert.match(t.command('status').events.map(event => event.text).join('\n'), /Resumed\.\nEnded up outside the training area at 22, 10/);
+  assert.match(t.command('status').events.map(event => event.text).join('\n'), /Tiếp tục\.\nBị ra ngoài phạm vi luyện ở 22, 10/);
 });
 
 test('click-to-move pauses an already queued approach, which starts over after', async () => {
@@ -1912,14 +1912,14 @@ test('click-to-move pauses an already queued approach, which starts over after',
   t.step();
   assert.equal(t.routes.length, 1);
   t.bus.emit('self:walk', { tay: true });
-  assert.match(t.command('status').message, /Paused: manual movement/);
+  assert.match(t.command('status').message, /Tạm dừng: bạn tự di chuyển/);
   t.step(800);
   t.saveProgress();
   t.step(800);
   assert.equal(t.halts, 1);
   t.step();
   assert.equal(t.routes.length, 2);
-  assert.match(t.command('status').message, /Approaching/);
+  assert.match(t.command('status').message, /Đang tới gần/);
 });
 
 test('a shot the game casts again after the server refused it is not manual input', async () => {
@@ -1935,8 +1935,8 @@ test('a shot the game casts again after the server refused it is not manual inpu
   t.step();
   let status = t.command('status');
   assert.equal(status.active, true);
-  assert.match(status.message, /Approaching/);
-  assert.match(status.events.at(-1).text, /server refused a shot/);
+  assert.match(status.message, /Đang tới gần/);
+  assert.match(status.events.at(-1).text, /Máy chủ từ chối một chiêu/);
   t.arrive(11);
   t.step();
   status = t.command('status');
@@ -1953,7 +1953,7 @@ test('a shot the game casts again after the server refused it is not manual inpu
   t.saveProgress();
   t.step(1300);
   t.recast(t.game.skillBar.bar[0].known, t.game.findRoute(11, 13));
-  assert.match(t.command('status').message, /Paused: a walk Tự Đánh did not start/);
+  assert.match(t.command('status').message, /Tạm dừng: có bước đi không do Tự Đánh/);
 });
 
 test('the game’s own auto-jump holds training until it is turned off', async () => {
@@ -1963,7 +1963,7 @@ test('the game’s own auto-jump holds training until it is turned off', async (
   let t = fixture(combatPage);
   t.game.trochien = assist;
   t.addMonster(11, 12);
-  assert.match(t.command('start').message, /Turn off the game’s Tự động nhảy \(F4\) first/);
+  assert.match(t.command('start').message, /Hãy tắt Tự động nhảy \(F4\) của game trước/);
   flags = 0;
   assert.equal(t.command('start').active, true);
   t.step();
@@ -1971,7 +1971,7 @@ test('the game’s own auto-jump holds training until it is turned off', async (
   t.step(300);
   const status = t.command('status');
   assert.equal(status.active, true);
-  assert.match(status.message, /Turn off the game’s Tự động nhảy \(F4\) to keep training/);
+  assert.match(status.message, /Hãy tắt Tự động nhảy \(F4\) của game để luyện tiếp/);
   assert.equal(t.attempts.length, 1);
   flags = 0;
   t.step();
@@ -1985,7 +1985,7 @@ test('the game’s own auto-jump holds training until it is turned off', async (
   t = fixture(combatPage);
   t.game.trochien = assist;
   t.game.sceneId = 20061;
-  assert.match(t.command('start').message, /Turn off the game’s Tự nhảy trong Doanh Trại first/);
+  assert.match(t.command('start').message, /Hãy tắt Tự nhảy trong Doanh Trại của game trước/);
 });
 
 test('Stop, stale leases, and hidden tabs prevent new casts', async () => {
@@ -2020,7 +2020,7 @@ test('background training survives delayed timers but stops without a panel hear
   assert.equal(t.attempts.length, 2, 'the heartbeat can drive a throttled page');
   assert.equal(t.command('status').casts, 2, 'a second poll does not double-tick');
   t.step(COMBAT_LEASE_MS);
-  assert.match(t.command('status').message, /Panel disconnected/);
+  assert.match(t.command('status').message, /Bảng điều khiển đã ngắt/);
   assert.equal(t.attempts.length, 2);
 });
 
@@ -2063,7 +2063,7 @@ test('keeps waiting past two minutes without targets, then attacks a new monster
   t.command('start');
   play(t, 130000);
   assert.equal(t.command('status').active, true);
-  assert.match(t.command('status').message, /Waiting for monsters/);
+  assert.match(t.command('status').message, /Đang chờ quái/);
   assert.deepEqual(t.attempts, []);
   t.addMonster(11, 11);
   t.step();
@@ -2196,7 +2196,7 @@ test('one-shot farming picks up every nearby drop before patrolling again, firin
   t.step(400);
   assert.deepEqual(t.submissions, [101, 102, 103]);
   assert.equal(t.routes.length, 4, 'patrols again once every drop is done');
-  assert.match(t.command('status').message, /Patrolling/);
+  assert.match(t.command('status').message, /Đang tuần/);
 });
 
 test('a patrol leg gives way to a new drop', async () => {
@@ -2365,7 +2365,7 @@ test('walks back the long way, or keeps trying, when no route back stays inside 
   t.step();
   const status = t.command('status');
   assert.equal(status.active, true);
-  assert.match(status.message, /No route back into the training area yet/);
+  assert.match(status.message, /Chưa có đường về phạm vi luyện/);
   t.game.findRoute = findRoute;
   t.step(1000);
   assert.equal(t.routes.length, 1, 'waits before asking again');
@@ -2386,7 +2386,7 @@ test('a stalled walk back into the training area tries again from the other end'
   play(t, t.game.nowMs + 8500);
   const status = t.command('status');
   assert.equal(status.active, true);
-  assert.ok(status.events.some(event => /walk back into the training area stalled/.test(event.text)));
+  assert.ok(status.events.some(event => /Đường về phạm vi luyện bị kẹt/.test(event.text)));
   play(t, t.game.nowMs + 1500);
   assert.equal(t.routes.length, 3);
   assert.deepEqual(t.routes.at(-1).slice(-2), [16, 10], 'stops at the first tile inside on the way to the anchor');
@@ -2404,7 +2404,7 @@ test('backs off when the client keeps refusing casts, then tries again', async (
   for (let i = 0; i < 6; i++) t.step(200);
   let status = t.command('status');
   assert.equal(status.active, true);
-  assert.match(status.events.at(-1).text, /did not accept the skills\. Trying again in 3 s/);
+  assert.match(status.events.at(-1).text, /không nhận chiêu\. Thử lại sau 3 giây/);
   t.game.skillBar.cast = cast;
   t.step(1000);
   assert.deepEqual(t.attempts, [], 'waits out the back-off');
@@ -2425,7 +2425,7 @@ test('waits for a dropped connection, missing skills, or unreadable health inste
   play(t, t.game.nowMs + 3000);
   let status = t.command('status');
   assert.equal(status.active, true);
-  assert.match(status.message, /connection closed\. Waiting/);
+  assert.match(status.message, /đã đóng\. Đang chờ/);
   assert.deepEqual(t.attempts, []);
   t.win.vlcm.socket.open = true;
   t.step();
@@ -2433,13 +2433,13 @@ test('waits for a dropped connection, missing skills, or unreadable health inste
   const bar = t.game.skillBar.bar;
   t.game.skillBar.bar = [];
   t.step(1000);
-  assert.match(t.command('status').message, /No attack skills/);
+  assert.match(t.command('status').message, /không có chiêu tấn công/);
   t.game.skillBar.bar = bar;
   t.player.hp = NaN;
   t.step(1000);
   status = t.command('status');
   assert.equal(status.active, true);
-  assert.match(status.message, /health is unavailable/);
+  assert.match(status.message, /Chưa đọc được máu/);
   t.player.hp = 100;
   t.step(1000);
   assert.equal(t.attempts.length, 2);
@@ -2455,7 +2455,7 @@ test('skips a tick that throws and stops only if errors keep coming for 30 s', a
   t.step();
   let status = t.command('status');
   assert.equal(status.active, true);
-  assert.match(status.events.at(-1).text, /error: mid-update/);
+  assert.match(status.events.at(-1).text, /lỗi: mid-update/);
   broken = false;
   t.step();
   assert.deepEqual(t.attempts, [[11, 1]]);
@@ -2463,20 +2463,20 @@ test('skips a tick that throws and stops only if errors keep coming for 30 s', a
   play(t, t.game.nowMs + 31000);
   status = t.command('status');
   assert.equal(status.active, false);
-  assert.match(status.message, /Combat state changed/);
-  assert.match(status.events.at(-1).text, /Combat state changed/);
+  assert.match(status.message, /Trạng thái chiến đấu đã thay đổi/);
+  assert.match(status.events.at(-1).text, /Trạng thái chiến đấu đã thay đổi/);
 });
 
 test('logs the start and the reason a session ended', async () => {
   const t = fixture((await loadPage).combatPage);
   const started = t.command('start');
-  assert.match(started.events[0].text, /Started at 10, 10/);
+  assert.match(started.events[0].text, /Bắt đầu tại 10, 10/);
   assert.equal(started.events[0].session, true);
   t.step();
   t.step();
   t.command('stop');
   const { events } = t.command('status');
-  assert.match(events.at(-1).text, /Stopped/);
+  assert.match(events.at(-1).text, /Đã dừng/);
   assert.equal(events.at(-1).session, true);
 });
 
@@ -2527,14 +2527,14 @@ test('a drop the server refuses three times is left with a note in the log', asy
   assert.equal(t.ground.want, 0);
   const { active, events } = t.command('status');
   assert.equal(active, true);
-  assert.ok(events.some(({ text }) => text === '12 đồng was refused 3 times. Leaving it.'));
+  assert.ok(events.some(({ text }) => text === '12 đồng bị từ chối 3 lần. Bỏ qua.'));
 });
 
 test('Stop releases an unsent pickup, and invalid or unknown routes fail closed', async () => {
   const t = fixture((await loadPage).combatPage);
   t.addMonster(11, 12);
   t.drop(101, -1, 12);
-  assert.match(t.startLoot(lootSettings([])).message, /loot category/);
+  assert.match(t.startLoot(lootSettings([])).message, /loại vật phẩm/);
   assert.equal(t.startLoot(lootSettings(['money'])).active, true);
   t.step();
   assert.equal(t.ground.want, 101);
@@ -2542,7 +2542,7 @@ test('Stop releases an unsent pickup, and invalid or unknown routes fail closed'
   t.arriveLoot(12);
   assert.deepEqual(t.submissions, []);
   delete t.game.items.ground;
-  assert.match(t.startLoot(lootSettings(['money'])).message, /Pickup controls/);
+  assert.match(t.startLoot(lootSettings(['money'])).message, /điều khiển nhặt đồ/);
   assert.equal(t.command('start').active, true, 'combat alone does not require pickup');
 });
 
@@ -2608,7 +2608,7 @@ test('the runner reports a session that ended by itself, but not one ended by St
   const { createCombatRun } = await import('../../extension/runner/combat-run.mjs');
   t.mock.timers.enable({ apis: ['setTimeout'] });
   const replies = { start: { active: true, message: 'On', casts: 0, events: [] },
-    status: { active: false, message: 'Sent to town after dying. Training stopped.', sentToTown: true, casts: 3, events: [] },
+    status: { active: false, message: 'Đã về thành sau khi chết. Tự Đánh đã dừng.', sentToTown: true, casts: 3, events: [] },
     stop: { active: false, message: 'Stopped.', casts: 0, events: [] } };
   const ended = [];
   const run = createCombatRun({ prepare: async () => ({ target: {} }), command: async (target, id, command) => replies[command] },
@@ -2626,7 +2626,7 @@ test('the runner reports a session that ended by itself, but not one ended by St
 test('a patient start tries again while the page asks, and an ordinary start does not', async t => {
   const { createCombatRun } = await import('../../extension/runner/combat-run.mjs');
   t.mock.timers.enable({ apis: ['setTimeout'] });
-  const moving = { active: false, retry: true, message: 'Stop moving and finish the current action first.', events: [] };
+  const moving = { active: false, retry: true, message: 'Hãy đứng yên và làm xong thao tác đang dở trước.', events: [] };
   const replies = [moving, moving, { active: true, message: 'On', casts: 0, events: [] }];
   const sent = [];
   const run = createCombatRun({ prepare: async () => ({ target: {} }), command: async (target, id, command) => {
@@ -2709,12 +2709,12 @@ test('one-shot clearing gives each monster one shot, then walks toward the neare
   t.frame();
   assert.deepEqual(t.attempts, [[11, 1], [12, 3]], 'one skill each, without waiting for the first to die');
   assert.deepEqual(t.routes[0], [10, 10, 11, 10, 12, 10], 'a short leg toward the monster not yet hit');
-  assert.match(t.command('status').message, /Moving to the next monster/);
+  assert.match(t.command('status').message, /Đang tới quái tiếp theo/);
   far.dead = true;
   t.walk();
   t.step();
   assert.equal(t.routes.length, 1, 'beside a monster already hit, the next ready skill goes there');
-  assert.match(t.command('status').message, /Waiting for a skill for/);
+  assert.match(t.command('status').message, /Đang chờ chiêu cho/);
   t.player.tx = 16;
   t.step();
   assert.deepEqual(t.routes.at(-1), [16, 10, 15, 10, 14, 10, 13, 10, 12, 10, 11, 10], 'with every monster hit, toward the nearest one');
@@ -2731,7 +2731,7 @@ test('one-shot clearing skips a monster it has no route to, and sweeps with none
   walled.dead = true;
   t.step(1000);
   assert.deepEqual(t.routes[0].slice(-2), [22, 8], 'the sweep takes over');
-  assert.match(t.command('status').message, /Searching the map/);
+  assert.match(t.command('status').message, /Đang quét bản đồ/);
 });
 
 test('the boss phase keeps hitting a boss left at 0 HP, counts it, and lets it go after 30 s', async () => {
@@ -2817,15 +2817,15 @@ test('where bosses come last, clearing never hits a boss, and stops if one attac
   t.bus.emit('combat:hit', { targetId: 3, attackerId: 12 });
   const status = t.command('status');
   assert.equal(status.active, false);
-  assert.equal(status.message, 'Chủ Lưỡng Nghi attacked before its turn. Training stopped.');
+  assert.equal(status.message, 'Chủ Lưỡng Nghi đã tấn công trước lượt của nó. Tự Đánh đã dừng.');
   t.step();
   assert.deepEqual(t.attempts, [[13, 1]], 'never fought back');
 });
 
 test('bosses can only come last in a phase that skips them', async () => {
   const t = fixture((await loadPage).combatPage);
-  assert.equal(t.startMap({ elites: true, bossesLast: true }).message, 'Invalid map clearing settings.');
-  assert.equal(t.startMap({ bossesLast: 'yes' }).message, 'Invalid map clearing settings.');
+  assert.equal(t.startMap({ elites: true, bossesLast: true }).message, 'Cài đặt dọn bản đồ không hợp lệ.');
+  assert.equal(t.startMap({ bossesLast: 'yes' }).message, 'Cài đặt dọn bản đồ không hợp lệ.');
 });
 
 test('with nothing in sight, clearing sweeps the map and reports a lap that found nothing', async () => {
@@ -2834,7 +2834,7 @@ test('with nothing in sight, clearing sweeps the map and reports a lap that foun
   t.startMap({}, [32, 16]);
   t.step();
   assert.deepEqual(t.routes[0].slice(-2), [22, 8], 'one short leg toward the next waypoint');
-  assert.match(t.command('status').message, /Searching the map/);
+  assert.match(t.command('status').message, /Đang quét bản đồ/);
   const monster = t.addMonster(11, 22, 9);
   t.walk();
   t.step();
@@ -2880,9 +2880,9 @@ test('map clearing given its next gate reports whether the server has opened it'
   t.startMap();
   assert.equal('gateOpen' in progressOf(t), false, 'without a gate to watch');
   t = fixture(combatPage);
-  assert.equal(t.startMap({ gate: { tx: -1, ty: 5 } }).message, 'Invalid map clearing settings.');
+  assert.equal(t.startMap({ gate: { tx: -1, ty: 5 } }).message, 'Cài đặt dọn bản đồ không hợp lệ.');
   t = fixture(combatPage);
-  assert.equal(t.startMap({ gate: null }).message, 'Invalid map clearing settings.');
+  assert.equal(t.startMap({ gate: null }).message, 'Cài đặt dọn bản đồ không hợp lệ.');
 });
 
 test('the boss phase waits in the middle of the map, then where the last boss stood', async () => {
@@ -2894,7 +2894,7 @@ test('the boss phase waits in the middle of the map, then where the last boss st
   assert.deepEqual(t.routes[0].slice(-2), [20, 15]);
   t.walk();
   t.step();
-  assert.match(t.command('status').message, /Waiting for the next boss/);
+  assert.match(t.command('status').message, /Đang chờ boss tiếp theo/);
   play(t, t.game.nowMs + 5000);
   assert.ok(progressOf(t).idleMs >= 5000);
   const boss = t.addMonster(12, 26, 15, { mobType: 2 });
@@ -2915,17 +2915,17 @@ test('map clearing refuses another map, mixed settings, or a map with nowhere to
   const { combatPage } = await loadPage;
   const t = fixture(combatPage);
   t.addMonster(11, 12);
-  assert.equal(t.startMap({ sceneId: 20032 }).message, 'Enter Khu Liên Trảm first.');
-  assert.equal(t.startMap({ normals: false, elites: false }).message, 'Invalid map clearing settings.');
-  assert.equal(t.startMap({ idle: 'wander' }).message, 'Invalid map clearing settings.');
-  assert.match(t.startMap({}, [0, 120]).message, /map size/);
+  assert.equal(t.startMap({ sceneId: 20032 }).message, 'Hãy vào Khu Liên Trảm trước.');
+  assert.equal(t.startMap({ normals: false, elites: false }).message, 'Cài đặt dọn bản đồ không hợp lệ.');
+  assert.equal(t.startMap({ idle: 'wander' }).message, 'Cài đặt dọn bản đồ không hợp lệ.');
+  assert.match(t.startMap({}, [0, 120]).message, /kích thước bản đồ/);
 
   const lost = fixture(combatPage);
   Object.assign(lost.player, { tx: 16, ty: 15 });
   lost.game.findRoute = () => null;
   lost.startMap({}, [32, 16]);
   lost.step();
-  assert.equal(lost.command('status').message, 'No route to search the rest of the map.');
+  assert.equal(lost.command('status').message, 'Không có đường để quét phần còn lại của bản đồ.');
   assert.equal(lost.command('status').active, false);
 });
 
@@ -2955,7 +2955,7 @@ test('whole map sweeps the map for players with nobody in sight', async () => {
   assert.equal(t.startWith({ targetMode: 'playersOnly', wholeMap: true }).active, true);
   t.step();
   assert.deepEqual(t.routes[0].slice(-2), [22, 8], 'one short leg toward the next waypoint');
-  assert.match(t.command('status').message, /Searching the map for players/);
+  assert.match(t.command('status').message, /Đang quét bản đồ tìm người chơi/);
   t.addMonster(20, 22, 9, { kind: 1 });
   t.walk();
   t.step();
@@ -2975,13 +2975,13 @@ test('whole map widens players-first past its player range', async () => {
 test('whole map refuses map clearing, a malformed switch, or a map of unknown size', async () => {
   const { combatPage } = await loadPage;
   const t = fixture(combatPage);
-  assert.match(t.startWith({ wholeMap: true }).message, /map size/);
+  assert.match(t.startWith({ wholeMap: true }).message, /kích thước bản đồ/);
   Object.assign(t.scene.grid, { w: 160, h: 160 });
-  assert.equal(t.startWith({ wholeMap: 'yes' }).message, 'Invalid whole map setting.');
+  assert.equal(t.startWith({ wholeMap: 'yes' }).message, 'Cài đặt Toàn bản đồ không hợp lệ.');
   assert.equal(t.startWith({
     wholeMap: true,
     map: { sceneId: 1, name: 'Khu Liên Trảm', bossNames: [], normals: true, elites: false, idle: 'sweep' },
-  }).message, 'Invalid whole map setting.');
+  }).message, 'Cài đặt Toàn bản đồ không hợp lệ.');
 });
 
 test('a start refused while moving says it can be retried', async () => {
@@ -2989,6 +2989,6 @@ test('a start refused while moving says it can be retried', async () => {
   t.player.moving = true;
   const result = t.startMap();
   assert.equal(result.retry, true);
-  assert.match(result.message, /Stop moving/);
+  assert.match(result.message, /Hãy đứng yên/);
   assert.equal(t.command('start', 'other', 'all').retry, true);
 });

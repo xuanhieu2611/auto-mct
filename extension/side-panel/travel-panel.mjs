@@ -33,7 +33,7 @@ export function mountTravelPanel({ document, window, api, otherBusy, holder, onC
   function render({ phase, message, quote }) {
     const focused = document.activeElement;
     badge.textContent = {
-      starting: 'Starting', on: 'Walking', reading: 'Reading', approval: 'Approve', entering: 'Teleporting', stopping: 'Stopping', off: 'Off',
+      starting: 'Đang khởi động', on: 'Đang đi', reading: 'Đang xem giá', approval: 'Chờ duyệt', entering: 'Đang dịch chuyển', stopping: 'Đang dừng', off: 'Tắt',
     }[phase];
     badge.dataset.mode = phase === 'off' ? 'off' : 'on';
     badge.hidden = phase === 'off';
@@ -41,7 +41,7 @@ export function mountTravelPanel({ document, window, api, otherBusy, holder, onC
     quoteBox.hidden = !quote;
     if (quote) {
       byId('travel-quote-name').textContent = quote.name;
-      byId('travel-quote-level').textContent = quote.levelMax > 0 ? `Level ${quote.levelMin}–${quote.levelMax}` : `Level ${quote.levelMin}+`;
+      byId('travel-quote-level').textContent = quote.levelMax > 0 ? `Cấp ${quote.levelMin}–${quote.levelMax}` : `Cấp ${quote.levelMin}+`;
       byId('travel-quote-cost').textContent = vnNumber.format(quote.cost);
       byId('travel-quote-copper').textContent = vnNumber.format(quote.copper);
       byId('travel-quote-after').textContent = vnNumber.format(quote.copper - quote.cost);
@@ -73,15 +73,15 @@ export function mountTravelPanel({ document, window, api, otherBusy, holder, onC
     sync();
     onChange();
     try {
-      const { target, needsH5Access, message } = await walker.prepare();
-      if (!target) status.textContent = needsH5Access ? 'Use Read skills to allow H5 access first.' : message;
+      const { target, message } = await walker.prepare();
+      if (!target) status.textContent = message;
       else {
         const result = await walker.command(target, '', 'here');
         const next = makeSpot(target, result.spot);
-        if (!save(next, next && `Remembered ${spotLabel(next)}.`)) status.textContent = result.message || 'Could not read your position.';
+        if (!save(next, next && `Đã lưu ${spotLabel(next)}.`)) status.textContent = result.message || 'Không đọc được vị trí của bạn.';
       }
     } catch {
-      status.textContent = 'Could not read your position in this game tab.';
+      status.textContent = 'Không đọc được vị trí của bạn trong tab game này.';
     } finally {
       reading = false;
       sync();
@@ -109,8 +109,8 @@ export function mountTravelPanel({ document, window, api, otherBusy, holder, onC
     // Tự Đánh's walk back after a death: the same trip as Go back, waiting out a loading map.
     async goBack({ target, spot: here }) {
       const home = makeSpot(target, here);
-      if (!home) return { arrived: false, message: 'The training spot could not be read.' };
-      if (busy() || otherBusy()) return { arrived: false, message: 'Another routine is running.' };
+      if (!home) return { arrived: false, message: 'Không đọc được chỗ luyện.' };
+      if (busy() || otherBusy()) return { arrived: false, message: 'Một chức năng khác đang chạy.' };
       save(home);
       return trip.start(home, { patient: true });
     },

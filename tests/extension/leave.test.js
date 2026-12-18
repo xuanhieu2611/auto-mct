@@ -50,13 +50,13 @@ function fixture(leavePage, { at = [133, 17], hud = 'BOSS: 8/8   Đã hạ: 1208
 test('confirms the exact leave prompt once and waits for the next map', async () => {
   const t = fixture((await loadPage).leavePage);
   t.dialog('Đồng ý rời khỏi bản đồ?');
-  assert.deepEqual(t.start(), { active: true, message: 'Leaving for Tương Dương…', arrived: false });
+  assert.deepEqual(t.start(), { active: true, message: 'Đang ra Tương Dương…', arrived: false });
   assert.deepEqual(t.clicks, ['Xác nhận']);
   t.clearDialogs();
   t.play(1000);
   t.scene.info.id = 20002;
   t.step();
-  assert.deepEqual(t.status(), { active: false, message: 'Left through the gate to Tương Dương.', arrived: true });
+  assert.deepEqual(t.status(), { active: false, message: 'Đã qua cổng ra Tương Dương.', arrived: true });
   assert.deepEqual(t.clicks, ['Xác nhận']);
 });
 
@@ -65,7 +65,7 @@ test('never confirms twice, even if the prompt stays up', async () => {
   t.dialog('Đồng ý rời khỏi bản đồ?');
   t.start();
   t.play(15_000);
-  assert.match(t.status().message, /Confirmed leaving, but still not in Tương Dương after 15 s\. Not confirming again\./);
+  assert.match(t.status().message, /Đã xác nhận rời, nhưng sau 15 giây vẫn chưa ở Tương Dương\. Không xác nhận lại\./);
   assert.deepEqual(t.clicks, ['Xác nhận']);
 });
 
@@ -80,7 +80,7 @@ test('waits a moment for the prompt, and ignores any other dialog', async () => 
     t.dialog(text, labels);
     assert.equal(t.start().active, true);
     t.play(5000);
-    assert.equal(t.status().message, 'No "Đồng ý rời khỏi bản đồ?" prompt at the gate. Not leaving.', text);
+    assert.equal(t.status().message, 'Không có hộp thoại “Đồng ý rời khỏi bản đồ?” ở cổng. Không rời.', text);
     assert.deepEqual(t.clicks, [], text);
   }
   const late = fixture(leavePage);
@@ -95,17 +95,17 @@ test('leaves only a cleared dungeon, from its gate', async () => {
   const { leavePage } = await loadPage;
   let t = fixture(leavePage, { hud: 'BOSS: 8/8   Đã hạ: 1207/1208' });
   t.dialog('Đồng ý rời khỏi bản đồ?');
-  assert.match(t.start().message, /doesn't show every monster in Khu Liên Trảm dead/);
+  assert.match(t.start().message, /mọi quái trong Khu Liên Trảm đã chết/);
   assert.deepEqual(t.clicks, []);
   t = fixture(leavePage, { at: [120, 30] });
   t.dialog('Đồng ý rời khỏi bản đồ?');
-  assert.equal(t.start().message, 'Not at the gate of Khu Liên Trảm. Not leaving.');
+  assert.equal(t.start().message, 'Không ở cổng của Khu Liên Trảm. Không rời.');
   t = fixture(leavePage);
   t.scene.info.id = 20002;
-  assert.deepEqual(t.start(), { active: false, message: 'Already at Tương Dương.', arrived: true });
+  assert.deepEqual(t.start(), { active: false, message: 'Đã ở Tương Dương rồi.', arrived: true });
   t = fixture(leavePage);
   t.scene.info.id = 20001;
-  assert.equal(t.start().message, 'Not in Khu Liên Trảm. Nothing to leave.');
+  assert.equal(t.start().message, 'Không ở Khu Liên Trảm. Không có gì để rời.');
   assert.deepEqual(t.clicks, []);
 });
 
@@ -115,7 +115,7 @@ test('a gate that lets the character out without asking counts as left', async (
   t.play(600);
   t.client.scene = { info: { id: 20002 }, main: { tx: 60, ty: 60 } };
   t.step();
-  assert.deepEqual(t.status(), { active: false, message: 'Left through the gate to Tương Dương.', arrived: true });
+  assert.deepEqual(t.status(), { active: false, message: 'Đã qua cổng ra Tương Dương.', arrived: true });
   assert.deepEqual(t.clicks, []);
 });
 
@@ -126,7 +126,7 @@ test('leaves Lưỡng Nghi once its last round is cleared and its boss is dead',
     rounds: 5, bossNames: ['Chủ Lưỡng Nghi'],
   };
   const boss = overrides => ({ kind: 3, name: 'Chủ Lưỡng Nghi', hp: 2000000, dead: false, ...overrides });
-  const notCleared = 'The HUD doesn\'t show the last round of Lưỡng Nghi Trận cleared with its boss dead. Not leaving.';
+  const notCleared = 'Bảng phó bản chưa cho thấy lượt cuối của Lưỡng Nghi Trận đã xong và boss đã chết. Không rời.';
   for (const [hud, monsters] of [
     ['Lượt: 5/5', []], ['Lượt: 5/5 Đã hạ: 50/50', []], ['BOSS: 5/5 Đã hạ: 50/50', [boss()]], ['BOSS: 4/5', []],
   ]) {
@@ -138,14 +138,14 @@ test('leaves Lưỡng Nghi once its last round is cleared and its boss is dead',
   for (const monsters of [[], [boss({ dead: true, hp: 0 })], [boss({ hp: 0 })]]) {
     const t = fixture(leavePage, { at: [45, 111], sceneId: 20176, hud: 'BOSS: 5/5', monsters, leave });
     t.dialog('Đồng ý rời khỏi bản đồ?');
-    assert.equal(t.start().message, 'Leaving for Tương Dương…');
+    assert.equal(t.start().message, 'Đang ra Tương Dương…');
     assert.deepEqual(t.clicks, ['Xác nhận']);
   }
   const t = fixture(leavePage, { at: [45, 111], sceneId: 20176, hud: 'BOSS: 5/5', leave: { ...leave, bossNames: [] } });
-  assert.equal(t.start().message, 'Invalid leave settings.');
+  assert.equal(t.start().message, 'Cài đặt rời bản đồ không hợp lệ.');
   const counted = fixture(leavePage, { hud: 'BOSS: 8/8' });
   counted.dialog('Đồng ý rời khỏi bản đồ?');
-  assert.match(counted.start().message, /doesn't show every monster in Khu Liên Trảm dead/, 'a dungeon with a kill count still needs it');
+  assert.match(counted.start().message, /mọi quái trong Khu Liên Trảm đã chết/, 'a dungeon with a kill count still needs it');
 });
 
 test('rechecks the gate, boss phase, and living boss before clicking a delayed Lưỡng Nghi prompt', async () => {
@@ -154,16 +154,16 @@ test('rechecks the gate, boss phase, and living boss before clicking a delayed L
     rounds: 5, bossNames: ['Chủ Lưỡng Nghi'] };
   for (const [change, rejection] of [
     [() => {}, null],
-    [t => { t.scene.main.tx = 50; }, /Not at the gate/],
-    [t => t.setHud('Lượt: 5/5'), /doesn't show the last round/],
-    [t => t.scene.list.push({ kind: 3, name: 'Chủ Lưỡng Nghi', hp: 100 }), /doesn't show the last round/],
+    [t => { t.scene.main.tx = 50; }, /Không ở cổng/],
+    [t => t.setHud('Lượt: 5/5'), /chưa cho thấy lượt cuối/],
+    [t => t.scene.list.push({ kind: 3, name: 'Chủ Lưỡng Nghi', hp: 100 }), /chưa cho thấy lượt cuối/],
   ]) {
     const t = fixture(leavePage, { at: [45, 111], sceneId: 20176, hud: 'BOSS: 5/5', leave });
     assert.equal(t.start().active, true);
     change(t);
     t.dialog('Đồng ý rời khỏi bản đồ?');
     t.step();
-    assert.match(t.status().message, rejection ?? /Leaving for Tương Dương/);
+    assert.match(t.status().message, rejection ?? /Đang ra Tương Dương/);
     assert.deepEqual(t.clicks, rejection ? [] : ['Xác nhận']);
   }
 });

@@ -21,7 +21,7 @@ export function createCombatRun(adapter, onState, onStarted = () => {}, onEnded 
     if (!s || s.stopping) return;
     clearTimeout(s.timer);
     s.stopping = true;
-    update({ phase: 'stopping', message: 'Stopping…' });
+    update({ phase: 'stopping', message: 'Đang dừng…' });
     if (!s.started) return; // start() will clean up when the pending reply arrives.
     await stopPage(s, reason);
   }
@@ -31,8 +31,8 @@ export function createCombatRun(adapter, onState, onStarted = () => {}, onEnded 
       finish(s, reason ?? result.message, result);
     } catch {
       // No more renewals will be sent. Don't report Stop as complete until the lease expires.
-      update({ message: 'Could not reach the game. Waiting for training to stop…' });
-      s.timer = setTimeout(() => finish(s, 'Game disconnected. Training stopped.'), COMBAT_LEASE_MS);
+      update({ message: 'Không liên lạc được với game. Đang chờ Tự Đánh dừng…' });
+      s.timer = setTimeout(() => finish(s, 'Mất kết nối với game. Tự Đánh đã dừng.'), COMBAT_LEASE_MS);
     }
   }
   function monitor(s) {
@@ -45,7 +45,7 @@ export function createCombatRun(adapter, onState, onStarted = () => {}, onEnded 
           onEnded(result);
         } else { update({ message: result.message, casts: result.casts, events: result.events, stats: result.stats }); monitor(s); }
       } catch {
-        if (session === s && !s.stopping) await stop('The game tab changed. Training stopped.');
+        if (session === s && !s.stopping) await stop('Tab game đã thay đổi. Tự Đánh đã dừng.');
       }
     }, 500);
   }
@@ -57,11 +57,11 @@ export function createCombatRun(adapter, onState, onStarted = () => {}, onEnded 
       if (session) return;
       const s = { id: crypto.randomUUID(), started: false, stopping: false };
       session = s;
-      update({ phase: 'starting', message: 'Checking game…', casts: 0, events: [], stats: null });
+      update({ phase: 'starting', message: 'Đang kiểm tra game…', casts: 0, events: [], stats: null });
       try {
-        const { target, needsH5Access, message } = await adapter.prepare();
-        if (s.stopping) return finish(s, 'Cancelled.');
-        if (!target) return finish(s, needsH5Access ? 'Use Read skills to allow H5 access first.' : message);
+        const { target, message } = await adapter.prepare();
+        if (s.stopping) return finish(s, 'Đã hủy.');
+        if (!target) return finish(s, message);
         s.target = target;
         let result = await adapter.command(target, s.id, 'start', settings);
         for (let tries = 1; patient && !result.active && result.retry && tries < PATIENT_TRIES && !s.stopping; tries++) {
@@ -77,9 +77,9 @@ export function createCombatRun(adapter, onState, onStarted = () => {}, onEnded 
       } catch {
         if (s.target) {
           s.stopping = true;
-          update({ phase: 'stopping', message: 'Stopping…' });
-          await stopPage(s, 'Could not start training in this game tab.');
-        } else finish(s, s.stopping ? 'Cancelled.' : 'Could not open the game tab.');
+          update({ phase: 'stopping', message: 'Đang dừng…' });
+          await stopPage(s, 'Không bắt đầu được Tự Đánh trong tab game này.');
+        } else finish(s, s.stopping ? 'Đã hủy.' : 'Không mở được tab game.');
       }
     },
   };

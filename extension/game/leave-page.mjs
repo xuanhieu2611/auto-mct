@@ -9,20 +9,20 @@ export function leavePage(command, origin, characterId, runId, settings = {}) {
   const key = Symbol.for('auto-mct.leave-run');
   const now = () => performance.now();
   const report = (message, arrived = false) => ({ active: false, message, arrived });
-  if (location.origin !== origin || !['/choi', '/choi/'].includes(location.pathname)) return report('The game page changed.');
+  if (location.origin !== origin || !['/choi', '/choi/'].includes(location.pathname)) return report('Trang game đã thay đổi.');
   const previous = window[key];
   if (command === 'stop' || command === 'status') {
-    if (!previous || previous.runId !== runId) return report('Not leaving the map.');
-    if (command === 'stop') previous.stop('Stopped. A confirmed leave may still go through.');
+    if (!previous || previous.runId !== runId) return report('Không có lượt rời bản đồ nào.');
+    if (command === 'stop') previous.stop('Đã dừng. Lần rời đã xác nhận có thể vẫn diễn ra.');
     else previous.renew();
     return previous.status();
   }
-  if (command !== 'start') return report('Unknown leave command.');
+  if (command !== 'start') return report('Lệnh rời bản đồ không hợp lệ.');
   if (origin === 'https://h5.mongchiton.vn') {
     const main = 'https://cdn-mct.tepaylink.vn/h5/v/0d9fd47ae15f/src/main.js';
     const recognized = [...document.scripts].some(script => script.src === main)
       || performance.getEntriesByName(main, 'resource').some(entry => entry.initiatorType === 'script');
-    if (!recognized) return report('This game build has not been checked for leaving a phó bản.');
+    if (!recognized) return report('Phiên bản game này chưa được kiểm tra với việc rời phó bản.');
   }
 
   const { sceneId, mapName, gate, exitSceneId, exitName, rounds, bossNames } = settings ?? {};
@@ -31,16 +31,16 @@ export function leavePage(command, origin, characterId, runId, settings = {}) {
     || typeof mapName !== 'string' || typeof exitName !== 'string'
     || (rounds !== undefined && !(Number.isSafeInteger(rounds) && rounds > 0 && Array.isArray(bossNames) && bossNames.length
       && bossNames.every(name => typeof name === 'string' && name)))) {
-    return report('Invalid leave settings.');
+    return report('Cài đặt rời bản đồ không hợp lệ.');
   }
   const client = window.vlcm;
   const { game, scene } = client ?? {};
   const player = scene?.main;
-  if (!client || game?.self?.id !== characterId || !player || game.loading) return report('Enter the game and wait for the map to load.');
-  if (previous?.status().active) return report('Already leaving the map.');
-  if (scene.info?.id === exitSceneId) return report(`Already at ${exitName}.`, true);
-  if (scene.info?.id !== sceneId) return report(`Not in ${mapName}. Nothing to leave.`);
-  const notAtGate = `Not at the gate of ${mapName}. Not leaving.`;
+  if (!client || game?.self?.id !== characterId || !player || game.loading) return report('Hãy vào game và chờ bản đồ tải xong.');
+  if (previous?.status().active) return report('Đang rời bản đồ rồi.');
+  if (scene.info?.id === exitSceneId) return report(`Đã ở ${exitName} rồi.`, true);
+  if (scene.info?.id !== sceneId) return report(`Không ở ${mapName}. Không có gì để rời.`);
+  const notAtGate = `Không ở cổng của ${mapName}. Không rời.`;
   const atGate = () => scene.main === player && tile(player.tx) && tile(player.ty)
     && Math.max(Math.abs(player.tx - gate.tx), Math.abs(player.ty - gate.ty)) <= 3;
   if (!atGate()) return report(notAtGate);
@@ -66,8 +66,8 @@ export function leavePage(command, origin, characterId, runId, settings = {}) {
     return false;
   }
   const notCleared = rounds
-    ? `The HUD doesn't show the last round of ${mapName} cleared with its boss dead. Not leaving.`
-    : `The HUD doesn't show every monster in ${mapName} dead. Not leaving.`;
+    ? `Bảng phó bản chưa cho thấy lượt cuối của ${mapName} đã xong và boss đã chết. Không rời.`
+    : `Bảng phó bản chưa cho thấy mọi quái trong ${mapName} đã chết. Không rời.`;
   if (!cleared()) return report(notCleared);
 
   // The leave dialog, and nothing else: a visible box whose whole text is the question and its two
@@ -98,7 +98,7 @@ export function leavePage(command, origin, characterId, runId, settings = {}) {
   let active = true;
   let arrived = false;
   let confirmedAt = null;
-  let message = 'Waiting for the leave prompt at the gate…';
+  let message = 'Đang chờ hộp thoại rời bản đồ ở cổng…';
   let timer;
 
   function stop(reason) {
@@ -110,38 +110,38 @@ export function leavePage(command, origin, characterId, runId, settings = {}) {
 
   function tick() {
     const at = now();
-    if (at >= expires) return stop('Panel disconnected. Stopped.');
-    if (window.vlcm !== client || game.self?.id !== characterId) return stop('The game or character changed. Stopped.');
+    if (at >= expires) return stop('Bảng điều khiển đã ngắt. Đã dừng.');
+    if (window.vlcm !== client || game.self?.id !== characterId) return stop('Game hoặc nhân vật đã thay đổi. Đã dừng.');
     if (confirmedAt !== null) {
       const here = client.scene?.info?.id;
       if (here === exitSceneId && !game.loading) {
         arrived = true;
-        return stop(`Left through the gate to ${exitName}.`);
+        return stop(`Đã qua cổng ra ${exitName}.`);
       }
       if (Number.isSafeInteger(here) && here !== sceneId && here !== exitSceneId && !game.loading) {
-        return stop('Left the dungeon, but for an unexpected map.');
+        return stop('Đã rời phó bản, nhưng tới một bản đồ không mong đợi.');
       }
-      if (at - confirmedAt >= arriveMs) return stop(`Confirmed leaving, but still not in ${exitName} after ${arriveMs / 1000} s. Not confirming again.`);
-      message = `Leaving for ${exitName}…`;
+      if (at - confirmedAt >= arriveMs) return stop(`Đã xác nhận rời, nhưng sau ${arriveMs / 1000} giây vẫn chưa ở ${exitName}. Không xác nhận lại.`);
+      message = `Đang ra ${exitName}…`;
       return;
     }
     // A gate can also let the character out without asking.
     if (client.scene?.info?.id === exitSceneId && !game.loading) {
       arrived = true;
-      return stop(`Left through the gate to ${exitName}.`);
+      return stop(`Đã qua cổng ra ${exitName}.`);
     }
-    if (client.scene !== scene || scene.info?.id !== sceneId) return stop('The map changed before the leave prompt.');
+    if (client.scene !== scene || scene.info?.id !== sceneId) return stop('Bản đồ đã đổi trước khi có hộp thoại rời.');
     const button = leavePrompt();
     if (!button) {
-      if (at - began >= promptMs) stop(`No "${question}" prompt at the gate. Not leaving.`);
+      if (at - began >= promptMs) stop(`Không có hộp thoại “${question}” ở cổng. Không rời.`);
       return;
     }
     // The prompt can arrive after the player moved or the client updated its dungeon state.
-    if (game.loading) return stop('The map started loading before the leave confirmation. Not confirming.');
+    if (game.loading) return stop('Bản đồ bắt đầu tải trước khi xác nhận rời. Không xác nhận.');
     if (!atGate()) return stop(notAtGate);
     if (!cleared()) return stop(notCleared);
     confirmedAt = at;
-    message = `Leaving for ${exitName}…`;
+    message = `Đang ra ${exitName}…`;
     button.click();
   }
 
@@ -150,7 +150,7 @@ export function leavePage(command, origin, characterId, runId, settings = {}) {
     runId, stop, status,
     renew() {
       if (!active) return;
-      if (now() >= expires) stop('Panel disconnected. Stopped.');
+      if (now() >= expires) stop('Bảng điều khiển đã ngắt. Đã dừng.');
       else expires = now() + leaseMs;
     },
   };
@@ -158,7 +158,7 @@ export function leavePage(command, origin, characterId, runId, settings = {}) {
   if (active) {
     timer = setInterval(() => {
       try { tick(); }
-      catch { stop('Leave state changed. Stopped.'); }
+      catch { stop('Trạng thái rời bản đồ đã thay đổi. Đã dừng.'); }
     }, 200);
   }
   return status();

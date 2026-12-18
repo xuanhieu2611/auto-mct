@@ -5,43 +5,43 @@
 // the in-game Cổ Mộ Mật Thất panel calls after its đồng prompt. A sent teleport is never retried.
 export async function teleportPage(command, origin, characterId, runId, settings = {}) {
   const report = message => ({ active: false, message });
-  if (location.origin !== origin || !['/choi', '/choi/'].includes(location.pathname)) return report('The game page changed.');
-  if (command !== 'quote' && command !== 'enter') return report('Unknown teleport command.');
+  if (location.origin !== origin || !['/choi', '/choi/'].includes(location.pathname)) return report('Trang game đã thay đổi.');
+  if (command !== 'quote' && command !== 'enter') return report('Lệnh dịch chuyển không hợp lệ.');
   if (origin === 'https://h5.mongchiton.vn') {
     const main = 'https://cdn-mct.tepaylink.vn/h5/v/0d9fd47ae15f/src/main.js';
     const recognized = [...document.scripts].some(script => script.src === main)
       || performance.getEntriesByName(main, 'resource').some(entry => entry.initiatorType === 'script');
-    if (!recognized) return report('This game build has not been checked for NPC teleports.');
+    if (!recognized) return report('Phiên bản game này chưa được kiểm tra với dịch chuyển qua NPC.');
   }
 
   const { npcId, func, sceneId, cost: approved, runsHidden = false } = settings ?? {};
   const id = value => Number.isSafeInteger(value) && value > 0;
   const count = value => Number.isSafeInteger(value) && value >= 0;
-  if (!id(npcId) || !id(func) || !id(sceneId) || (command === 'enter' && !count(approved))) return report('The teleport request is incomplete.');
+  if (!id(npcId) || !id(func) || !id(sceneId) || (command === 'enter' && !count(approved))) return report('Yêu cầu dịch chuyển thiếu thông tin.');
   const client = window.vlcm;
   const { game, scene, bus } = client ?? {};
   const player = scene?.main;
   const tiedToCharacter = () => Number.isSafeInteger(characterId) && characterId > 0 && game?.self?.id === characterId;
   if (!tiedToCharacter() || !player || typeof bus?.on !== 'function' || typeof bus.off !== 'function'
     || typeof game.interact !== 'function' || typeof scene.chars?.get !== 'function') {
-    return report('NPC controls are unavailable. Enter the game and try again.');
+    return report('Chưa đọc được điều khiển NPC. Hãy vào game rồi thử lại.');
   }
   // NPC characters are kind 2, keyed by 0xc0000000 + their NPC ID, like the client's own NPC lookups.
   const actor = scene.chars.get(0xc0000000 + npcId);
   const distance = (a, b) => Math.max(Math.abs(a.tx - b.tx), Math.abs(a.ty - b.ty));
-  if (client.socket?.open !== true) return report('The game connection closed.');
+  if (client.socket?.open !== true) return report('Kết nối với game đã đóng.');
   // A host that keeps hidden pages at full speed, like the desktop app, can teleport while the page is hidden.
-  if (runsHidden !== true && document.visibilityState !== 'visible') return report('Keep the game tab visible.');
-  if (game.loading || !Number.isSafeInteger(scene.info?.id)) return report('Wait until the map has loaded, then try again.');
-  if (player.dead) return report('Revive first, then go back.');
+  if (runsHidden !== true && document.visibilityState !== 'visible') return report('Hãy để tab game hiện trên màn hình.');
+  if (game.loading || !Number.isSafeInteger(scene.info?.id)) return report('Hãy chờ bản đồ tải xong rồi thử lại.');
+  if (player.dead) return report('Hãy hồi sinh trước rồi mới đi về.');
   if (window[Symbol.for('auto-mct.combat-run')]?.status?.().active || window[Symbol.for('auto-mct.travel-run')]?.status?.().active) {
-    return report('Another Auto MCT routine is running in this tab.');
+    return report('Một chức năng Auto MCT khác đang chạy trong tab này.');
   }
-  if (game.auto?.state?.isStart === true) return report('Turn off the game’s built-in Tự Đánh first.');
-  if (window.__autoTrain || window.__skillUpgrader || window.__missionBot || window.__dailyMissionBot) return report('Stop the standalone automation first.');
-  if (typeof game.travelActive === 'function' && game.travelActive()) return report('The game is auto-traveling. Cancel that trip first.');
-  if (game.canAct !== true || player.moving || game.route || game.keyWalking) return report('Stop moving and finish the current action first.');
-  if (actor?.kind !== 2 || actor.cfgId !== npcId || distance(player, actor) > 4) return report('Walk up to the teleport NPC first.');
+  if (game.auto?.state?.isStart === true) return report('Hãy tắt Tự Đánh của game trước.');
+  if (window.__autoTrain || window.__skillUpgrader || window.__missionBot || window.__dailyMissionBot) return report('Hãy tắt script tự động chạy riêng trước.');
+  if (typeof game.travelActive === 'function' && game.travelActive()) return report('Game đang tự tìm đường. Hãy hủy chuyến đó trước.');
+  if (game.canAct !== true || player.moving || game.route || game.keyWalking) return report('Hãy đứng yên và làm xong thao tác đang dở trước.');
+  if (actor?.kind !== 2 || actor.cfgId !== npcId || distance(player, actor) > 4) return report('Hãy đi tới NPC dịch chuyển trước.');
 
   const wait = ms => new Promise(resolve => setTimeout(resolve, ms));
   // Talk once and capture the menu the server sends back.
@@ -69,10 +69,10 @@ export async function teleportPage(command, origin, characterId, runId, settings
     });
   }
   const menu = await readMenu();
-  if (!menu) return report('The NPC did not answer. Talk to it once yourself, then try again.');
+  if (!menu) return report('NPC không trả lời. Hãy tự nói chuyện với NPC một lần rồi thử lại.');
   const rows = Array.isArray(menu.menu?.trans) ? menu.menu.trans.filter(row => row?.func === func) : [];
   const row = rows.find(entry => entry?.sceneId === sceneId);
-  if (!row) return report('The NPC menu did not list that floor.');
+  if (!row) return report('Menu của NPC không có tầng đó.');
   const quote = {
     sceneId, name: typeof row.name === 'string' ? row.name : '', cost: row.cost, levelMin: row.levelMin, levelMax: row.levelMax,
     open: row.open === true, copper: game.attr?.copper, level: game.attr?.level,
@@ -80,13 +80,13 @@ export async function teleportPage(command, origin, characterId, runId, settings
   if (command === 'quote') return { active: false, message: '', quote };
 
   // Enter: the fresh menu must match what was approved.
-  if (!count(quote.cost) || quote.cost !== approved) return report('The teleport cost changed. Nothing was sent.');
-  if (!quote.open) return report(`${quote.name || 'That floor'} is not open right now. Nothing was sent.`);
-  if (!count(quote.levelMin) || !count(quote.level) || quote.level < quote.levelMin) return report('Your level does not meet the floor’s requirement. Nothing was sent.');
-  if (!count(quote.copper) || quote.copper < quote.cost) return report('Not enough đồng. Nothing was sent.');
-  if (typeof menu.go !== 'function') return report('The client’s teleport sender is unavailable. Nothing was sent.');
+  if (!count(quote.cost) || quote.cost !== approved) return report('Giá dịch chuyển đã thay đổi. Chưa gửi gì.');
+  if (!quote.open) return report(`${quote.name || 'Tầng đó'} hiện chưa mở. Chưa gửi gì.`);
+  if (!count(quote.levelMin) || !count(quote.level) || quote.level < quote.levelMin) return report('Cấp của bạn chưa đủ điều kiện vào tầng này. Chưa gửi gì.');
+  if (!count(quote.copper) || quote.copper < quote.cost) return report('Không đủ đồng. Chưa gửi gì.');
+  if (typeof menu.go !== 'function') return report('Game chưa sẵn sàng để gửi dịch chuyển. Chưa gửi gì.');
   if (!tiedToCharacter() || client.socket?.open !== true || game.loading || scene.info?.id === sceneId) {
-    return report('The game changed before the teleport. Nothing was sent.');
+    return report('Game đã thay đổi trước khi dịch chuyển. Chưa gửi gì.');
   }
 
   const before = quote.copper;
@@ -100,17 +100,17 @@ export async function teleportPage(command, origin, characterId, runId, settings
       if (!game.loading && scene.info?.id === sceneId) {
         const after = game.attr?.copper;
         const spent = count(after) ? before - after : null;
-        const paid = spent === quote.cost ? (quote.cost ? ` Paid ${quote.cost} đồng.` : ' No đồng spent.')
-          : spent === null ? '' : ` Đồng changed by ${-spent}; other routines may also spend it.`;
-        return { active: false, entered: true, message: `Teleported to ${quote.name || 'the floor'}.${paid}` };
+        const paid = spent === quote.cost ? (quote.cost ? ` Đã trả ${quote.cost} đồng.` : ' Không tốn đồng.')
+          : spent === null ? '' : ` Đồng thay đổi ${-spent}, có thể do chức năng khác cũng tiêu đồng.`;
+        return { active: false, entered: true, message: `Đã dịch chuyển tới ${quote.name || 'tầng đó'}.${paid}` };
       }
-      if (refusal && !game.loading) return report(`The game refused the teleport: ${refusal}`);
+      if (refusal && !game.loading) return report(`Game từ chối dịch chuyển: ${refusal}`);
       if (!tiedToCharacter() || client.socket?.open !== true) break;
     }
   } catch {
-    return report('The teleport could not be confirmed. Check the game before trying again.');
+    return report('Không xác nhận được lần dịch chuyển. Hãy xem lại game trước khi thử lại.');
   } finally {
     bus.off('notice', onNotice);
   }
-  return report('The teleport was sent but not confirmed. Check the game before trying again.');
+  return report('Đã gửi dịch chuyển nhưng chưa xác nhận được. Hãy xem lại game trước khi thử lại.');
 }

@@ -3,13 +3,13 @@ export async function watchSkillNotices(api, target, { onNotice, onStop, signal 
     target: { tabId: target.tabId, documentIds: [target.documentId] },
     files: ['game/skill-notices.js'],
   });
-  if (documentId !== target.documentId) throw new Error('The game document changed.');
+  if (documentId !== target.documentId) throw new Error('Trang game đã thay đổi.');
   signal?.throwIfAborted();
   const port = api.tabs.connect(target.tabId, { documentId, name: 'mct-skill-notices' });
   return new Promise((resolve, reject) => {
     let closed = false;
     let ready = false;
-    const connecting = setTimeout(() => stopped('Could not attach the notification watcher.'), 3000);
+    const connecting = setTimeout(() => stopped('Không gắn được bộ theo dõi thông báo.'), 3000);
     function close() {
       if (closed) return;
       closed = true;
@@ -43,7 +43,7 @@ export async function watchSkillNotices(api, target, { onNotice, onStop, signal 
     port.onDisconnect.addListener(() => {
       // Read lastError in the callback so Chrome doesn't report an unchecked error.
       void api.runtime.lastError;
-      stopped('The game tab disconnected.');
+      stopped('Tab game đã ngắt kết nối.');
     });
   });
 }

@@ -44,7 +44,7 @@ function fixture(crossPage, { gateSettings = settings, at = [gateSettings.gate.t
 
 test('waits at the open gate for the client to carry the character to the next floor', async () => {
   const t = fixture((await loadPage).crossPage);
-  assert.deepEqual(t.start(), { active: true, message: 'Going through the gate to Doanh Trại 2…', arrived: false });
+  assert.deepEqual(t.start(), { active: true, message: 'Đang qua cổng sang Doanh Trại 2…', arrived: false });
   t.play(1000);
   t.client.game.loading = true;
   t.client.scene = { info: { id: 20110 }, main: { tx: 8, ty: 8 } };
@@ -52,7 +52,7 @@ test('waits at the open gate for the client to carry the character to the next f
   assert.equal(t.status().active, true, 'waits for the map to load');
   t.client.game.loading = false;
   t.step();
-  assert.deepEqual(t.status(), { active: false, message: 'Went through to Doanh Trại 2.', arrived: true });
+  assert.deepEqual(t.status(), { active: false, message: 'Đã qua Doanh Trại 2.', arrived: true });
   assert.deepEqual(t.clicks, []);
 });
 
@@ -64,40 +64,40 @@ test('a prompt at the gate is left unanswered, and a gate that does nothing stop
   t.dialog('Đồng ý rời khỏi bản đồ?');
   t.step();
   assert.deepEqual(t.status(),
-    { active: false, message: 'The gate asked "Đồng ý rời khỏi bản đồ?". Not answering it, so you can decide.', arrived: false });
+    { active: false, message: 'Cổng hỏi “Đồng ý rời khỏi bản đồ?”. Auto MCT không trả lời để bạn tự quyết.', arrived: false });
   assert.deepEqual(t.clicks, []);
 
   const idle = fixture(crossPage);
   idle.start();
   idle.play(10_000);
-  assert.equal(idle.status().message, 'Still in Doanh Trại 1 10 s after reaching the open gate.');
+  assert.equal(idle.status().message, 'Vẫn ở Doanh Trại 1 10 giây sau khi tới cổng đã mở.');
 
   const moved = fixture(crossPage);
   moved.start();
   moved.scene.main.tx = 80;
   moved.step();
-  assert.equal(moved.status().message, 'Moved away from the gate of Doanh Trại 1.');
+  assert.equal(moved.status().message, 'Đã rời khỏi cổng của Doanh Trại 1.');
 
   const elsewhere = fixture(crossPage);
   elsewhere.start();
   elsewhere.client.scene = { info: { id: 20002 }, main: { tx: 60, ty: 60 } };
   elsewhere.step();
-  assert.deepEqual(elsewhere.status(), { active: false, message: 'Went through the gate, but not to Doanh Trại 2.', arrived: false });
+  assert.deepEqual(elsewhere.status(), { active: false, message: 'Đã qua cổng, nhưng không tới Doanh Trại 2.', arrived: false });
 });
 
 test('starts only at an open gate on the right floor', async () => {
   const { crossPage } = await loadPage;
-  assert.equal(fixture(crossPage, { closed: true }).start().message, "The gate to Doanh Trại 2 isn't open.");
+  assert.equal(fixture(crossPage, { closed: true }).start().message, "Cổng sang Doanh Trại 2 chưa mở.");
   const unknown = fixture(crossPage);
   delete unknown.trans[1].closed;
-  assert.equal(unknown.start().message, "The gate to Doanh Trại 2 isn't open.", 'before the server has said');
-  assert.equal(fixture(crossPage, { at: [84, 29] }).start().message, 'Not at the gate of Doanh Trại 1.');
+  assert.equal(unknown.start().message, "Cổng sang Doanh Trại 2 chưa mở.", 'before the server has said');
+  assert.equal(fixture(crossPage, { at: [84, 29] }).start().message, 'Không ở cổng của Doanh Trại 1.');
   let t = fixture(crossPage);
   t.scene.info.id = 20110;
-  assert.deepEqual(t.start(), { active: false, message: 'Already in Doanh Trại 2.', arrived: true });
+  assert.deepEqual(t.start(), { active: false, message: 'Đã ở Doanh Trại 2 rồi.', arrived: true });
   t = fixture(crossPage);
   t.scene.info.id = 20061;
-  assert.equal(t.start().message, 'Not in Doanh Trại 1.');
+  assert.equal(t.start().message, 'Không ở Doanh Trại 1.');
 });
 
 test('Thiên Quan waits for manual confirmation, even when the paid prompt is visible two tiles from the gate', async () => {
@@ -106,10 +106,10 @@ test('Thiên Quan waits for manual confirmation, even when the paid prompt is vi
     nextSceneId: 20040, nextName: 'Thiên Quan 3', manualGate: true };
   const prompt = 'Vào bản đồ này cần tốn một Hoa Hồng';
   const t = fixture(crossPage, { gateSettings, at: [18, 15] });
-  assert.match(t.start().message, /Not at the gate/);
+  assert.match(t.start().message, /Không ở cổng/);
   t.dialog(prompt);
   assert.deepEqual(t.start(), { active: true, arrived: false,
-    message: 'Click Xác nhận yourself to spend 1 Hoa Hồng. Clearing resumes when Thiên Quan 3 loads.' });
+    message: 'Hãy tự bấm Xác nhận để dùng 1 Hoa Hồng. Auto MCT sẽ dọn tiếp khi Thiên Quan 3 tải xong.' });
   t.play(60_000);
   assert.equal(t.status().active, true);
   t.dismiss();
@@ -118,24 +118,24 @@ test('Thiên Quan waits for manual confirmation, even when the paid prompt is vi
   t.client.scene = { info: { id: 20040 }, main: { tx: 88, ty: 68 } };
   t.client.game.loading = false;
   t.step();
-  assert.deepEqual(t.status(), { active: false, arrived: true, message: 'Went through to Thiên Quan 3.' });
+  assert.deepEqual(t.status(), { active: false, arrived: true, message: 'Đã qua Thiên Quan 3.' });
   assert.deepEqual(t.clicks, []);
 
   const declined = fixture(crossPage, { gateSettings });
   assert.equal(declined.start().active, true);
   declined.dialog(prompt);
   declined.step();
-  assert.match(declined.status().message, /Click Xác nhận yourself/);
+  assert.match(declined.status().message, /Hãy tự bấm Xác nhận/);
   declined.dismiss();
   declined.step();
   declined.play(5000);
-  assert.match(declined.status().message, /prompt closed without reaching/);
+  assert.match(declined.status().message, /Hộp thoại đã đóng mà chưa tới/);
   assert.deepEqual(declined.clicks, []);
 
   const idle = fixture(crossPage, { gateSettings });
   idle.dialog(prompt);
   idle.start();
   idle.play(90_000);
-  assert.match(idle.status().message, /Timed out waiting for your gate confirmation/);
+  assert.match(idle.status().message, /Hết thời gian chờ bạn xác nhận ở cổng/);
   assert.deepEqual(idle.clicks, []);
 });
