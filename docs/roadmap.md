@@ -28,3 +28,15 @@ The user plays for a couple of hours a day and leaves two or three accounts trai
 3. Logging back in through the game's saved login, once its flow is traced and the rule is in `AGENTS.md`.
 
 A custom game client and managing many accounts remain out of scope.
+
+## Sharing with other people
+
+The user shares both shells with other players, who test each release, without paying for anything new (decided 2026-12-17). Releases go out before the go/no-go. See [releasing](development.md#releasing).
+
+- **Extension:** a zip of `extension/`, installed with **Load unpacked**. No Chrome Web Store.
+- **App on Windows:** an unsigned installer. Players click past SmartScreen once with **More info**, then **Run anyway**.
+- **App on macOS:** not released yet. The user runs it with `npm start` while developing. Once the app is stable, release it signed with the user's existing Developer ID and notarized, the way Shika is released.
+- **How:** a GitHub Actions workflow on a version tag builds the zip and the Windows installer and attaches both to a GitHub Release. Nothing is built on the user's Mac.
+- **Keep it small:** no extra paid services, and no large build caches or artifacts left on the user's computer.
+
+Every release carries the MIT license and a notice that Auto MCT is unofficial, that the publisher's rules for third-party tools are unverified, and that using it may risk penalties on the player's account.

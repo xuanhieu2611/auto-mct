@@ -26,7 +26,9 @@ const METRICS_INTERVAL_MS = 30_000;
 const BLANK_TAB_MS = 60_000;
 const here = path => fileURLToPath(new URL(path, import.meta.url));
 const locked = { contextIsolation: true, sandbox: true, nodeIntegration: false };
-const panelRoots = { extension: here('../extension'), appHost: here('host'), panelHost: here('panel/host.mjs') };
+// A packaged app carries the extension's files in its resources folder.
+const extensionRoot = app.isPackaged ? join(process.resourcesPath, 'extension') : here('../extension');
+const panelRoots = { extension: extensionRoot, appHost: here('host'), panelHost: here('panel/host.mjs') };
 
 let window;
 let tabStrip;

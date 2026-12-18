@@ -11,6 +11,11 @@ for (const entry of [manifest.background?.service_worker, manifest.side_panel?.d
   if (!entry) throw new Error('Missing service worker or side panel in the extension manifest');
   accessSync(join(app, entry));
 }
+// One version number for both shells, so a release tag names one build of each.
+const appVersion = JSON.parse(readFileSync(join(root, 'app', 'package.json'), 'utf8')).version;
+if (appVersion !== manifest.version) {
+  throw new Error(`The app's version ${appVersion} differs from the extension's ${manifest.version}`);
+}
 
 function* sources(dir) {
   for (const entry of readdirSync(dir, { withFileTypes: true })) {

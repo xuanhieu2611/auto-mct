@@ -14,7 +14,13 @@ Auto MCT is an unofficial Chrome companion for [Mộng Chí Tôn H5](https://h5.
 
 Mission tools are still standalone scripts. The publisher's automation rules have not been verified.
 
-## Get started
+Auto MCT is unofficial and not made or approved by the game's publisher. The publisher's rules for third-party tools haven't been checked, so using it may risk penalties on your game account.
+
+## Install a release
+
+Download the latest [release](https://github.com/xuanhieu2611/auto-mct/releases/latest). It has the Chrome extension as a zip and the Windows app as an unsigned installer, with install steps. The macOS app isn't released yet.
+
+## Get started from source
 
 1. In Chrome, open `chrome://extensions` and enable **Developer mode**.
 2. Choose **Load unpacked** and select [`extension/`](extension/). There is no build or install step.
@@ -27,6 +33,7 @@ See the [extension guide](extension/README.md) for upgrades, permissions, the [T
 | Path | Purpose |
 | --- | --- |
 | [`extension/`](extension/) | Manifest V3 app, side panel, game adapters, and runnable routines |
+| [`app/`](app/) | Electron desktop app that runs the game and the same side panel per account |
 | [`tests/`](tests/) | Node tests for the extension and standalone tools |
 | [`tools/legacy/`](tools/legacy/) | Original DevTools scripts and launch instructions |
 | [`docs/`](docs/) | Architecture, findings, development workflow, and roadmap |

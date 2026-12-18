@@ -71,6 +71,21 @@ It passes when:
 
 Record the run under [desktop app go/no-go runs](findings/official-automation.md#desktop-app-gono-go-runs) as user-run live evidence, apart from the static findings there and from fixture results.
 
+## Releasing
+
+A release is a GitHub Release with the extension as `auto-mct-extension-<version>.zip` and the Windows app as an unsigned `Auto-MCT-Setup-<version>.exe`. The [release workflow](../.github/workflows/release.yml) builds both on GitHub when a `v<version>` tag is pushed, so nothing is built on the Mac. The release text comes from [`.github/release-notes.md`](../.github/release-notes.md): the unofficial-tool notice and install steps, followed by GitHub's generated notes. The macOS app isn't released yet; see the [roadmap](roadmap.md#sharing-with-other-people).
+
+To roll out a version, for example 0.5.0:
+
+1. Set the same version in `extension/manifest.json` and, from `app/`, with `npm version 0.5.0 --no-git-tag-version`, which also updates the lockfile. `npm run check` fails when the two differ.
+2. Run `npm run check` and `npm test`, then commit as `Release 0.5.0`.
+3. Push the commit, then tag and push the tag: `git tag v0.5.0 && git push origin v0.5.0`.
+4. Watch the run with `gh run watch`. The workflow checks that the tag matches the version, runs the root checks, builds, and publishes. Then open the release and confirm both files are attached.
+
+To build both files without publishing, run the workflow by hand from the Actions tab or with `gh workflow run release.yml`. The files are kept as the run's artifacts.
+
+The installer is per user and needs no admin rights. Windows shows a SmartScreen warning once because it's unsigned. It carries `extension/` in its resources folder, and the app serves the panel from there when packaged. It has the default Electron icon and no auto-update: players install the new version over the old one, and their accounts stay in `%APPDATA%\Auto MCT`.
+
 ## Making a change
 
 Add routine decisions under `extension/routines/`, sequencing under `extension/runner/`, and game-specific reads or actions under `extension/game/`. Keep the side panel responsible for controls and feedback, not game rules. For known actions, preserve preview, exact target and cost checks, bounded verification, and a visible stop control. Treat the [legacy scripts](../tools/legacy/README.md) as behavior references when migrating a routine, not code to inject into the extension by default.

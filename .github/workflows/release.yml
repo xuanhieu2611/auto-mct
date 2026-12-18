@@ -1,0 +1,66 @@
+name: Release
+
+# A version tag builds the extension zip and the unsigned Windows installer and publishes both as a GitHub Release.
+# Run it by hand to build both without publishing. See docs/development.md#releasing.
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  extension:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - run: npm run check
+      - run: npm test
+      - name: Check the tag matches the version
+        if: startsWith(github.ref, 'refs/tags/')
+        run: test "v$(node -p "require('./app/package.json').version")" = "$GITHUB_REF_NAME"
+      - name: Zip the extension
+        run: |
+          version=$(node -p "require('./app/package.json').version")
+          cd extension && zip -r "../auto-mct-extension-$version.zip" .
+      - uses: actions/upload-artifact@v4
+        with:
+          name: extension
+          path: auto-mct-extension-*.zip
+
+  windows:
+    runs-on: windows-latest
+    defaults:
+      run:
+        working-directory: app
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - run: npm ci
+      - run: npx --yes electron-builder@26.18.1 --win nsis --publish never
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows
+          path: app/dist/Auto-MCT-Setup-*.exe
+
+  release:
+    if: startsWith(github.ref, 'refs/tags/')
+    needs: [extension, windows]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+      - run: gh release create "$GITHUB_REF_NAME" dist/* --title "Auto MCT ${GITHUB_REF_NAME#v}" --notes-file .github/release-notes.md --generate-notes
+        env:
+          GH_TOKEN: ${{ github.token }}
