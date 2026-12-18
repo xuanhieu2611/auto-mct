@@ -41,7 +41,12 @@ function fixture(combatPage, origin = 'http://localhost:3100') {
   };
   const game = {
     nowMs: time, sceneId: 1, self: { id: 3 }, canAct: true, auto: { state: { isStart: false } }, buffStore: buffs,
-    skills: { model: { mp: 100 } }, setTarget(actor) { scene.target = actor; }, canAttack: actor => !actor.dead,
+    skills: { model: { mp: 100 } }, canAttack: actor => !actor.dead,
+    // Clearing the target also ends H5's own auto-attack.
+    setTarget(actor) {
+      scene.target = actor;
+      if (!actor) game.autoAttack = false;
+    },
     guild: { store: { known: true, self: { id: 0, name: '' } } },
     route: null,
     // A diagonal-then-straight tile path, like an open-field A* route.
@@ -56,13 +61,14 @@ function fixture(combatPage, origin = 'http://localhost:3100') {
       }
       return game.typedRoutes ? Int16Array.from(path) : path;
     },
-    startRoute(route) {
+    // H5 flags a walk the player clicked or keyed as `tay`.
+    startRoute(route, tay = false) {
       routes.push(route);
       game.route = route;
       player.path = route;
       player.pi = 1;
       player.moving = true;
-      bus.emit('self:walk', { tay: false });
+      bus.emit('self:walk', { tay });
     },
     // H5 trims the route to the current tile and sends a stop.
     haltHere() {
@@ -228,6 +234,8 @@ function fixture(combatPage, origin = 'http://localhost:3100') {
       return actor;
     },
     arrive(tx) { player.tx = tx; pending.sentAt = time; pending = null; },
+    // H5 casts a shot again after the server can't find its target: it holds the cast and walks closer.
+    recast(skill, route) { pending = skill; game.startRoute(route); },
     // Walk n tiles along the current route; the walk ends at its last tile.
     walk(n = Infinity) {
       const route = game.route;
@@ -833,7 +841,7 @@ test('one-shot farming still interrupts the patrol to heal and yields to manual 
   t.step();
   assert.equal(t.routes.length, 2);
   t.bus.emit('self:walk', { tay: true });
-  assert.match(t.command('status').message, /Manual movement/);
+  assert.match(t.command('status').message, /Paused: manual movement/);
 });
 
 test('one-shot farming is opt-in', async () => {
@@ -1491,7 +1499,7 @@ test('jumping to players waits out a jump that never lands and yields to a jump 
   t.addMonster(20, 24, 10, { kind: 1 });
   t.startJumping();
   t.bus.emit('self:jump', { tx: 12, ty: 12, tay: true });
-  assert.match(t.command('status').message, /Manual movement/);
+  assert.match(t.command('status').message, /Paused: manual jump/);
 });
 
 test('jumping to players needs the client jump controls, and monster training never jumps', async () => {
@@ -1595,7 +1603,7 @@ test('keeps listed buffs up on self and recasts only when they are about to expi
   assert.deepEqual(t.attempts.slice(1), [[11, 1], [11, 3]]);
   t.event('keydown', { isTrusted: true, code: 'Digit7' });
   play(t, 20000);
-  assert.equal(t.command('status').active, true, 'pressing a support key is not a manual attack');
+  assert.ok(!t.command('status').events.some(event => /Paused/.test(event.text)), 'pressing a support key is not a manual attack');
   assert.deepEqual([castsOf(t, 52008), castsOf(t, 52009)], [1, 0]);
   play(t, 30000);
   assert.deepEqual([castsOf(t, 52008), castsOf(t, 52009)], [1, 1]);
@@ -1751,15 +1759,16 @@ test('an open confirmation still blocks starting a new session and automatic rev
   assert.equal(reviveClicks(), 1);
 });
 
-test('movement and attacks yield immediately or on the next client-state check', async () => {
+test('movement and attacks pause training, which carries on by itself once they stop', async () => {
   const cases = [
-    [t => t.event('keydown', { isTrusted: true, code: 'ArrowLeft' }), /Manual movement/],
-    [t => t.bus.emit('self:walk', { tay: true }), /Manual movement/],
-    [t => t.bus.emit('self:walk', { tay: false }), /Manual movement/],
-    [t => t.event('keydown', { isTrusted: true, code: 'Digit1' }), /Manual attack/],
-    [t => t.event('click', { isTrusted: true, button: 0, target: { closest: () => ({ dataset: { slot: '3' } }) } }), /Manual attack/],
-    [t => t.bus.emit('pad:act', { kind: 'attack' }), /Manual attack/],
-    [t => { t.game.autoAttack = true; }, /Manual attack/],
+    [t => t.event('keydown', { isTrusted: true, code: 'ArrowLeft' }), /Paused: manual movement/],
+    [t => t.bus.emit('self:walk', { tay: true }), /Paused: manual movement/],
+    [t => t.bus.emit('self:walk', { tay: false }), /Paused: a walk Tự Đánh did not start/],
+    [t => t.event('keydown', { isTrusted: true, code: 'Digit1' }), /Paused: manual attack/],
+    [t => t.event('click', { isTrusted: true, button: 0, target: { closest: () => ({ dataset: { slot: '3' } }) } }), /Paused: manual attack/],
+    [t => t.bus.emit('pad:act', { kind: 'attack' }), /Paused: manual attack/],
+    [t => t.bus.emit('pad:act', { kind: 'jump' }), /Paused: manual jump/],
+    [t => { t.game.autoAttack = true; }, /Paused: an attack Tự Đánh did not start/],
   ];
   for (const [action, message] of cases) {
     const t = fixture((await loadPage).combatPage);
@@ -1768,20 +1777,147 @@ test('movement and attacks yield immediately or on the next client-state check',
     t.step();
     action(t);
     t.step(300);
-    assert.match(t.command('status').message, message);
-    assert.equal(t.attempts.length, 1);
-    assert.equal(t.gameEvents.size, 0, 'all game listeners are removed on stop');
+    let status = t.command('status');
+    assert.equal(status.active, true);
+    assert.match(status.message, message);
+    t.step(1000);
+    t.saveProgress();
+    assert.equal(t.attempts.length, 1, 'nothing is cast while paused');
+    t.step(500);
+    assert.ok(!t.game.autoAttack, 'the game’s own attack is cleared');
+    t.step();
+    status = t.command('status');
+    assert.equal(t.attempts.length, 2);
+    assert.match(status.message, /Fighting/);
+    assert.equal(status.events.at(-1).text, 'Resumed.');
   }
 });
 
-test('click-to-move takes over an already queued approach', async () => {
+test('each new input keeps training paused, and a running jump lands first', async () => {
+  const t = fixture((await loadPage).combatPage);
+  t.addMonster(11, 12);
+  t.command('start');
+  t.step();
+  t.event('keydown', { isTrusted: true, code: 'ArrowLeft' });
+  t.step(1000);
+  t.saveProgress();
+  t.event('keydown', { isTrusted: true, code: 'ArrowLeft' });
+  t.step(1000);
+  t.saveProgress();
+  assert.match(t.command('status').message, /Paused: manual movement. Resuming in 0.5 s/);
+  // A jump the game makes by itself doesn't push the end back, but training waits for it to land.
+  t.game.jump.tryJump(14, 10);
+  t.step(600);
+  t.saveProgress();
+  assert.match(t.command('status').message, /Resuming once the jump lands/);
+  assert.equal(t.attempts.length, 1);
+  t.game.jump.land();
+  t.step();
+  t.step();
+  assert.equal(t.attempts.length, 2);
+  const pauses = t.command('status').events.filter(event => /Paused/.test(event.text));
+  assert.equal(pauses.map(event => event.text).join('\n'), 'Paused: manual movement.');
+});
+
+test('training takes back a walk the player clicked and walks back into the training area', async () => {
+  const t = fixture((await loadPage).combatPage);
+  t.command('start', 'trial', 'monsters', null, 6);
+  t.step();
+  t.game.startRoute(t.game.findRoute(30, 10), true);
+  t.walk(12);
+  t.step(800);
+  t.saveProgress();
+  t.step(800);
+  assert.equal(t.halts, 1, 'the clicked walk is halted');
+  assert.deepEqual([t.player.tx, t.player.ty], [22, 10]);
+  t.step();
+  t.step();
+  const back = t.routes.at(-1);
+  assert.deepEqual([...back.slice(-2)], [16, 10], 'walks back to the edge of the area');
+  assert.match(t.command('status').events.map(event => event.text).join('\n'), /Resumed\.\nEnded up outside the training area at 22, 10/);
+});
+
+test('click-to-move pauses an already queued approach, which starts over after', async () => {
   const t = fixture((await loadPage).combatPage);
   t.addMonster(11, 17);
   t.command('start');
   t.step();
-  assert.equal(t.command('status').active, true);
+  assert.equal(t.routes.length, 1);
   t.bus.emit('self:walk', { tay: true });
-  assert.match(t.command('status').message, /Manual movement/);
+  assert.match(t.command('status').message, /Paused: manual movement/);
+  t.step(800);
+  t.saveProgress();
+  t.step(800);
+  assert.equal(t.halts, 1);
+  t.step();
+  assert.equal(t.routes.length, 2);
+  assert.match(t.command('status').message, /Approaching/);
+});
+
+test('a shot the game casts again after the server refused it is not manual input', async () => {
+  const { combatPage } = await loadPage;
+  let t = fixture(combatPage);
+  const monster = t.addMonster(11, 12);
+  t.command('start');
+  t.step();
+  assert.deepEqual(t.attempts, [[11, 1]]);
+  monster.ty = 16;
+  t.step(200);
+  t.recast(t.game.skillBar.bar[0].known, t.game.findRoute(11, 13));
+  t.step();
+  let status = t.command('status');
+  assert.equal(status.active, true);
+  assert.match(status.message, /Approaching/);
+  assert.match(status.events.at(-1).text, /server refused a shot/);
+  t.arrive(11);
+  t.step();
+  status = t.command('status');
+  assert.equal(status.casts, 2);
+  assert.ok(!status.events.some(event => /Paused/.test(event.text)));
+
+  // H5 only casts again for 2.5 s after the shot.
+  t = fixture(combatPage);
+  const late = t.addMonster(11, 12);
+  t.command('start');
+  t.step();
+  late.dead = true;
+  t.step(1300);
+  t.saveProgress();
+  t.step(1300);
+  t.recast(t.game.skillBar.bar[0].known, t.game.findRoute(11, 13));
+  assert.match(t.command('status').message, /Paused: a walk Tự Đánh did not start/);
+});
+
+test('the game’s own auto-jump holds training until it is turned off', async () => {
+  const { combatPage } = await loadPage;
+  let flags = 1 << 1;
+  const assist = { general: { on: flag => (flags & (1 << flag)) !== 0 } };
+  let t = fixture(combatPage);
+  t.game.trochien = assist;
+  t.addMonster(11, 12);
+  assert.match(t.command('start').message, /Turn off the game’s Tự động nhảy \(F4\) first/);
+  flags = 0;
+  assert.equal(t.command('start').active, true);
+  t.step();
+  flags = 1 << 1;
+  t.step(300);
+  const status = t.command('status');
+  assert.equal(status.active, true);
+  assert.match(status.message, /Turn off the game’s Tự động nhảy \(F4\) to keep training/);
+  assert.equal(t.attempts.length, 1);
+  flags = 0;
+  t.step();
+  assert.equal(t.attempts.length, 2);
+
+  // Tự nhảy trong Doanh Trại only jumps on a Doanh Trại floor.
+  flags = 1 << 2;
+  t = fixture(combatPage);
+  t.game.trochien = assist;
+  assert.equal(t.command('start').active, true);
+  t = fixture(combatPage);
+  t.game.trochien = assist;
+  t.game.sceneId = 20061;
+  assert.match(t.command('start').message, /Turn off the game’s Tự nhảy trong Doanh Trại first/);
 });
 
 test('Stop, stale leases, and hidden tabs prevent new casts', async () => {

@@ -105,6 +105,11 @@ export function combatPage(command, origin, characterId, runId, settings = {}) {
   const returnRetryMs = 2000;
   // A tick that throws is retried. Only errors that last this long end the session.
   const errorLimitMs = 30_000;
+  // The player's own input pauses training, and training takes back control once the input has
+  // stopped this long. Only Stop ends the session.
+  const handBackMs = 1500;
+  // How long after sending a shot H5 casts it again if the server can't find the target.
+  const castRetryMs = 2500;
   const finite = (value, min = 0) => Number.isFinite(value) && value >= min;
   const isVisible = el => el.getClientRects().length > 0 && getComputedStyle(el).visibility === 'visible';
   const visible = selector => [...document.querySelectorAll(selector)].some(isVisible);
@@ -223,6 +228,17 @@ export function combatPage(command, origin, characterId, runId, settings = {}) {
     return '';
   }
 
+  // H5's Trợ Chiến settings can jump the character toward the mouse pointer by themselves: Tự động nhảy
+  // (F4) all the time, and Tự nhảy trong Doanh Trại after any walk on a Doanh Trại floor (scenes
+  // 20060–20069 and 20110–20119). Training can't run through those jumps. Returns the setting's name.
+  const assist = game.trochien?.general;
+  const doanhTrai = (sceneId >= 20060 && sceneId <= 20069) || (sceneId >= 20110 && sceneId <= 20119);
+  function autoJump() {
+    if (typeof assist?.on !== 'function') return '';
+    if (assist.on(1)) return 'Tự động nhảy (F4)';
+    return doanhTrai && assist.on(2) ? 'Tự nhảy trong Doanh Trại' : '';
+  }
+
   // Conditions that can clear on their own. A running session waits them out.
   function unsettled() {
     if (client.socket?.open !== true) return 'The game connection closed.';
@@ -236,6 +252,7 @@ export function combatPage(command, origin, characterId, runId, settings = {}) {
   if (initial) return report(initial);
   // A running trainer does not interact with unrelated dialogs. Check them when starting or reviving.
   if (blockingDialog()) return report('Close the game dialog first.');
+  if (autoJump()) return report(`Turn off the game’s ${autoJump()} first.`);
   if (player.dead) return report('Revive your character before starting training.');
   if (!validHealth()) return report('Character health is unavailable.');
   if (!skills().length) return report('Put an attack skill on keys 1–0 first.');
@@ -313,6 +330,10 @@ export function combatPage(command, origin, characterId, runId, settings = {}) {
   let recheckShot = false;
   let shotFrame = null;
   let walking = false;
+  // The last attack sent, which H5 may cast again by itself, and when a pause for input ends.
+  let lastShot = null;
+  let pausedUntil = 0;
+  let pausedFor = '';
   let death = null;
   // Set when the session ends because a death took the character to another map.
   let sentToTown = false;
@@ -440,14 +461,28 @@ export function combatPage(command, origin, characterId, runId, settings = {}) {
     }
     window.removeEventListener('pagehide', pageHidden);
   }
-  const manualMove = () => stop('Manual movement. Training stopped.');
-  const manualAttack = () => stop('Manual attack. Training stopped.');
+  // Something other than Tự Đánh moved the character or attacked: the player, or the game on its own.
+  // Training pauses and lets it be. Each new input from the player pushes the end of the pause back;
+  // what the game does on its own only starts one.
+  function pause(reason, input = true) {
+    if (!active || (pausedUntil && !input)) return;
+    if (!pausedUntil || reason !== pausedFor) note(`Paused: ${reason}.`);
+    if (!pausedUntil) {
+      releasePickup();
+      target = aggressor = queued = approach = leg = leap = lastShot = null;
+      legStopping = recheckShot = false;
+      movingSince = null;
+    }
+    pausedFor = reason;
+    pausedUntil = Math.max(pausedUntil, now() + handBackMs);
+    message = `Paused: ${reason}. Resuming…`;
+  }
   const isAttackSlot = i => attackSkill(hotbar.bar[i]?.known?.def);
   function manualKey(event) {
     if (!event.isTrusted || event.altKey || event.metaKey || event.ctrlKey
       || typing(event.target) || typing(document.activeElement)) return;
-    if (motionKeys.has(event.code)) manualMove();
-    else if (/^Digit[0-9]$/.test(event.code) && isAttackSlot((Number(event.code.slice(-1)) + 9) % 10)) manualAttack();
+    if (motionKeys.has(event.code)) pause('manual movement');
+    else if (/^Digit[0-9]$/.test(event.code) && isAttackSlot((Number(event.code.slice(-1)) + 9) % 10)) pause('manual attack');
   }
   function manualClick(event) {
     if (!event.isTrusted || event.button !== 0) return;
@@ -460,19 +495,44 @@ export function combatPage(command, origin, characterId, runId, settings = {}) {
       return;
     }
     const slot = Number(event.target?.closest?.('.skill-slot[data-slot]')?.dataset?.slot);
-    if (Number.isInteger(slot) && slot >= 1 && slot <= 10 && isAttackSlot(slot - 1)) manualAttack();
+    if (Number.isInteger(slot) && slot >= 1 && slot <= 10 && isAttackSlot(slot - 1)) pause('manual attack');
   }
   // The client labels click-to-move and keyboard movement as `tay`; our walks, queued
   // casts, and pickups emit this event too, but don't set that manual flag.
   function onWalk(event) {
-    if (event?.tay === true || (!casting && !queued && !pickup && !walking)) manualMove();
+    if (event?.tay === true) pause('manual movement');
+    else if (!casting && !queued && !pickup && !walking && !adoptRetry()) pause('a walk Tự Đánh did not start', false);
   }
-  function onJump() {
-    if (!leaping) manualMove();
+  // H5 marks a jump `tay` only while the player holds Shift+click.
+  function onJump(event) {
+    if (leaping) return;
+    if (event?.tay === true) pause('manual jump');
+    else pause('a jump Tự Đánh did not send', false);
   }
   function onPad(event) {
-    if (event?.kind === 'attack' || event?.kind === 'skill') manualAttack();
-    else if (event?.kind === 'jump') manualMove();
+    if (event?.kind === 'attack' || event?.kind === 'skill') pause('manual attack');
+    else if (event?.kind === 'jump') pause('manual jump');
+  }
+
+  // Ends a pause once the input has stopped long enough and any jump has landed. Then it takes back
+  // what the input left going: H5 keeps walking a clicked route and attacking a clicked target.
+  // Returns true while paused, and for the tick that takes over, so the client can settle first.
+  function paused(at) {
+    if (!pausedUntil) return false;
+    if (at < pausedUntil) {
+      message = `Paused: ${pausedFor}. Resuming in ${((pausedUntil - at) / 1000).toFixed(1)} s…`;
+      return true;
+    }
+    if (player.jumping || (typeof leaper?.isFlying === 'function' && leaper.isFlying(player))) {
+      message = `Paused: ${pausedFor}. Resuming once the jump lands…`;
+      return true;
+    }
+    pausedUntil = 0;
+    if (game.autoAttack) game.setTarget(null);
+    if (player.moving || game.route) game.haltHere();
+    note('Resumed.');
+    message = `Looking for ${targetLabel}s…`;
+    return true;
   }
   const pageHidden = () => stop('The game page was closed or navigated away from.');
   const isMonster = actor => actor.kind === 3;
@@ -796,10 +856,12 @@ export function combatPage(command, origin, characterId, runId, settings = {}) {
     return usable.find(entry => entry.kind === 'heal') ?? usable[0];
   }
 
-  function sent({ kind, known }, at, actor) {
+  function sent(entry, at, actor) {
+    const { kind, known } = entry;
     casts++;
     rejected = 0;
     lastSentAt = at;
+    if (kind === 'attack') lastShot = { entry, actor };
     // One shot won't kill a Tinh Anh, so it isn't skipped like a normal monster.
     if (actor && !isElite(actor)) shotUntil.set(actor, at + shotGraceMs);
     if (kind === 'buff') confirming = { id: known.def.id, name: known.def.name || 'The buff', until: at + buffConfirmMs };
@@ -1104,6 +1166,18 @@ export function combatPage(command, origin, characterId, runId, settings = {}) {
     return route.every((tile, i) => tile === walk[i]);
   }
 
+  // When the server refuses a shot because it can't find the target, H5 casts it again once, for up
+  // to 2.5 s after sending it, and walks closer first if it has to. That walk and cast are ours.
+  function adoptRetry() {
+    if (!lastShot || !hotbar.pending() || game.nowMs - lastShot.entry.known.sentAt > castRetryMs) return false;
+    const { entry, actor } = lastShot;
+    queued = { entry, sentAt: entry.known.sentAt, actor, walk: null };
+    lastShot = null;
+    note('The server refused a shot, so the game walked closer to cast it again.');
+    if (actor) watchShotFrame();
+    return true;
+  }
+
   // H5 can turn a queued shot into a chase. Halt it each time; the cast fires from here or the client drops it.
   function stopRedirectedShot() {
     if (!queued?.walk || !hotbar.pending() || !game.route || legPrefix(game.route, queued.walk)) return false;
@@ -1272,6 +1346,12 @@ export function combatPage(command, origin, characterId, runId, settings = {}) {
       note(waiting);
       return;
     }
+    const jumper = autoJump();
+    if (jumper) {
+      message = `Turn off the game’s ${jumper} to keep training…`;
+      note(`The game’s ${jumper} is on.`);
+      return;
+    }
     if (player.dead) return handleDeath();
     if (death) {
       if (!validHealth() || game.canAct !== true) return;
@@ -1285,11 +1365,13 @@ export function combatPage(command, origin, characterId, runId, settings = {}) {
       return;
     }
     if (map) tally(at);
-    if (game.autoAttack || (!queued && hotbar.pending())) return manualAttack();
-    if (game.keyWalking) return manualMove();
+    if (game.autoAttack) pause('an attack Tự Đánh did not start', false);
+    else if (!queued && hotbar.pending() && !adoptRetry()) pause('a skill Tự Đánh did not cast', false);
+    else if (game.keyWalking) pause('manual movement', false);
     const airborne = !!leap && inFlight(at);
     if (!active) return;
-    if (!leap && (player.jumping || (jumps && leaper.isFlying(player)))) return manualMove();
+    if (!leap && (player.jumping || (jumps && leaper.isFlying(player)))) pause('a jump Tự Đánh did not send', false);
+    if (paused(at)) return;
     if (!airborne && !inArea(player.tx, player.ty, outerLimit())) strayed(at);
     const moving = player.moving || game.route;
     if (moving || airborne) stillSince = null;
