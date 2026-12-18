@@ -48,6 +48,7 @@ export function createReturnTrip({ walker, teleport, onState }) {
   // One leased walk. Resolves with the page's final result, or null if stopped or disconnected.
   async function leasedWalk(s, destination, patient) {
     let result = await patiently(s, 'start', destination, patient);
+    s.vipPending = result.vipPending === true;
     if (s.stopping) {
       if (result.active) await walker.command(s.target, s.id, 'stop').catch(() => null);
       return null;
@@ -62,6 +63,7 @@ export function createReturnTrip({ walker, teleport, onState }) {
           return null;
         }
         result = await walker.command(s.target, s.id, 'status');
+        s.vipPending = result.vipPending === true;
         if (!result.active) return result;
         update({ message: result.message });
       }
@@ -120,8 +122,9 @@ export function createReturnTrip({ walker, teleport, onState }) {
       }
     }
     update({ phase: 'on', message: `Đang đi tới ${spotLabel(spot)}…` });
-    const result = await walk(s, spot);
-    const walked = result ? result.message : 'Đã dừng. Nhân vật đứng lại ở ô hiện tại.';
+    const result = await walk(s, { ...spot, vipFlight: true });
+    const walked = result ? result.message : s.vipPending
+      ? 'Đã dừng. Yêu cầu dịch chuyển đã gửi vẫn có thể hoàn tất.' : 'Đã dừng. Nhân vật đứng lại ở ô hiện tại.';
     finish(s, s.teleported ? `${s.teleported} ${walked}` : walked, result?.arrived === true);
   }
 

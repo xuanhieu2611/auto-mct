@@ -70,6 +70,7 @@ One name per idea, so the code, the docs, the panel, and what players say all po
 | stage (Thiên Quan) | ải | |
 | round (Lưỡng Nghi) | lượt | The HUD says Lượt. |
 | teleport | dịch chuyển | |
+| free VIP teleport | dịch chuyển miễn phí | World-map travel with an active Võ Lâm Lệnh. |
 | game tab | tab game | |
 | server | máy chủ | |
 | connection | kết nối | |
