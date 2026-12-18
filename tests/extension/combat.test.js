@@ -2916,10 +2916,7 @@ test('with nothing in sight, clearing sweeps the map and reports a lap that foun
   assert.deepEqual(t.routes.at(-1).slice(-2), [10, 8], 'walks back toward the first waypoint');
   t.walk();
   t.step();
-  assert.deepEqual(t.routes.at(-1).slice(-2), [22, 8]);
-  t.walk();
-  t.step();
-  assert.deepEqual(progressOf(t).emptySweeps, 1);
+  assert.deepEqual(progressOf(t).emptySweeps, 1, 'the first clean lap after the fight counts');
   assert.equal(t.command('status').active, true, 'the runner decides when the map is clear');
 });
 
@@ -2937,7 +2934,7 @@ test('map clearing given its next gate reports whether the server has opened it'
   const { combatPage } = await loadPage;
   let t = fixture(combatPage);
   const gate = { x: 30, y: 5, closed: true };
-  t.scene.info = { trans: [{ x: 6, y: 27, closed: false }, gate] };
+  t.scene.info = { id: 1, trans: [{ x: 6, y: 27, closed: false }, gate] };
   t.startMap({ gate: { tx: 30, ty: 5 } });
   assert.equal(progressOf(t).gateOpen, false);
   gate.closed = false;

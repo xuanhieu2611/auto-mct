@@ -66,6 +66,7 @@ One name per idea, so the code, the docs, the panel, and what players say all po
 | map | bản đồ | |
 | gate | cổng | |
 | floor (Doanh Trại) | tầng | |
+| Dungeon entry phase | **Đang vào phó bản** | NPC walk and entry |
 | stage (Thiên Quan) | ải | |
 | round (Lưỡng Nghi) | lượt | The HUD says Lượt. |
 | teleport | dịch chuyển | |

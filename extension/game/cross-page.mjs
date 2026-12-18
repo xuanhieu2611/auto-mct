@@ -33,7 +33,7 @@ export function crossPage(command, origin, characterId, runId, settings = {}) {
   const { game, scene } = client ?? {};
   const player = scene?.main;
   if (!client || game?.self?.id !== characterId) return report('Hãy vào game và chờ bản đồ tải xong.');
-  if (manualGate && game.loading) return { ...report('Đang chờ bản đồ sau tải xong…'), retry: true };
+  if (game.loading) return { ...report(`Đang chờ ${nextName} tải xong…`), retry: true };
   if (!player || game.loading) return report('Hãy vào game và chờ bản đồ tải xong.');
   if (previous?.status().active) return report('Đang chờ ở cổng rồi.');
   if (scene.info?.id === nextSceneId) return report(`Đã ở ${nextName} rồi.`, true);

@@ -68,7 +68,6 @@ export function leavePage(command, origin, characterId, runId, settings = {}) {
   const notCleared = rounds
     ? `Bảng phó bản chưa cho thấy lượt cuối của ${mapName} đã xong và boss đã chết. Không rời.`
     : `Bảng phó bản chưa cho thấy mọi quái trong ${mapName} đã chết. Không rời.`;
-  if (!cleared()) return report(notCleared);
 
   // The leave dialog, and nothing else: a visible box whose whole text is the question and its two
   // buttons. Returns its Xác nhận button.
@@ -88,6 +87,9 @@ export function leavePage(command, origin, characterId, runId, settings = {}) {
     }
     return null;
   }
+
+  if (!cleared()) return report(!rounds && leavePrompt()
+    ? `${notCleared} Hãy tự kiểm tra rồi bấm Xác nhận nếu muốn rời.` : notCleared);
 
   // The dialog can show a moment after the walk to the gate ends.
   const promptMs = 5000;

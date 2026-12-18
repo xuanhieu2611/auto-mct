@@ -56,6 +56,17 @@ test('waits at the open gate for the client to carry the character to the next f
   assert.deepEqual(t.clicks, []);
 });
 
+test('a Doanh Trại crossing already loading when the walk ends can be checked again', async () => {
+  const t = fixture((await loadPage).crossPage);
+  t.client.game.loading = true;
+  t.client.scene = { info: { id: 20110 } };
+  assert.deepEqual(t.start(), { active: false, message: 'Đang chờ Doanh Trại 2 tải xong…', arrived: false, retry: true });
+  t.client.scene.main = { tx: 8, ty: 8 };
+  t.client.game.loading = false;
+  assert.deepEqual(t.start(), { active: false, message: 'Đã ở Doanh Trại 2 rồi.', arrived: true });
+  assert.deepEqual(t.clicks, []);
+});
+
 test('a prompt at the gate is left unanswered, and a gate that does nothing stops after a while', async () => {
   const { crossPage } = await loadPage;
   const t = fixture(crossPage);

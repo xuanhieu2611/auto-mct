@@ -380,8 +380,7 @@ export function combatPage(command, origin, characterId, runId, settings = {}) {
   }
   let waypoint = waypoints.reduce((best, [x, y], i) =>
     distance(x, y, player) < distance(waypoints[best][0], waypoints[best][1], player) ? i : best, 0);
-  const lapStart = waypoint;
-  let lapClean = true;
+  let lapStart = waypoint;
   // A lap only counts once it has stood on a waypoint, not after skipping unreachable ones.
   let lapReached = false;
   let emptySweeps = 0;
@@ -397,8 +396,7 @@ export function combatPage(command, origin, characterId, runId, settings = {}) {
   function nextWaypoint() {
     waypoint = (waypoint + 1) % waypoints.length;
     if (waypoint !== lapStart) return;
-    if (lapClean && lapReached) emptySweeps++;
-    lapClean = true;
+    if (lapReached) emptySweeps++;
     lapReached = false;
   }
   if (anywhere && (!waypoints.length || (map && !Array.isArray(middle)))) return report('Không tìm thấy ô đi được nào trên bản đồ này.');
@@ -660,7 +658,10 @@ export function combatPage(command, origin, characterId, runId, settings = {}) {
       }
       if (valid(actor)) {
         lastSeenAt = at;
-        lapClean = false;
+        // Start a fresh lap at the next waypoint, not at the original point of the run.
+        lapStart = waypoint;
+        lapReached = false;
+        emptySweeps = 0;
       }
     }
   }

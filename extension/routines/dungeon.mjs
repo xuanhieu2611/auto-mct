@@ -171,8 +171,9 @@ export function floorSettings(dungeon, index, loot = null) {
 export const hudCleared = hud => counts(hud) && hud.total > 0 && hud.killed >= hud.total;
 
 // 'done' when the floor is cleared, a reason to stop, or null to keep going. A floor is cleared once
-// the server opens its gate to the next one. The last floor's gate is open from the start, so it is
-// cleared when the HUD shows every monster dead, or without the HUD, after a whole sweep finds nothing.
+// the server opens its gate to the next one. On the last floor, an already-open exit is not proof.
+// Use the kill count or, without one, a clean sweep. The runner applies each dungeon's exit rules,
+// and the leave page checks the HUD independently before clicking any confirmation.
 export function floorOutcome(dungeon, index, progress) {
   const last = index === dungeon.floors.length - 1;
   const hud = progress?.hud ?? null;

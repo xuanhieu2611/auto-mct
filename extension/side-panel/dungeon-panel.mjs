@@ -1,5 +1,6 @@
 import { createCombatAdapter } from '../game/combat-adapter.mjs';
 import { crossPage } from '../game/cross-page.mjs';
+import { dungeonEntryPage } from '../game/dungeon-entry-page.mjs';
 import { dungeonProbe } from '../game/dungeon-probe.mjs';
 import { leavePage } from '../game/leave-page.mjs';
 import { createPageAdapter } from '../game/page-adapter.mjs';
@@ -12,7 +13,7 @@ import { showHolder } from './ui.mjs';
 const ABOUT = {
   'lien-tram': 'Diệt hết quái, rồi đánh từng boss khi xuất hiện, sau đó đi ra cổng.',
   'thien-quan': 'Dọn từng ải. Ở cổng có phí, bạn tự bấm Xác nhận, và Auto MCT đánh tiếp khi ải sau tải xong.',
-  'doanh-trai': 'Từ tầng bạn đang đứng, diệt quái đến khi cổng sang tầng sau mở, đi qua, và đi ra sau tầng 20.',
+  'doanh-trai': 'Từ Tương Dương, tự tới Truyền Tống và vào Doanh Trại độ khó Sơ (lượt Thường). Nếu đã ở trong, dọn tiếp từ tầng hiện tại.',
   'luong-nghi': 'Dọn 5 lượt Thủ Vệ Lưỡng Nghi, rồi đánh Chủ Lưỡng Nghi, sau đó đi ra cổng.',
 };
 
@@ -35,7 +36,7 @@ export function mountDungeonPanel({ document, window, api, loot, lootLabel, othe
   const probe = createPageAdapter(api, dungeonProbe);
   const runner = createDungeonRun({
     fighter: createCombatAdapter(api), walker: createPageAdapter(api, travelPage), leaver: createPageAdapter(api, leavePage),
-    prober: probe, crosser: createPageAdapter(api, crossPage), onState: render,
+    prober: probe, crosser: createPageAdapter(api, crossPage), entrant: createPageAdapter(api, dungeonEntryPage), onState: render,
   });
   let checking = false;
   const busy = () => checking || runner.getState().phase !== 'off';
@@ -58,7 +59,7 @@ export function mountDungeonPanel({ document, window, api, loot, lootLabel, othe
   function render({ phase, message, progress: counts }) {
     const focused = document.activeElement;
     badge.textContent = {
-      starting: 'Đang khởi động', clear: 'Đang dọn quái', bosses: 'Đánh boss', gate: 'Qua cổng', exit: 'Đang ra', stopping: 'Đang dừng', off: 'Tắt',
+      starting: 'Đang khởi động', entry: 'Đang vào phó bản', clear: 'Đang dọn quái', bosses: 'Đánh boss', gate: 'Qua cổng', exit: 'Đang ra', stopping: 'Đang dừng', off: 'Tắt',
     }[phase];
     badge.dataset.mode = phase === 'off' ? 'off' : 'on';
     badge.hidden = phase === 'off';

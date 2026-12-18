@@ -1,25 +1,28 @@
 import { COMBAT_LEASE_MS } from '../game/combat-page.mjs';
 import {
   addKills, crossSettings, emptyTotals, exitSpot, floorIndex, floorOutcome, floorProgressText, floorRunningOutcome, floorSettings,
-  gateSpot, hudCleared, kills, leaveSettings, phaseOutcome, phaseSettings, progressText, runningOutcome,
+  gateSpot, kills, leaveSettings, phaseOutcome, phaseSettings, progressText, runningOutcome,
 } from '../routines/dungeon.mjs';
+import { DOANH_TRAI_ENTRY, needsDoanhTraiEntry } from '../routines/dungeon-entry.mjs';
 import { WALK_RESTARTS, WALK_RESTART_MS, walkingAgain } from '../routines/travel.mjs';
 
 // The previous phase's last walk or cast can still be finishing when the next one starts.
 const START_TRIES = 20;
 const START_RETRY_MS = 300;
 const WALK_LEASE_MS = 2000;
+const FLOOR_LOAD_TRIES = 61;
+const FLOOR_LOAD_POLL_MS = 500;
 
-// Clears a phó bản the character is already inside. On one map: every normal monster, then the bosses,
+// Enters Doanh Trại from Tương Dương or clears a phó bản the character is already inside. On one map: every normal monster, then the bosses,
 // then the walk out through the dungeon's gate. Each phase is its own Tự Đánh session, and its kills add
 // up. On a chain of floors: from the floor the character is on, each floor until its next gate opens,
 // then through that gate, and out through the last floor's gate. Thiên Quan waits for manual gate
-// confirmation, and only approaches the final exit if the HUD explicitly shows all kills.
+// confirmation at paid gates. The final walk does not authorize clicking a leave dialog.
 // `loot` is the Tự Đánh pickup filter for every phase, or null.
 // `fighter` runs the leased combat page, `walker` the leased travel page, `leaver` the page that
 // confirms the leave prompt at the gate, `prober` the read-only map check, and `crosser` the page that
 // waits at an open gate for the next floor.
-export function createDungeonRun({ fighter, walker, leaver, prober, crosser, onState }) {
+export function createDungeonRun({ fighter, walker, leaver, prober, crosser, entrant, onState }) {
   let session = null;
   let state = { phase: 'off', message: '', progress: '' };
   const update = patch => { state = { ...state, ...patch }; onState(state); };
@@ -31,12 +34,29 @@ export function createDungeonRun({ fighter, walker, leaver, prober, crosser, onS
   }
 
   async function begin(adapter, s, settings) {
+    const crossing = adapter === crosser;
     for (let tries = 1; ; tries++) {
+      if (s.stopping) return { active: false, message: 'Đã dừng.' };
       const result = await adapter.command(s.target, s.id, 'start', settings);
       if (result.active) s.page = adapter;
-      if (result.active || !result.retry || tries >= START_TRIES || s.stopping) return result;
-      await pause(START_RETRY_MS);
+      if (!result.retry || result.active || s.stopping) return result;
+      if (tries >= (crossing ? FLOOR_LOAD_TRIES : START_TRIES)) {
+        return crossing ? { ...result, message: 'Bản đồ sau vẫn chưa tải xong sau 30 giây.' } : result;
+      }
+      if (crossing) update({ message: result.message });
+      await pause(crossing ? FLOOR_LOAD_POLL_MS : START_RETRY_MS);
     }
+  }
+
+  async function readFloor(s) {
+    for (let tries = 1; !s.stopping; tries++) {
+      const result = await prober.command(s.target, '', 'read');
+      if (!result.retry || s.stopping) return result;
+      if (tries >= FLOOR_LOAD_TRIES) return { message: 'Bản đồ vẫn chưa tải xong sau 30 giây.' };
+      update({ message: result.message });
+      await pause(FLOOR_LOAD_POLL_MS);
+    }
+    return { message: 'Đã dừng.' };
   }
 
   // Stops the running page and returns its final status. If the game can't be reached, the page
@@ -117,9 +137,31 @@ export function createDungeonRun({ fighter, walker, leaver, prober, crosser, onS
 
   async function runFloors(s, dungeon, loot) {
     const { target } = s;
-    const here = await prober.command(target, '', 'read');
+    const here = await readFloor(s);
     if (s.stopping) return finish(s, 'Đã dừng.');
     let index = floorIndex(dungeon, here.facts?.sceneId);
+    if (entrant && needsDoanhTraiEntry(dungeon.id, here.facts?.sceneId)) {
+      const entry = DOANH_TRAI_ENTRY;
+      update({ phase: 'entry', message: 'Đang đi tới Truyền Tống…' });
+      const walk = await trip(walker, s, {
+        origin: target.origin, characterId: target.characterId, sceneId: entry.townSceneId,
+        sceneName: 'Tương Dương', npcId: entry.npcId, npcName: entry.npcName,
+      });
+      if (s.stopping || walk.stopped) return finish(s, 'Đã dừng.');
+      if (!walk.result.arrived) return finish(s, walk.result.message);
+      update({ message: 'Đang mở phó bản Doanh Trại…' });
+      if (s.stopping) return finish(s, 'Đã dừng.');
+      const started = await entrant.command(target, s.id, 'start', entry);
+      if (started.active) s.page = entrant;
+      const joined = await follow(entrant, s, started, status => { update({ message: status.message }); });
+      if (joined.stopped) return finish(s, joined.result.message);
+      if (s.stopping) return finish(s, 'Đã dừng. Lần vào đã gửi có thể vẫn diễn ra.');
+      if (!joined.result.arrived) return finish(s, joined.result.message);
+      const arrived = await prober.command(target, '', 'read');
+      if (s.stopping) return finish(s, 'Đã dừng.');
+      if (arrived.facts?.sceneId !== entry.dungeonSceneId) return finish(s, 'Chưa xác nhận được Doanh Trại 1. Đã dừng.');
+      index = 0;
+    }
     if (index < 0) return finish(s, here.facts ? `Hãy vào ${dungeon.name} trước.` : here.message);
     const { floors } = dungeon;
     for (;; index++) {
@@ -145,15 +187,13 @@ export function createDungeonRun({ fighter, walker, leaver, prober, crosser, onS
       const next = floors[index + 1];
       // Fighting next to the gate once it opens, the client can go through on its own, which ends the
       // session. The next floor is then already reached.
-      const after = await prober.command(target, '', 'read');
+      const after = await readFloor(s);
       if (s.stopping) return finish(s, 'Đã dừng.');
-      const at = after.facts?.sceneId;
+      if (!after.facts) return finish(s, after.message);
+      const at = after.facts.sceneId;
       if (next && at === next.sceneId) continue;
       if (outcome !== 'done') return finish(s, outcome ?? result.message);
-      if (at !== floor.sceneId) return finish(s, after.facts ? `Đã rời ${floor.mapName} trước khi tới cổng. Đã dừng.` : after.message);
-      if (!next && dungeon.manualGates && !hudCleared(shown?.hud)) {
-        return finish(s, `Đã quét xong ${floor.mapName}. Hãy tự kiểm tra đã dọn hết chưa rồi tự ra ${dungeon.exit.sceneName}.`);
-      }
+      if (at !== floor.sceneId) return finish(s, `Đã rời ${floor.mapName} trước khi tới cổng. Đã dừng.`);
 
       update({ phase: next ? 'gate' : 'exit', message: `Đang đi tới cổng của ${floor.mapName}…` });
       const walk = await trip(walker, s, gateSpot(target, floor));

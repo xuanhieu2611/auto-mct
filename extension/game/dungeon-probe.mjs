@@ -10,7 +10,10 @@ export function dungeonProbe(command, origin, characterId) {
   if (location.origin !== origin || !['/choi', '/choi/'].includes(location.pathname)) return report('Trang game đã thay đổi.');
   const { game, scene } = window.vlcm ?? {};
   const player = scene?.main;
-  if (game?.self?.id !== characterId || !player || !Array.isArray(scene.list) || game.loading) {
+  if (game?.self?.id === characterId && game.loading) {
+    return { ...report('Đang chờ bản đồ tải xong…'), retry: true };
+  }
+  if (game?.self?.id !== characterId || !player || !Array.isArray(scene.list)) {
     return report('Hãy vào game và chờ bản đồ tải xong.');
   }
   const sceneId = scene.info?.id ?? game.sceneId ?? null;

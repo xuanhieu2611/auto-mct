@@ -1,0 +1,149 @@
+// Runs in the game's main world. Advance only on panel polls, so closing the panel
+// cannot leave behind an action that will submit later. Use the native UI, not packet replay.
+export function dungeonEntryPage(command, origin, characterId, runId, settings = {}) {
+  const report = (message, arrived = false) => ({ active: false, message, arrived });
+  if (location.origin !== origin || !['/choi', '/choi/'].includes(location.pathname)) return report('Trang game đã thay đổi.');
+  const key = Symbol.for('auto-mct.dungeon-entry');
+  if (command !== 'start') {
+    const run = window[key];
+    if (run?.id !== runId) return report('Không còn thao tác vào phó bản.');
+    return command === 'stop' ? run.stop() : command === 'status' ? run.poll() : report('Lệnh không hợp lệ.');
+  }
+  const main = 'https://cdn-mct.tepaylink.vn/h5/v/0d9fd47ae15f/src/main.js';
+  if (origin !== 'https://h5.mongchiton.vn' || document.documentElement.classList.contains('vl-touch')
+    || !([...document.scripts].some(script => script.src === main)
+      || performance.getEntriesByName(main, 'resource').some(entry => entry.initiatorType === 'script'))) {
+    return report('Phiên bản game này chưa được kiểm tra với tự vào Doanh Trại.');
+  }
+  if (window[key]) return report('Một thao tác vào phó bản đang chạy.');
+  const { npcId, townSceneId, dungeonSceneId, difficulty, runsHidden } = settings;
+  if (!runId || !Number.isSafeInteger(characterId) || characterId <= 0
+    || npcId !== 1656 || townSceneId !== 20002 || dungeonSceneId !== 20060 || difficulty !== 0) {
+    return report('Yêu cầu vào Doanh Trại không hợp lệ.');
+  }
+  const client = window.vlcm;
+  const { game, scene, bus } = client ?? {};
+  const player = scene?.main;
+  const actor = scene?.chars?.get?.(0xc0000000 + npcId);
+  const connected = () => window.vlcm === client && game?.self?.id === characterId && client?.socket?.open === true;
+  const visible = node => node?.getClientRects().length > 0 && getComputedStyle(node).visibility === 'visible';
+  const matches = (root, selector) => [...root.querySelectorAll(selector)].filter(visible);
+  const one = (root, selector) => {
+    const found = matches(root, selector);
+    return found.length === 1 ? found[0] : null;
+  };
+  const text = node => node?.textContent?.trim();
+  const button = node => node?.tagName === 'BUTTON' && !node.disabled;
+  const panels = () => matches(document, '.pb-list-win');
+  const modal = () => matches(document, '.pb-alert, .pb-ask, .pb-lenh').length > 0;
+  const ready = () => connected() && !game.loading && scene?.info?.id === townSceneId && scene.main === player
+    && game.canAct === true && !player?.dead && !player?.moving && !game.route && !game.keyWalking
+    && game.travelActive?.() !== true && game.auto?.state?.isStart !== true
+    && !window[Symbol.for('auto-mct.combat-run')]?.status?.().active
+    && !window[Symbol.for('auto-mct.travel-run')]?.status?.().active
+    && (runsHidden === true || document.visibilityState === 'visible');
+  const near = () => actor?.kind === 2 && actor.cfgId === npcId && scene.chars.get(0xc0000000 + npcId) === actor
+    && Math.max(Math.abs(player.tx - actor.tx), Math.abs(player.ty - actor.ty)) <= 4;
+  if (!player || !ready() || !near() || !(game.attr?.level >= 25)
+    || typeof game.interact !== 'function' || !['on', 'off', 'emit'].every(method => typeof bus?.[method] === 'function')) {
+    return report('Hãy đứng yên gần Truyền Tống, tắt Tự Đánh của game và kiểm tra cấp 25.');
+  }
+  if (modal() || panels().length) return report('Hãy đóng hộp thoại và cửa sổ phó bản trước.');
+
+  let menu = null;
+  let listening = true;
+  let phase = 'npc';
+  let deadline = Date.now() + 5000;
+  let message = 'Đang nói chuyện với Truyền Tống…';
+  let panel;
+  let lease;
+  const onMenu = event => {
+    if (phase !== 'npc' || event?.handled || event?.npcId !== npcId || !ready() || !near()) return;
+    const func = event.menu?.funcs?.find?.(item => item.id === 16 && item.name === 'Phó bản');
+    if (!func) return;
+    event.handled = true;
+    menu = { npcId, func: func.id, name: func.name, handled: false };
+  };
+  const detach = () => { if (listening) { listening = false; bus.off('npc:menu-open', onMenu); } };
+  const end = (reason, arrived) => {
+    detach();
+    clearTimeout(lease);
+    delete window[key];
+    return report(reason, arrived);
+  };
+  const renew = () => {
+    clearTimeout(lease);
+    lease = setTimeout(() => end('Đã dừng.'), 2000);
+  };
+  const pending = () => ({ active: true, message });
+  function campRows(root) {
+    const rows = matches(root, '.pb-row').filter(row =>
+      text(row.querySelector('.pb-col-name')?.firstChild) === 'Doanh Trại'
+      && text(row.querySelector('.pb-col-level')) === '25cấp');
+    return rows.length === 1 ? rows[0] : null;
+  }
+  function hasAttempt(row) {
+    const count = /^(\d+)\/(\d+)lần$/.exec(text(row?.querySelector('.pb-col-count')));
+    return count && Number(count[1]) < Number(count[2]);
+  }
+  function poll() {
+    renew();
+    if (!connected()) return end('Kết nối hoặc nhân vật đã thay đổi.');
+    if (phase === 'sent') {
+      if (!game.loading && scene.info?.id === dungeonSceneId) return end('Đã vào Doanh Trại 1.', true);
+      if (!game.loading && scene.info?.id !== townSceneId) return end('Game đã chuyển sang bản đồ khác.');
+      if (modal()) return end('Game đang hỏi xác nhận. Hãy kiểm tra trong game.');
+      return Date.now() >= deadline ? end('Đã bấm Vào nhưng chưa xác nhận được bản đồ. Hãy kiểm tra trong game.') : pending();
+    }
+    if (!ready() || !near() || modal()) return end('Game đã thay đổi hoặc đang có hộp thoại. Chưa bấm Vào.');
+    if (Date.now() >= deadline) return end('Không đọc được menu Doanh Trại. Chưa bấm Vào.');
+    if (phase === 'npc') {
+      if (!menu) return pending();
+      if (panels().length) return end('Cửa sổ phó bản đã mở ngoài thao tác này.');
+      detach();
+      phase = 'list';
+      deadline = Date.now() + 5000;
+      message = 'Đang kiểm tra danh sách phó bản…';
+      bus.emit('npc:function', menu);
+      panel = one(document, '.pb-list-win');
+      return menu.handled && panel ? pending() : end('Không mở được danh sách phó bản.');
+    }
+    if (one(document, '.pb-list-win') !== panel) return end('Cửa sổ phó bản đã thay đổi. Chưa bấm Vào.');
+    if (phase === 'list') {
+      const row = campRows(panel);
+      if (!row) return pending();
+      if (!hasAttempt(row)) return end('Không còn lượt Doanh Trại hoặc không đọc được số lượt.');
+      const filter = one(panel, '.pb-check');
+      if (!button(filter)) return end('Không kiểm tra được điều kiện vào Doanh Trại.');
+      if (!filter.classList.contains('is-on')) filter.click();
+      const eligible = campRows(panel);
+      if (!button(eligible)) return end('Doanh Trại không có trong danh sách có thể vào.');
+      eligible.click();
+      const difficultyButton = one(panel, '.pb-muc-btn');
+      if (!button(difficultyButton) || one(panel, '.pb-muc-menu')) return end('Không kiểm tra được độ khó.');
+      difficultyButton.click();
+      const easy = one(panel, `.pb-muc-item[data-muc="${difficulty}"]`);
+      if (!button(easy) || text(easy) !== 'Sơ' || easy.classList.contains('is-locked')) return end('Không chọn được độ khó Sơ.');
+      easy.click();
+      phase = 'submit';
+      return pending();
+    }
+    const enter = one(panel, '.pb-enter-btn');
+    const selected = campRows(panel);
+    if (!hasAttempt(selected) || !selected.classList.contains('is-selected')
+      || !one(panel, '.pb-check.is-on') || one(panel, '.pb-muc-menu')
+      || text(one(panel, '.pb-mode-value:not(.pb-muc-value)')) !== 'Thường' || text(one(panel, '.pb-muc-value')) !== 'Sơ'
+      || !button(enter) || text(enter) !== 'Vào') return end('Lựa chọn Doanh Trại, Sơ, Thường đã thay đổi. Chưa bấm Vào.');
+    phase = 'sent';
+    deadline = Date.now() + 20000;
+    message = 'Đã bấm Vào. Đang chờ Doanh Trại 1…';
+    enter.click();
+    return pending();
+  }
+  window[key] = { id: runId, poll, stop: () => end(phase === 'sent' ? 'Đã dừng. Lần vào đã gửi có thể vẫn diễn ra.' : 'Đã dừng.') };
+  renew();
+  bus.on('npc:menu-open', onMenu);
+  try { game.interact(actor); }
+  catch { return end('Không nói chuyện được với Truyền Tống.'); }
+  return pending();
+}
