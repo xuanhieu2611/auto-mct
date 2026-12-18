@@ -86,6 +86,14 @@
             </div>
 
             <div class="row">
+              <span class="row-label"><label for="training-whole-map">Whole map</label>
+                <button type="button" class="q" aria-expanded="false" aria-controls="training-whole-map-note" aria-label="About whole map">?</button>
+              </span>
+              <input id="training-whole-map" class="switch" type="checkbox" role="switch" aria-describedby="training-whole-map-note">
+              <p id="training-whole-map-note" class="hint" hidden>Any target in sight anywhere on this map can be chased, and with nothing in sight, training sweeps the map to find one. The game only shows what is near you, so a target far away is found once the sweep gets close.</p>
+            </div>
+
+            <div class="row" id="training-range-row">
               <span class="row-label"><label for="training-range">Range</label>
                 <button type="button" class="q" aria-expanded="false" aria-controls="training-range-note" aria-label="About training range">?</button>
               </span>

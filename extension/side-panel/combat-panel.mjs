@@ -11,6 +11,8 @@ export function mountCombatPanel({ document, window, api, otherBusy, onTrainingS
   const summary = document.getElementById('training-summary');
   const targetMode = document.getElementById('training-target-mode');
   const targetNote = document.getElementById('training-target-note');
+  const wholeMap = document.getElementById('training-whole-map');
+  const rangeRow = document.getElementById('training-range-row');
   const range = document.getElementById('training-range');
   const playerRow = document.getElementById('training-player-range-row');
   const playerRange = document.getElementById('training-player-range');
@@ -60,7 +62,7 @@ export function mountCombatPanel({ document, window, api, otherBusy, onTrainingS
   const fightsMonsters = () => targetMode.value !== 'playersOnly';
   function readSettings() {
     return {
-      targetMode: targetMode.value, range: Number(range.value), playerRange: Number(playerRange.value),
+      targetMode: targetMode.value, wholeMap: wholeMap.checked, range: Number(range.value), playerRange: Number(playerRange.value),
       oneShot: oneShot.checked, elites: elites.checked, jumpToPlayers: jumpToPlayers.checked, spare: spare.value,
       revive: revive.checked, walkBack: walkBack.checked,
       loot: {
@@ -87,6 +89,7 @@ export function mountCombatPanel({ document, window, api, otherBusy, onTrainingS
   }
   function applySettings(saved) {
     targetMode.value = saved.targetMode;
+    wholeMap.checked = saved.wholeMap;
     range.value = saved.range;
     playerRange.value = saved.playerRange;
     oneShot.checked = saved.oneShot;
@@ -111,7 +114,7 @@ export function mountCombatPanel({ document, window, api, otherBusy, onTrainingS
         hitsPlayers && spare.value !== 'none' && [spare.selectedOptions[0].textContent, 'vi'],
         hitsPlayers && jumpToPlayers.checked && ['Nhảy', 'vi'],
       ]],
-      ['Range', [
+      ['Range', wholeMap.checked ? [['whole map', 'en']] : [
         [`${range.value || '?'} tiles`, 'en'],
         targetMode.value === 'players' && [`players ${playerRange.value || '?'}`, 'en'],
       ]],
@@ -148,9 +151,10 @@ export function mountCombatPanel({ document, window, api, otherBusy, onTrainingS
     lootFilters.hidden = !lootToggle.checked || busy();
     lootFilters.disabled = lootFilters.hidden || locked;
     lootNote.hidden = selected.length > 0;
-    revive.disabled = walkBack.disabled = lootToggle.disabled = targetMode.disabled = range.disabled = playerRange.disabled = locked;
+    revive.disabled = walkBack.disabled = lootToggle.disabled = targetMode.disabled = wholeMap.disabled = range.disabled = playerRange.disabled = locked;
     oneShot.disabled = elites.disabled = jumpToPlayers.disabled = spare.disabled = locked;
-    playerRow.hidden = targetMode.value !== 'players';
+    rangeRow.hidden = wholeMap.checked;
+    playerRow.hidden = wholeMap.checked || targetMode.value !== 'players';
     jumpRow.hidden = spareRow.hidden = targetMode.value === 'monsters';
     elitesRow.hidden = oneShotRow.hidden = !fightsMonsters();
     playerRange.min = range.validity.valid ? range.value : 1;
@@ -230,7 +234,7 @@ export function mountCombatPanel({ document, window, api, otherBusy, onTrainingS
   }
   start.addEventListener('click', event => {
     if (start.disabled || start.hidden || event.detail >= 2) return;
-    const invalid = [range, targetMode.value === 'players' && playerRange,
+    const invalid = [!wholeMap.checked && range, !wholeMap.checked && targetMode.value === 'players' && playerRange,
       lootToggle.checked && !equipFilters.disabled && lootLevel]
       .find(input => input && !input.checkValidity());
     if (invalid) {
@@ -240,7 +244,8 @@ export function mountCombatPanel({ document, window, api, otherBusy, onTrainingS
     }
     settings.open = false;
     const session = {
-      targetMode: targetMode.value, loot: lootSettings(), range: Number(range.value), playerRange: Number(playerRange.value),
+      targetMode: targetMode.value, loot: lootSettings(), wholeMap: wholeMap.checked,
+      range: Number(range.value), playerRange: Number(playerRange.value),
       revive: revive.checked, townOnDeath: walkBack.checked,
       oneShot: fightsMonsters() && oneShot.checked, elites: elites.checked, jumpToPlayers: jumpToPlayers.checked,
       spare: spare.value,

@@ -6,6 +6,7 @@ export function combatPage(command, origin, characterId, runId, settings = {}) {
   const {
     targetMode = 'monsters', loot = null, range = 20, playerRange = range, revive = false, oneShot = false, elites = true,
     jumpToPlayers = false, spare = 'none', leaseMs = 2000, map = null, runsHidden = false, townOnDeath = false,
+    wholeMap = false,
   } = settings ?? {};
   const key = Symbol.for('auto-mct.combat-run');
   const now = () => performance.now();
@@ -29,13 +30,16 @@ export function combatPage(command, origin, characterId, runId, settings = {}) {
     || (map.gate !== undefined && !(Number.isSafeInteger(map.gate?.tx) && map.gate.tx >= 0 && Number.isSafeInteger(map.gate.ty) && map.gate.ty >= 0)))) {
     return report('Invalid map clearing settings.');
   }
-  // Same bounds as the game's own Tự Đánh range setting (afkRangeCount).
-  if (!map && (!Number.isSafeInteger(range) || range < 1 || range > 100)) return report('Choose a training range from 1 to 100 tiles.');
+  // Whole map: Tự Đánh with the current map as its area, like map clearing, in any target mode.
+  if (typeof wholeMap !== 'boolean' || (map && wholeMap)) return report('Invalid whole map setting.');
+  const anywhere = !!map || wholeMap;
+  // The game's own Tự Đánh range box (afkRangeCount) stops at 99.
+  if (!anywhere && (!Number.isSafeInteger(range) || range < 1 || range > 100)) return report('Choose a training range from 1 to 100 tiles.');
   const monstersOnly = targetMode === 'monsters';
   const playersFirst = targetMode === 'players';
   // Players only never targets or fights back a monster. Area attacks can still hit them.
   const playersOnly = targetMode === 'playersOnly';
-  if (playersFirst && (!Number.isSafeInteger(playerRange) || playerRange < range || playerRange > 100)) {
+  if (playersFirst && !anywhere && (!Number.isSafeInteger(playerRange) || playerRange < range || playerRange > 100)) {
     return report('Choose a player range from the training range to 100 tiles.');
   }
   if (typeof oneShot !== 'boolean') return report('Invalid One-shot farming setting.');
@@ -67,9 +71,9 @@ export function combatPage(command, origin, characterId, runId, settings = {}) {
   const guilds = game?.guild?.store;
   const { tx: anchorX, ty: anchorY } = player ?? {};
   const grid = scene?.grid;
-  const radius = map ? Infinity : range;
+  const radius = anywhere ? Infinity : range;
   // Players first can leave the training area to reach a player within this range, then walks back.
-  const huntRadius = playersFirst ? playerRange : radius;
+  const huntRadius = playersFirst && !anywhere ? playerRange : radius;
   // The offline server scatters a kill's drops up to 3 tiles from the corpse, nearest free tile first.
   const pickupRadius = radius + 3;
   // A loot trip gives up after this much walking without getting closer to the drop. Time spent
@@ -132,7 +136,7 @@ export function combatPage(command, origin, characterId, runId, settings = {}) {
   if (sparesParty && !partyReadable()) return report('Your party list is unavailable. Enter the game and try again.');
   if (sparesGuild && !guildReadable()) return report('Your guild list is unavailable. Enter the game and try again.');
   if (map && sceneId !== map.sceneId) return report(`Enter ${map.name} first.`);
-  if (map && (!Number.isSafeInteger(grid.w) || grid.w < 1 || !Number.isSafeInteger(grid.h) || grid.h < 1)) {
+  if (anywhere && (!Number.isSafeInteger(grid.w) || grid.w < 1 || !Number.isSafeInteger(grid.h) || grid.h < 1)) {
     return report('The map size is unavailable.');
   }
   // H5's Khinh công plugin (game.jump), the same calls its jump button and treo máy use.
@@ -297,7 +301,7 @@ export function combatPage(command, origin, characterId, runId, settings = {}) {
   const patrolPoints = [[1, 0], [1, 1], [0, 1], [-1, 1], [-1, 0], [-1, -1], [0, -1], [1, -1]];
   const patrolSteps = 6;
   const nextPatrolPoint = () => {
-    if (map) nextWaypoint();
+    if (anywhere) nextWaypoint();
     else patrolIndex = (patrolIndex + 1) % patrolPoints.length;
   };
   const shotGraceMs = 1500;
@@ -320,7 +324,7 @@ export function combatPage(command, origin, characterId, runId, settings = {}) {
   let lastTick = now();
   let ticks = 0;
 
-  // Map clearing. With nothing in sight, the sweep walks a snake of waypoints over the whole map,
+  // Map clearing and Whole map. With nothing in sight, the sweep walks a snake of waypoints over the whole map,
   // starting from the nearest one. A full lap that sees no target counts as an empty sweep.
   // The rally waits where a boss was last seen, or at the middle of the map.
   // Standing still next to an open gate, H5 asks the server to go through, so no waypoint is that close.
@@ -328,7 +332,7 @@ export function combatPage(command, origin, characterId, runId, settings = {}) {
   const sweepSteps = 12;
   const gateGap = 2;
   const waypoints = [];
-  if (map) {
+  if (anywhere) {
     const gates = (Array.isArray(scene.info?.trans) ? scene.info.trans : [])
       .filter(gate => Number.isSafeInteger(gate?.x) && Number.isSafeInteger(gate.y));
     const byGate = ([x, y]) => gates.some(gate => Math.max(Math.abs(gate.x - x), Math.abs(gate.y - y)) <= gateGap);
@@ -366,7 +370,7 @@ export function combatPage(command, origin, characterId, runId, settings = {}) {
     lapClean = true;
     lapReached = false;
   }
-  if (map && (!waypoints.length || !Array.isArray(middle))) return report('No walkable tiles found on this map.');
+  if (anywhere && (!waypoints.length || (map && !Array.isArray(middle)))) return report('No walkable tiles found on this map.');
 
   // Recoveries and other notable moments for the panel's log, oldest first. A repeat of the last
   // entry counts up instead of adding a line. The start and end of a session are marked, so the
@@ -557,7 +561,7 @@ export function combatPage(command, origin, characterId, runId, settings = {}) {
   }
 
   function search(at, moving) {
-    if (map.idle === 'rally') {
+    if (map?.idle === 'rally') {
       const end = grid.nearestWalkable(...(bossSpot ?? middle)) ?? middle;
       if (distance(end[0], end[1], player) <= 2) {
         message = 'Waiting for the next boss…';
@@ -571,7 +575,7 @@ export function combatPage(command, origin, characterId, runId, settings = {}) {
       }
       return;
     }
-    message = 'Searching the map for monsters…';
+    message = `Searching the map for ${targetLabel}s…`;
     if (moving || at < patrolRetryAt) return;
     for (let tries = 0; tries < waypoints.length; tries++) {
       const end = waypoints[waypoint];
@@ -1003,7 +1007,7 @@ export function combatPage(command, origin, characterId, runId, settings = {}) {
   }
 
   function patrol(at, steps = patrolSteps) {
-    if (map) return huntLeg(at, steps);
+    if (anywhere) return huntLeg(at, steps);
     const afterShot = steps < patrolSteps;
     message = 'Waiting for a route inside the training area…';
     if (at >= patrolRetryAt) {
@@ -1027,8 +1031,8 @@ export function combatPage(command, origin, characterId, runId, settings = {}) {
     return false;
   }
 
-  // One-shot clearing of a map: instead of a patrol loop, a short leg toward the nearest monster not
-  // just shot, or any monster if all were. A ready shot cuts it short. With none in sight, the sweep.
+  // One-shot farming over a whole map: instead of a patrol loop, a short leg toward the nearest target not
+  // just shot, or any target if all were. A ready shot cuts it short. With none in sight, the sweep.
   // A monster with no route is skipped for 3 s, like a failed approach.
   function huntLeg(at, steps) {
     let nearest = null;
@@ -1045,10 +1049,10 @@ export function combatPage(command, origin, characterId, runId, settings = {}) {
     if (!actor) return search(at, false);
     // Already beside it: the next ready skill goes there.
     if (closestFresh < 2 || (!fresh && closest < 2)) {
-      message = `Waiting for a skill for ${actor.name || 'the next monster'}…`;
+      message = `Waiting for a skill for ${actor.name || `the next ${targetLabel}`}…`;
       return;
     }
-    message = 'Moving to the next monster…';
+    message = `Moving to the next ${targetLabel}…`;
     if (at < patrolRetryAt) return;
     const path = game.findRoute(actor.tx, actor.ty);
     if (!isTileRoute(path) || path.length < 4 || path.length % 2) {
@@ -1392,7 +1396,7 @@ export function combatPage(command, origin, characterId, runId, settings = {}) {
         if (at >= lootAfter) haltLeg();
         return;
       }
-      if (map && !oneShot) {
+      if (anywhere && !oneShot) {
         if (leg) return;
         return search(at, moving);
       }
@@ -1401,7 +1405,7 @@ export function combatPage(command, origin, characterId, runId, settings = {}) {
         return;
       }
       if (leg) {
-        if (!map) message = 'Patrolling the training area…';
+        if (!anywhere) message = 'Patrolling the training area…';
         return;
       }
       if (!moving) patrol(at);

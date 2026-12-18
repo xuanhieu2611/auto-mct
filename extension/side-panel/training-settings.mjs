@@ -5,6 +5,7 @@ const QUALITIES = [0, 2, 3, 4];
 
 export const DEFAULT_TRAINING_SETTINGS = Object.freeze({
   targetMode: 'monsters',
+  wholeMap: false,
   range: 20,
   playerRange: 15,
   oneShot: false,
@@ -25,6 +26,7 @@ export function normalizeTrainingSettings(raw) {
   const loot = settings.loot && typeof settings.loot === 'object' ? settings.loot : {};
   return {
     targetMode: ['monsters', 'all', 'players', 'playersOnly'].includes(settings.targetMode) ? settings.targetMode : defaults.targetMode,
+    wholeMap: flag(settings.wholeMap, defaults.wholeMap),
     range: integer(settings.range, 1, 100, defaults.range),
     playerRange: integer(settings.playerRange, 1, 100, defaults.playerRange),
     oneShot: flag(settings.oneShot, defaults.oneShot),

@@ -2693,6 +2693,61 @@ test('map clearing refuses another map, mixed settings, or a map with nowhere to
   assert.equal(lost.command('status').active, false);
 });
 
+test('whole map chases a player anywhere on the map, past every range, and never walks back', async () => {
+  const t = fixture((await loadPage).combatPage);
+  Object.assign(t.scene.grid, { w: 160, h: 160 });
+  const rival = t.addMonster(20, 150, 10, { kind: 1, name: 'Keo Quai' });
+  t.addMonster(11, 12);
+  assert.equal(t.startWith({ targetMode: 'playersOnly', wholeMap: true, range: 0 }).active, true, 'the range is not used');
+  t.step();
+  assert.equal(t.scene.target, rival, 'a player 140 tiles away is a target');
+  assert.equal(t.routes.at(-1).at(-2), 147, 'walks until the player is in skill range');
+  t.walk();
+  t.step();
+  assert.deepEqual(t.attempts, [[20, 1]]);
+  rival.dead = true;
+  t.step(300);
+  assert.equal(t.command('status').active, true);
+  assert.doesNotMatch(t.command('status').message, /Returning/);
+  assert.equal(t.attempts.length, 1, 'never targets a monster');
+});
+
+test('whole map sweeps the map for players with nobody in sight', async () => {
+  const t = fixture((await loadPage).combatPage);
+  // A 32×16 map has two waypoints, (8, 8) and (24, 8). The character starts 2 tiles from the first.
+  Object.assign(t.scene.grid, { w: 32, h: 16 });
+  assert.equal(t.startWith({ targetMode: 'playersOnly', wholeMap: true }).active, true);
+  t.step();
+  assert.deepEqual(t.routes[0].slice(-2), [22, 8], 'one short leg toward the next waypoint');
+  assert.match(t.command('status').message, /Searching the map for players/);
+  t.addMonster(20, 22, 9, { kind: 1 });
+  t.walk();
+  t.step();
+  assert.deepEqual(t.attempts, [[20, 1]], 'fights the player the sweep found');
+});
+
+test('whole map widens players-first past its player range', async () => {
+  const t = fixture((await loadPage).combatPage);
+  Object.assign(t.scene.grid, { w: 160, h: 160 });
+  t.addMonster(11, 12);
+  const rival = t.addMonster(20, 100, 10, { kind: 1 });
+  assert.equal(t.startWith({ targetMode: 'players', wholeMap: true, range: 6, playerRange: 15 }).active, true);
+  t.step();
+  assert.equal(t.scene.target, rival, 'outranks a monster in reach, 90 tiles away');
+});
+
+test('whole map refuses map clearing, a malformed switch, or a map of unknown size', async () => {
+  const { combatPage } = await loadPage;
+  const t = fixture(combatPage);
+  assert.match(t.startWith({ wholeMap: true }).message, /map size/);
+  Object.assign(t.scene.grid, { w: 160, h: 160 });
+  assert.equal(t.startWith({ wholeMap: 'yes' }).message, 'Invalid whole map setting.');
+  assert.equal(t.startWith({
+    wholeMap: true,
+    map: { sceneId: 1, name: 'Khu Liên Trảm', bossNames: [], normals: true, elites: false, idle: 'sweep' },
+  }).message, 'Invalid whole map setting.');
+});
+
 test('a start refused while moving says it can be retried', async () => {
   const t = fixture((await loadPage).combatPage);
   t.player.moving = true;
