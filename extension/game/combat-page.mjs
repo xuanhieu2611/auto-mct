@@ -27,6 +27,7 @@ export function combatPage(command, origin, characterId, runId, settings = {}) {
     || typeof map.normals !== 'boolean' || typeof map.elites !== 'boolean' || !(map.normals || map.elites)
     || !['sweep', 'rally'].includes(map.idle) || !Array.isArray(map.bossNames)
     || !map.bossNames.every(name => typeof name === 'string' && name)
+    || (map.bossesLast !== undefined && (typeof map.bossesLast !== 'boolean' || map.elites))
     || (map.gate !== undefined && !(Number.isSafeInteger(map.gate?.tx) && map.gate.tx >= 0 && Number.isSafeInteger(map.gate.ty) && map.gate.ty >= 0)))) {
     return report('Invalid map clearing settings.');
   }
@@ -518,10 +519,16 @@ export function combatPage(command, origin, characterId, runId, settings = {}) {
 
   // H5 emits combat:swing when an attack starts and combat:hit when it lands; both name the attacker.
   // Clearing a map, a monster the phase skips, such as a boss while clearing, is fought back instead.
+  // A map whose bosses must wait for their own phase, like Chủ Lưỡng Nghi before the last round is
+  // cleared, stops rather than fight one back.
   function onAttacked(event) {
     if ((monstersOnly && !map) || event?.targetId !== characterId || event.attackerId === characterId
       || attackable(aggressor)) return;
     const actor = scene.chars.get(event.attackerId);
+    if (map?.bossesLast && actor && isElite(actor)) {
+      stop(`${actor.name || 'A boss'} attacked before its turn. Training stopped.`);
+      return;
+    }
     if (actor?.kind === (map ? 3 : 1) && attackable(actor)) {
       aggressor = actor;
       reactNow();
@@ -1481,16 +1488,23 @@ export function combatPage(command, origin, characterId, runId, settings = {}) {
   }
 
   // The phó bản HUD, from the server's dungeon state. Đã hạ counts every kill on the map, bosses
-  // included, and BOSS is the current boss wave, not a kill count. Null without the HUD.
+  // included. The wave is labeled BOSS, Tầng, or Lượt, and is the current wave, not a kill count.
+  // A dungeon can show either part alone: Lưỡng Nghi shows only `Lượt: n/5`, then `BOSS: 5/5`.
+  // Null without the HUD.
   function readHud() {
     for (const line of document.querySelectorAll('.pb-hud-line')) {
       if (!isVisible(line)) continue;
       const text = String(line.textContent ?? '').normalize('NFC');
       const killed = /Đã hạ:\s*(\d+)\/(\d+)/.exec(text);
-      if (!killed) continue;
-      const wave = /BOSS:\s*(\d+)\/(\d+)/.exec(text);
-      const hud = { killed: Number(killed[1]), total: Number(killed[2]), round: wave ? Number(wave[1]) : null };
-      return Number.isSafeInteger(hud.total) && hud.total > 0 && hud.killed <= hud.total ? hud : null;
+      const wave = /(BOSS|Tầng|Lượt):\s*(\d+)\/(\d+)/.exec(text);
+      if (!killed && !wave) continue;
+      const hud = {
+        killed: killed ? Number(killed[1]) : null, total: killed ? Number(killed[2]) : null,
+        stage: wave ? wave[1] : null, round: wave ? Number(wave[2]) : null, rounds: wave ? Number(wave[3]) : null,
+      };
+      if (killed && !(Number.isSafeInteger(hud.total) && hud.total > 0 && hud.killed <= hud.total)) return null;
+      if (wave && !(Number.isSafeInteger(hud.rounds) && hud.rounds > 0 && hud.round <= hud.rounds)) return null;
+      return hud;
     }
     return null;
   }

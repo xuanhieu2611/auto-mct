@@ -3,6 +3,8 @@
 // bản đồ?" in a Xác nhận / Hủy bỏ dialog, and the client's auto-travel gives up waiting to cross.
 // This presses Xác nhận on that exact dialog once, only at the dungeon's gate and only once the HUD
 // shows every monster dead, then waits for the next map. It never confirms twice or anything else.
+// A dungeon in rounds, like Lưỡng Nghi, has no kill count on its HUD. It counts as cleared once the
+// HUD shows the boss wave after the last round and none of its named bosses is alive in sight.
 export function leavePage(command, origin, characterId, runId, settings = {}) {
   const key = Symbol.for('auto-mct.leave-run');
   const now = () => performance.now();
@@ -23,10 +25,12 @@ export function leavePage(command, origin, characterId, runId, settings = {}) {
     if (!recognized) return report('This game build has not been checked for leaving a phó bản.');
   }
 
-  const { sceneId, mapName, gate, exitSceneId, exitName } = settings ?? {};
+  const { sceneId, mapName, gate, exitSceneId, exitName, rounds, bossNames } = settings ?? {};
   const tile = value => Number.isSafeInteger(value) && value >= 0 && value <= 32767;
   if (!Number.isSafeInteger(sceneId) || !tile(gate?.tx) || !tile(gate?.ty) || !Number.isSafeInteger(exitSceneId)
-    || typeof mapName !== 'string' || typeof exitName !== 'string') {
+    || typeof mapName !== 'string' || typeof exitName !== 'string'
+    || (rounds !== undefined && !(Number.isSafeInteger(rounds) && rounds > 0 && Array.isArray(bossNames) && bossNames.length
+      && bossNames.every(name => typeof name === 'string' && name)))) {
     return report('Invalid leave settings.');
   }
   const client = window.vlcm;
@@ -42,16 +46,26 @@ export function leavePage(command, origin, characterId, runId, settings = {}) {
 
   const isVisible = el => el.getClientRects().length > 0 && getComputedStyle(el).visibility === 'visible';
   const squash = text => String(text ?? '').normalize('NFC').replace(/\s+/g, '');
-  // The HUD's Đã hạ: the server's count of every monster killed here.
+  // The HUD's Đã hạ: the server's count of every monster killed here. In a dungeon in rounds, its
+  // BOSS wave after the last round, with no named boss alive. A boss at 0 HP is in its death countdown.
+  const bossAlive = () => (Array.isArray(scene.list) ? scene.list : [])
+    .some(actor => actor?.kind === 3 && bossNames.includes(actor.name) && !actor.dead && actor.hp !== 0);
   function cleared() {
     for (const line of document.querySelectorAll('.pb-hud-line')) {
       if (!isVisible(line)) continue;
-      const killed = /Đã hạ:\s*(\d+)\/(\d+)/.exec(String(line.textContent ?? '').normalize('NFC'));
+      const text = String(line.textContent ?? '').normalize('NFC');
+      const killed = /Đã hạ:\s*(\d+)\/(\d+)/.exec(text);
       if (killed) return Number(killed[2]) > 0 && Number(killed[1]) >= Number(killed[2]);
+      const wave = rounds && /BOSS:\s*(\d+)\/(\d+)/.exec(text);
+      if (wave) return Number(wave[1]) === rounds && Number(wave[2]) === rounds && !bossAlive();
     }
     return false;
   }
-  if (!cleared()) return report(`The HUD doesn't show every monster in ${mapName} dead. Not leaving.`);
+  if (!cleared()) {
+    return report(rounds
+      ? `The HUD doesn't show the last round of ${mapName} cleared with its boss dead. Not leaving.`
+      : `The HUD doesn't show every monster in ${mapName} dead. Not leaving.`);
+  }
 
   // The leave dialog, and nothing else: a visible box whose whole text is the question and its two
   // buttons. Returns its Xác nhận button.

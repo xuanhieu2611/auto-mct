@@ -78,7 +78,7 @@ Filtered pickup uses the client's item definitions and skips items it can't yet 
 
 ## Clear a phó bản
 
-**Phó bản** clears a dungeon you are already inside. It supports **Liên Trảm** (level 15) and **Doanh Trại** (level 25). Entering is still up to you: the routine never talks to the entry NPC or uses a Phó Bản Lệnh, and the only dialog it confirms is the leave prompt at the gate.
+**Phó bản** clears a dungeon you are already inside. It supports **Liên Trảm** (level 15), **Doanh Trại** (level 25), and **Lưỡng Nghi** (level 35). Entering is still up to you: the routine never talks to the entry NPC or uses a Phó Bản Lệnh, and the only dialog it confirms is the leave prompt at the gate.
 
 ### Liên Trảm
 
@@ -103,6 +103,16 @@ Doanh Trại is 20 floors on two alternating maps. Each floor's gate to the next
 3. **Floor 20:** it is cleared when the HUD's **Đã hạ** shows every monster dead, or, without the HUD, after a whole sweep finds nothing. Then it walks onto the gate at (79, 46) and leaves through it as in Liên Trảm: it presses **Xác nhận** once on the exact **Đồng ý rời khỏi bản đồ?** prompt, only with the HUD showing every monster dead. A gate that lets you out without asking counts as leaving.
 
 Pickup, death, Stop, and the other Tự Đánh rules work as in Liên Trảm. The floors, gates, and map sizes come from the offline client data, and the gate list from the live client. All of this passed fixture tests only. Whether the next-floor gate asks anything, what the HUD shows there, and how many monsters a floor has haven't been seen live. See [phó bản findings](../docs/findings/pho-ban.md#doanh-trại-level-25).
+
+### Lưỡng Nghi
+
+Lưỡng Nghi Trận is a party dungeon on one map: 5 rounds of **Thủ Vệ Lưỡng Nghi**, then **Chủ Lưỡng Nghi**. The boss stands near the middle from the start, but it must not be fought until the last round is cleared. The party leader enters it from Truyền Tống in Tương Dương, and the rest of the party accepts. Start once you're inside.
+
+1. **Clearing:** Tự Đánh with the whole map as its area, every skill on each monster, not one shot each. It never targets Chủ Lưỡng Nghi. If the boss attacks you anyway, it stops on the spot instead of fighting back, and leaves the rest to you. Each round starts as soon as the last one is cleared, so a sweep that finds nothing doesn't end clearing. Clearing ends when the HUD turns from **Lượt: 5/5** to **BOSS: 5/5**. If nothing is in sight for 2 minutes before that, it stops inside the dungeon. The panel shows **Lượt 3/5 · Quái 57 · Boss 0/1**. The HUD has no **Đã hạ** count here, so the monster count is the kills the routine saw.
+2. **Boss:** every skill on Chủ Lưỡng Nghi, as in Liên Trảm, including the hits at 0 HP. It ends once the boss is killed.
+3. **Leaving:** as in Liên Trảm, through the gate at (45, 111). Without a kill count, the routine presses **Xác nhận** on the exact **Đồng ý rời khỏi bản đồ?** prompt only while the HUD shows **BOSS: 5/5** and no living Chủ Lưỡng Nghi is in sight.
+
+The dungeon's guide says its monsters have genders and that a male and a female character should each fight their own. The routine ignores this and fights every monster, as the user chose. The rounds, HUD, boss, and gate come from one user-run clear watched live, and the routine itself has run only in fixture tests. See [phó bản findings](../docs/findings/pho-ban.md#lưỡng-nghi-level-35).
 
 ## Walk back to a saved spot
 

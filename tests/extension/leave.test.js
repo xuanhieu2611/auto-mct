@@ -7,7 +7,7 @@ const plain = value => JSON.parse(JSON.stringify(value));
 const settings = { sceneId: 20032, mapName: 'Khu Liên Trảm', gate: { tx: 133, ty: 17 }, exitSceneId: 20002, exitName: 'Tương Dương' };
 const loadPage = import('../../extension/game/leave-page.mjs');
 
-function fixture(leavePage, { at = [133, 17], hud = 'BOSS: 8/8   Đã hạ: 1208/1208' } = {}) {
+function fixture(leavePage, { at = [133, 17], hud = 'BOSS: 8/8   Đã hạ: 1208/1208', sceneId = 20032, monsters = [], leave = settings } = {}) {
   let time = 1000;
   let tick = null;
   const clicks = [];
@@ -24,7 +24,7 @@ function fixture(leavePage, { at = [133, 17], hud = 'BOSS: 8/8   Đã hạ: 1208
     row.querySelectorAll = () => buttons;
     dialogs.push(...buttons);
   }
-  const scene = { info: { id: 20032 }, main: { tx: at[0], ty: at[1] } };
+  const scene = { info: { id: sceneId }, main: { tx: at[0], ty: at[1] }, list: monsters };
   const client = { game: { self: { id: 3 }, loading: false }, scene };
   const document = {
     scripts: [],
@@ -39,7 +39,7 @@ function fixture(leavePage, { at = [133, 17], hud = 'BOSS: 8/8   Đã hạ: 1208
   return {
     clicks, dialog, scene, client,
     clearDialogs() { dialogs = []; },
-    start: () => plain(invoke('start', origin, 3, 'leave', settings)),
+    start: () => plain(invoke('start', origin, 3, 'leave', leave)),
     status: () => plain(invoke('status', origin, 3, 'leave')),
     step(ms = 200) { time += ms; tick?.(); },
     play(ms) { for (let spent = 0; spent < ms; spent += 200) { this.step(200); this.status(); } },
@@ -116,4 +116,31 @@ test('a gate that lets the character out without asking counts as left', async (
   t.step();
   assert.deepEqual(t.status(), { active: false, message: 'Left through the gate to Tương Dương.', arrived: true });
   assert.deepEqual(t.clicks, []);
+});
+
+test('leaves Lưỡng Nghi once its last round is cleared and its boss is dead', async () => {
+  const { leavePage } = await loadPage;
+  const leave = {
+    sceneId: 20176, mapName: 'Lưỡng Nghi Trận', gate: { tx: 45, ty: 111 }, exitSceneId: 20002, exitName: 'Tương Dương',
+    rounds: 5, bossNames: ['Chủ Lưỡng Nghi'],
+  };
+  const boss = overrides => ({ kind: 3, name: 'Chủ Lưỡng Nghi', hp: 2000000, dead: false, ...overrides });
+  const notCleared = 'The HUD doesn\'t show the last round of Lưỡng Nghi Trận cleared with its boss dead. Not leaving.';
+  for (const [hud, monsters] of [['Lượt: 5/5', []], ['BOSS: 5/5', [boss()]], ['BOSS: 4/5', []]]) {
+    const t = fixture(leavePage, { at: [45, 111], sceneId: 20176, hud, monsters, leave });
+    t.dialog('Đồng ý rời khỏi bản đồ?');
+    assert.equal(t.start().message, notCleared, `${hud}, ${monsters.length} alive`);
+    assert.deepEqual(t.clicks, []);
+  }
+  for (const monsters of [[], [boss({ dead: true, hp: 0 })], [boss({ hp: 0 })]]) {
+    const t = fixture(leavePage, { at: [45, 111], sceneId: 20176, hud: 'BOSS: 5/5', monsters, leave });
+    t.dialog('Đồng ý rời khỏi bản đồ?');
+    assert.equal(t.start().message, 'Leaving for Tương Dương…');
+    assert.deepEqual(t.clicks, ['Xác nhận']);
+  }
+  const t = fixture(leavePage, { at: [45, 111], sceneId: 20176, hud: 'BOSS: 5/5', leave: { ...leave, bossNames: [] } });
+  assert.equal(t.start().message, 'Invalid leave settings.');
+  const counted = fixture(leavePage, { hud: 'BOSS: 8/8' });
+  counted.dialog('Đồng ý rời khỏi bản đồ?');
+  assert.match(counted.start().message, /doesn't show every monster in Khu Liên Trảm dead/, 'a dungeon with a kill count still needs it');
 });

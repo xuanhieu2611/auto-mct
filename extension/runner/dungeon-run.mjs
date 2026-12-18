@@ -80,9 +80,10 @@ export function createDungeonRun({ fighter, walker, leaver, prober, crosser, onS
     update({ progress: progressText(dungeon, totals) });
 
     for (const phase of ['clear', 'bosses']) {
-      // A sweep that found nothing left ends clearing short of the expected count.
+      // A sweep that found nothing left ends clearing short of the expected count. A dungeon in rounds
+      // has no expected count.
       const counted = kills(dungeon, totals).normals;
-      const short = phase === 'bosses' && counted < dungeon.normals
+      const short = phase === 'bosses' && !dungeon.rounds && counted < dungeon.normals
         ? `Searched the whole map with ${counted}/${dungeon.normals} counted. ` : '';
       update({ phase, message: phase === 'clear' ? 'Clearing the monsters…' : `${short}Fighting the bosses…` });
       const started = await begin(fighter, s, phaseSettings(dungeon, phase, loot));

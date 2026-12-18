@@ -2563,13 +2563,24 @@ test('map clearing reports the dungeon HUD count, and nothing without a visible 
   t.startMap();
   assert.equal(progressOf(t).hud, null);
   t.hud(['Thời gian phó bản: 0 giờ 0 phút 14 giây'], ['BOSS: 3/8   Đã hạ: 410/1208']);
-  assert.deepEqual(progressOf(t).hud, { killed: 410, total: 1208, round: 3 });
+  assert.deepEqual(progressOf(t).hud, { killed: 410, total: 1208, stage: 'BOSS', round: 3, rounds: 8 });
   t.hud(['Đã hạ: 12/1208']);
-  assert.deepEqual(progressOf(t).hud, { killed: 12, total: 1208, round: null }, 'no boss wave yet');
+  assert.deepEqual(progressOf(t).hud, { killed: 12, total: 1208, stage: null, round: null, rounds: null }, 'no boss wave yet');
   t.hud(['BOSS: 1/8   Đã hạ: 10/1208', false]);
   assert.equal(progressOf(t).hud, null, 'a hidden HUD');
   t.hud(['Đã hạ: 1300/1208']);
   assert.equal(progressOf(t).hud, null, 'a count past the total');
+});
+
+test('map clearing reports a HUD that shows only its rounds, as in Lưỡng Nghi', async () => {
+  const t = fixture((await loadPage).combatPage);
+  t.startMap();
+  t.hud(['Sau khi đánh hết tất cả quái xem như vượt ải thành công.'], ['Lượt: 3/5']);
+  assert.deepEqual(progressOf(t).hud, { killed: null, total: null, stage: 'Lượt', round: 3, rounds: 5 });
+  t.hud(['BOSS: 5/5']);
+  assert.deepEqual(progressOf(t).hud, { killed: null, total: null, stage: 'BOSS', round: 5, rounds: 5 });
+  t.hud(['Lượt: 6/5']);
+  assert.equal(progressOf(t).hud, null, 'a round past the last');
 });
 
 test('any monster the client does not mark as a boss counts as normal while clearing', async () => {
@@ -2590,6 +2601,27 @@ test('a boss that attacks while clearing is fought back', async () => {
   boss.dead = true;
   t.step();
   assert.deepEqual(progressOf(t).elites, 1);
+});
+
+test('where bosses come last, clearing never hits a boss, and stops if one attacks', async () => {
+  const t = fixture((await loadPage).combatPage);
+  t.addMonster(12, 11, 10, { mobType: 2, name: 'Chủ Lưỡng Nghi' });
+  t.addMonster(13, 12, 10, { name: 'Thủ Vệ Lưỡng Nghi' });
+  t.startMap({ name: 'Lưỡng Nghi Trận', bossNames: ['Chủ Lưỡng Nghi'], bossesLast: true });
+  t.step();
+  assert.deepEqual(t.attempts, [[13, 1]], 'the boss is closer, but only the guard is a target');
+  t.bus.emit('combat:hit', { targetId: 3, attackerId: 12 });
+  const status = t.command('status');
+  assert.equal(status.active, false);
+  assert.equal(status.message, 'Chủ Lưỡng Nghi attacked before its turn. Training stopped.');
+  t.step();
+  assert.deepEqual(t.attempts, [[13, 1]], 'never fought back');
+});
+
+test('bosses can only come last in a phase that skips them', async () => {
+  const t = fixture((await loadPage).combatPage);
+  assert.equal(t.startMap({ elites: true, bossesLast: true }).message, 'Invalid map clearing settings.');
+  assert.equal(t.startMap({ bossesLast: 'yes' }).message, 'Invalid map clearing settings.');
 });
 
 test('with nothing in sight, clearing sweeps the map and reports a lap that found nothing', async () => {
