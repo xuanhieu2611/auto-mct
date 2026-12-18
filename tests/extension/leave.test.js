@@ -38,6 +38,7 @@ function fixture(leavePage, { at = [133, 17], hud = 'BOSS: 8/8   Đã hạ: 1208
   });
   return {
     clicks, dialog, scene, client,
+    setHud(text) { hudLine.textContent = text; },
     clearDialogs() { dialogs = []; },
     start: () => plain(invoke('start', origin, 3, 'leave', leave)),
     status: () => plain(invoke('status', origin, 3, 'leave')),
@@ -126,7 +127,9 @@ test('leaves Lưỡng Nghi once its last round is cleared and its boss is dead',
   };
   const boss = overrides => ({ kind: 3, name: 'Chủ Lưỡng Nghi', hp: 2000000, dead: false, ...overrides });
   const notCleared = 'The HUD doesn\'t show the last round of Lưỡng Nghi Trận cleared with its boss dead. Not leaving.';
-  for (const [hud, monsters] of [['Lượt: 5/5', []], ['BOSS: 5/5', [boss()]], ['BOSS: 4/5', []]]) {
+  for (const [hud, monsters] of [
+    ['Lượt: 5/5', []], ['Lượt: 5/5 Đã hạ: 50/50', []], ['BOSS: 5/5 Đã hạ: 50/50', [boss()]], ['BOSS: 4/5', []],
+  ]) {
     const t = fixture(leavePage, { at: [45, 111], sceneId: 20176, hud, monsters, leave });
     t.dialog('Đồng ý rời khỏi bản đồ?');
     assert.equal(t.start().message, notCleared, `${hud}, ${monsters.length} alive`);
@@ -143,4 +146,24 @@ test('leaves Lưỡng Nghi once its last round is cleared and its boss is dead',
   const counted = fixture(leavePage, { hud: 'BOSS: 8/8' });
   counted.dialog('Đồng ý rời khỏi bản đồ?');
   assert.match(counted.start().message, /doesn't show every monster in Khu Liên Trảm dead/, 'a dungeon with a kill count still needs it');
+});
+
+test('rechecks the gate, boss phase, and living boss before clicking a delayed Lưỡng Nghi prompt', async () => {
+  const { leavePage } = await loadPage;
+  const leave = { ...settings, sceneId: 20176, mapName: 'Lưỡng Nghi Trận', gate: { tx: 45, ty: 111 },
+    rounds: 5, bossNames: ['Chủ Lưỡng Nghi'] };
+  for (const [change, rejection] of [
+    [() => {}, null],
+    [t => { t.scene.main.tx = 50; }, /Not at the gate/],
+    [t => t.setHud('Lượt: 5/5'), /doesn't show the last round/],
+    [t => t.scene.list.push({ kind: 3, name: 'Chủ Lưỡng Nghi', hp: 100 }), /doesn't show the last round/],
+  ]) {
+    const t = fixture(leavePage, { at: [45, 111], sceneId: 20176, hud: 'BOSS: 5/5', leave });
+    assert.equal(t.start().active, true);
+    change(t);
+    t.dialog('Đồng ý rời khỏi bản đồ?');
+    t.step();
+    assert.match(t.status().message, rejection ?? /Leaving for Tương Dương/);
+    assert.deepEqual(t.clicks, rejection ? [] : ['Xác nhận']);
+  }
 });

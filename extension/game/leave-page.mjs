@@ -40,9 +40,10 @@ export function leavePage(command, origin, characterId, runId, settings = {}) {
   if (previous?.status().active) return report('Already leaving the map.');
   if (scene.info?.id === exitSceneId) return report(`Already at ${exitName}.`, true);
   if (scene.info?.id !== sceneId) return report(`Not in ${mapName}. Nothing to leave.`);
-  if (Math.max(Math.abs(player.tx - gate.tx), Math.abs(player.ty - gate.ty)) > 3) {
-    return report(`Not at the gate of ${mapName}. Not leaving.`);
-  }
+  const notAtGate = `Not at the gate of ${mapName}. Not leaving.`;
+  const atGate = () => scene.main === player && tile(player.tx) && tile(player.ty)
+    && Math.max(Math.abs(player.tx - gate.tx), Math.abs(player.ty - gate.ty)) <= 3;
+  if (!atGate()) return report(notAtGate);
 
   const isVisible = el => el.getClientRects().length > 0 && getComputedStyle(el).visibility === 'visible';
   const squash = text => String(text ?? '').normalize('NFC').replace(/\s+/g, '');
@@ -54,18 +55,20 @@ export function leavePage(command, origin, characterId, runId, settings = {}) {
     for (const line of document.querySelectorAll('.pb-hud-line')) {
       if (!isVisible(line)) continue;
       const text = String(line.textContent ?? '').normalize('NFC');
-      const killed = /Đã hạ:\s*(\d+)\/(\d+)/.exec(text);
-      if (killed) return Number(killed[2]) > 0 && Number(killed[1]) >= Number(killed[2]);
-      const wave = rounds && /BOSS:\s*(\d+)\/(\d+)/.exec(text);
-      if (wave) return Number(wave[1]) === rounds && Number(wave[2]) === rounds && !bossAlive();
+      if (rounds) {
+        const wave = /BOSS:\s*(\d+)\/(\d+)/.exec(text);
+        if (wave) return Number(wave[1]) === rounds && Number(wave[2]) === rounds && !bossAlive();
+      } else {
+        const killed = /Đã hạ:\s*(\d+)\/(\d+)/.exec(text);
+        if (killed) return Number(killed[2]) > 0 && Number(killed[1]) >= Number(killed[2]);
+      }
     }
     return false;
   }
-  if (!cleared()) {
-    return report(rounds
-      ? `The HUD doesn't show the last round of ${mapName} cleared with its boss dead. Not leaving.`
-      : `The HUD doesn't show every monster in ${mapName} dead. Not leaving.`);
-  }
+  const notCleared = rounds
+    ? `The HUD doesn't show the last round of ${mapName} cleared with its boss dead. Not leaving.`
+    : `The HUD doesn't show every monster in ${mapName} dead. Not leaving.`;
+  if (!cleared()) return report(notCleared);
 
   // The leave dialog, and nothing else: a visible box whose whole text is the question and its two
   // buttons. Returns its Xác nhận button.
@@ -133,6 +136,10 @@ export function leavePage(command, origin, characterId, runId, settings = {}) {
       if (at - began >= promptMs) stop(`No "${question}" prompt at the gate. Not leaving.`);
       return;
     }
+    // The prompt can arrive after the player moved or the client updated its dungeon state.
+    if (game.loading) return stop('The map started loading before the leave confirmation. Not confirming.');
+    if (!atGate()) return stop(notAtGate);
+    if (!cleared()) return stop(notCleared);
     confirmedAt = at;
     message = `Leaving for ${exitName}…`;
     button.click();
