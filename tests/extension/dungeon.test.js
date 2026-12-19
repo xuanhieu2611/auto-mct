@@ -413,11 +413,12 @@ test('Lưỡng Nghi runs through the rounds, the boss, and the leave prompt', as
     leaves: [{ active: true, arrived: false, message: 'Đang ra Tương Dương…' }],
     leaveStatuses: [{ active: false, arrived: true, message: 'Đã qua cổng ra Tương Dương.' }],
   });
-  const running = createDungeonRun(f).start(dungeonById('luong-nghi'));
+  const running = createDungeonRun(f).start(dungeonById('luong-nghi'), null, true);
   await drive(t, running);
   await running;
-  const starts = f.calls.filter(([w, name]) => w === 'fight' && name === 'start').map(([, , settings]) => settings.map);
-  assert.deepEqual(starts.map(map => [map.elites, map.bossesLast]), [[false, true], [true, undefined]]);
+  const starts = f.calls.filter(([w, name]) => w === 'fight' && name === 'start').map(([, , settings]) => settings);
+  assert.deepEqual(starts.map(({ oneShot }) => oneShot), [true, false]);
+  assert.deepEqual(starts.map(({ map }) => [map.elites, map.bossesLast]), [[false, true], [true, undefined]]);
   assert.ok(f.states.some(state => state.progress === 'Lượt 3/5 · Quái 30 · Boss 0/1'));
   assert.ok(f.states.some(state => state.message === 'Đang đánh boss…'), 'no count to fall short of');
   assert.deepEqual(f.calls.find(([w, name]) => w === 'leave' && name === 'start')[2].bossNames, ['Chủ Lưỡng Nghi']);
@@ -606,12 +607,13 @@ test('Doanh Trại runs from the current floor, through each opened gate, and ou
     crossStatuses: [{ active: false, arrived: true, message: 'Đã qua Doanh Trại 20.' }],
     leaves: [{ active: false, arrived: true, message: 'Đã ở Tương Dương rồi.' }],
   });
-  const running = createDungeonRun(f).start(dungeonById('doanh-trai'), loot);
+  const running = createDungeonRun(f).start(dungeonById('doanh-trai'), loot, true);
   await drive(t, running);
   await running;
   const fights = f.calls.filter(([w, name]) => w === 'fight' && name === 'start').map(([, , settings]) => settings);
   assert.deepEqual(fights.map(settings => settings.map.sceneId), [20069, 20119]);
   assert.deepEqual(fights.map(settings => settings.loot), [loot, loot]);
+  assert.deepEqual(fights.map(settings => settings.oneShot), [true, true]);
   assert.deepEqual(f.calls.filter(([w, name]) => w === 'walk' && name === 'start').map(([, , spot]) => [spot.sceneId, spot.tx, spot.ty]),
     [[20069, 86, 29], [20119, 79, 46]], 'walks onto each gate');
   assert.deepEqual(f.calls.find(([w, name]) => w === 'cross' && name === 'start')[2],

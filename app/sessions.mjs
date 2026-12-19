@@ -43,11 +43,12 @@ function commandsFor({ training, dungeon, skill }, dungeonById) {
     },
     dungeon: {
       // A phó bản by its ID. `loot` is null with Nhặt đồ off, or undefined while it can't start.
-      start(dungeonId, loot) {
+      start(dungeonId, loot, oneShot) {
         const chosen = dungeonById(String(dungeonId));
         if (!chosen) throw new Error(`Unknown dungeon ${dungeonId}`);
         if (loot !== null && loot !== undefined) settingsArg(loot);
-        return dungeon.start(chosen, loot);
+        if (oneShot !== undefined && typeof oneShot !== 'boolean') throw new Error('Invalid dungeon one-shot setting');
+        return dungeon.start(chosen, loot, oneShot);
       },
       stop: () => dungeon.stop(),
       check: () => dungeon.check(),

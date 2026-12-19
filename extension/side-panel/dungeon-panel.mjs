@@ -16,6 +16,7 @@ const ABOUT = {
 export function mountDungeonPanel({ document, session, loot, lootLabel, otherBusy, holder, onChange }) {
   const byId = id => document.getElementById(id);
   const choice = byId('dungeon-choice');
+  const oneShot = byId('dungeon-one-shot');
   const check = byId('check-dungeon');
   const start = byId('start-dungeon');
   const stop = byId('stop-dungeon');
@@ -40,16 +41,19 @@ export function mountDungeonPanel({ document, session, loot, lootLabel, otherBus
 
   function sync() {
     const locked = busy() || otherBusy();
-    choice.disabled = check.disabled = start.disabled = locked;
+    oneShot.disabled = choice.disabled = check.disabled = start.disabled = locked;
     lootLink.disabled = busy();
     about.textContent = ABOUT[choice.value] ?? '';
     lootText.textContent = lootLabel();
     showHolder(lockNote, busy() ? null : holder());
   }
-  function render({ phase, message, progress: counts, dungeonId, facts: found }) {
+  function render({ phase, message, progress: counts, dungeonId, oneShot: runningOneShot, facts: found }) {
     const focused = document.activeElement;
     // The phó bản running is the one chosen.
-    if (phase !== 'off' && dungeonId) choice.value = dungeonId;
+    if (phase !== 'off' && dungeonId) {
+      choice.value = dungeonId;
+      oneShot.checked = runningOneShot ?? dungeonById(dungeonId)?.oneShot ?? false;
+    }
     badge.textContent = {
       starting: 'Đang khởi động', entry: 'Đang vào phó bản', clear: 'Đang dọn quái', bosses: 'Đánh boss', gate: 'Qua cổng', exit: 'Đang ra', stopping: 'Đang dừng', off: 'Tắt',
     }[phase];
@@ -99,14 +103,21 @@ export function mountDungeonPanel({ document, session, loot, lootLabel, otherBus
   start.addEventListener('click', event => {
     const dungeon = dungeonById(choice.value);
     if (start.disabled || start.hidden || event.detail >= 2 || !dungeon) return;
-    void session.start(dungeon, loot());
+    void session.start(dungeon, loot(), oneShot.checked);
   });
-  choice.addEventListener('change', sync);
+  function choose() {
+    oneShot.checked = dungeonById(choice.value)?.oneShot ?? false;
+  }
+  choice.addEventListener('change', () => {
+    choose();
+    sync();
+  });
   stop.addEventListener('click', () => session.stop());
   function show(next) {
     detach();
     session = next;
     choice.selectedIndex = 0;
+    choose();
     shownFacts = undefined;
     detach = session.subscribe(render);
     render(session.snapshot());

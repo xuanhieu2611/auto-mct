@@ -289,6 +289,14 @@
           <p id="dungeon-about" class="about"></p>
         </div>
 
+        <div class="row">
+          <span class="row-label"><label for="dungeon-one-shot"><span>Một chiêu một quái<small>chỉ áp dụng khi dọn quái thường</small></span></label>
+            <button type="button" class="q" aria-expanded="false" aria-controls="dungeon-one-shot-note" aria-label="Giải thích một chiêu một quái trong phó bản">?</button>
+          </span>
+          <input id="dungeon-one-shot" class="switch" type="checkbox" role="switch" aria-describedby="dungeon-one-shot-note">
+          <p id="dungeon-one-shot-note" class="hint" hidden>Bật nếu một chiêu thường đủ hạ quái. Tự đổi mục tiêu sau mỗi chiêu, rồi có thể quay lại đánh quái còn sống. Boss và Tinh Anh vẫn nhận mọi chiêu.</p>
+        </div>
+
         <button id="start-dungeon" class="btn btn-ink btn-hero"><span class="i-play" aria-hidden="true"></span>Bắt đầu</button>
         <button id="stop-dungeon" class="btn btn-stop btn-hero" disabled hidden><span class="i-stop" aria-hidden="true"></span>Dừng</button>
         <p id="dungeon-progress" class="status progress"></p>

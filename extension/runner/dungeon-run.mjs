@@ -121,7 +121,7 @@ export function createDungeonRun({ fighter, walker, leaver, prober, crosser, ent
       const short = phase === 'bosses' && !dungeon.rounds && counted < dungeon.normals
         ? `Đã quét hết bản đồ, đếm được ${counted}/${dungeon.normals}. ` : '';
       update({ phase, message: phase === 'clear' ? 'Đang dọn quái…' : `${short}Đang đánh boss…` });
-      const started = await begin(fighter, s, phaseSettings(dungeon, phase, loot));
+      const started = await begin(fighter, s, phaseSettings(dungeon, phase, loot, s.oneShot));
       if (!started.active) return finish(s, s.stopping ? 'Đã dừng.' : started.message);
       const { result, reason, stopped } = await follow(fighter, s, started, status => {
         const now = addKills(totals, status.progress);
@@ -187,7 +187,7 @@ export function createDungeonRun({ fighter, walker, leaver, prober, crosser, ent
       };
       update({ phase: 'clear', message: `Đang dọn ${floor.mapName}…` });
       show(null);
-      const started = await begin(fighter, s, floorSettings(dungeon, index, loot));
+      const started = await begin(fighter, s, floorSettings(dungeon, index, loot, s.oneShot));
       if (!started.active) return finish(s, s.stopping ? 'Đã dừng.' : started.message);
       const { result, reason, stopped } = await follow(fighter, s, started, status => {
         update({ message: status.message });
@@ -249,9 +249,9 @@ export function createDungeonRun({ fighter, walker, leaver, prober, crosser, ent
 
   return {
     getState: () => state,
-    async start(dungeon, loot = null) {
+    async start(dungeon, loot = null, oneShot = dungeon.oneShot) {
       if (session) return;
-      const s = { id: crypto.randomUUID(), stopping: false, target: null, page: null };
+      const s = { id: crypto.randomUUID(), stopping: false, target: null, page: null, oneShot };
       session = s;
       update({ phase: 'starting', message: 'Đang kiểm tra game…', progress: '' });
       try {
