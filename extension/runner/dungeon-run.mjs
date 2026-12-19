@@ -115,6 +115,8 @@ export function createDungeonRun({ fighter, walker, leaver, prober, crosser, ent
     update({ progress: progressText(dungeon, totals) });
 
     for (const phase of ['clear', 'bosses']) {
+      // The reward notice during clearing means the bosses are dead too.
+      if (totals.rewarded) break;
       // A sweep that found nothing left ends clearing short of the expected count. A dungeon in rounds
       // has no expected count.
       const counted = kills(dungeon, totals).normals;
@@ -216,7 +218,7 @@ export function createDungeonRun({ fighter, walker, leaver, prober, crosser, ent
       // or short of the gate, and the next page says which.
       if (!next) {
         update({ message: 'Đang xác nhận rời bản đồ ở cổng…' });
-        const leave = await trip(leaver, s, leaveSettings(floor, dungeon.exit));
+        const leave = await trip(leaver, s, leaveSettings(floor, dungeon.exit, true));
         if (leave.stopped) return finish(s, 'Đã dừng. Lần rời đã xác nhận có thể vẫn diễn ra.');
         return finish(s, leave.result.arrived
           ? `Đã xong ${dungeon.name}. ${leave.result.message}`

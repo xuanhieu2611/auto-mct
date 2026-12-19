@@ -114,6 +114,11 @@ export function combatPage(command, origin, characterId, runId, settings = {}) {
   const peaceSkipMs = 30 * 60_000;
   const peaceKey = Symbol.for('auto-mct.peace-skips');
   const peaceSkips = window[peaceKey] instanceof Map ? window[peaceKey] : (window[peaceKey] = new Map());
+  // The server's notice that a phó bản is finished: its reward went to the mailbox, sometimes with
+  // "(nhận x2 nhờ Võ Lâm Lệnh (Tuần))" after it. The live client has no copy of the text. Map clearing
+  // reports it, and records it for this run and map, so the leave page can check it at the gate.
+  const rewardNotice = /^Phần thưởng phó bản đã gửi vào thư/;
+  const rewardKey = Symbol.for('auto-mct.dungeon-reward');
   const finite = (value, min = 0) => Number.isFinite(value) && value >= min;
   const isVisible = el => el.getClientRects().length > 0 && getComputedStyle(el).visibility === 'visible';
   const visible = selector => [...document.querySelectorAll(selector)].some(isVisible);
@@ -389,6 +394,7 @@ export function combatPage(command, origin, characterId, runId, settings = {}) {
   const seenAlive = new WeakSet();
   const counted = new WeakSet();
   let lastSeenAt = now();
+  let rewardedAt = null;
   const bossNames = new Set(map?.bossNames);
 
   function nextWaypoint() {
@@ -629,7 +635,10 @@ export function combatPage(command, origin, characterId, runId, settings = {}) {
   // the next refusal, once the others have aged out, decides.
   const playerShots = new Map();
   function onNotice(event) {
-    if (!active || !event?.srv || !peaceNotice.test(String(event.text ?? '').normalize('NFC').trim())) return;
+    if (!active || !event?.srv) return;
+    const text = String(event.text ?? '').normalize('NFC').trim();
+    if (map && rewardNotice.test(text)) return rewarded();
+    if (!peaceNotice.test(text)) return;
     const at = now();
     for (const [actor, shotAt] of playerShots) if (at - shotAt > peaceBlameMs) playerShots.delete(actor);
     if (playerShots.size !== 1) {
@@ -642,6 +651,14 @@ export function combatPage(command, origin, characterId, runId, settings = {}) {
     peaceSkips.set(actor.id, at + peaceSkipMs);
     note(`${actor.name || 'Một người chơi'} đang ở Trạng thái hòa bình. Bỏ qua người này 30 phút.`);
     reactNow();
+  }
+
+  // Only a notice that arrives on the map being cleared counts.
+  function rewarded() {
+    if (rewardedAt !== null || game.sceneId !== sceneId || game.loading) return;
+    rewardedAt = now();
+    window[rewardKey] = { runId, sceneId };
+    note('Đã nhận phần thưởng phó bản.');
   }
 
   // A targeted monster in sight keeps the sweep from counting as empty.
@@ -1731,10 +1748,11 @@ export function combatPage(command, origin, characterId, runId, settings = {}) {
       ms: (stats.endedAt ?? now()) - stats.startedAt, copper: stats.copper, exp: stats.exp,
     },
     // looting: wanted drops are still in sight, and bossDown: a boss at 0 HP can still be hit. Either
-    // way, the runner lets a finished phase go on.
+    // way, the runner lets a finished phase go on. rewardedMs: how long ago the reward notice came, or null.
     ...(map && {
       progress: {
         ...kills, emptySweeps, idleMs: Math.max(0, now() - lastSeenAt), looting: active && looting(),
+        rewardedMs: rewardedAt === null ? null : now() - rewardedAt,
         bossDown: active && scene.list.some(actor => actor?.hp === 0 && valid(actor)), hud: readHud(),
         ...(map.gate && { gateOpen: gateOpen() }),
       },

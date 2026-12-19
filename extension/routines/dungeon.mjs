@@ -43,7 +43,20 @@ export const dungeonById = id => DUNGEONS.find(dungeon => dungeon.id === id) ?? 
 // Bosses come one at a time. If none shows up for this long, something else is going on.
 export const BOSS_WAIT_MS = 120_000;
 
-export const emptyTotals = () => ({ normals: 0, elites: 0, hud: null });
+// The server says a phó bản is finished with "Phần thưởng phó bản đã gửi vào thư", as the user saw
+// after clearing Thiên Quan 13, whose HUD has no kill count. On a one-map dungeon or a chain's last
+// floor it ends clearing, so the run picks up and walks out instead of searching an empty map. Drops
+// from the last kill can land a moment after it, so a session keeps going this long to see them.
+export const REWARD_SETTLE_MS = 2000;
+const rewarded = progress => Number.isFinite(progress?.rewardedMs);
+
+// While a phase is running, one that is over still hits a boss left at 0 HP until it goes, and then
+// picks up the wanted drops in sight, so the last boss's loot isn't left behind. The page lets a
+// boss at 0 HP go after a while, and tries each drop only once, so this ends.
+const settling = progress => progress?.looting === true || progress?.bossDown === true
+  || (rewarded(progress) && progress.rewardedMs < REWARD_SETTLE_MS);
+
+export const emptyTotals = () => ({ normals: 0, elites: 0, hud: null, rewarded: false });
 
 // Tự Đánh settings for one phase. Clearing skips bosses, except one that attacks first, or stops at
 // that attack where bosses come last. A dungeon whose normal monsters fall to about one skill clears
@@ -61,11 +74,13 @@ export function phaseSettings(dungeon, phase, loot = null, oneShot = dungeon.one
   };
 }
 
-// Kills so far: earlier sessions plus the running one, and the latest dungeon HUD reading.
+// Kills so far: earlier sessions plus the running one, the latest dungeon HUD reading, and whether
+// any session got the reward notice.
 export const addKills = (totals, progress) => ({
   normals: totals.normals + (progress?.normals ?? 0),
   elites: totals.elites + (progress?.elites ?? 0),
   hud: progress?.hud ?? totals.hud,
+  rewarded: totals.rewarded === true || rewarded(progress),
 });
 
 // A HUD with the server's kill count, Đã hạ. Lưỡng Nghi's shows only its rounds.
@@ -73,9 +88,11 @@ const counts = hud => Number.isSafeInteger(hud?.total);
 
 // The routine counts a kill only when it sees a monster alive, then dead, and misses one that dies
 // and vanishes between two looks. The HUD's Đã hạ is the server's count of every kill, bosses
-// included, so it wins when shown. Its BOSS wave means every boss before it is dead.
+// included, so it wins when shown. Its BOSS wave means every boss before it is dead. The reward
+// notice means every monster is dead.
 export function kills(dungeon, totals) {
   const { hud } = totals;
+  if (totals.rewarded) return { normals: dungeon.rounds ? totals.normals : dungeon.normals, elites: dungeon.bosses, cleared: true };
   if (!counts(hud)) return { normals: totals.normals, elites: totals.elites, cleared: false };
   if (hud.killed >= hud.total) return { normals: dungeon.normals, elites: dungeon.bosses, cleared: true };
   const wave = hud.stage === 'BOSS' ? hud.round ?? 1 : 1;
@@ -113,12 +130,9 @@ export function phaseOutcome(dungeon, phase, totals, progress) {
   return null;
 }
 
-// While a phase is running, one that is over still hits a boss left at 0 HP until it goes, and then
-// picks up the wanted drops in sight, so the last boss's loot isn't left behind. The page lets a
-// boss at 0 HP go after a while, and tries each drop only once, so this ends.
 export function runningOutcome(dungeon, phase, totals, progress) {
   const outcome = phaseOutcome(dungeon, phase, totals, progress);
-  return outcome === 'done' && (progress?.looting === true || progress?.bossDown === true) ? null : outcome;
+  return outcome === 'done' && settling(progress) ? null : outcome;
 }
 
 export function progressText(dungeon, totals) {
@@ -126,8 +140,8 @@ export function progressText(dungeon, totals) {
   const boss = `Boss ${Math.min(elites, dungeon.bosses)}/${dungeon.bosses}`;
   if (!dungeon.rounds) return `Quái ${Math.min(normals, dungeon.normals)}/${dungeon.normals} · ${boss}`;
   const { hud } = totals;
-  const round = hud?.stage === 'Lượt' ? `Lượt ${hud.round}/${hud.rounds}`
-    : roundsCleared(dungeon, hud) ? `Lượt ${dungeon.rounds}/${dungeon.rounds} xong` : `Lượt ?/${dungeon.rounds}`;
+  const round = totals.rewarded || roundsCleared(dungeon, hud) ? `Lượt ${dungeon.rounds}/${dungeon.rounds} xong`
+    : hud?.stage === 'Lượt' ? `Lượt ${hud.round}/${hud.rounds}` : `Lượt ?/${dungeon.rounds}`;
   return `${round} · Quái ${normals} · ${boss}`;
 }
 
@@ -139,11 +153,13 @@ export const exitSpot = (target, dungeon) => ({
 
 // At the gate, the server asks whether to leave, and the walk stops there. The leave page confirms that
 // one prompt once. `map` is a one-map dungeon or the last floor of a chain. A dungeon in rounds has no
-// kill count on its HUD, so the page checks its rounds and that its boss is dead instead.
-export const leaveSettings = (map, exit = map.exit) => ({
+// kill count on its HUD, so the page checks its rounds and that its boss is dead instead. A chain's
+// last floor without a kill count counts as cleared with no monster alive in sight (`emptyMap`).
+export const leaveSettings = (map, exit = map.exit, emptyMap = false) => ({
   sceneId: map.sceneId, mapName: map.mapName, gate: { ...map.gate },
   exitSceneId: exit.sceneId, exitName: exit.sceneName,
   ...(map.rounds && { rounds: map.rounds, bossNames: [...map.bossNames] }),
+  ...(emptyMap && { emptyMap }),
 });
 
 // Floor chains.
@@ -172,19 +188,19 @@ export const hudCleared = hud => counts(hud) && hud.total > 0 && hud.killed >= h
 
 // 'done' when the floor is cleared, a reason to stop, or null to keep going. A floor is cleared once
 // the server opens its gate to the next one. On the last floor, an already-open exit is not proof.
-// Use the kill count or, without one, a clean sweep. The runner applies each dungeon's exit rules,
-// and the leave page checks the HUD independently before clicking any confirmation.
+// Use the reward notice, the kill count or, without either, an empty map: a clean sweep, or the
+// floor wait with no monster in sight, as the user chose, since a run started after the reward
+// notice never sees it. The runner applies each dungeon's exit rules, and the leave page checks the
+// HUD, the reward, or that no monster is alive in sight independently before clicking any confirmation.
 export function floorOutcome(dungeon, index, progress) {
   const last = index === dungeon.floors.length - 1;
   const hud = progress?.hud ?? null;
-  if (last ? hudCleared(hud) || (!counts(hud) && progress?.emptySweeps > 0) : progress?.gateOpen === true) return 'done';
+  const empty = progress?.emptySweeps > 0 || progress?.idleMs >= FLOOR_WAIT_MS;
+  if (last ? rewarded(progress) || hudCleared(hud) || (!counts(hud) && empty) : progress?.gateOpen === true) return 'done';
   if (!(progress?.idleMs >= FLOOR_WAIT_MS)) return null;
   const minutes = FLOOR_WAIT_MS / 60000;
   const floor = dungeon.floors[index];
-  if (last) {
-    const shown = counts(hud) ? `, nhưng bảng phó bản mới hiện Đã hạ ${hud.killed}/${hud.total}` : '';
-    return `Không thấy quái trong ${minutes} phút${shown}. Đã dừng trong ${floor.mapName}.`;
-  }
+  if (last) return `Không thấy quái trong ${minutes} phút, nhưng bảng phó bản mới hiện Đã hạ ${hud.killed}/${hud.total}. Đã dừng trong ${floor.mapName}.`;
   const next = dungeon.floors[index + 1].mapName;
   return progress?.gateOpen === false
     ? `Không thấy quái trong ${minutes} phút, và cổng sang ${next} vẫn đóng. Đã dừng trong ${floor.mapName}.`
@@ -194,14 +210,15 @@ export function floorOutcome(dungeon, index, progress) {
 // While the session runs, a cleared floor still picks up the wanted drops in sight before moving on.
 export function floorRunningOutcome(dungeon, index, progress) {
   const outcome = floorOutcome(dungeon, index, progress);
-  return outcome === 'done' && (progress?.looting === true || progress?.bossDown === true) ? null : outcome;
+  return outcome === 'done' && settling(progress) ? null : outcome;
 }
 
 // Kills come from the HUD's Đã hạ when shown, otherwise from what this floor's session saw die.
 export function floorProgressText(dungeon, index, progress) {
   const hud = progress?.hud;
   const kills = counts(hud) ? `Đã hạ ${hud.killed}/${hud.total}` : `Quái ${(progress?.normals ?? 0) + (progress?.elites ?? 0)}`;
-  return `Tầng ${index + 1}/${dungeon.floors.length} · ${kills}`;
+  const done = rewarded(progress) && index === dungeon.floors.length - 1 ? ' · Đã nhận phần thưởng phó bản' : '';
+  return `Tầng ${index + 1}/${dungeon.floors.length} · ${kills}${done}`;
 }
 
 // The walk onto a floor's gate, a tile on the floor itself.
