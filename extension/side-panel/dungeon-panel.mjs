@@ -12,7 +12,7 @@ const ABOUT = {
 // Shows a phó bản session (runner/dungeon-session.mjs) and passes the player's actions to it.
 // `loot` gives the Tự Đánh pickup filter, null with Nhặt đồ off, or undefined while it can't start.
 // `lootLabel` says in a few words what that filter picks up.
-export function mountDungeonPanel({ document, window, session, loot, lootLabel, otherBusy, holder, onChange }) {
+export function mountDungeonPanel({ document, session, loot, lootLabel, otherBusy, holder, onChange }) {
   const byId = id => document.getElementById(id);
   const choice = byId('dungeon-choice');
   const check = byId('check-dungeon');
@@ -101,7 +101,6 @@ export function mountDungeonPanel({ document, window, session, loot, lootLabel, 
   });
   choice.addEventListener('change', sync);
   stop.addEventListener('click', () => session.stop());
-  window.addEventListener('pagehide', () => session.stop());
   session.subscribe(render);
   render(session.snapshot());
   return { sync };

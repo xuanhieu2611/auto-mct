@@ -1,6 +1,6 @@
 // The return controls are part of Tự Đánh and only appear during a walk-back. They show the training
 // session's return trip and pass Stop and approval to it.
-export function mountTravelPanel({ document, window, session, onChange }) {
+export function mountTravelPanel({ document, session, onChange }) {
   const byId = id => document.getElementById(id);
   const panel = byId('training-return');
   const stop = byId('stop-travel');
@@ -40,7 +40,6 @@ export function mountTravelPanel({ document, window, session, onChange }) {
   });
   cancel.addEventListener('click', () => session.stopTrip());
   stop.addEventListener('click', () => session.stopTrip());
-  window.addEventListener('pagehide', () => session.stopTrip());
   session.subscribe(render);
   render(session.snapshot());
 }

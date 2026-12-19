@@ -20,22 +20,65 @@ const FRAME_TIMEOUT_MS = 5_000;
 const CAPACITY_SWITCH_GAP_MS = 250;
 const CONTINUITY_SWITCH_EVERY_MS = 500;
 const WEBSOCKET_GUID = '258EAFA5-E914-47DA-95CA-C5AB0DC85B11';
-// Resolves in the panel once it is visible and has drawn a frame.
-const FRAME_PROBE = 'new Promise(resolve => requestAnimationFrame(() => setTimeout(() => resolve(document.visibilityState))))';
+const PANEL_LOSS_TIMEOUT_MS = 10_000;
+// Resolves in the panel once it shows `accountId`'s data and has drawn a frame, or with null after the timeout.
+const panelProbe = accountId => `new Promise((resolve) => {
+  const deadline = performance.now() + ${FRAME_TIMEOUT_MS};
+  const check = () => {
+    if (document.body.dataset.account === ${JSON.stringify(accountId)} && !document.body.hidden) {
+      requestAnimationFrame(() => setTimeout(() => resolve(document.visibilityState)));
+    } else if (performance.now() > deadline) resolve(null);
+    else requestAnimationFrame(check);
+  };
+  check();
+})`;
+const SHOWN_ACCOUNT = 'document.body.hidden ? null : document.body.dataset.account ?? null';
 const HEARTBEAT_READ = 'globalThis.mctBenchmark ? { doc: mctBenchmark.doc, ticks: mctBenchmark.ticks } : null';
+// Whether the page's Tự Đánh run is active, as its own status says.
+const TRAINING_READ = "Boolean(window[Symbol.for('auto-mct.combat-run')]?.status().active)";
+// What the continuity fixture starts on every account: Tự Đánh on monsters, nothing that spends or picks up.
+const TRAINING_SETTINGS = {
+  targetMode: 'monsters', loot: null, wholeMap: false, range: 20, playerRange: 20, revive: false, townOnDeath: false,
+  oneShot: false, elites: true, jumpToPlayers: false, spare: 'none',
+};
+// The live client's script, which Tự Đánh looks for on the game's origin. The placeholder names it, and the request
+// for it fails like every other one.
+const CLIENT_SCRIPT = 'https://cdn-mct.tepaylink.vn/h5/v/0d9fd47ae15f/src/main.js';
 
 const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
 const withTimeout = (promise, ms) => Promise.race([promise, sleep(ms).then(() => { throw new Error('timeout'); })]);
 
-// The placeholder game page: a heartbeat at Tự Đánh's step and one test connection, standing in for the game's own.
-function placeholderPage(accountId, port) {
+// Just enough of a game client for Tự Đánh to start and keep looking for monsters on an empty map: a character
+// with one attack skill, connected, standing still. Nothing in it can be hit, so Tự Đánh never casts.
+const FAKE_CLIENT = `
+const player = { tx: 50, ty: 50, hp: 100, maxHp: 100 };
+const game = {
+  nowMs: performance.now(), sceneId: 1, self: { id: 7 }, canAct: true, auto: { state: { isStart: false } },
+  buffStore: { selfId: 7, own: [] }, skills: { model: { mp: 100 } },
+  skillBar: { bar: [{ known: { def: { id: 1, name: 'Skill', mode: 1, flags: 0, range: 4 }, mpCost: 1, cdEnd: 0, sentAt: -1e9 } }], pending: () => false, cast: () => false },
+  setTarget() {}, canAttack: () => false, findRoute: () => null, startRoute() {}, haltHere() {},
+};
+const listeners = new Map();
+window.vlcm = {
+  game, socket: { open: true },
+  scene: { main: player, list: [], chars: new Map(), target: null, grid: { nearestWalkable: (tx, ty) => [tx, ty] }, pins: new Map([['team', []]]) },
+  bus: { on: (name, fn) => listeners.set(name, fn), off: (name) => listeners.delete(name) },
+};
+setInterval(() => { game.nowMs = performance.now(); }, 20);
+`;
+
+// The placeholder game page: a heartbeat at Tự Đánh's step and one test connection, standing in for the game's own,
+// and for the continuity fixture a stand-in client that Tự Đánh can run on.
+function placeholderPage(accountId, port, withClient) {
   return `<!doctype html><meta charset="utf-8"><title>Benchmark game</title>
+${withClient ? `<script src="${CLIENT_SCRIPT}" defer></script>` : ''}
 <body style="background:#223;color:#ccd;font:16px sans-serif">Benchmark placeholder for ${accountId}
 <script>
 const state = { doc: crypto.randomUUID(), ticks: 0 };
 globalThis.mctBenchmark = state;
 setInterval(() => { state.ticks++; }, 80);
 new WebSocket('ws://127.0.0.1:${port}/?account=${encodeURIComponent(accountId)}&doc=' + state.doc);
+${withClient ? FAKE_CLIENT : ''}
 </script>`;
 }
 
@@ -103,22 +146,20 @@ export function createBenchmark(configPath) {
       const partition = session.fromPartition(`persist:${id}`);
       partition.protocol.handle('https', (request) => {
         if (!isGamePage(request.url) || new URL(request.url).origin !== gameOrigin) return new Response(null, { status: 404 });
-        return new Response(placeholderPage(id, connections.port), { headers: { 'content-type': 'text/html; charset=utf-8' } });
+        return new Response(placeholderPage(id, connections.port, config.scenario === 'continuity'), { headers: { 'content-type': 'text/html; charset=utf-8' } });
       });
       partition.protocol.handle('http', () => new Response(null, { status: 404 }));
     }
   }
 
-  // context: { window, accountViews, select } from main.
+  // context: { window, accountViews, select, panel, postToHost } from main.
   async function measure(context) {
-    const { window, accountViews, select } = context;
+    const { window, accountViews, select, panel, postToHost } = context;
     const ids = [...accountViews.keys()];
     const owners = () => {
       const map = new Map();
-      for (const { game, panel } of accountViews.values()) {
-        map.set(game.webContents.getOSProcessId(), 'game');
-        map.set(panel.webContents.getOSProcessId(), 'panel');
-      }
+      for (const { game } of accountViews.values()) map.set(game.webContents.getOSProcessId(), 'game');
+      map.set(panel.webContents.getOSProcessId(), 'panel');
       return map;
     };
     const readHeartbeat = async (id) => {
@@ -131,10 +172,11 @@ export function createBenchmark(configPath) {
       const deadline = Date.now() + LOAD_TIMEOUT_MS;
       for (;;) {
         const views = [...accountViews.values()];
-        const loaded = views.every(({ game, panel }) => !game.webContents.isLoading() && !panel.webContents.isLoading()
-          && isGamePage(game.webContents.getURL()) && panel.webContents.getURL() === PANEL_URL);
+        const loaded = !panel.webContents.isLoading() && panel.webContents.getURL() === PANEL_URL
+          && views.every(({ game }) => !game.webContents.isLoading() && isGamePage(game.webContents.getURL()));
         const connected = loaded && ids.every(id => connections.events.some(event => event.type === 'open' && event.account === id));
-        if (connected && Object.values(await readAllHeartbeats()).every(Boolean)) return;
+        const shown = connected && await panel.webContents.executeJavaScript(SHOWN_ACCOUNT, true);
+        if (shown && Object.values(await readAllHeartbeats()).every(Boolean)) return;
         if (Date.now() > deadline) throw new Error('Not every game and panel document loaded in time');
         await sleep(100);
       }
@@ -166,19 +208,20 @@ export function createBenchmark(configPath) {
 
     const cpuSeconds = () => app.getAppMetrics().reduce((sum, entry) => sum + (entry.cpu?.cumulativeCPUUsage ?? 0), 0);
 
-    // Selects an account and times until its own panel is visible and has drawn.
+    // Selects an account and times until the panel shows that account's data and has drawn, with only its game shown.
     async function switchTo(id) {
-      const panel = accountViews.get(id).panel;
       const started = performance.now();
       select(id);
       let state;
       try {
-        state = await withTimeout(panel.webContents.executeJavaScript(FRAME_PROBE, true), FRAME_TIMEOUT_MS);
+        state = await withTimeout(panel.webContents.executeJavaScript(panelProbe(id), true), FRAME_TIMEOUT_MS + 1000);
       } catch {
-        return { timedOut: true };
+        state = null;
       }
+      if (!state) return { timedOut: true };
       const ms = performance.now() - started;
-      const correct = state === 'visible' && [...accountViews].every(([other, views]) => views.panel.getVisible() === (other === id));
+      const correct = state === 'visible' && panel.getVisible()
+        && [...accountViews].every(([other, views]) => views.game.getVisible() === (other === id));
       return { ms, correct };
     }
 
@@ -197,23 +240,73 @@ export function createBenchmark(configPath) {
       return result;
     }
 
+    const readTraining = async () => Object.fromEntries(await Promise.all(ids.map(async id => [
+      id, await accountViews.get(id).game.webContents.executeJavaScript(TRAINING_READ, true).catch(() => null),
+    ])));
+
+    // Counts the Tự Đánh status checks the session host sends each game page, by watching main's script runs.
+    function countStatusChecks() {
+      const counts = Object.fromEntries(ids.map(id => [id, 0]));
+      for (const id of ids) {
+        const contents = accountViews.get(id).game.webContents;
+        const run = contents.executeJavaScript.bind(contents);
+        contents.executeJavaScript = (code, ...rest) => {
+          if (typeof code === 'string' && code.startsWith('(function combatPage(') && code.includes(')(...["status",')) counts[id]++;
+          return run(code, ...rest);
+        };
+      }
+      return counts;
+    }
+
+    // Starts Tự Đánh on every account through the session host, as a panel command would, and waits until each
+    // page's run is active.
+    async function startTraining() {
+      for (const id of ids) postToHost({ type: 'command', accountId: id, id: 0, session: 'training', action: 'start', args: [TRAINING_SETTINGS] });
+      const deadline = Date.now() + LOAD_TIMEOUT_MS;
+      for (;;) {
+        const active = await readTraining();
+        if (ids.every(id => active[id])) return;
+        if (Date.now() > deadline) throw new Error(`Tự Đánh did not start on every account: ${JSON.stringify(active)}`);
+        await sleep(100);
+      }
+    }
+
+    // Crashes the panel's renderer, which must stop every account's Tự Đánh. Returns how long that took.
+    async function losePanel() {
+      const started = performance.now();
+      panel.webContents.forcefullyCrashRenderer();
+      for (;;) {
+        const active = await readTraining();
+        if (ids.every(id => active[id] === false)) return { stoppedAll: true, ms: Math.round(performance.now() - started), active };
+        if (performance.now() - started > PANEL_LOSS_TIMEOUT_MS) return { stoppedAll: false, ms: null, active };
+        await sleep(100);
+      }
+    }
+
     async function continuity() {
       const before = Object.fromEntries(ids.map(id => [id, accountViews.get(id).documents.current()]));
       const panelLoadCount = { value: 0 };
       const countPanelLoad = () => { panelLoadCount.value++; };
-      for (const { panel } of accountViews.values()) panel.webContents.on('did-navigate', countPanelLoad);
+      panel.webContents.on('did-navigate', countPanelLoad);
       const eventsBefore = connections.events.length;
+      const statusChecks = countStatusChecks();
+      await startTraining();
       const firstReads = await readAllHeartbeats();
       const phases = [];
       let reads = firstReads;
+      let checks = { ...statusChecks };
       const phase = async (name, durationMs, body) => {
         const started = performance.now();
         await body(durationMs);
         await sleep(Math.max(0, durationMs - (performance.now() - started)));
         const next = await readAllHeartbeats();
-        const accounts = Object.fromEntries(ids.map(id => [id, heartbeatProgress(reads[id], next[id])]));
+        const accounts = Object.fromEntries(ids.map(id => [id, {
+          ...heartbeatProgress(reads[id], next[id]),
+          statusChecks: statusChecks[id] - checks[id],
+        }]));
         phases.push({ name, durationMs: Math.round(performance.now() - started), accounts });
         reads = next;
+        checks = { ...statusChecks };
       };
       const { steadyMs, switchingMs, minimizedMs, restoredMs } = config.phases;
       select(ids[0]);
@@ -224,7 +317,8 @@ export function createBenchmark(configPath) {
       });
       await phase('Minimized', minimizedMs, async () => window.minimize());
       await phase('Restored', restoredMs, async () => window.restore());
-      for (const { panel } of accountViews.values()) panel.webContents.off('did-navigate', countPanelLoad);
+      const trainingAfter = await readTraining();
+      panel.webContents.off('did-navigate', countPanelLoad);
       const events = connections.events.slice(eventsBefore);
       const pages = ids.map((id) => {
         const connectionsOf = type => events.filter(event => event.account === id && event.type === type).length;
@@ -240,7 +334,8 @@ export function createBenchmark(configPath) {
           replaced: before[id] !== documentAfter || !pageTokenKept || counts.opens > 0 || counts.closes > 0,
         };
       });
-      return { phases, pages, panelLoads: panelLoadCount.value, switching: switches };
+      const panelLoss = await losePanel();
+      return { phases, pages, panelLoads: panelLoadCount.value, switching: switches, trainingAfter, panelLoss };
     }
 
     await waitForLoad();

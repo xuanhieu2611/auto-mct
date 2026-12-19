@@ -5,14 +5,14 @@ const load = import('../../app/metrics.mjs');
 
 const metric = (pid, type, kilobytes, cpu) => ({ pid, type, memory: { workingSetSize: kilobytes }, cpu: { percentCPUUsage: cpu } });
 
-test('account views are named by account and role, other processes by type', async () => {
+test('games are named by account, the one shared panel once, and other processes by type', async () => {
   const { summarize } = await load;
-  const owners = new Map([[11, { accountId: 'a1', role: 'game' }], [12, { accountId: 'a1', role: 'panel' }]]);
+  const owners = new Map([[11, { accountId: 'a1', role: 'game' }], [12, { role: 'panel' }]]);
   const { rows } = summarize([metric(1, 'Browser', 102400, 2), metric(11, 'Tab', 409600, 12.34), metric(12, 'Tab', 51200, 0.5), metric(3, 'GPU', 20480, 1)], owners);
   assert.deepEqual(rows, [
     { name: 'Browser', pid: 1, memoryMB: 100, cpuPercent: 2 },
     { name: 'a1 game', pid: 11, memoryMB: 400, cpuPercent: 12.3 },
-    { name: 'a1 panel', pid: 12, memoryMB: 50, cpuPercent: 0.5 },
+    { name: 'panel', pid: 12, memoryMB: 50, cpuPercent: 0.5 },
     { name: 'GPU', pid: 3, memoryMB: 20, cpuPercent: 1 },
   ]);
 });

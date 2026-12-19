@@ -1,5 +1,6 @@
 // Process memory and CPU for the go/no-go run. Pure: no electron import, so tests load it directly.
-// `processMetrics` is `app.getAppMetrics()`, and `owners` maps a pid to `{ accountId, role: 'game' | 'panel' }`.
+// `processMetrics` is `app.getAppMetrics()`, and `owners` maps a pid to `{ accountId, role: 'game' }` for an account's
+// game or `{ role: 'panel' }` for the window's one panel, which shows whichever account is selected.
 // CPU is Electron's average share of all cores since the previous call, so the first call reads 0.
 // The total adds each process's working set. Pages shared between processes count in each, so it is not unique
 // physical RAM; the benchmark (app/benchmark/) reports OS footprint and system pressure beside it.
@@ -11,8 +12,8 @@ export function summarize(processMetrics, owners) {
   const rows = processMetrics.map((entry) => {
     const owner = owners.get(entry.pid);
     return {
-      // Electron reports working set in kilobytes. Processes no account owns are named by type, such as Browser or GPU.
-      name: owner ? `${owner.accountId} ${owner.role}` : entry.type,
+      // Electron reports working set in kilobytes. Other processes are named by type, such as Browser or GPU.
+      name: owner ? (owner.accountId ? `${owner.accountId} ${owner.role}` : owner.role) : entry.type,
       pid: entry.pid,
       memoryMB: round((entry.memory?.workingSetSize ?? 0) / 1024),
       cpuPercent: round(entry.cpu?.percentCPUUsage ?? 0),

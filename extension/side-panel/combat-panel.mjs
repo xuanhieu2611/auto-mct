@@ -1,7 +1,7 @@
 // Shows a training session (runner/training-session.mjs) and passes the player's actions to it.
 // `otherBusy` says a routine outside the session controls the character.
 // `onLootChanged` hears of any settings change, since Phó bản shows the Nhặt đồ settings.
-export function mountCombatPanel({ document, window, api, session, clipboard, otherBusy, onChange, onLootChanged }) {
+export function mountCombatPanel({ document, api, session, clipboard, otherBusy, onChange, onLootChanged }) {
   const start = document.getElementById('start-training');
   const stop = document.getElementById('stop-training');
   const settings = document.getElementById('training-settings');
@@ -304,7 +304,6 @@ export function mountCombatPanel({ document, window, api, session, clipboard, ot
       copyStatus.textContent = 'Không sao chép được. Bạn có thể bôi đen và sao chép nhật ký bằng tay.';
     }
   });
-  window.addEventListener('pagehide', () => void session.stop());
   session.subscribe(update);
   update(session.snapshot());
   return { sync, loot: sharedLoot, lootLabel };

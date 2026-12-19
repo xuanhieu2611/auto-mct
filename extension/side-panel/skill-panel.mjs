@@ -3,7 +3,7 @@ import { createSkillPreview } from './skill-preview.mjs';
 
 // Shows a Võ công session (runner/skill-session.mjs) and passes the player's actions to it.
 // `trainingBusy` says another routine controls the character, which locks the manual controls.
-export function mountSkillPanel({ document, window, session, trainingBusy, onControlsChanged }) {
+export function mountSkillPanel({ document, session, trainingBusy, onControlsChanged }) {
   const byId = id => document.getElementById(id);
   const inspect = byId('inspect');
   const readSkills = byId('read-skills');
@@ -156,7 +156,6 @@ export function mountSkillPanel({ document, window, session, trainingBusy, onCon
     // Re-sync in case start or stop had nothing to do.
     syncTabControls();
   });
-  window.addEventListener('pagehide', () => session.stopAuto());
   session.subscribe(render);
   render(snap);
   return { sync: syncTabControls };

@@ -1,27 +1,27 @@
-// A panel's only way to main: its account's tab number, its storage, and plain commands to its account's
-// sessions in the session host. Main tells which account from the sender, so the panel can't name another one,
-// and nothing here runs script text in the game.
+// The window's one panel's only way to main: the app's version, the shown account's storage, and plain commands to
+// that account's sessions in the session host. Main checks each command against the account and showing it was
+// rendered for, and nothing here runs script text in the game.
 const { contextBridge, ipcRenderer } = require('electron');
 
-const TAB_ID_ARG = '--mct-tab-id=';
 const VERSION_ARG = '--mct-version=';
-const tabId = Number(process.argv.find(arg => arg.startsWith(TAB_ID_ARG))?.slice(TAB_ID_ARG.length));
 const version = String(process.argv.find(arg => arg.startsWith(VERSION_ARG))?.slice(VERSION_ARG.length) ?? '');
+const keyList = keys => (keys == null ? null : Array.from(keys, String));
 
 contextBridge.exposeInMainWorld('mctBridge', {
-  tabId,
   version,
-  // Sent, not invoked, so commands and the host's updates and replies keep their order.
-  attachSessions: () => ipcRenderer.send('panel:session-attach'),
-  sessionCommand: ({ id, session, action, args }) => ipcRenderer.send('panel:session-command', {
+  // Sent, not invoked, so commands and main's showings, updates, and replies keep their order.
+  ready: () => ipcRenderer.send('panel:ready'),
+  sessionCommand: ({ accountId, view, id, session, action, args }) => ipcRenderer.send('panel:session-command', {
+    accountId: String(accountId),
+    view: Number(view),
     id: Number(id),
     session: String(session),
     action: String(action),
     args: Array.isArray(args) ? args : [],
   }),
-  onSession: (listener) => {
-    ipcRenderer.on('session:message', (_event, message) => listener(message));
+  onMessage: (listener) => {
+    ipcRenderer.on('panel:message', (_event, message) => listener(message));
   },
-  storageGet: (area, keys) => ipcRenderer.invoke('panel:storage-get', String(area), keys == null ? null : Array.from(keys, String)),
-  storageSet: (area, items) => ipcRenderer.invoke('panel:storage-set', String(area), items),
+  storageGet: (accountId, area, keys) => ipcRenderer.invoke('panel:storage-get', String(accountId), String(area), keyList(keys)),
+  storageSet: (accountId, area, items) => ipcRenderer.invoke('panel:storage-set', String(accountId), String(area), items),
 });

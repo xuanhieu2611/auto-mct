@@ -11,7 +11,7 @@
 // - onPort(listener): calls listener({ type: 'message', portId, message }) or ({ type: 'disconnect', portId, error }).
 // - storageGet(area, keys): resolves the stored items for keys, an array of strings, or every item for null.
 // - storageSet(area, items): stores items.
-// A panel's bridge has only tabId, version, and storage: the game calls and ports belong to the session host.
+// The panel's bridge for an account has only version and storage: the game calls and ports belong to the session host.
 
 // As main's relay reports a port no page took. Shared with app/ports.mjs, which a panel can't load.
 const NO_RECEIVER = 'Could not establish connection. Receiving end does not exist.';

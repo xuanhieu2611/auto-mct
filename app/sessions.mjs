@@ -1,14 +1,15 @@
-// The desktop app's session host: every account's routine sessions, apart from the panels that show them.
+// The desktop app's session host: every account's routine sessions, apart from the one panel that shows them.
 // Pure: no electron import, so tests drive it with fakes. app/session-host.mjs runs it in a utility process.
 // It talks to main only through `post(message)` and `receive(message)`:
-// - From main: { type: 'open', accountId, tabId }, { type: 'close', accountId }, { type: 'panel-gone', accountId },
-//   { type: 'attach', accountId }, { type: 'command', accountId, id, session, action, args },
+// - From main: { type: 'open', accountId, tabId }, { type: 'close', accountId }, { type: 'panel-gone' },
+//   { type: 'attach', accountId } when the panel shows that account, { type: 'command', accountId, id, session, action, args },
 //   { type: 'reply', callId, value } or { type: 'reply', callId, error }, and { type: 'port', accountId, event }.
 // - To main: { type: 'call', callId, accountId, method, args } for the game view, storage, and URL;
 //   { type: 'port-connect' | 'port-message' | 'port-disconnect', accountId, portId, ... } for ports to the game page;
-//   and { type: 'panel', accountId, message } for that account's panel, where message is
-//   { type: 'update', session, snapshot, busy } or { type: 'reply', id, error }.
-// Each account has its own Chrome stand-in, port IDs, and sessions, so nothing waits on another account.
+//   and { type: 'panel', accountId, message } for the panel, where message is { type: 'update', session, snapshot, busy },
+//   sent only for the account the panel shows, or { type: 'reply', id, error }, sent for any account.
+// Each account has its own Chrome stand-in, port IDs, and sessions, so nothing waits on another account. Which
+// account the panel shows changes only what is sent, never what runs.
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { createChromeApi } from './host/chrome-api.mjs';
@@ -69,7 +70,7 @@ const BUSY = {
   skill: session => ({ busy: session.busy() }),
 };
 
-// What the panel's pagehide handlers did: stop every routine of the account and drop a quote nobody can approve.
+// What the extension's panel does when it closes: stop every routine of the account and drop a quote nobody can approve.
 // An upgrade already sent finishes and is verified under its own rules.
 function stopAll({ training, dungeon, skill }) {
   for (const stop of [training.stop, training.stopTrip, dungeon.stop, skill.stopAuto]) {
@@ -81,6 +82,8 @@ function stopAll({ training, dungeon, skill }) {
 
 export function createSessionHost({ modules, post, version = '' }) {
   const accounts = new Map();
+  // The account the panel shows, or null. Only its sessions' updates go out, so hidden accounts cost main nothing.
+  let shown = null;
   // Calls to main waiting for a reply, by a call ID unique across accounts.
   const calls = new Map();
   let nextCallId = 1;
@@ -94,9 +97,10 @@ export function createSessionHost({ modules, post, version = '' }) {
   }
 
   const toPanel = (accountId, message) => post({ type: 'panel', accountId, message });
-  const update = (accountId, name, session) => toPanel(accountId, {
-    type: 'update', session: name, snapshot: session.snapshot(), busy: BUSY[name](session),
-  });
+  const update = (accountId, name, session) => {
+    if (accountId !== shown) return;
+    toPanel(accountId, { type: 'update', session: name, snapshot: session.snapshot(), busy: BUSY[name](session) });
+  };
   const sendAll = (accountId, sessions) => {
     for (const name of Object.keys(BUSY)) update(accountId, name, sessions[name]);
   };
@@ -156,7 +160,9 @@ export function createSessionHost({ modules, post, version = '' }) {
         }
         case 'open':
           return open(message.accountId, message.tabId);
+        // The panel now shows this account: its latest snapshots, then its updates as they come.
         case 'attach':
+          shown = entry ? message.accountId : null;
           if (entry) sendAll(message.accountId, entry.sessions);
           return;
         case 'command':
@@ -165,13 +171,16 @@ export function createSessionHost({ modules, post, version = '' }) {
         case 'port':
           entry?.port(message.event);
           return;
+        // The panel reloaded or crashed, so no account has a Stop control: every account's routines stop.
         case 'panel-gone':
-          if (entry) stopAll(entry.sessions);
+          shown = null;
+          for (const { sessions } of accounts.values()) stopAll(sessions);
           return;
         // The account was removed. Its game view is already gone, so its routines end with their page.
         case 'close':
           if (!entry) return;
           accounts.delete(message.accountId);
+          if (shown === message.accountId) shown = null;
           for (const off of entry.detach) off();
           stopAll(entry.sessions);
           return;

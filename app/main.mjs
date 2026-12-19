@@ -1,6 +1,6 @@
-// The desktop app: one window, a tab strip, and per account a game view with its own login storage
-// and the extension's side panel beside it. Every account's routine sessions run in one session host process,
-// apart from the panels; main relays between it, the game views, and the panels.
+// The desktop app: one window, a tab strip, per account a game view with its own login storage, and beside them one
+// side panel, the extension's, showing the selected account. Every account's routine sessions run in one session host
+// process, apart from the panel; main relays between it, the game views, and the panel.
 import { app, BaseWindow, dialog, ipcMain, powerSaveBlocker, protocol, session, shell, utilityProcess, WebContentsView } from 'electron';
 import { appendFile, mkdir } from 'node:fs/promises';
 import { join } from 'node:path';
@@ -12,6 +12,7 @@ import { EXTENSION_WORLD, loadExtensionScripts } from './extension-scripts.mjs';
 import { CSV_HEADER, csvLines, metricsFileName, summarize } from './metrics.mjs';
 import { GAME_URL, isExternalWebUrl, isGamePage, isGameUrl, newTabTarget } from './navigation.mjs';
 import { PANEL_URL, panelResponse } from './panel-files.mjs';
+import { createPanelLink } from './panel-link.mjs';
 import { createPortRelay } from './ports.mjs';
 import { createSessionLink } from './session-link.mjs';
 import { createStorageArea } from './storage.mjs';
@@ -28,7 +29,7 @@ const BENCHMARK_ARG = '--mct-benchmark=';
 const benchmarkConfig = app.isPackaged ? null : process.argv.find(arg => arg.startsWith(BENCHMARK_ARG))?.slice(BENCHMARK_ARG.length);
 const benchmark = benchmarkConfig ? createBenchmark(benchmarkConfig) : null;
 
-// Panels load the extension's own files over mct:, so module scripts and fetch work as on a secure origin.
+// The panel loads the extension's own files over mct:, so module scripts and fetch work as on a secure origin.
 protocol.registerSchemesAsPrivileged([{ scheme: 'mct', privileges: { standard: true, secure: true, supportFetchAPI: true } }]);
 
 const TAB_STRIP_HEIGHT = 40;
@@ -46,6 +47,9 @@ const panelRoots = { extension: extensionRoot, appHost: here('host'), panelHost:
 
 let window;
 let tabStrip;
+// The one side panel, and main's side of it.
+let panel;
+let panelLink;
 let accounts = [];
 let selected = null;
 let accountsPath;
@@ -57,7 +61,7 @@ let metricsWriting = Promise.resolve();
 let keepAwakeId = null;
 // The extension's broadcast filter content script, read from its own module at start.
 let broadcastFilter;
-// Per account: { accountId, tabId, game, panel, documents, ports, storage, panelAttached }.
+// Per account: { accountId, tabId, game, documents, ports, storage }.
 const accountViews = new Map();
 // The session host process, and messages for it held until it says it's ready.
 let sessionHost = null;
@@ -73,7 +77,7 @@ async function injectExtensionScripts(game, files) {
   return game.webContents.executeJavaScriptInIsolatedWorld(EXTENSION_WORLD, scripts);
 }
 
-// views: the account's entry, filled in once its panel exists too.
+// views: the account's entry.
 function createGameView(account, views) {
   const view = new WebContentsView({
     webPreferences: { ...locked, partition: `persist:${account.id}`, preload: here('game/preload.cjs') },
@@ -132,9 +136,12 @@ function followBlankTab(child, game) {
   });
 }
 
-function createPanelView(tabId, views) {
+// The window's one panel. Switching accounts only changes what it shows. A reload, from the app menu for one, or a
+// crash stops every account's routines, as closing the panel does in Chrome, since none has a Stop control left.
+// The sessions stay, so the panel shows them stopped once it loads again; nothing starts again by itself.
+function createPanelView() {
   const view = new WebContentsView({
-    webPreferences: { ...locked, preload: here('panel/preload.cjs'), additionalArguments: [`--mct-tab-id=${tabId}`, `--mct-version=${app.getVersion()}`] },
+    webPreferences: { ...locked, preload: here('panel/preload.cjs'), additionalArguments: [`--mct-version=${app.getVersion()}`] },
   });
   const contents = view.webContents;
   contents.setWindowOpenHandler(({ url }) => {
@@ -142,15 +149,8 @@ function createPanelView(tabId, views) {
     return { action: 'deny' };
   });
   contents.on('will-navigate', event => event.preventDefault());
-  // A reload, from the app menu for one, or a crash stops the account's routines, as closing the panel does in
-  // Chrome. Its sessions stay, so the next panel shows them stopped; nothing starts again by itself.
-  const panelGone = () => {
-    if (!views.panelAttached) return;
-    views.panelAttached = false;
-    postToHost({ type: 'panel-gone', accountId: views.accountId });
-  };
-  contents.on('did-navigate', panelGone);
-  contents.on('render-process-gone', panelGone);
+  contents.on('did-navigate', () => panelLink.gone());
+  contents.on('render-process-gone', () => panelLink.gone());
   view.setVisible(false);
   window.contentView.addChildView(view);
   contents.loadURL(PANEL_URL);
@@ -167,7 +167,6 @@ function createAccountViews(account) {
   const views = {
     accountId: account.id,
     tabId,
-    panelAttached: false,
     documents: createDocumentIds(account.id),
     storage: {
       local: createStorageArea(join(app.getPath('userData'), 'storage', `${account.id}.json`)),
@@ -175,7 +174,6 @@ function createAccountViews(account) {
     },
   };
   views.game = createGameView(account, views);
-  views.panel = createPanelView(tabId, views);
   views.ports = createPortRelay({
     documents: views.documents,
     toHost: (...event) => sessionHost?.link.portToHost(account.id, ...event),
@@ -185,7 +183,7 @@ function createAccountViews(account) {
   postToHost({ type: 'open', accountId: account.id, tabId });
 }
 
-// Closing the pages ends their routines as closing the panel or game tab does in Chrome. Work still aimed at the
+// Closing the game page ends its routines as closing the game tab does in Chrome. Work still aimed at the
 // game is refused and its ports end before the host drops the account's sessions.
 function closeAccountViews(id) {
   const views = accountViews.get(id);
@@ -193,10 +191,8 @@ function closeAccountViews(id) {
   views.documents.navigated();
   views.ports.pageGone();
   postToHost({ type: 'close', accountId: id });
-  for (const view of [views.game, views.panel]) {
-    window.contentView.removeChildView(view);
-    view.webContents.close();
-  }
+  window.contentView.removeChildView(views.game);
+  views.game.webContents.close();
   return views;
 }
 
@@ -207,7 +203,7 @@ const sessionCalls = {
   run: (views, code) => views.game.webContents.executeJavaScript(code, true),
   inject: (views, files) => injectExtensionScripts(views.game, files),
   storage: { get: (views, area, keys) => storageArea(views, area).get(keys), set: setStorage },
-  toPanel: (views, message) => sendTo(views.panel, 'session:message', message),
+  toPanel: (views, message) => panelLink.fromHost(views.accountId, message),
 };
 
 function postTo(host, message) {
@@ -221,8 +217,8 @@ function postToHost(message) {
 }
 
 // Starts the session host and opens every account in it. If it stops, every account's routines have stopped with
-// it: the game pages' ports end, their combat leases run out, and the panels drop any command still waiting.
-// A new host starts with every session off, so the panels show them stopped, and nothing starts again by itself.
+// it: the game pages' ports end, their combat leases run out, and the panel drops any command still waiting.
+// A new host starts with every session off, so the panel shows them stopped, and nothing starts again by itself.
 function startSessionHost() {
   const child = utilityProcess.fork(here('session-host.mjs'), [`--extension-root=${extensionRoot}`, `--version=${app.getVersion()}`], {
     serviceName: 'Auto MCT sessions',
@@ -245,14 +241,13 @@ function startSessionHost() {
     sessionHost = null;
     if (quitting) return;
     console.error(`Auto MCT's session host stopped with code ${code}. Every routine has stopped.`);
-    for (const views of accountViews.values()) {
-      views.ports.hostGone();
-      sendTo(views.panel, 'session:message', { type: 'host-gone' });
-    }
+    for (const views of accountViews.values()) views.ports.hostGone();
+    panelLink.hostGone();
     setTimeout(() => {
       if (quitting || sessionHost) return;
       startSessionHost();
       for (const views of accountViews.values()) postToHost({ type: 'open', accountId: views.accountId, tabId: views.tabId });
+      panelLink.hostStarted();
     }, Date.now() - host.startedAt < HOST_QUICK_EXIT_MS ? HOST_RESTART_DELAY_MS : 0);
   });
 }
@@ -262,10 +257,8 @@ function layout() {
   tabStrip.setBounds({ x: 0, y: 0, width, height: TAB_STRIP_HEIGHT });
   const contentHeight = Math.max(0, height - TAB_STRIP_HEIGHT);
   const gameWidth = Math.max(0, width - PANEL_WIDTH);
-  for (const { game, panel } of accountViews.values()) {
-    game.setBounds({ x: 0, y: TAB_STRIP_HEIGHT, width: gameWidth, height: contentHeight });
-    panel.setBounds({ x: gameWidth, y: TAB_STRIP_HEIGHT, width: width - gameWidth, height: contentHeight });
-  }
+  for (const { game } of accountViews.values()) game.setBounds({ x: 0, y: TAB_STRIP_HEIGHT, width: gameWidth, height: contentHeight });
+  panel.setBounds({ x: gameWidth, y: TAB_STRIP_HEIGHT, width: width - gameWidth, height: contentHeight });
 }
 
 function state() {
@@ -276,13 +269,13 @@ function sendState() {
   tabStrip.webContents.send('tabs:state', state());
 }
 
+// Shows an account's game and points the panel at it, or with null hides both. Every game keeps running either way.
 function select(id) {
-  if (!accountViews.has(id)) return;
+  if (id !== null && !accountViews.has(id)) return;
   selected = id;
-  for (const [accountId, { game, panel }] of accountViews) {
-    game.setVisible(accountId === id);
-    panel.setVisible(accountId === id);
-  }
+  for (const [accountId, { game }] of accountViews) game.setVisible(accountId === id);
+  panel.setVisible(id !== null);
+  panelLink.show(id);
   sendState();
 }
 
@@ -333,11 +326,7 @@ handle('tabs:remove', async (id) => {
   const next = selected === id ? neighborOf(accounts, id) : selected;
   accounts = removeAccount(accounts, id);
   const { storage } = closeAccountViews(id);
-  if (next) select(next);
-  else {
-    selected = null;
-    sendState();
-  }
+  select(next ?? null);
   await save();
   // The list is saved first, so a failed clear leaves unused data behind rather than a half-removed account.
   try {
@@ -361,15 +350,15 @@ function setKeepAwake(on) {
   }
 }
 
-// Every account's game and panel processes, by pid, so the metrics can name them.
+// Every account's game process and the shared panel's, by pid, so the metrics can name them.
 function processOwners() {
   const owners = new Map();
-  for (const [accountId, { game, panel }] of accountViews) {
-    for (const [role, view] of [['game', game], ['panel', panel]]) {
-      const pid = view.webContents.getOSProcessId();
-      if (pid) owners.set(pid, { accountId, role });
-    }
+  for (const [accountId, { game }] of accountViews) {
+    const pid = game.webContents.getOSProcessId();
+    if (pid) owners.set(pid, { accountId, role: 'game' });
   }
+  const panelPid = panel.webContents.getOSProcessId();
+  if (panelPid) owners.set(panelPid, { role: 'panel' });
   return owners;
 }
 
@@ -394,31 +383,39 @@ function startMetrics() {
   window.on('closed', () => clearInterval(timer));
 }
 
-// Only an account's own panel or game page may call these, and main picks the account from the sender.
-const viewsOf = (role, sender) => [...accountViews.values()].find(entry => entry[role].webContents === sender);
+// Only an account's own game page may call these, and main picks the account from the sender.
+const gameViewsOf = sender => [...accountViews.values()].find(entry => entry.game.webContents === sender);
 
-function handleFrom(role, channel, listener) {
+function handleGame(channel, listener) {
   ipcMain.handle(channel, (event, ...args) => {
-    const views = viewsOf(role, event.sender);
+    const views = gameViewsOf(event.sender);
     if (!views) throw new Error('Unknown sender');
     return listener(views, ...args);
   });
 }
-const handlePanel = (channel, listener) => handleFrom('panel', channel, listener);
 
+// From the game preload, which only the extension world can use; the game's own scripts can't reach it.
 // Sent rather than invoked, so a port's messages keep their order. Unknown senders are ignored.
-function onPanel(channel, listener) {
+function onGame(channel, listener) {
   ipcMain.on(channel, (event, ...args) => {
-    const views = viewsOf('panel', event.sender);
+    const views = gameViewsOf(event.sender);
     if (views) listener(views, ...args);
   });
 }
 
-// From the game preload, which only the extension world can use; the game's own scripts can't reach it.
-function onGame(channel, listener) {
+// Only the panel may call these. It names the account, which must still be open.
+function handlePanel(channel, listener) {
+  ipcMain.handle(channel, (event, accountId, ...args) => {
+    if (event.sender !== panel?.webContents) throw new Error('Unknown sender');
+    const views = accountViews.get(accountId);
+    if (!views) throw new Error(`No account ${accountId}`);
+    return listener(views, ...args);
+  });
+}
+
+function onPanel(channel, listener) {
   ipcMain.on(channel, (event, ...args) => {
-    const views = viewsOf('game', event.sender);
-    if (views) listener(views, ...args);
+    if (event.sender === panel?.webContents) listener(...args);
   });
 }
 
@@ -435,19 +432,14 @@ async function setStorage(views, area, items) {
 
 handlePanel('panel:storage-get', (views, area, keys) => storageArea(views, area).get(keys));
 handlePanel('panel:storage-set', (views, area, items) => setStorage(views, area, items));
-// A panel shows its own account's sessions and sends them plain commands; the host checks each one.
-onPanel('panel:session-attach', (views) => {
-  views.panelAttached = true;
-  postToHost({ type: 'attach', accountId: views.accountId });
-});
-onPanel('panel:session-command', (views, { id, session: name, action, args } = {}) => {
-  if (!Number.isSafeInteger(id) || typeof name !== 'string' || typeof action !== 'string' || !Array.isArray(args)) return;
-  postToHost({ type: 'command', accountId: views.accountId, id, session: name, action, args });
-});
+// The panel shows the selected account's sessions and sends them plain commands. Main refuses one rendered for
+// an account or showing the panel has since left, and the host checks the rest.
+onPanel('panel:ready', () => panelLink.ready());
+onPanel('panel:session-command', command => panelLink.command(command));
 onGame('game:port-message', (views, portId, message) => views.ports.gameMessage(portId, message));
 onGame('game:port-disconnect', (views, portId) => views.ports.gameDisconnect(portId));
 onGame('game:port-refuse', (views, portId) => views.ports.gameRefused(portId));
-handleFrom('game', 'game:storage-get', (views, keys) => views.storage.local.get(keys == null ? null : Array.from(keys, String)));
+handleGame('game:storage-get', (views, keys) => views.storage.local.get(keys == null ? null : Array.from(keys, String)));
 
 function createWindow() {
   window = new BaseWindow({ width: 1400, height: 900, minWidth: 800, minHeight: 500, title: 'Auto MCT', backgroundColor: '#15171c' });
@@ -457,8 +449,14 @@ function createWindow() {
   window.contentView.addChildView(tabStrip);
   tabStrip.webContents.loadFile(here('ui/tabs.html'));
   for (const account of accounts) createAccountViews(account);
+  panelLink = createPanelLink({
+    hasAccount: id => accountViews.has(id),
+    toHost: postToHost,
+    toPanel: message => sendTo(panel, 'panel:message', message),
+  });
+  panel = createPanelView();
   layout();
-  if (accounts.length) select(accounts[0].id);
+  select(accounts[0]?.id ?? null);
   window.on('resize', layout);
   window.on('closed', () => app.quit());
 }
@@ -489,6 +487,6 @@ if (!app.requestSingleInstanceLock()) {
     createWindow();
     setKeepAwake(true);
     startMetrics();
-    benchmark?.start({ window, accountViews, select });
+    benchmark?.start({ window, accountViews, select, panel, postToHost });
   });
 }

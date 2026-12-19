@@ -9,7 +9,6 @@ const loadSessions = import('../../app/sessions.mjs');
 const loadLink = import('../../app/session-link.mjs');
 const loadDocuments = import('../../app/documents.mjs');
 const loadPorts = import('../../app/ports.mjs');
-const loadProxy = import('../../app/host/session-proxy.mjs');
 
 const later = fn => setImmediate(fn);
 async function until(condition, rounds = 500) {
@@ -19,7 +18,7 @@ async function until(condition, rounds = 500) {
 // Every test's accounts, so each test ends by stopping their routines.
 const opened = [];
 test.afterEach(() => {
-  for (const { host, accountId } of opened.splice(0)) host.receive({ type: 'panel-gone', accountId });
+  for (const host of new Set(opened.splice(0).map(entry => entry.host))) host.receive({ type: 'panel-gone' });
 });
 const settle = async (rounds = 20) => { for (let i = 0; i < rounds; i++) await new Promise(resolve => setImmediate(resolve)); };
 
@@ -42,9 +41,12 @@ function fakeSession(initial, methods = {}) {
 }
 
 // Sessions that only use `api`: Tự Đánh counts ticks, each one a page call bound to the document it started on,
-// and Võ công's auto-upgrade opens a port to the page and keeps what it hears.
+// and Võ công's auto-upgrade opens a port to the page and keeps what it hears. `created` lists each account's
+// sessions in the order they were opened, so tests can read an account's progress whether or not it is shown.
 function fakeModules() {
+  const created = [];
   return {
+    created,
     dungeonById: id => (id === 'lien-tram' ? { id } : null),
     createAccountSessions(api) {
       const training = fakeSession({ phase: 'off', ticks: 0, message: '' }, (session) => {
@@ -103,7 +105,9 @@ function fakeModules() {
           check() {}, select() {}, prepare() {}, approve() {}, cancel() {},
         };
       });
-      return { training, dungeon, skill };
+      const sessions = { training, dungeon, skill };
+      created.push(sessions);
+      return sessions;
     },
   };
 }
@@ -158,6 +162,7 @@ async function setup(modules = fakeModules()) {
     accounts.set(accountId, views);
     panels.set(accountId, []);
     host.receive({ type: 'open', accountId, tabId: nextTabId++ });
+    views.sessions = modules.created?.at(-1);
     opened.push({ host, accountId });
     return views;
   }
@@ -174,27 +179,44 @@ async function setup(modules = fakeModules()) {
     host.receive({ type: 'command', accountId, id, session, action, args });
     return id;
   };
-  // The latest snapshot the account's panel was sent for a session.
+  // The latest snapshot the panel was sent for an account's session.
   const latest = (accountId, session) => panels.get(accountId).filter(message => message.type === 'update' && message.session === session).at(-1);
   const replyTo = (accountId, id) => panels.get(accountId).find(message => message.type === 'reply' && message.id === id);
-  return { host, link, addAccount, removeAccount, command, latest, replyTo, panels };
+  // An account's own session state, shown or not.
+  const state = (accountId, session) => accounts.get(accountId)?.sessions[session].snapshot();
+  return { host, link, addAccount, removeAccount, command, latest, replyTo, panels, state };
 }
 
-const ticks = (app, accountId) => app.latest(accountId, 'training')?.snapshot.ticks ?? 0;
+const ticks = (app, accountId) => app.state(accountId, 'training').ticks;
 
-test('opening an account sends its panel every session, and only that panel', async () => {
+test('only the account the panel shows has its updates sent, and replies go out for any account', async () => {
   const app = await setup();
   app.addAccount('a');
   app.addAccount('b');
   await settle();
-  for (const id of ['a', 'b']) {
-    assert.deepEqual(app.panels.get(id).map(({ session }) => session), ['training', 'dungeon', 'skill']);
-  }
-  assert.deepEqual(app.latest('a', 'training').busy, { busy: false, trainingBusy: false, tripBusy: false });
+  assert.deepEqual([...app.panels.values()].flat(), []);
   app.host.receive({ type: 'attach', accountId: 'a' });
   await settle();
-  assert.equal(app.panels.get('a').length, 6);
-  assert.equal(app.panels.get('b').length, 3);
+  assert.deepEqual(app.panels.get('a').map(({ session }) => session), ['training', 'dungeon', 'skill']);
+  assert.deepEqual(app.latest('a', 'training').busy, { busy: false, trainingBusy: false, tripBusy: false });
+  app.command('a', 'training', 'start', [{}]);
+  app.command('b', 'training', 'start', [{}]);
+  await until(() => ticks(app, 'a') >= 3 && ticks(app, 'b') >= 3);
+  assert.ok(app.latest('a', 'training').snapshot.ticks >= 1);
+  assert.deepEqual(app.panels.get('b'), []);
+
+  // The panel moves to B: B's latest snapshots, then only B's updates, while A goes on.
+  app.host.receive({ type: 'attach', accountId: 'b' });
+  await settle();
+  const updatesFor = id => app.panels.get(id).filter(({ type }) => type === 'update').length;
+  const sentForA = updatesFor('a');
+  const aBefore = ticks(app, 'a');
+  await until(() => ticks(app, 'a') >= aBefore + 5);
+  assert.equal(updatesFor('a'), sentForA);
+  assert.equal(app.latest('b', 'training').snapshot.phase, 'on');
+  const stop = app.command('a', 'training', 'stop');
+  await until(() => app.replyTo('a', stop));
+  assert.equal(app.state('a', 'training').phase, 'off');
 });
 
 test('two accounts train independently, and a delayed reply reaches only the account that asked', async () => {
@@ -204,7 +226,7 @@ test('two accounts train independently, and a delayed reply reaches only the acc
   app.command('a', 'training', 'start', [{}]);
   app.command('b', 'training', 'start', [{}]);
   await until(() => ticks(app, 'a') >= 3 && ticks(app, 'b') >= 3);
-  assert.equal(app.latest('a', 'training').busy.trainingBusy, true);
+  assert.equal(app.state('a', 'training').phase, 'on');
 
   let release;
   a.game.hold = new Promise((resolve) => { release = resolve; });
@@ -216,7 +238,7 @@ test('two accounts train independently, and a delayed reply reaches only the acc
   a.game.hold = null;
   release();
   await until(() => ticks(app, 'a') > heldAt);
-  assert.equal(app.latest('a', 'training').snapshot.phase, 'on');
+  assert.equal(app.state('a', 'training').phase, 'on');
 });
 
 test('a reloaded page refuses work aimed at the old one, even a reply on its way, and the other account goes on', async () => {
@@ -231,44 +253,51 @@ test('a reloaded page refuses work aimed at the old one, even a reply on its way
   // What main does on did-navigate.
   a.documents.navigated();
   a.ports.pageGone();
-  await until(() => app.latest('a', 'training').snapshot.phase === 'off');
-  assert.equal(app.latest('a', 'training').snapshot.message, 'The game document changed.');
+  await until(() => app.state('a', 'training').phase === 'off');
+  assert.equal(app.state('a', 'training').message, 'The game document changed.');
   a.game.hold = null;
   const stoppedAt = ticks(app, 'a');
   const bBefore = ticks(app, 'b');
   await until(() => ticks(app, 'b') >= bBefore + 10);
   assert.equal(ticks(app, 'a'), stoppedAt);
-  assert.equal(app.latest('b', 'training').snapshot.phase, 'on');
+  assert.equal(app.state('b', 'training').phase, 'on');
 });
 
 test('removing an account stops only its work', async () => {
   const app = await setup();
-  app.addAccount('a');
+  const a = app.addAccount('a');
   app.addAccount('b');
+  app.host.receive({ type: 'attach', accountId: 'a' });
   app.command('a', 'training', 'start', [{}]);
   app.command('b', 'training', 'start', [{}]);
   await until(() => ticks(app, 'a') >= 2 && ticks(app, 'b') >= 2);
-  const sentToA = app.panels.get('a').length;
   app.removeAccount('a');
+  await until(() => a.sessions.training.snapshot().phase === 'off');
+  const sentToA = app.panels.get('a').length;
   const bBefore = ticks(app, 'b');
   await until(() => ticks(app, 'b') >= bBefore + 10);
-  assert.equal(app.latest('b', 'training').snapshot.phase, 'on');
+  assert.equal(app.state('b', 'training').phase, 'on');
   assert.equal(app.panels.get('a').length, sentToA);
 });
 
-test('losing a panel stops its account\'s routines, not the other account\'s, and nothing starts again', async () => {
+test('losing the panel stops every account\'s routines, and nothing starts again', async () => {
   const app = await setup();
   app.addAccount('a');
   app.addAccount('b');
+  app.host.receive({ type: 'attach', accountId: 'a' });
   app.command('a', 'training', 'start', [{}]);
   app.command('b', 'training', 'start', [{}]);
   await until(() => ticks(app, 'a') >= 2 && ticks(app, 'b') >= 2);
-  app.host.receive({ type: 'panel-gone', accountId: 'a' });
-  await until(() => app.latest('a', 'training').snapshot.phase === 'off');
-  app.host.receive({ type: 'attach', accountId: 'a' });
+  app.host.receive({ type: 'panel-gone' });
+  await until(() => app.state('a', 'training').phase === 'off' && app.state('b', 'training').phase === 'off');
+  const updates = () => app.panels.get('a').filter(({ type }) => type === 'update').length;
+  const sent = updates();
   await settle();
-  assert.equal(app.latest('a', 'training').snapshot.phase, 'off');
-  assert.equal(app.latest('b', 'training').snapshot.phase, 'on');
+  assert.equal(updates(), sent);
+  app.host.receive({ type: 'attach', accountId: 'b' });
+  await settle();
+  assert.equal(app.latest('b', 'training').snapshot.phase, 'off');
+  assert.equal(app.state('a', 'training').phase, 'off');
 });
 
 test('the same port number on two accounts reaches only its own page and session', async () => {
@@ -282,14 +311,14 @@ test('the same port number on two accounts reaches only its own page and session
   assert.deepEqual(b.game.sent, [['port:connect', { portId: 1, name: 'mct-skill-notices' }]]);
   a.ports.gameMessage(1, { type: 'notice', name: 'for a' });
   b.ports.gameMessage(1, { type: 'notice', name: 'for b' });
-  await until(() => app.latest('a', 'skill').snapshot.notices.length && app.latest('b', 'skill').snapshot.notices.length);
-  assert.deepEqual(app.latest('a', 'skill').snapshot.notices, ['for a']);
-  assert.deepEqual(app.latest('b', 'skill').snapshot.notices, ['for b']);
+  await until(() => app.state('a', 'skill').notices.length && app.state('b', 'skill').notices.length);
+  assert.deepEqual(app.state('a', 'skill').notices, ['for a']);
+  assert.deepEqual(app.state('b', 'skill').notices, ['for b']);
 
   // A's page reloads: only A's port ends.
   a.ports.pageGone();
-  await until(() => app.latest('a', 'skill').snapshot.ended);
-  assert.equal(app.latest('b', 'skill').snapshot.ended, null);
+  await until(() => app.state('a', 'skill').ended);
+  assert.equal(app.state('b', 'skill').ended, null);
   app.command('b', 'skill', 'stopAuto');
   await until(() => b.game.sent.length === 2);
   assert.deepEqual(b.game.sent[1], ['port:disconnect', 1]);
@@ -310,7 +339,7 @@ test('commands are a fixed list of actions with plain arguments, never script te
   await settle();
   for (const id of refused) assert.ok(app.replyTo('a', id)?.error, `command ${id} was not refused`);
   assert.deepEqual(app.replyTo('a', accepted), { type: 'reply', id: accepted });
-  assert.deepEqual(app.latest('a', 'dungeon').snapshot.started, { id: 'lien-tram', loot: null });
+  assert.deepEqual(app.state('a', 'dungeon').started, { id: 'lien-tram', loot: null });
   // An unknown account or a removed one gets nothing.
   app.command('zzz', 'training', 'stop');
 });
@@ -333,6 +362,7 @@ test('the real sessions build for an account and their snapshots cross a process
   const modules = await loadSessionModules(join(__dirname, '..', '..', 'extension'));
   const app = await setup(modules);
   app.addAccount('a');
+  app.host.receive({ type: 'attach', accountId: 'a' });
   await settle();
   for (const session of ['training', 'dungeon', 'skill']) assert.ok(app.latest('a', session).snapshot, session);
   assert.equal(app.latest('a', 'dungeon').busy.busy, false);
@@ -341,47 +371,4 @@ test('the real sessions build for an account and their snapshots cross a process
   await settle();
   assert.match(app.replyTo('a', unknown).error, /Unknown dungeon/);
   assert.match(app.replyTo('a', script).error, /Unknown command/);
-});
-
-test('a panel\'s stand-ins show what the host sent and resolve a command after the updates it caused', async () => {
-  const { connectSessions } = await loadProxy;
-  let listener;
-  const sent = [];
-  const bridge = {
-    attachSessions: () => sent.push('attach'),
-    sessionCommand: command => sent.push(command),
-    onSession: (fn) => { listener = fn; },
-  };
-  let resolved = null;
-  const connecting = connectSessions(bridge).then((sessions) => { resolved = sessions; });
-  assert.deepEqual(sent, ['attach']);
-  listener({ type: 'update', session: 'training', snapshot: { phase: 'off' }, busy: { busy: false, trainingBusy: false, tripBusy: false } });
-  listener({ type: 'update', session: 'dungeon', snapshot: { phase: 'off' }, busy: { busy: false } });
-  await settle(2);
-  assert.equal(resolved, null);
-  listener({ type: 'update', session: 'skill', snapshot: { plan: null }, busy: { busy: false } });
-  await connecting;
-  const { training, dungeon, skill } = resolved;
-
-  const seen = [];
-  training.subscribe(snapshot => seen.push(snapshot.phase));
-  const starting = training.start({ range: 20 });
-  assert.deepEqual(sent[1], { id: 1, session: 'training', action: 'start', args: [{ range: 20 }] });
-  listener({ type: 'update', session: 'training', snapshot: { phase: 'on' }, busy: { busy: true, trainingBusy: true, tripBusy: false } });
-  listener({ type: 'reply', id: 1 });
-  await starting;
-  assert.deepEqual(seen, ['on']);
-  assert.equal(training.busy(), true);
-  assert.equal(training.tripBusy(), false);
-  assert.deepEqual(training.snapshot(), { phase: 'on' });
-
-  const entering = dungeon.start({ id: 'lien-tram', name: 'Liên Trảm' }, null);
-  assert.deepEqual(sent[2], { id: 2, session: 'dungeon', action: 'start', args: ['lien-tram', null] });
-  const failing = skill.prepare(false);
-  const waiting = skill.approve();
-  listener({ type: 'reply', id: 3, error: 'nope' });
-  await assert.rejects(failing, /nope/);
-  listener({ type: 'host-gone' });
-  await assert.rejects(waiting, /session host stopped/);
-  await assert.rejects(entering, /session host stopped/);
 });

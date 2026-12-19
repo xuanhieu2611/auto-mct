@@ -106,7 +106,7 @@ function capacityRow({ accounts, loadAverage, result }) {
 
 function continuitySection({ accounts, result }) {
   if (result.error) return `Continuity fixture at ${accounts} accounts failed: ${result.error}`;
-  const { phases, pages, panelLoads } = result.continuity;
+  const { phases, pages, panelLoads, trainingAfter, panelLoss } = result.continuity;
   const progress = table(
     ['Phase', 'Seconds', ...pages.map(page => page.id)],
     phases.map(phase => [
@@ -114,7 +114,8 @@ function continuitySection({ accounts, result }) {
       round(phase.durationMs / 1000),
       ...pages.map(({ id }) => {
         const entry = phase.accounts[id];
-        return `${entry.progressed ? 'progressed' : 'STALLED'} ${show(entry.ticks)}/${entry.expected} (${show(entry.ratio)})`;
+        const checks = entry.statusChecks === undefined ? '' : `, ${entry.statusChecks > 0 ? '' : 'STALLED '}${entry.statusChecks} status checks`;
+        return `${entry.progressed ? 'progressed' : 'STALLED'} ${show(entry.ticks)}/${entry.expected} (${show(entry.ratio)})${checks}`;
       }),
     ]),
   );
@@ -131,13 +132,18 @@ function continuitySection({ accounts, result }) {
   return [
     `Selection latency while switching, median / p95 / max ms: ${show(describeLatency(result.switching))}.`,
     '',
-    `Heartbeat ticks seen / expected at ${TICK_MS} ms (ratio):`,
+    `Heartbeat ticks seen / expected at ${TICK_MS} ms (ratio), and the Tự Đánh status checks the session host sent each page:`,
     '',
     progress,
     '',
     `Game documents and test connections from the start of the first phase to the end of the last. Panel documents loaded in that time: ${panelLoads}.`,
     '',
     identity,
+    ...(trainingAfter ? [
+      '',
+      `Tự Đánh still running on every account after the last phase: ${pages.every(({ id }) => trainingAfter[id]) ? 'yes' : `NO (${JSON.stringify(trainingAfter)})`}.`,
+      `After the panel's renderer was crashed, Tự Đánh stopped on every account: ${panelLoss.stoppedAll ? `yes, within ${panelLoss.ms} ms` : `NO (${JSON.stringify(panelLoss.active)})`}.`,
+    ] : []),
   ].join('\n');
 }
 
@@ -149,7 +155,7 @@ export function renderReport(report) {
   return [
     '# Auto MCT desktop benchmark',
     '',
-    `Created ${report.createdAt}. Local placeholder game pages only: no live game, login, or routine ran, so this measures the app's own overhead, not live capacity.`,
+    `Created ${report.createdAt}. Local placeholder game pages only: no live game or login, and the only routine is Tự Đánh on a stand-in client with an empty map, so this measures the app's own overhead, not live capacity.`,
     '',
     '## Environment',
     '',
@@ -161,15 +167,15 @@ export function renderReport(report) {
     '',
     '## Method',
     '',
-    '- Each run starts a fresh app process with a disposable profile and the configured accounts. Every account loads the real side panel and a local placeholder game page served in place of the game URL; any other request from a game view fails.',
+    '- Each run starts a fresh app process with a disposable profile and the configured accounts. The real side panel loads, and every account loads a local placeholder game page served in place of the game URL; any other request from a game view fails.',
     '- Documents: web contents loaded on the game page or the panel, and their distinct renderer PIDs.',
     '- Startup: main process start until every game and panel document has loaded and every placeholder page has opened its test connection. Settled: after the settle time.',
     '- Working-set sum: `app.getAppMetrics()` working sets added up, the same figure as the metrics CSV `Total` row. Pages shared between processes are counted in each, so it is not unique physical RAM.',
     '- OS footprint: macOS `footprint` phys_footprint per app process, added up. Private bytes: Windows `privateBytes` added up. Each is reported only on its own OS.',
     '- System: free memory from the OS, macOS swap used and memory pressure level.',
     '- CPU: cumulative CPU time of every app process over the settle window, as a percentage of one core / of all cores.',
-    '- Selection latency: from selecting an account until its panel is visible and has drawn a frame (median / p95 / max ms). Wrong counts selections where another panel was also visible or this one was not.',
-    `- Continuity: each placeholder page counts a ${TICK_MS} ms heartbeat and holds a WebSocket test connection to a local server, while the benchmark switches tabs and minimizes and restores the window.`,
+    "- Selection latency: from selecting an account until the panel shows that account's data and has drawn a frame (median / p95 / max ms). Wrong counts selections where the panel was not visible or another account's game was.",
+    `- Continuity: each placeholder page counts a ${TICK_MS} ms heartbeat, holds a WebSocket test connection to a local server, and has a stand-in client with an empty map on which every account runs Tự Đánh, while the benchmark switches tabs and minimizes and restores the window. At the end it crashes the panel's renderer, which must stop Tự Đánh on every account.`,
     '',
     '## Capacity',
     '',
