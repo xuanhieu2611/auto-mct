@@ -1,11 +1,7 @@
-import { createCombatAdapter } from '../game/combat-adapter.mjs';
-import { createCombatRun } from '../runner/combat-run.mjs';
-import { createWalkBack } from '../runner/walk-back.mjs';
-import { loadTrainingSettings, saveTrainingSettings } from './training-settings.mjs';
-
-// `goBack(home)` walks to where training started, `{ target, spot }`, and resolves with { arrived, message }.
+// Shows a training session (runner/training-session.mjs) and passes the player's actions to it.
+// `otherBusy` says a routine outside the session controls the character.
 // `onLootChanged` hears of any settings change, since Phó bản shows the Nhặt đồ settings.
-export function mountCombatPanel({ document, window, api, clipboard, otherBusy, goBack, onChange, onLootChanged }) {
+export function mountCombatPanel({ document, window, api, session, clipboard, otherBusy, onChange, onLootChanged }) {
   const start = document.getElementById('start-training');
   const stop = document.getElementById('stop-training');
   const settings = document.getElementById('training-settings');
@@ -47,18 +43,9 @@ export function mountCombatPanel({ document, window, api, clipboard, otherBusy, 
   const copyLog = document.getElementById('copy-training-log');
   const copyStatus = document.getElementById('copy-training-status');
   const badge = document.getElementById('training-state');
-  const storage = api.storage.local;
   let loaded = false;
-  // The session the player started: its settings, whether to walk back after a death, and where it started.
-  // Sessions started again after walking back keep that first spot, so it doesn't drift.
-  let chain = null;
-  let resuming = false;
-  const walkBacks = createWalkBack({ goBack, resume });
-  const runner = createCombatRun(createCombatAdapter(api), render, (result, target) => {
-    if (resuming || !result.spot || !chain?.walkBack) return;
-    chain.home = { target, spot: result.spot };
-  }, ended);
-  const busy = () => runner.getState().phase !== 'off';
+  let shown = null;
+  const busy = session.trainingBusy;
   const categories = () => lootOptions.filter(option => option.checked).map(option => option.value);
   // Tinh Anh and one-shot farming are about monsters, which Chỉ đánh người chơi never targets.
   const fightsMonsters = () => targetMode.value !== 'playersOnly';
@@ -155,7 +142,7 @@ export function mountCombatPanel({ document, window, api, clipboard, otherBusy, 
     }));
   }
   function sync() {
-    const locked = busy() || otherBusy();
+    const locked = session.busy() || otherBusy();
     const selected = categories();
     equipFilters.disabled = !selected.includes('equip');
     lootFilters.hidden = !lootToggle.checked || busy();
@@ -177,7 +164,21 @@ export function mountCombatPanel({ document, window, api, clipboard, otherBusy, 
     renderSummary();
     onLootChanged?.();
   }
-  function render({ phase, message, events, stats }) {
+  // Settings show once they load, or at once when the session already has them. Later changes come from here.
+  function update(snap) {
+    if (!loaded && snap.settings) {
+      applySettings(snap.settings);
+      loaded = true;
+      sync();
+      // Loot with no item type can't start, and the reason is inside the settings.
+      if (lootToggle.checked && !categories().length) settings.open = true;
+    }
+    if (snap.training !== shown) render(snap.training);
+    else sync();
+  }
+  function render(training) {
+    shown = training;
+    const { phase, message, events, stats } = training;
     const focused = document.activeElement;
     badge.textContent = { starting: 'Đang khởi động', on: 'Đang chạy', stopping: 'Đang dừng', off: 'Tắt' }[phase];
     badge.dataset.mode = phase === 'on' ? 'on' : 'off';
@@ -271,7 +272,7 @@ export function mountCombatPanel({ document, window, api, clipboard, otherBusy, 
     // An invalid number is still being typed; the next valid edit saves everything. A player range
     // below a raised training range still saves, and Start asks for a larger one.
     const playerRangeTyped = playerRange.validity.valid || playerRange.validity.rangeUnderflow;
-    if (loaded && range.validity.valid && playerRangeTyped && lootLevel.validity.valid) void saveTrainingSettings(storage, readSettings()).catch(() => {});
+    if (loaded && range.validity.valid && playerRangeTyped && lootLevel.validity.valid) void session.saveSettings(readSettings()).catch(() => {});
   }
   start.addEventListener('click', event => {
     if (start.disabled || start.hidden || event.detail >= 2) return;
@@ -284,37 +285,17 @@ export function mountCombatPanel({ document, window, api, clipboard, otherBusy, 
       return;
     }
     settings.open = false;
-    const session = {
+    void session.start({
       targetMode: targetMode.value, loot: lootSettings(), wholeMap: wholeMap.checked,
       range: Number(range.value), playerRange: Number(playerRange.value),
       revive: revive.checked, townOnDeath: walkBack.checked,
       oneShot: fightsMonsters() && oneShot.checked, elites: elites.checked, jumpToPlayers: jumpToPlayers.checked,
       spare: spare.value,
-    };
-    chain = { settings: session, walkBack: walkBack.checked, home: null };
-    void runner.start(session);
+    });
   });
-  // A session that a death ended in town walks back and trains again, if the player chose that when starting.
-  async function ended(result) {
-    const { walkBack: wanted, home, settings: session } = chain ?? {};
-    if (!result.sentToTown || !wanted || !home) return;
-    const died = status.textContent;
-    status.textContent = `${died} Đang đi về chỗ luyện…`;
-    const note = await walkBacks.afterDeath(home, session);
-    if (note) status.textContent = `${died} ${note}`;
-  }
-  async function resume(session) {
-    if (busy() || otherBusy()) return 'Một chức năng khác đang chạy, nên Tự Đánh không chạy lại.';
-    resuming = true;
-    try {
-      await runner.start(session, { patient: true });
-    } finally {
-      resuming = false;
-    }
-  }
   settings.addEventListener('change', changed);
   settings.addEventListener('input', changed);
-  stop.addEventListener('click', () => void runner.stop());
+  stop.addEventListener('click', () => void session.stop());
   copyLog.addEventListener('click', async () => {
     try {
       await clipboard.writeText(logReport());
@@ -323,14 +304,8 @@ export function mountCombatPanel({ document, window, api, clipboard, otherBusy, 
       copyStatus.textContent = 'Không sao chép được. Bạn có thể bôi đen và sao chép nhật ký bằng tay.';
     }
   });
-  window.addEventListener('pagehide', () => void runner.stop());
-  sync();
-  void loadTrainingSettings(storage).then(saved => {
-    applySettings(saved);
-    loaded = true;
-    sync();
-    // Loot with no item type can't start, and the reason is inside the settings.
-    if (lootToggle.checked && !categories().length) settings.open = true;
-  });
-  return { busy, sync, loot: sharedLoot, lootLabel };
+  window.addEventListener('pagehide', () => void session.stop());
+  session.subscribe(update);
+  update(session.snapshot());
+  return { sync, loot: sharedLoot, lootLabel };
 }

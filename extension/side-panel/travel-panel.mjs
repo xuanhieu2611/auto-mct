@@ -1,11 +1,6 @@
-import { createPageAdapter } from '../game/page-adapter.mjs';
-import { teleportPage } from '../game/teleport-page.mjs';
-import { travelPage } from '../game/travel-page.mjs';
-import { makeSpot } from '../routines/travel.mjs';
-import { createReturnTrip } from '../runner/return-trip.mjs';
-
-// The return controls are part of Tự Đánh and only appear during a walk-back.
-export function mountTravelPanel({ document, window, api, otherBusy, onChange }) {
+// The return controls are part of Tự Đánh and only appear during a walk-back. They show the training
+// session's return trip and pass Stop and approval to it.
+export function mountTravelPanel({ document, window, session, onChange }) {
   const byId = id => document.getElementById(id);
   const panel = byId('training-return');
   const stop = byId('stop-travel');
@@ -14,11 +9,12 @@ export function mountTravelPanel({ document, window, api, otherBusy, onChange })
   const approve = byId('approve-travel');
   const cancel = byId('cancel-travel');
   const vnNumber = new Intl.NumberFormat('vi-VN');
-  const walker = createPageAdapter(api, travelPage);
-  const trip = createReturnTrip({ walker, teleport: createPageAdapter(api, teleportPage), onState: render });
-  const busy = () => trip.getState().phase !== 'off';
+  let shown = null;
 
-  function render({ phase, message, quote }) {
+  function render({ trip }) {
+    if (trip === shown) return;
+    shown = trip;
+    const { phase, message, quote } = trip;
     const focused = document.activeElement;
     panel.hidden = phase === 'off';
     if (message !== status.textContent) status.textContent = message;
@@ -40,18 +36,11 @@ export function mountTravelPanel({ document, window, api, otherBusy, onChange })
 
   approve.addEventListener('click', event => {
     if (event.detail >= 2) return;
-    trip.approve();
+    session.approveTrip();
   });
-  cancel.addEventListener('click', () => trip.stop());
-  stop.addEventListener('click', () => trip.stop());
-  window.addEventListener('pagehide', () => trip.stop());
-  return {
-    busy,
-    async goBack({ target, spot: here }) {
-      const home = makeSpot(target, here);
-      if (!home) return { arrived: false, message: 'Không đọc được chỗ luyện.' };
-      if (busy() || otherBusy()) return { arrived: false, message: 'Một chức năng khác đang chạy.' };
-      return trip.start(home, { patient: true });
-    },
-  };
+  cancel.addEventListener('click', () => session.stopTrip());
+  stop.addEventListener('click', () => session.stopTrip());
+  window.addEventListener('pagehide', () => session.stopTrip());
+  session.subscribe(render);
+  render(session.snapshot());
 }
