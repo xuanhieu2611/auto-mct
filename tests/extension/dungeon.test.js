@@ -474,13 +474,13 @@ test('Thiên Quan crosses the paid gate and resumes after the expected next stag
   assert.ok(f.calls.indexOf(starts[1]) > f.calls.findIndex(([who, name]) => who === 'cross' && name === 'status'));
 });
 
-test('Thiên Quan stops inside if gate state or the final clear is unverified', async t => {
+test('Thiên Quan stops inside if gate state or the final kill count is unverified', async t => {
   t.mock.timers.enable({ apis: ['setTimeout'] });
   const { dungeonById, FLOOR_WAIT_MS } = await loadRoutine;
   const { createDungeonRun } = await loadRunner;
   for (const [sceneId, progress, expected] of [
     [20039, { gateOpen: null, idleMs: FLOOR_WAIT_MS, emptySweeps: 2 }, /chưa cho biết cổng/],
-    [20050, { idleMs: FLOOR_WAIT_MS }, /Không thấy quái.*Thiên Quan 13/],
+    [20050, { idleMs: FLOOR_WAIT_MS, hud: { killed: 11, total: 12 } }, /Không thấy quái.*Đã hạ 11\/12.*Thiên Quan 13/],
   ]) {
     const f = runFixture({ scenes: [sceneId], sessions: [{ last: progress }] });
     const running = createDungeonRun(f).start(dungeonById('thien-quan'));
@@ -503,7 +503,7 @@ test('Thiên Quan returns to Tương Dương after an explicit final-stage HUD c
   await drive(t, running);
   await running;
   assert.deepEqual(f.calls.find(([who, name]) => who === 'leave' && name === 'start')[2], {
-    sceneId: 20050, mapName: 'Thiên Quan 13', gate: { tx: 16, ty: 15 }, exitSceneId: 20002, exitName: 'Tương Dương',
+    sceneId: 20050, mapName: 'Thiên Quan 13', gate: { tx: 16, ty: 15 }, exitSceneId: 20002, exitName: 'Tương Dương', emptyMap: true,
   });
   assert.equal(f.states.at(-1).message, 'Đã xong Thiên Quan. Đã qua cổng ra Tương Dương.');
 });
@@ -529,6 +529,88 @@ test('a final floor without a kill count walks to the town gate only after the s
     assert.deepEqual([spot.sceneId, spot.tx, spot.ty], [sceneId, tx, ty]);
     assert.match(f.states.at(-1).message, /HUD unverified/);
   }
+});
+
+test('the reward notice ends the last floor or a one-map dungeon, after a moment for drops and the loot', async () => {
+  const { dungeonById, floorOutcome, floorRunningOutcome, floorProgressText, phaseOutcome, runningOutcome, addKills, emptyTotals,
+    progressText, REWARD_SETTLE_MS } = await loadRoutine;
+  const thienQuan = dungeonById('thien-quan');
+  const hud = { stage: 'Lượt', round: 13, rounds: 13, killed: null, total: null };
+  const fresh = { hud, emptySweeps: 0, idleMs: 0, rewardedMs: 0 };
+  const settled = { ...fresh, rewardedMs: REWARD_SETTLE_MS };
+  assert.equal(floorOutcome(thienQuan, 12, { hud, emptySweeps: 0, idleMs: 0, rewardedMs: null }), null);
+  assert.equal(floorOutcome(thienQuan, 12, fresh), 'done');
+  assert.equal(floorRunningOutcome(thienQuan, 12, fresh), null, 'drops from the last kill can land a moment later');
+  assert.equal(floorRunningOutcome(thienQuan, 12, { ...settled, looting: true }), null);
+  assert.equal(floorRunningOutcome(thienQuan, 12, settled), 'done');
+  assert.equal(floorOutcome(thienQuan, 11, { ...settled, gateOpen: false }), null, 'not before the last stage');
+  assert.equal(floorProgressText(thienQuan, 12, settled), 'Tầng 13/13 · Quái 0 · Đã nhận phần thưởng phó bản');
+
+  const lienTram = dungeonById('lien-tram');
+  const totals = addKills(emptyTotals(), { normals: 700, elites: 0, rewardedMs: 0 });
+  assert.equal(totals.rewarded, true);
+  assert.equal(addKills(totals, { normals: 1, rewardedMs: null }).rewarded, true, 'stays once seen');
+  assert.equal(phaseOutcome(lienTram, 'clear', totals, { emptySweeps: 0 }), 'done');
+  assert.equal(runningOutcome(lienTram, 'clear', totals, { rewardedMs: 0 }), null);
+  assert.equal(runningOutcome(lienTram, 'clear', totals, { rewardedMs: REWARD_SETTLE_MS }), 'done');
+  assert.equal(progressText(lienTram, totals), 'Quái 1200/1200 · Boss 8/8');
+  assert.equal(progressText(dungeonById('luong-nghi'), { ...totals, hud: { stage: 'Lượt', round: 3, rounds: 5 } }),
+    'Lượt 5/5 xong · Quái 700 · Boss 1/1');
+});
+
+test('Thiên Quan 13 picks up and walks out once the reward notice comes, with no kill count', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const { dungeonById } = await loadRoutine;
+  const { createDungeonRun } = await loadRunner;
+  const hud = { stage: 'Lượt', round: 13, rounds: 13, killed: null, total: null };
+  const searching = { hud, emptySweeps: 0, idleMs: 30_000, rewardedMs: null };
+  const f = runFixture({ scenes: [20050], sessions: [{ statuses: [
+    { active: true, progress: searching },
+    { active: true, progress: { ...searching, rewardedMs: 0 } },
+    { active: true, progress: { ...searching, rewardedMs: 2500, looting: true } },
+    { active: true, progress: { ...searching, rewardedMs: 3000 } },
+  ], last: { ...searching, rewardedMs: 3000 } }],
+  leaves: [{ active: false, arrived: true, message: 'Đã qua cổng ra Tương Dương.' }] });
+  const running = createDungeonRun(f).start(dungeonById('thien-quan'));
+  await drive(t, running);
+  await running;
+  assert.deepEqual(named(f.calls, 'fight'), ['start', 'status', 'status', 'status', 'status', 'stop']);
+  const [, , spot] = f.calls.find(([kind]) => kind === 'walk');
+  assert.deepEqual([spot.sceneId, spot.tx, spot.ty], [20050, 16, 15]);
+  assert.equal(f.states.at(-1).message, 'Đã xong Thiên Quan. Đã qua cổng ra Tương Dương.');
+});
+
+test('Thiên Quan 13 with nothing left to fight picks up and walks out after the floor wait', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const { dungeonById, FLOOR_WAIT_MS } = await loadRoutine;
+  const { createDungeonRun } = await loadRunner;
+  const hud = { stage: 'Lượt', round: 13, rounds: 13, killed: null, total: null };
+  const empty = { hud, emptySweeps: 0, idleMs: FLOOR_WAIT_MS, rewardedMs: null };
+  const f = runFixture({ scenes: [20050], sessions: [{ statuses: [
+    { active: true, progress: { ...empty, idleMs: 60_000 } },
+    { active: true, progress: { ...empty, looting: true } },
+    { active: true, progress: empty },
+  ], last: empty }], leaves: [{ active: false, arrived: true, message: 'Đã qua cổng ra Tương Dương.' }] });
+  const running = createDungeonRun(f).start(dungeonById('thien-quan'));
+  await drive(t, running);
+  await running;
+  assert.deepEqual(named(f.calls, 'fight'), ['start', 'status', 'status', 'status', 'stop']);
+  assert.equal(f.calls.find(([who, name]) => who === 'leave' && name === 'start')[2].emptyMap, true);
+  assert.equal(f.states.at(-1).message, 'Đã xong Thiên Quan. Đã qua cổng ra Tương Dương.');
+});
+
+test('a one-map dungeon that gets the reward notice while clearing skips the boss phase and walks out', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const { dungeonById } = await loadRoutine;
+  const { createDungeonRun } = await loadRunner;
+  const done = { normals: 900, elites: 0, emptySweeps: 0, rewardedMs: 5000 };
+  const f = runFixture({ sessions: [{ statuses: [{ active: true, progress: done }], last: done }] });
+  const running = createDungeonRun(f).start(dungeonById('lien-tram'));
+  await drive(t, running);
+  await running;
+  assert.deepEqual(named(f.calls, 'fight'), ['start', 'status', 'stop'], 'no boss phase');
+  assert.equal(f.states.at(-1).message, 'Đã xong Liên Trảm. Đã ở Tương Dương rồi.');
+  assert.ok(f.states.some(state => state.progress === 'Quái 1200/1200 · Boss 8/8'));
 });
 
 test('Doanh Trại is 20 floors on two maps, each cleared once its next gate opens', async () => {
@@ -570,6 +652,11 @@ test('Doanh Trại is 20 floors on two maps, each cleared once its next gate ope
   assert.equal(floorRunningOutcome(dungeon, 19, { ...swept, looting: false }), 'done');
   assert.equal(floorOutcome(dungeon, 19, { ...swept, hud: { killed: 39, total: 40 } }), null, 'kill count takes precedence');
   assert.equal(floorOutcome(dungeon, 19, { ...last, hud: null, emptySweeps: 1 }), 'done', 'without the HUD, a sweep that finds nothing');
+  assert.equal(floorOutcome(dungeon, 19, { ...last, hud: null, idleMs: FLOOR_WAIT_MS - 1 }), null);
+  assert.equal(floorOutcome(dungeon, 19, { ...last, hud: { stage: 'Lượt', round: 20, rounds: 20 }, idleMs: FLOOR_WAIT_MS }), 'done',
+    'or the floor wait with no monster in sight');
+  assert.equal(floorOutcome(dungeon, 18, { ...last, hud: null, idleMs: FLOOR_WAIT_MS, gateOpen: false }).startsWith('Không thấy quái'), true,
+    'only on the last floor');
   assert.equal(floorOutcome(dungeon, 19, { ...last, hud: { killed: 39, total: 40, round: null }, emptySweeps: 1 }), null);
   assert.equal(floorOutcome(dungeon, 19, { ...last, hud: { killed: 39, total: 40, round: null }, idleMs: FLOOR_WAIT_MS }),
     'Không thấy quái trong 2 phút, nhưng bảng phó bản mới hiện Đã hạ 39/40. Đã dừng trong Doanh Trại 20.');
@@ -583,6 +670,7 @@ test('Doanh Trại is 20 floors on two maps, each cleared once its next gate ope
     { sceneId: 20110, mapName: 'Doanh Trại 2', gate: { tx: 79, ty: 46 }, nextSceneId: 20061, nextName: 'Doanh Trại 3' });
   assert.deepEqual(leaveSettings(dungeon.floors[19], dungeon.exit),
     { sceneId: 20119, mapName: 'Doanh Trại 20', gate: { tx: 79, ty: 46 }, exitSceneId: 20002, exitName: 'Tương Dương' });
+  assert.equal(leaveSettings(dungeon.floors[19], dungeon.exit, true).emptyMap, true);
 });
 
 test('Doanh Trại runs from the current floor, through each opened gate, and out after floor 20', async t => {
@@ -620,7 +708,7 @@ test('Doanh Trại runs from the current floor, through each opened gate, and ou
   assert.deepEqual(f.calls.find(([w, name]) => w === 'cross' && name === 'start')[2],
     { sceneId: 20069, mapName: 'Doanh Trại 19', gate: { tx: 86, ty: 29 }, nextSceneId: 20119, nextName: 'Doanh Trại 20' });
   assert.deepEqual(f.calls.find(([w, name]) => w === 'leave' && name === 'start')[2],
-    { sceneId: 20119, mapName: 'Doanh Trại 20', gate: { tx: 79, ty: 46 }, exitSceneId: 20002, exitName: 'Tương Dương' });
+    { sceneId: 20119, mapName: 'Doanh Trại 20', gate: { tx: 79, ty: 46 }, exitSceneId: 20002, exitName: 'Tương Dương', emptyMap: true });
   assert.ok(f.states.some(state => state.progress === 'Tầng 19/20 · Đã hạ 4/30'));
   assert.ok(f.states.some(state => state.phase === 'gate' && state.message === 'Đang chờ Doanh Trại 20 tải xong…'));
   assert.ok(f.states.some(state => state.progress === 'Tầng 19/20 · Đã hạ 4/30' && state.message === 'Fighting…'),

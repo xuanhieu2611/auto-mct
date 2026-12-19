@@ -7,7 +7,7 @@ const plain = value => JSON.parse(JSON.stringify(value));
 const settings = { sceneId: 20032, mapName: 'Khu Liên Trảm', gate: { tx: 133, ty: 17 }, exitSceneId: 20002, exitName: 'Tương Dương' };
 const loadPage = import('../../extension/game/leave-page.mjs');
 
-function fixture(leavePage, { at = [133, 17], hud = 'BOSS: 8/8   Đã hạ: 1208/1208', sceneId = 20032, monsters = [], leave = settings } = {}) {
+function fixture(leavePage, { at = [133, 17], hud = 'BOSS: 8/8   Đã hạ: 1208/1208', sceneId = 20032, monsters = [], leave = settings, reward } = {}) {
   let time = 1000;
   let tick = null;
   const clicks = [];
@@ -30,7 +30,7 @@ function fixture(leavePage, { at = [133, 17], hud = 'BOSS: 8/8   Đã hạ: 1208
     querySelectorAll: selector => (selector === '.pb-hud-line' ? [hudLine] : selector === 'button, [role="button"]' ? dialogs : []),
   };
   const invoke = runInNewContext(`(${leavePage.toString()})`, {
-    window: { vlcm: client }, document, location: { origin, pathname: '/choi/' },
+    window: { vlcm: client, [Symbol.for('auto-mct.dungeon-reward')]: reward }, document, location: { origin, pathname: '/choi/' },
     getComputedStyle: () => ({ visibility: 'visible' }),
     performance: { now: () => time },
     setInterval: fn => { tick = fn; return 1; }, clearInterval: () => { tick = null; },
@@ -166,4 +166,54 @@ test('rechecks the gate, boss phase, and living boss before clicking a delayed L
     assert.match(t.status().message, rejection ?? /Đang ra Tương Dương/);
     assert.deepEqual(t.clicks, rejection ? [] : ['Xác nhận']);
   }
+});
+
+test('leaves a dungeon without a kill count once this run saw the reward notice on that map', async () => {
+  const { leavePage } = await loadPage;
+  const leave = { sceneId: 20050, mapName: 'Thiên Quan 13', gate: { tx: 16, ty: 15 }, exitSceneId: 20002, exitName: 'Tương Dương' };
+  const final = { at: [16, 15], sceneId: 20050, hud: 'Lượt: 13/13', leave };
+  for (const reward of [undefined, { runId: 'earlier', sceneId: 20050 }, { runId: 'leave', sceneId: 20049 }]) {
+    const t = fixture(leavePage, { ...final, reward });
+    t.dialog('Đồng ý rời khỏi bản đồ?');
+    assert.match(t.start().message, /mọi quái trong Thiên Quan 13 đã chết.*Hãy tự kiểm tra/, JSON.stringify(reward));
+    assert.deepEqual(t.clicks, []);
+  }
+  const t = fixture(leavePage, { ...final, reward: { runId: 'leave', sceneId: 20050 } });
+  t.dialog('Đồng ý rời khỏi bản đồ?');
+  assert.equal(t.start().message, 'Đang ra Tương Dương…');
+  assert.deepEqual(t.clicks, ['Xác nhận']);
+  const counted = fixture(leavePage, { hud: 'BOSS: 8/8   Đã hạ: 1207/1208', reward: { runId: 'leave', sceneId: 20032 } });
+  counted.dialog('Đồng ý rời khỏi bản đồ?');
+  assert.equal(counted.start().message, 'Đang ra Tương Dương…', 'the reward wins over a short kill count');
+});
+
+test('leaves the last floor of a chain without a kill count only with no monster alive in sight', async () => {
+  const { leavePage } = await loadPage;
+  const leave = { sceneId: 20050, mapName: 'Thiên Quan 13', gate: { tx: 16, ty: 15 }, exitSceneId: 20002, exitName: 'Tương Dương', emptyMap: true };
+  const final = { at: [16, 15], sceneId: 20050, hud: 'Lượt: 13/13', leave };
+  const monster = overrides => ({ kind: 3, name: 'Kim Luân Pháp Vương', hp: 500, dead: false, ...overrides });
+  for (const monsters of [[], [monster({ dead: true })], [monster({ hp: 0 })], [{ kind: 1, name: 'Player', hp: 100 }]]) {
+    const t = fixture(leavePage, { ...final, monsters });
+    t.dialog('Đồng ý rời khỏi bản đồ?');
+    assert.equal(t.start().message, 'Đang ra Tương Dương…', JSON.stringify(monsters));
+    assert.deepEqual(t.clicks, ['Xác nhận']);
+  }
+  const busy = fixture(leavePage, { ...final, monsters: [monster()] });
+  busy.dialog('Đồng ý rời khỏi bản đồ?');
+  assert.equal(busy.start().message, 'Vẫn thấy quái còn sống trong Thiên Quan 13. Không rời. Hãy tự kiểm tra rồi bấm Xác nhận nếu muốn rời.');
+  assert.deepEqual(busy.clicks, []);
+  const late = fixture(leavePage, { ...final });
+  assert.equal(late.start().active, true);
+  late.scene.list.push(monster());
+  late.dialog('Đồng ý rời khỏi bản đồ?');
+  late.step();
+  assert.equal(late.status().message, 'Vẫn thấy quái còn sống trong Thiên Quan 13. Không rời.', 'rechecked before the click');
+  assert.deepEqual(late.clicks, []);
+  const counted = fixture(leavePage, { ...final, hud: 'Lượt: 13/13 Đã hạ: 11/12' });
+  counted.dialog('Đồng ý rời khỏi bản đồ?');
+  assert.match(counted.start().message, /mọi quái trong Thiên Quan 13 đã chết/, 'a kill count still wins');
+  const plainFinal = fixture(leavePage, { ...final, leave: { ...leave, emptyMap: false } });
+  plainFinal.dialog('Đồng ý rời khỏi bản đồ?');
+  assert.match(plainFinal.start().message, /mọi quái trong Thiên Quan 13 đã chết/, 'only when the runner asks for it');
+  assert.equal(fixture(leavePage, { ...final, leave: { ...leave, emptyMap: 'yes' } }).start().message, 'Cài đặt rời bản đồ không hợp lệ.');
 });

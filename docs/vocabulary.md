@@ -69,6 +69,7 @@ One name per idea, so the code, the docs, the panel, and what players say all po
 | floor (Doanh Trại) | tầng | |
 | Dungeon entry phase | **Đang vào phó bản** | NPC walk and entry |
 | stage (Thiên Quan) | ải | |
+| dungeon reward | phần thưởng phó bản | The server's "Phần thưởng phó bản đã gửi vào thư" means the run is finished. |
 | round (Lưỡng Nghi) | lượt | The HUD says Lượt. |
 | teleport | dịch chuyển | |
 | free VIP teleport | dịch chuyển miễn phí | World-map travel with an active Võ Lâm Lệnh. |

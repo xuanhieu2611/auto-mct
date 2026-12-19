@@ -2743,7 +2743,8 @@ test('clearing a map fights normal monsters anywhere on it and leaves the bosses
   far.dead = true;
   t.step();
   const { idleMs, ...kills } = progressOf(t);
-  assert.deepEqual(kills, { normals: 1, elites: 0, emptySweeps: 0, looting: false, bossDown: false, hud: null }, 'an earlier corpse is not a kill');
+  assert.deepEqual(kills, { normals: 1, elites: 0, emptySweeps: 0, looting: false, rewardedMs: null, bossDown: false, hud: null },
+    'an earlier corpse is not a kill');
   assert.ok(idleMs < 200, 'idle only since the last monster in sight');
   t.step();
   assert.deepEqual(progressOf(t).normals, 1, 'each death counts once');
@@ -3045,6 +3046,36 @@ test('map clearing given its next gate reports whether the server has opened it'
   assert.equal(t.startMap({ gate: { tx: -1, ty: 5 } }).message, 'Cài đặt dọn bản đồ không hợp lệ.');
   t = fixture(combatPage);
   assert.equal(t.startMap({ gate: null }).message, 'Cài đặt dọn bản đồ không hợp lệ.');
+});
+
+test('map clearing reports the phó bản reward notice once, and records it for this run and map', async () => {
+  const { combatPage } = await loadPage;
+  const reward = 'Phần thưởng phó bản đã gửi vào thư (nhận x2 nhờ Võ Lâm Lệnh (Tuần))';
+  const key = Symbol.for('auto-mct.dungeon-reward');
+  let t = fixture(combatPage);
+  t.startMap();
+  t.bus.emit('notice', { type: 7, text: reward });
+  assert.equal(progressOf(t).rewardedMs, null, 'only a notice from the server');
+  t.bus.emit('notice', { type: 7, text: 'Bạn đã rời phó bản, không nhận phần thưởng', srv: true });
+  assert.equal(progressOf(t).rewardedMs, null);
+  t.bus.emit('notice', { type: 7, text: reward, srv: true });
+  assert.deepEqual(JSON.parse(JSON.stringify(t.win[key])), { runId: 'trial', sceneId: 1 });
+  t.step(500);
+  t.bus.emit('notice', { type: 7, text: reward, srv: true });
+  assert.equal(progressOf(t).rewardedMs, 500, 'timed from the first notice');
+  assert.equal(t.command('status').events.filter(event => event.text === 'Đã nhận phần thưởng phó bản.').length, 1);
+
+  t = fixture(combatPage);
+  t.startMap();
+  t.game.loading = true;
+  t.bus.emit('notice', { type: 7, text: reward, srv: true });
+  assert.equal(progressOf(t).rewardedMs, null, 'not while another map loads');
+  assert.equal(t.win[key], undefined);
+
+  t = fixture(combatPage);
+  t.startWith({ targetMode: 'monsters', range: 6 });
+  t.bus.emit('notice', { type: 7, text: reward, srv: true });
+  assert.equal(t.win[key], undefined, 'ordinary training ignores it');
 });
 
 test('the boss phase waits in the middle of the map, then where the last boss stood', async () => {

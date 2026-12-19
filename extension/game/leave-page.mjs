@@ -5,6 +5,10 @@
 // shows every monster dead, then waits for the next map. It never confirms twice or anything else.
 // A dungeon in rounds, like Lưỡng Nghi, has no kill count on its HUD. It counts as cleared once the
 // HUD shows the boss wave after the last round and none of its named bosses is alive in sight.
+// Any dungeon also counts as cleared once the clearing page of this same run saw the server's
+// "Phần thưởng phó bản đã gửi vào thư" notice on this map, as on Thiên Quan 13, whose HUD has no count.
+// A chain's last floor without a kill count (`emptyMap`) counts as cleared with no monster alive in
+// sight, as the user chose: the runner only walks there after searching the floor and finding none.
 export function leavePage(command, origin, characterId, runId, settings = {}) {
   const key = Symbol.for('auto-mct.leave-run');
   const now = () => performance.now();
@@ -19,12 +23,13 @@ export function leavePage(command, origin, characterId, runId, settings = {}) {
   }
   if (command !== 'start') return report('Lệnh rời bản đồ không hợp lệ.');
 
-  const { sceneId, mapName, gate, exitSceneId, exitName, rounds, bossNames } = settings ?? {};
+  const { sceneId, mapName, gate, exitSceneId, exitName, rounds, bossNames, emptyMap = false } = settings ?? {};
   const tile = value => Number.isSafeInteger(value) && value >= 0 && value <= 32767;
   if (!Number.isSafeInteger(sceneId) || !tile(gate?.tx) || !tile(gate?.ty) || !Number.isSafeInteger(exitSceneId)
     || typeof mapName !== 'string' || typeof exitName !== 'string'
     || (rounds !== undefined && !(Number.isSafeInteger(rounds) && rounds > 0 && Array.isArray(bossNames) && bossNames.length
-      && bossNames.every(name => typeof name === 'string' && name)))) {
+      && bossNames.every(name => typeof name === 'string' && name)))
+    || typeof emptyMap !== 'boolean' || (emptyMap && rounds !== undefined)) {
     return report('Cài đặt rời bản đồ không hợp lệ.');
   }
   const client = window.vlcm;
@@ -42,26 +47,35 @@ export function leavePage(command, origin, characterId, runId, settings = {}) {
   const isVisible = el => el.getClientRects().length > 0 && getComputedStyle(el).visibility === 'visible';
   const squash = text => String(text ?? '').normalize('NFC').replace(/\s+/g, '');
   // The HUD's Đã hạ: the server's count of every monster killed here. In a dungeon in rounds, its
-  // BOSS wave after the last round, with no named boss alive. A boss at 0 HP is in its death countdown.
-  const noLivingBoss = () => Array.isArray(scene.list) && !scene.list
-    .some(actor => actor?.kind === 3 && bossNames.includes(actor.name) && !actor.dead && actor.hp !== 0);
-  function cleared() {
+  // BOSS wave after the last round, with no named boss alive. On a last floor with neither, no monster
+  // alive in sight. A monster at 0 HP is in its death countdown.
+  const alive = actor => actor?.kind === 3 && !actor.dead && actor.hp !== 0;
+  const noneAlive = names => Array.isArray(scene.list) && !scene.list.some(actor => alive(actor) && (!names || names.includes(actor.name)));
+  const killedLine = /Đã hạ:\s*(\d+)\/(\d+)/;
+  function hudMatch(pattern) {
     for (const line of document.querySelectorAll('.pb-hud-line')) {
       if (!isVisible(line)) continue;
-      const text = String(line.textContent ?? '').normalize('NFC');
-      if (rounds) {
-        const wave = /BOSS:\s*(\d+)\/(\d+)/.exec(text);
-        if (wave) return Number(wave[1]) === rounds && Number(wave[2]) === rounds && noLivingBoss();
-      } else {
-        const killed = /Đã hạ:\s*(\d+)\/(\d+)/.exec(text);
-        if (killed) return Number(killed[2]) > 0 && Number(killed[1]) >= Number(killed[2]);
-      }
+      const found = pattern.exec(String(line.textContent ?? '').normalize('NFC'));
+      if (found) return found;
     }
-    return false;
+    return null;
   }
-  const notCleared = rounds
+  const reward = window[Symbol.for('auto-mct.dungeon-reward')];
+  const rewarded = () => reward?.runId === runId && reward.sceneId === sceneId && scene.info?.id === sceneId;
+  function cleared() {
+    if (rewarded()) return true;
+    if (rounds) {
+      const wave = hudMatch(/BOSS:\s*(\d+)\/(\d+)/);
+      return !!wave && Number(wave[1]) === rounds && Number(wave[2]) === rounds && noneAlive(bossNames);
+    }
+    const killed = hudMatch(killedLine);
+    if (killed) return Number(killed[2]) > 0 && Number(killed[1]) >= Number(killed[2]);
+    return emptyMap && noneAlive();
+  }
+  const notCleared = () => (rounds
     ? `Bảng phó bản chưa cho thấy lượt cuối của ${mapName} đã xong và boss đã chết. Không rời.`
-    : `Bảng phó bản chưa cho thấy mọi quái trong ${mapName} đã chết. Không rời.`;
+    : emptyMap && !hudMatch(killedLine) ? `Vẫn thấy quái còn sống trong ${mapName}. Không rời.`
+      : `Bảng phó bản chưa cho thấy mọi quái trong ${mapName} đã chết. Không rời.`);
 
   // The leave dialog, and nothing else: a visible box whose whole text is the question and its two
   // buttons. Returns its Xác nhận button.
@@ -83,7 +97,7 @@ export function leavePage(command, origin, characterId, runId, settings = {}) {
   }
 
   if (!cleared()) return report(!rounds && leavePrompt()
-    ? `${notCleared} Hãy tự kiểm tra rồi bấm Xác nhận nếu muốn rời.` : notCleared);
+    ? `${notCleared()} Hãy tự kiểm tra rồi bấm Xác nhận nếu muốn rời.` : notCleared());
 
   // The dialog can show a moment after the walk to the gate ends.
   const promptMs = 5000;
@@ -135,7 +149,7 @@ export function leavePage(command, origin, characterId, runId, settings = {}) {
     // The prompt can arrive after the player moved or the client updated its dungeon state.
     if (game.loading) return stop('Bản đồ bắt đầu tải trước khi xác nhận rời. Không xác nhận.');
     if (!atGate()) return stop(notAtGate);
-    if (!cleared()) return stop(notCleared);
+    if (!cleared()) return stop(notCleared());
     confirmedAt = at;
     message = `Đang ra ${exitName}…`;
     button.click();
