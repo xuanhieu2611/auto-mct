@@ -1,0 +1,101 @@
+// The desktop tab strip (app/ui/tab-strip.mjs) on a fake DOM: updates keep every tab that stays, so focus and
+// an inline rename survive a memory reading.
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const { createDocument } = require('../fake-dom.js');
+
+const load = import('../../app/ui/tab-strip.mjs');
+const settle = async (rounds = 5) => { for (let i = 0; i < rounds; i++) await new Promise(resolve => setImmediate(resolve)); };
+
+// Main's side: its state, and the calls the strip made. rename() pushes the new state as main does.
+function fakeMain(initial) {
+  let state = initial;
+  let listener = () => {};
+  const calls = [];
+  const main = {
+    calls,
+    push(change) {
+      state = { ...state, ...change };
+      listener(state);
+    },
+    state: async () => state,
+    onState: (callback) => { listener = callback; },
+    select: async id => calls.push(['select', id]),
+    remove: async id => calls.push(['remove', id]),
+    add: async () => calls.push(['add']),
+    keepAwake: async on => calls.push(['keepAwake', on]),
+    async rename(id, label) {
+      calls.push(['rename', id, label]);
+      main.push({ accounts: state.accounts.map(account => (account.id === id ? { ...account, label } : account)) });
+    },
+  };
+  return main;
+}
+
+async function mount() {
+  const { mountTabStrip } = await load;
+  const document = createDocument();
+  const main = fakeMain({
+    accounts: [{ id: 'a', label: 'Account 1' }, { id: 'b', label: 'Account 2' }],
+    selected: 'a', memoryMB: null, keepAwake: true,
+  });
+  await mountTabStrip(document, main);
+  const strip = document.getElementById('tabs');
+  const tabOf = index => strip.children[index].children[0];
+  return { document, main, strip, tabOf, byId: id => document.getElementById(id) };
+}
+
+test('a memory reading, a selection, or a rename keeps every tab; adding or removing changes only that one', async () => {
+  const { document, main, strip, tabOf, byId } = await mount();
+  const items = [...strip.children];
+  assert.deepEqual(items.map(item => item.children[0].textContent), ['Account 1', 'Account 2']);
+  assert.equal(byId('keep-awake').checked, true);
+  tabOf(1).focus();
+
+  main.push({ memoryMB: 2048 });
+  assert.equal(byId('memory').textContent, 'Memory 2.00 GB');
+  assert.deepEqual(strip.children, items);
+  assert.equal(document.activeElement, items[1].children[0]);
+
+  main.push({ selected: 'b', keepAwake: false });
+  assert.deepEqual(strip.children, items);
+  assert.equal(byId('keep-awake').checked, false);
+  assert.deepEqual(items.map(item => [item.dataset.selected, item.children[0].getAttribute('aria-selected')]), [['false', 'false'], ['true', 'true']]);
+
+  main.push({ accounts: [{ id: 'a', label: 'Main' }, { id: 'b', label: 'Account 2' }] });
+  assert.deepEqual(strip.children, items);
+  assert.equal(tabOf(0).textContent, 'Main');
+  assert.equal(tabOf(0).title, 'Main - double-click to rename');
+
+  main.push({ accounts: [{ id: 'a', label: 'Main' }, { id: 'b', label: 'Account 2' }, { id: 'c', label: 'Account 3' }] });
+  assert.deepEqual(strip.children.slice(0, 2), items);
+  assert.equal(tabOf(2).textContent, 'Account 3');
+  main.push({ accounts: [{ id: 'b', label: 'Account 2' }, { id: 'c', label: 'Account 3' }], selected: 'b' });
+  assert.equal(strip.children[0], items[1]);
+  assert.equal(strip.children.length, 2);
+  assert.equal(byId('empty').hidden, true);
+
+  tabOf(1).click();
+  strip.children[1].children[1].click();
+  assert.deepEqual(main.calls, [['select', 'c'], ['remove', 'c']]);
+});
+
+test('an inline rename survives a memory reading and gives the same tab back, focused, with its new name', async () => {
+  const { document, main, strip, tabOf } = await mount();
+  const item = strip.children[0];
+  tabOf(0).dispatchEvent({ type: 'dblclick' });
+  const input = strip.children[0];
+  assert.equal(input.className, 'tab-input');
+  assert.equal(input.value, 'Account 1');
+
+  main.push({ memoryMB: 300 });
+  assert.equal(strip.children[0], input);
+  input.value = 'Farm';
+  input.dispatchEvent({ type: 'keydown', key: 'Enter' });
+  input.dispatchEvent({ type: 'blur' });
+  await settle();
+  assert.deepEqual(main.calls, [['rename', 'a', 'Farm']]);
+  assert.equal(strip.children[0], item);
+  assert.equal(tabOf(0).textContent, 'Farm');
+  assert.equal(document.activeElement, tabOf(0));
+});

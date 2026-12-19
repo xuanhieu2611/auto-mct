@@ -1,6 +1,10 @@
+import { DEFAULT_TRAINING_SETTINGS } from './training-settings.mjs';
+
 // Shows a training session (runner/training-session.mjs) and passes the player's actions to it.
 // `otherBusy` says a routine outside the session controls the character.
 // `onLootChanged` hears of any settings change, since Phó bản shows the Nhặt đồ settings.
+// `show(session, api)` shows another account's session in the same controls, as if they had just mounted for it.
+// Status updates change only what they change on screen: stats in place, and log rows only while the log is open.
 export function mountCombatPanel({ document, api, session, clipboard, otherBusy, onChange, onLootChanged }) {
   const start = document.getElementById('start-training');
   const stop = document.getElementById('stop-training');
@@ -45,7 +49,8 @@ export function mountCombatPanel({ document, api, session, clipboard, otherBusy,
   const badge = document.getElementById('training-state');
   let loaded = false;
   let shown = null;
-  const busy = session.trainingBusy;
+  let detach = () => {};
+  const busy = () => session.trainingBusy();
   const categories = () => lootOptions.filter(option => option.checked).map(option => option.value);
   // Tinh Anh and one-shot farming are about monsters, which Chỉ đánh người chơi never targets.
   const fightsMonsters = () => targetMode.value !== 'playersOnly';
@@ -125,8 +130,13 @@ export function mountCombatPanel({ document, api, session, clipboard, otherBusy,
     ];
     return rows.map(([label, items]) => [label, items.filter(Boolean)]).filter(([, parts]) => parts.length);
   }
+  let shownSummary = null;
   function renderSummary() {
-    summary.replaceChildren(...summaryRows().flatMap(([label, parts]) => {
+    const rows = summaryRows();
+    const key = JSON.stringify(rows);
+    if (key === shownSummary) return;
+    shownSummary = key;
+    summary.replaceChildren(...rows.flatMap(([label, parts]) => {
       const key = document.createElement('span');
       key.className = 'sum-key';
       key.textContent = label;
@@ -180,7 +190,7 @@ export function mountCombatPanel({ document, api, session, clipboard, otherBusy,
     shown = training;
     const { phase, message, events, stats } = training;
     const focused = document.activeElement;
-    badge.textContent = { starting: 'Đang khởi động', on: 'Đang chạy', stopping: 'Đang dừng', off: 'Tắt' }[phase];
+    setText(badge, { starting: 'Đang khởi động', on: 'Đang chạy', stopping: 'Đang dừng', off: 'Tắt' }[phase]);
     badge.dataset.mode = phase === 'on' ? 'on' : 'off';
     // Start and Stop already say On and Off.
     badge.hidden = phase === 'on' || phase === 'off';
@@ -197,16 +207,26 @@ export function mountCombatPanel({ document, api, session, clipboard, otherBusy,
     onChange();
   }
   // Hidden until something besides the start and end of a session is noted, then headed by the
-  // newest note. Inside, newest first, so the reason a session ended sits at the top.
+  // newest note. Inside, newest first, so the reason a session ended sits at the top. The rows are built
+  // only while the log is open, and again only when the entries they show changed; Copy uses `shownEvents`.
   function renderEvents(events) {
-    const notes = events.filter(event => !event.session);
-    log.hidden = !notes.length;
-    if (log.hidden) log.open = false;
-    const newest = notes.at(-1);
-    latest.textContent = newest ? eventText(newest) : '';
-    noteCount.textContent = `${notes.length} ghi chú`;
     shownEvents = events;
-    logList.replaceChildren(...events.toReversed().map(({ at, text, count }) => {
+    const notes = events.filter(event => !event.session);
+    setHidden(log, !notes.length);
+    if (log.hidden && log.open) log.open = false;
+    const newest = notes.at(-1);
+    setText(latest, newest ? eventText(newest) : '');
+    setText(noteCount, `${notes.length} ghi chú`);
+    if (log.open) renderRows();
+  }
+  // Status replies carry fresh copies, so entries are compared by what they say.
+  const sameEvents = (a, b) => a.length === b.length
+    && a.every((event, index) => event.at === b[index].at && event.text === b[index].text && event.count === b[index].count);
+  let rowEvents = null;
+  function renderRows() {
+    if (rowEvents && sameEvents(rowEvents, shownEvents)) return;
+    rowEvents = shownEvents;
+    logList.replaceChildren(...shownEvents.toReversed().map(({ at, text, count }) => {
       const item = document.createElement('li');
       const time = document.createElement('time');
       const when = new Date(at);
@@ -224,6 +244,12 @@ export function mountCombatPanel({ document, api, session, clipboard, otherBusy,
   const clock = when => when.toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: false });
   let shownEvents = [];
   let shownStats = null;
+  const setText = (node, text) => {
+    if (node.textContent !== text) node.textContent = text;
+  };
+  const setHidden = (node, hidden) => {
+    if (node.hidden !== hidden) node.hidden = hidden;
+  };
   function duration(ms) {
     const seconds = Math.floor(ms / 1000);
     const hours = Math.floor(seconds / 3600);
@@ -237,18 +263,28 @@ export function mountCombatPanel({ document, api, session, clipboard, otherBusy,
   });
   const copperText = stats => rated(stats, stats.copper, value => copper.format(value));
   const expText = stats => rated(stats, stats.exp, value => `${percent.format(value)}%`);
+  // The time, each total, and each rate keep their own node, and only text that changed is set.
+  const timeText = document.createTextNode('');
+  statTime.replaceChildren(timeText);
+  function statCell(cell) {
+    const total = document.createTextNode('');
+    const rate = document.createElement('small');
+    cell.replaceChildren(total, rate);
+    return (text) => {
+      if (total.data !== text.total) total.data = text.total;
+      setText(rate, text.rate);
+    };
+  }
+  const showCopper = statCell(statCopper);
+  const showExp = statCell(statExp);
   function renderStats(stats) {
     shownStats = stats;
-    statsList.hidden = !stats;
+    setHidden(statsList, !stats);
     if (!stats) return;
-    statTime.textContent = duration(stats.ms);
-    const show = (cell, { total, rate }) => {
-      const small = document.createElement('small');
-      small.textContent = rate;
-      cell.replaceChildren(total, small);
-    };
-    show(statCopper, copperText(stats));
-    show(statExp, expText(stats));
+    const time = duration(stats.ms);
+    if (timeText.data !== time) timeText.data = time;
+    showCopper(copperText(stats));
+    showExp(expText(stats));
   }
   const eventText = ({ text, count }) => count > 1 ? `${text} (×${count})` : text;
   // Plain text a player can paste into a message to report a problem: the version, settings, metrics,
@@ -296,6 +332,13 @@ export function mountCombatPanel({ document, api, session, clipboard, otherBusy,
   settings.addEventListener('change', changed);
   settings.addEventListener('input', changed);
   stop.addEventListener('click', () => void session.stop());
+  // The rows are ready before the log opens, so it never opens on old ones.
+  log.querySelector('summary')?.addEventListener('click', () => {
+    if (!log.open) renderRows();
+  });
+  log.addEventListener('toggle', () => {
+    if (log.open) renderRows();
+  });
   copyLog.addEventListener('click', async () => {
     try {
       await clipboard.writeText(logReport());
@@ -304,7 +347,24 @@ export function mountCombatPanel({ document, api, session, clipboard, otherBusy,
       copyStatus.textContent = 'Không sao chép được. Bạn có thể bôi đen và sao chép nhật ký bằng tay.';
     }
   });
-  session.subscribe(update);
-  update(session.snapshot());
-  return { sync, loot: sharedLoot, lootLabel };
+  // Nothing typed, opened, or copied for the account shown before carries over. Until the new account's saved
+  // settings load, the controls show the defaults and Start stays off.
+  function show(next, nextApi = api) {
+    detach();
+    const switching = Boolean(shown);
+    session = next;
+    api = nextApi;
+    loaded = false;
+    shown = null;
+    if (switching) {
+      settings.open = true;
+      log.open = false;
+      copyStatus.textContent = '';
+      if (!session.snapshot().settings) applySettings(DEFAULT_TRAINING_SETTINGS);
+    }
+    detach = session.subscribe(update);
+    update(session.snapshot());
+  }
+  show(session);
+  return { sync, loot: sharedLoot, lootLabel, show };
 }

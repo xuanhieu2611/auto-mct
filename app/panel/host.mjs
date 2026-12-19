@@ -6,13 +6,18 @@ import { createChromeApi } from '/app-host/chrome-api.mjs';
 import { connectPanel } from '/app-host/session-proxy.mjs';
 
 const bridge = globalThis.mctBridge;
+// One stand-in per account, kept across showings, so the panel can remember what it read for each.
+const apis = new Map();
 
 function accountApi(accountId) {
-  return createChromeApi({
-    version: bridge.version,
-    storageGet: (area, keys) => bridge.storageGet(accountId, area, keys),
-    storageSet: (area, items) => bridge.storageSet(accountId, area, items),
-  });
+  if (!apis.has(accountId)) {
+    apis.set(accountId, createChromeApi({
+      version: bridge.version,
+      storageGet: (area, keys) => bridge.storageGet(accountId, area, keys),
+      storageSet: (area, items) => bridge.storageSet(accountId, area, items),
+    }));
+  }
+  return apis.get(accountId);
 }
 
 globalThis.chrome = {

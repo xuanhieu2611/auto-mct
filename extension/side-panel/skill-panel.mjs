@@ -3,6 +3,7 @@ import { createSkillPreview } from './skill-preview.mjs';
 
 // Shows a Võ công session (runner/skill-session.mjs) and passes the player's actions to it.
 // `trainingBusy` says another routine controls the character, which locks the manual controls.
+// `show(session)` shows another account's session in the same controls.
 export function mountSkillPanel({ document, session, trainingBusy, onControlsChanged }) {
   const byId = id => document.getElementById(id);
   const inspect = byId('inspect');
@@ -32,10 +33,11 @@ export function mountSkillPanel({ document, session, trainingBusy, onControlsCha
   const vnNumber = new Intl.NumberFormat('vi-VN');
   const skillPreview = createSkillPreview(document, vnNumber);
   byId('test-chi-label').textContent = `Allow up to ${vnNumber.format(TEST_CHI_LIMIT - 1)} chân khí once`;
-  let snap = session.snapshot();
+  let snap;
   let shownSkills;
   let shownSelected;
-  let shownCapabilities = null;
+  let shownCapabilities;
+  let detach = () => {};
 
   function syncTabControls() {
     const { checking, upgrading, plan, locked, auto: { active, stopping } } = snap;
@@ -156,7 +158,15 @@ export function mountSkillPanel({ document, session, trainingBusy, onControlsCha
     // Re-sync in case start or stop had nothing to do.
     syncTabControls();
   });
-  session.subscribe(render);
-  render(snap);
-  return { sync: syncTabControls };
+  function show(next) {
+    detach();
+    session = next;
+    shownSkills = undefined;
+    shownSelected = undefined;
+    shownCapabilities = undefined;
+    detach = session.subscribe(render);
+    render(session.snapshot());
+  }
+  show(session);
+  return { sync: syncTabControls, show };
 }

@@ -21,16 +21,28 @@ const CAPACITY_SWITCH_GAP_MS = 250;
 const CONTINUITY_SWITCH_EVERY_MS = 500;
 const WEBSOCKET_GUID = '258EAFA5-E914-47DA-95CA-C5AB0DC85B11';
 const PANEL_LOSS_TIMEOUT_MS = 10_000;
-// Resolves in the panel once it shows `accountId`'s data and has drawn a frame, or with null after the timeout.
+// Resolves in the panel once it shows `accountId`'s data and has drawn a frame, with { state, frameMs }, the
+// document's visibility and the time from showing the data to having drawn it, or with null after the timeout. It
+// notices the panel showing the account as soon as that happens, not at the next frame, so a panel that is ready
+// between frames isn't counted a frame late. It watches the whole document, so a panel that replaces its body works too.
 const panelProbe = accountId => `new Promise((resolve) => {
-  const deadline = performance.now() + ${FRAME_TIMEOUT_MS};
-  const check = () => {
-    if (document.body.dataset.account === ${JSON.stringify(accountId)} && !document.body.hidden) {
-      requestAnimationFrame(() => setTimeout(() => resolve(document.visibilityState)));
-    } else if (performance.now() > deadline) resolve(null);
-    else requestAnimationFrame(check);
+  const shows = () => document.body?.dataset.account === ${JSON.stringify(accountId)} && !document.body.hidden;
+  const drawn = () => {
+    const shown = performance.now();
+    requestAnimationFrame(() => setTimeout(() => resolve({ state: document.visibilityState, frameMs: performance.now() - shown })));
   };
-  check();
+  if (shows()) return drawn();
+  const observer = new MutationObserver(() => {
+    if (!shows()) return;
+    observer.disconnect();
+    clearTimeout(timer);
+    drawn();
+  });
+  const timer = setTimeout(() => {
+    observer.disconnect();
+    resolve(null);
+  }, ${FRAME_TIMEOUT_MS});
+  observer.observe(document.documentElement, { subtree: true, childList: true, attributes: true, attributeFilter: ['data-account', 'hidden'] });
 })`;
 const SHOWN_ACCOUNT = 'document.body.hidden ? null : document.body.dataset.account ?? null';
 const HEARTBEAT_READ = 'globalThis.mctBenchmark ? { doc: mctBenchmark.doc, ticks: mctBenchmark.ticks } : null';
@@ -270,31 +282,33 @@ export function createBenchmark(configPath) {
 
     const cpuSeconds = () => app.getAppMetrics().reduce((sum, entry) => sum + (entry.cpu?.cumulativeCPUUsage ?? 0), 0);
 
-    // Selects an account and times until the panel shows that account's data and has drawn, with only its game shown.
+    // Selects an account and times until the panel shows that account's data and has drawn, with only its game
+    // shown. `shownMs` is the part until the data was on the page, before waiting for the panel's next frame.
     async function switchTo(id) {
       const started = performance.now();
       select(id);
-      let state;
+      let probe;
       try {
-        state = await withTimeout(panel.webContents.executeJavaScript(panelProbe(id), true), FRAME_TIMEOUT_MS + 1000);
+        probe = await withTimeout(panel.webContents.executeJavaScript(panelProbe(id), true), FRAME_TIMEOUT_MS + 1000);
       } catch {
-        state = null;
+        probe = null;
       }
-      if (!state) return { timedOut: true };
+      if (!probe) return { timedOut: true };
       const ms = performance.now() - started;
-      const correct = state === 'visible' && panel.getVisible()
+      const correct = probe.state === 'visible' && panel.getVisible()
         && [...accountViews].every(([other, views]) => views.game.getVisible() === (other === id));
-      return { ms, correct };
+      return { ms, shownMs: Math.max(0, ms - probe.frameMs), correct };
     }
 
     async function switching(count, gapMs) {
-      const result = { latenciesMs: [], wrong: 0, timedOut: 0 };
+      const result = { latenciesMs: [], shownMs: [], wrong: 0, timedOut: 0 };
       if (ids.length < 2) return result;
       for (let index = 0; index < count; index++) {
         const outcome = await switchTo(ids[(index + 1) % ids.length]);
         if (outcome.timedOut) result.timedOut++;
         else {
           result.latenciesMs.push(Math.round(outcome.ms * 10) / 10);
+          result.shownMs.push(Math.round(outcome.shownMs * 10) / 10);
           if (!outcome.correct) result.wrong++;
         }
         await sleep(gapMs);
@@ -494,11 +508,12 @@ export function createBenchmark(configPath) {
     };
     if (config.scenario === 'capacity') {
       // Repeated rounds of selections, with documents and memory read after each, show whether switching accumulates.
-      result.switching = { latenciesMs: [], wrong: 0, timedOut: 0 };
+      result.switching = { latenciesMs: [], shownMs: [], wrong: 0, timedOut: 0 };
       result.afterSwitching = [];
       for (let round = 1; round <= config.rounds; round++) {
         const outcome = await switching(config.switches, CAPACITY_SWITCH_GAP_MS);
         result.switching.latenciesMs.push(...outcome.latenciesMs);
+        result.switching.shownMs.push(...outcome.shownMs);
         result.switching.wrong += outcome.wrong;
         result.switching.timedOut += outcome.timedOut;
         result.afterSwitching.push({ switches: round * config.switches, documents: documents(), ...await sample() });

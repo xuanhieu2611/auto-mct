@@ -9,70 +9,78 @@ import { mountTravelPanel } from './travel-panel.mjs';
 import { mountUi } from './ui.mjs';
 import { mountView } from './view.mjs';
 
-// The panel as the page first parsed it, before any control was filled in, so each account the desktop app shows
-// starts from it and nothing typed for one account carries over to another.
-const template = document.body.cloneNode(true);
-
-// Renders one account's sessions with that account's `api`. Each routine's session keeps going whatever the panel
-// shows; the controls render it and pass actions to it. `signal` ends this rendering's listeners outside its page.
-function mountPanel({ api, sessions, signal }) {
-  const { training: session, dungeon: dungeonSession, skill: skillSession } = sessions;
-  mountView({ document, api });
-  mountAccessPanel({ document, window, api, signal });
+// Renders one account's sessions with that account's `api`, and returns `show({ api, sessions })`, which renders
+// another account's in the same controls. Each routine's session keeps going whatever the panel shows; the controls
+// render it and pass actions to it.
+function mountPanel({ api, sessions }) {
+  let current = sessions;
+  const showView = mountView({ document, api });
+  const showAccess = mountAccessPanel({ document, window, api });
   mountDemoPanel(document, navigator.clipboard);
   // The section heading of another running routine, or null, so a locked section can name it.
   function runningElsewhere(self) {
-    const id = [[session, 'training-heading'], [dungeonSession, 'dungeon-heading']]
-      .find(([routine]) => routine !== self && routine.busy())?.[1];
+    const id = [['training', 'training-heading'], ['dungeon', 'dungeon-heading']]
+      .find(([name]) => name !== self && current[name].busy())?.[1];
     return id ? document.getElementById(id) : null;
   }
   // Training, phó bản, trips, and manual upgrades all control the character, so only one runs at a time.
   let training;
   let dungeon;
   const skill = mountSkillPanel({
-    document, session: skillSession,
-    trainingBusy: () => session.busy() || dungeonSession.busy(),
+    document, session: current.skill,
+    trainingBusy: () => current.training.busy() || current.dungeon.busy(),
     onControlsChanged: () => { training?.sync(); dungeon?.sync(); },
   });
   training = mountCombatPanel({
-    document, api, session, clipboard: navigator.clipboard,
-    otherBusy: () => skillSession.busy() || dungeonSession.busy(),
+    document, api, session: current.training, clipboard: navigator.clipboard,
+    otherBusy: () => current.skill.busy() || current.dungeon.busy(),
     onChange: skill.sync,
     onLootChanged: () => dungeon?.sync(),
   });
   dungeon = mountDungeonPanel({
-    document, session: dungeonSession,
+    document, session: current.dungeon,
     loot: training.loot,
     lootLabel: training.lootLabel,
-    otherBusy: () => skillSession.busy() || session.busy(),
-    holder: () => runningElsewhere(dungeonSession),
+    otherBusy: () => current.skill.busy() || current.training.busy(),
+    holder: () => runningElsewhere('dungeon'),
     onChange: skill.sync,
   });
-  mountTravelPanel({ document, session, onChange: skill.sync });
-  mountDisplayPanel({ document, api });
+  const travel = mountTravelPanel({ document, session: current.training, onChange: skill.sync });
+  const showDisplay = mountDisplayPanel({ document, api });
   mountUi(document);
 
   const version = api.runtime?.getManifest?.().version;
   const shell = api.host ? 'ứng dụng Auto MCT' : 'tiện ích Chrome';
   document.getElementById('about-version').textContent = version ? `Phiên bản ${version}, ${shell}.` : '';
+
+  return ({ api: nextApi, sessions: next }) => {
+    current = next;
+    showView(nextApi);
+    showAccess(nextApi);
+    skill.show(next.skill);
+    training.show(next.training, nextApi);
+    dungeon.show(next.dungeon);
+    travel.show(next.training);
+    showDisplay(nextApi);
+    // Every section has its new account now, so each locks against the others' actual state.
+    skill.sync();
+  };
 }
 
 if (chrome.host?.showAccounts) {
   // The desktop app's window has one panel and shows the selected account in it. Its sessions run in the app's
-  // session host, so switching accounts only changes what the panel shows: nothing stops or starts. Until the
-  // account's own snapshots arrive the panel is blank, so nothing of the account shown before passes for it.
-  let rendering = null;
+  // session host, so switching accounts only changes what the panel shows: nothing stops or starts. The controls
+  // mount once and then show each account in place. While an account's snapshots are on their way the panel is
+  // hidden, so nothing of the account shown before passes for it.
+  let show = null;
   chrome.host.showAccounts({
     loading() {
-      rendering?.abort();
-      rendering = null;
-      const blank = template.cloneNode(true);
-      blank.hidden = true;
-      document.body.replaceWith(blank);
+      document.body.hidden = true;
+      delete document.body.dataset.account;
     },
     show({ accountId, api, sessions }) {
-      rendering = new AbortController();
-      mountPanel({ api, sessions, signal: rendering.signal });
+      if (show) show({ api, sessions });
+      else show = mountPanel({ api, sessions });
       document.body.dataset.account = accountId;
       document.body.hidden = false;
     },

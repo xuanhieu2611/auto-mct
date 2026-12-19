@@ -5,23 +5,26 @@
 // - ready(): says the panel listens, so main shows the selected account.
 // - sessionCommand({ accountId, view, id, session, action, args }): sends one action, tagged with the account and
 //   the showing it was rendered for.
-// - onMessage(listener): calls listener with { type: 'show', accountId, view }, { type: 'update', accountId, session,
-//   snapshot, busy }, { type: 'reply', accountId, id, error }, or { type: 'host-gone' }, in the order main sent them,
-//   so a reply comes after the updates it caused.
+// - onMessage(listener): calls listener with { type: 'show', accountId, view, fresh }, { type: 'update', accountId,
+//   session, snapshot, busy }, { type: 'reply', accountId, id, error }, or { type: 'host-gone' }, in the order main sent
+//   them, so a reply comes after the updates it caused.
 const SESSIONS = {
   training: { actions: ['saveSettings', 'start', 'stop', 'approveTrip', 'stopTrip'], busy: ['busy', 'trainingBusy', 'tripBusy'] },
   dungeon: { actions: ['start', 'stop', 'check'], busy: ['busy'] },
   skill: { actions: ['check', 'select', 'prepare', 'approve', 'cancel', 'setAuto', 'stopAuto'], busy: ['busy'] },
 };
 
-// `loading(accountId)` runs as soon as main shows an account, or null for none, so nothing of the account shown
-// before stays on screen. `show({ accountId, sessions })` follows once that account's every snapshot has come, with
-// fresh stand-ins for this showing only. A showing replaced before then never shows, and stand-ins of an earlier
-// showing hear no more updates; their commands still settle.
+// `show({ accountId, sessions })` runs with fresh stand-ins for this showing only, once the account's every snapshot
+// is in hand: at once when main says the panel's last ones for it are still its latest, else once the host has sent
+// them. Until then `loading(accountId)` runs, with null for no account, so nothing of the account shown before stays
+// on screen. A showing replaced before it shows never shows, and stand-ins of an earlier showing hear no more
+// updates; their commands still settle.
 export function connectPanel(bridge, { loading, show }) {
   const pending = new Map();
   let nextId = 1;
   let current = null;
+  // Per account, the last snapshot and busy state the panel got for each session. Main says when they are current.
+  const latest = new Map();
 
   function command(accountId, view, session, action, args) {
     const id = nextId++;
@@ -56,15 +59,26 @@ export function connectPanel(bridge, { loading, show }) {
 
   bridge.onMessage((message) => {
     switch (message.type) {
-      case 'show':
+      case 'show': {
         current = message.accountId ? showing(message.accountId, message.view) : null;
-        loading(message.accountId ?? null);
+        const known = current && latest.get(current.accountId);
+        if (!message.fresh || !known || !Object.keys(SESSIONS).every(name => known[name])) {
+          loading(message.accountId ?? null);
+          return;
+        }
+        for (const name of Object.keys(SESSIONS)) Object.assign(current.states[name], known[name]);
+        current.shown = true;
+        show({ accountId: current.accountId, sessions: current.sessions });
         return;
+      }
       case 'update': {
-        if (current?.accountId !== message.accountId || !Object.hasOwn(current.states, message.session)) return;
+        if (!Object.hasOwn(SESSIONS, message.session)) return;
+        const received = { snapshot: message.snapshot, busy: message.busy ?? {} };
+        if (!latest.has(message.accountId)) latest.set(message.accountId, {});
+        latest.get(message.accountId)[message.session] = received;
+        if (current?.accountId !== message.accountId) return;
         const state = current.states[message.session];
-        state.snapshot = message.snapshot;
-        state.busy = message.busy ?? {};
+        Object.assign(state, received);
         for (const listener of [...state.listeners]) listener(state.snapshot);
         if (!current.shown && Object.values(current.states).every(entry => entry.snapshot)) {
           current.shown = true;
@@ -81,6 +95,7 @@ export function connectPanel(bridge, { loading, show }) {
         return;
       }
       case 'host-gone':
+        latest.clear();
         for (const { reject } of pending.values()) reject(new Error('The session host stopped.'));
         pending.clear();
     }

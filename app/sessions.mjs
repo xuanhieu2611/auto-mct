@@ -7,7 +7,8 @@
 // - To main: { type: 'call', callId, accountId, method, args } for the game view, storage, and URL;
 //   { type: 'port-connect' | 'port-message' | 'port-disconnect', accountId, portId, ... } for ports to the game page;
 //   and { type: 'panel', accountId, message } for the panel, where message is { type: 'update', session, snapshot, busy },
-//   sent only for the account the panel shows, or { type: 'reply', id, error }, sent for any account.
+//   sent only for the account the panel shows, { type: 'changed' }, sent once when an account the panel showed changes
+//   out of its sight, or { type: 'reply', id, error }, sent for any account.
 // Each account has its own Chrome stand-in, port IDs, and sessions, so nothing waits on another account. Which
 // account the panel shows changes only what is sent, never what runs.
 import { join } from 'node:path';
@@ -97,8 +98,17 @@ export function createSessionHost({ modules, post, version = '' }) {
   }
 
   const toPanel = (accountId, message) => post({ type: 'panel', accountId, message });
+  // A hidden account's first change makes what the panel last got for it out of date, so main hears of that once,
+  // and the panel waits for fresh snapshots the next time it shows the account. `stale` is set until then.
   const update = (accountId, name, session) => {
-    if (accountId !== shown) return;
+    if (accountId !== shown) {
+      const entry = accounts.get(accountId);
+      if (entry && !entry.stale) {
+        entry.stale = true;
+        toPanel(accountId, { type: 'changed' });
+      }
+      return;
+    }
     toPanel(accountId, { type: 'update', session: name, snapshot: session.snapshot(), busy: BUSY[name](session) });
   };
   const sendAll = (accountId, sessions) => {
@@ -128,6 +138,8 @@ export function createSessionHost({ modules, post, version = '' }) {
       commands: commandsFor(sessions, modules.dungeonById),
       port: event => onPort(event),
       detach,
+      // The panel has nothing of an account it hasn't shown.
+      stale: true,
     });
     sendAll(accountId, sessions);
   }
@@ -163,7 +175,9 @@ export function createSessionHost({ modules, post, version = '' }) {
         // The panel now shows this account: its latest snapshots, then its updates as they come.
         case 'attach':
           shown = entry ? message.accountId : null;
-          if (entry) sendAll(message.accountId, entry.sessions);
+          if (!entry) return;
+          entry.stale = false;
+          sendAll(message.accountId, entry.sessions);
           return;
         case 'command':
           if (entry) void command(message.accountId, entry, message);

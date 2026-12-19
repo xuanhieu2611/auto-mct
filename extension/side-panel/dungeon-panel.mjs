@@ -12,6 +12,7 @@ const ABOUT = {
 // Shows a phó bản session (runner/dungeon-session.mjs) and passes the player's actions to it.
 // `loot` gives the Tự Đánh pickup filter, null with Nhặt đồ off, or undefined while it can't start.
 // `lootLabel` says in a few words what that filter picks up.
+// `show(session)` shows another account's session in the same controls, with no phó bản chosen for it yet.
 export function mountDungeonPanel({ document, session, loot, lootLabel, otherBusy, holder, onChange }) {
   const byId = id => document.getElementById(id);
   const choice = byId('dungeon-choice');
@@ -26,8 +27,9 @@ export function mountDungeonPanel({ document, session, loot, lootLabel, otherBus
   const about = byId('dungeon-about');
   const lootText = byId('dungeon-loot');
   const lootLink = lootText.nextElementSibling;
-  const { busy } = session;
+  const busy = () => session.busy();
   let shownFacts = null;
+  let detach = () => {};
 
   for (const dungeon of DUNGEONS) {
     const option = document.createElement('option');
@@ -101,7 +103,14 @@ export function mountDungeonPanel({ document, session, loot, lootLabel, otherBus
   });
   choice.addEventListener('change', sync);
   stop.addEventListener('click', () => session.stop());
-  session.subscribe(render);
-  render(session.snapshot());
-  return { sync };
+  function show(next) {
+    detach();
+    session = next;
+    choice.selectedIndex = 0;
+    shownFacts = undefined;
+    detach = session.subscribe(render);
+    render(session.snapshot());
+  }
+  show(session);
+  return { sync, show };
 }

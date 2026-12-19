@@ -3,9 +3,10 @@
 // shows; this only decides what the panel is sent and which of its commands go through.
 // - hasAccount(accountId): whether the account is still open.
 // - toHost(message): posts to the session host.
-// - toPanel(message): sends to the panel on its one ordered channel: { type: 'show', accountId, view },
+// - toPanel(message): sends to the panel on its one ordered channel: { type: 'show', accountId, view, fresh },
 //   { type: 'update', accountId, session, snapshot, busy }, { type: 'reply', accountId, id, error }, or { type: 'host-gone' }.
-//   `view` numbers each showing, and the panel tags every command with the one it was rendered for.
+//   `view` numbers each showing, and the panel tags every command with the one it was rendered for. `fresh` says the
+//   panel already has the account's latest snapshots, so it can show them before the host sends them again.
 
 // Stopping, cancelling, and saving an account's own settings are safe on the account a control was rendered for, so
 // they go through even after the panel moved on. Anything that starts, approves, or spends needs the panel to still
@@ -14,16 +15,21 @@ const ANY_TIME = new Set(['training.saveSettings', 'training.stop', 'training.st
 const anyTime = (session, action, args) => ANY_TIME.has(`${session}.${action}`) || (session === 'skill' && action === 'setAuto' && args[0] !== true);
 
 export const STALE_COMMAND = 'The panel shows another account now, so this was not sent.';
+const SESSIONS = ['training', 'dungeon', 'skill'];
 
 export function createPanelLink({ hasAccount, toHost, toPanel }) {
   let ready = false;
   let shown = null;
   let view = 0;
+  // Per account, the sessions whose latest snapshot the panel got. An update the panel misses, or the host's word
+  // that a hidden account changed, makes the account stale until it is shown again.
+  const received = new Map();
+  const fresh = accountId => SESSIONS.every(name => received.get(accountId)?.has(name));
 
   function present() {
     view++;
     if (!ready) return;
-    toPanel({ type: 'show', accountId: shown, view });
+    toPanel({ type: 'show', accountId: shown, view, fresh: shown !== null && fresh(shown) });
     if (shown) toHost({ type: 'attach', accountId: shown });
   }
 
@@ -44,6 +50,7 @@ export function createPanelLink({ hasAccount, toHost, toPanel }) {
       if (!ready) return;
       ready = false;
       view++;
+      received.clear();
       toHost({ type: 'panel-gone' });
     },
     // A restarted session host has every account open again, all stopped.
@@ -51,6 +58,7 @@ export function createPanelLink({ hasAccount, toHost, toPanel }) {
       if (ready && shown) toHost({ type: 'attach', accountId: shown });
     },
     hostGone() {
+      received.clear();
       if (ready) toPanel({ type: 'host-gone' });
     },
     command({ accountId, view: renderedFor, id, session, action, args } = {}) {
@@ -65,7 +73,15 @@ export function createPanelLink({ hasAccount, toHost, toPanel }) {
     // From the session host. An update reaches the panel only while it shows that account, so a late one can't
     // paint over another account. A reply always does, so the command that asked settles.
     fromHost(accountId, message) {
-      if (!ready || (message.type === 'update' && accountId !== shown)) return;
+      if (message.type === 'changed' || (message.type === 'update' && (!ready || accountId !== shown))) {
+        received.delete(accountId);
+        return;
+      }
+      if (!ready) return;
+      if (message.type === 'update') {
+        if (!received.has(accountId)) received.set(accountId, new Set());
+        received.get(accountId).add(message.session);
+      }
       toPanel({ ...message, accountId });
     },
   };

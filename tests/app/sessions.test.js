@@ -219,6 +219,25 @@ test('only the account the panel shows has its updates sent, and replies go out 
   assert.equal(app.state('a', 'training').phase, 'off');
 });
 
+test('a hidden account tells main once that it changed, and again only after the panel showed it', async () => {
+  const app = await setup();
+  app.addAccount('a');
+  app.addAccount('b');
+  const changed = id => app.panels.get(id).filter(({ type }) => type === 'changed').length;
+  app.command('a', 'training', 'start', [{}]);
+  await until(() => ticks(app, 'a') >= 3);
+  assert.equal(changed('a'), 0, 'the panel never had it');
+  for (const round of [1, 2]) {
+    app.host.receive({ type: 'attach', accountId: 'a' });
+    await settle();
+    app.host.receive({ type: 'attach', accountId: 'b' });
+    const before = ticks(app, 'a');
+    await until(() => ticks(app, 'a') >= before + 5);
+    assert.equal(changed('a'), round);
+  }
+  assert.equal(changed('b'), 0);
+});
+
 test('two accounts train independently, and a delayed reply reaches only the account that asked', async () => {
   const app = await setup();
   const a = app.addAccount('a');

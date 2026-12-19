@@ -2,8 +2,8 @@ import { hasH5Access, requestH5Access } from '../game/inspect.mjs';
 
 // Chrome withholds the game site until the player allows it once. Every routine needs it, so the
 // panel asks above everything else until it is granted. The app always has it, so this stays hidden there.
-// `signal`, when given, ends its window listener.
-export function mountAccessPanel({ document, window, api, signal }) {
+// Returns `show(api)`, which checks again for another account.
+export function mountAccessPanel({ document, window, api }) {
   const banner = document.getElementById('access');
   const allow = document.getElementById('allow-h5');
   const status = document.getElementById('access-status');
@@ -27,6 +27,10 @@ export function mountAccessPanel({ document, window, api, signal }) {
       await refresh();
     }
   });
-  window.addEventListener('focus', refresh, { signal });
+  window.addEventListener('focus', refresh);
   void refresh();
+  return (next) => {
+    api = next;
+    void refresh();
+  };
 }

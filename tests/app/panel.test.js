@@ -145,11 +145,21 @@ async function setup() {
     toPanel: (views, message) => panelLink.fromHost(views.accountId, message),
   });
   let toPanel;
+  // While `held` is a list, what main's panel link sends the session host waits in it.
+  let held = null;
   panelLink = createPanelLink({
     hasAccount: id => accounts.has(id),
-    toHost: message => send(m => host.receive(m), message),
+    toHost: (message) => {
+      if (held) held.push(message);
+      else send(m => host.receive(m), message);
+    },
     toPanel: message => send(m => toPanel(m), message),
   });
+  const holdHost = () => { held = []; };
+  const releaseHost = () => {
+    for (const message of held.splice(0)) send(m => host.receive(m), message);
+    held = null;
+  };
 
   // The panel: what it blanked for and what it rendered, in order. `shown` is the latest rendering.
   const panel = { loads: [], renders: [], shown: null };
@@ -199,7 +209,7 @@ async function setup() {
   const command = (accountId, session, action, args = []) => host.receive({ type: 'command', accountId, id: nextId++, session, action, args });
   const state = (accountId, session = 'training') => accounts.get(accountId).sessions[session].snapshot();
   await settle();
-  return { panel, panelLink, addAccount, command, state };
+  return { panel, panelLink, addAccount, command, state, holdHost, releaseHost };
 }
 
 test('switching rapidly shows only the last account, with its own settings and log, and nothing of another paints over it', async () => {
@@ -235,6 +245,58 @@ test('switching rapidly shows only the last account, with its own settings and l
   assert.equal(app.state('a').phase, 'on');
   assert.equal(app.state('b').phase, 'on');
   assert.ok(app.panel.shown.sessions.training.busy());
+});
+
+test('an account unchanged since the panel left it shows again at once; one that changed waits for the host', async () => {
+  const app = await setup();
+  app.addAccount('a');
+  app.addAccount('b');
+  await settle();
+  app.panelLink.show('a');
+  await until(() => app.panel.shown?.accountId === 'a');
+  app.panelLink.show('b');
+  await until(() => app.panel.shown?.accountId === 'b');
+
+  // Back to A with the session host held: the panel shows A's latest from what it has.
+  app.holdHost();
+  app.panelLink.show('a');
+  await until(() => app.panel.shown?.accountId === 'a');
+  assert.deepEqual(app.panel.shown.sessions.training.snapshot().settings, { name: 'a' });
+  app.releaseHost();
+  await settle();
+
+  // A changes while B is shown, so going back to A waits for A's fresh snapshots.
+  app.panelLink.show('b');
+  await until(() => app.panel.shown?.accountId === 'b');
+  await settle();
+  app.command('a', 'training', 'saveSettings', [{ name: 'a2' }]);
+  await until(() => app.state('a').settings.name === 'a2');
+  await settle();
+  app.holdHost();
+  app.panelLink.show('a');
+  await settle();
+  assert.equal(app.panel.shown, null);
+  assert.equal(app.panel.loads.at(-1), 'a');
+  app.releaseHost();
+  await until(() => app.panel.shown?.accountId === 'a');
+  assert.deepEqual(app.panel.shown.sessions.training.snapshot().settings, { name: 'a2' });
+
+  // A training account changes all the time, so it never shows from what the panel had.
+  app.command('b', 'training', 'start', [{}]);
+  app.panelLink.show('b');
+  await until(() => app.panel.shown?.accountId === 'b' && app.panel.shown.seen.length > 2);
+  app.panelLink.show('a');
+  await until(() => app.panel.shown?.accountId === 'a');
+  const ticksSeen = app.state('b').ticks;
+  await until(() => app.state('b').ticks > ticksSeen);
+  app.holdHost();
+  app.panelLink.show('b');
+  await settle();
+  assert.equal(app.panel.shown, null);
+  app.releaseHost();
+  await until(() => app.panel.shown?.accountId === 'b');
+  assert.ok(app.panel.shown.sessions.training.snapshot().ticks > ticksSeen);
+  app.command('b', 'training', 'stop');
 });
 
 test('a late reply settles the command that asked, and a stale approval is refused', async () => {
@@ -330,7 +392,7 @@ test('commands from a panel that is gone, or for an account that is gone, are no
   assert.deepEqual(toHost, []);
   link.show('a');
   link.ready();
-  assert.deepEqual(toPanel, [{ type: 'show', accountId: 'a', view: 2 }]);
+  assert.deepEqual(toPanel, [{ type: 'show', accountId: 'a', view: 2, fresh: false }]);
   assert.deepEqual(toHost, [{ type: 'attach', accountId: 'a' }]);
   link.command(command('a', 2, 'start'));
   link.command(command('a', 1, 'start'));
@@ -354,4 +416,43 @@ test('commands from a panel that is gone, or for an account that is gone, are no
   link.gone();
   assert.equal(toHost.filter(({ type }) => type === 'panel-gone').length, 1);
   assert.equal(toHost.filter(({ type }) => type === 'command').length, 4);
+});
+
+test('main says an account is fresh only once the panel got all its latest snapshots and nothing changed since', async () => {
+  const { createPanelLink } = await loadPanelLink;
+  const toPanel = [];
+  const link = createPanelLink({ hasAccount: () => true, toHost: () => {}, toPanel: m => toPanel.push(m) });
+  const update = (accountId, session) => link.fromHost(accountId, { type: 'update', session, snapshot: {} });
+  const freshOn = (accountId) => {
+    link.show(accountId);
+    return toPanel.filter(({ type }) => type === 'show').at(-1).fresh;
+  };
+  link.ready();
+  assert.equal(freshOn('a'), false);
+  update('a', 'training');
+  update('a', 'dungeon');
+  assert.equal(freshOn('b'), false);
+  assert.equal(freshOn('a'), false, 'skill never came');
+  for (const session of ['training', 'dungeon', 'skill']) update('a', session);
+  assert.equal(freshOn('b'), false);
+  assert.equal(freshOn('a'), true);
+
+  // An update the panel missed, or the host's word that A changed, makes A stale until it is sent again.
+  link.show('b');
+  update('a', 'skill');
+  assert.equal(freshOn('a'), false);
+  for (const session of ['training', 'dungeon', 'skill']) update('a', session);
+  link.show('b');
+  link.fromHost('a', { type: 'changed' });
+  assert.equal(freshOn('a'), false);
+  assert.ok(toPanel.every(({ type }) => type !== 'changed'), 'the notice stays in main');
+
+  // A reloaded panel or a restarted host has nothing current.
+  for (const session of ['training', 'dungeon', 'skill']) update('a', session);
+  link.gone();
+  link.ready();
+  assert.equal(freshOn('a'), false);
+  for (const session of ['training', 'dungeon', 'skill']) update('a', session);
+  link.hostGone();
+  assert.equal(freshOn('a'), false);
 });

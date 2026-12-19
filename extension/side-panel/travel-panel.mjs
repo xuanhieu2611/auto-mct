@@ -1,5 +1,5 @@
 // The return controls are part of Tự Đánh and only appear during a walk-back. They show the training
-// session's return trip and pass Stop and approval to it.
+// session's return trip and pass Stop and approval to it. `show(session)` shows another account's session.
 export function mountTravelPanel({ document, session, onChange }) {
   const byId = id => document.getElementById(id);
   const panel = byId('training-return');
@@ -10,6 +10,7 @@ export function mountTravelPanel({ document, session, onChange }) {
   const cancel = byId('cancel-travel');
   const vnNumber = new Intl.NumberFormat('vi-VN');
   let shown = null;
+  let detach = () => {};
 
   function render({ trip }) {
     if (trip === shown) return;
@@ -40,6 +41,13 @@ export function mountTravelPanel({ document, session, onChange }) {
   });
   cancel.addEventListener('click', () => session.stopTrip());
   stop.addEventListener('click', () => session.stopTrip());
-  session.subscribe(render);
-  render(session.snapshot());
+  function show(next) {
+    detach();
+    session = next;
+    shown = null;
+    detach = session.subscribe(render);
+    render(session.snapshot());
+  }
+  show(session);
+  return { show };
 }

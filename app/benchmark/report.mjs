@@ -122,9 +122,12 @@ const table = (header, rows) => [
   ...rows.map(row => `| ${row.map(show).join(' | ')} |`),
 ].join('\n');
 
+// Reports before shownMs have only the drawn figures.
 function describeLatency(switching) {
   const latency = latencyStats(switching.latenciesMs);
-  return latency && `${latency.median} / ${latency.p95} / ${latency.max} (n=${latency.count}, wrong ${switching.wrong}, timed out ${switching.timedOut})`;
+  const shown = latencyStats(switching.shownMs ?? []);
+  const shownText = shown ? `; data shown ${shown.median} / ${shown.p95} / ${shown.max}` : '';
+  return latency && `${latency.median} / ${latency.p95} / ${latency.max} (n=${latency.count}, wrong ${switching.wrong}, timed out ${switching.timedOut}${shownText})`;
 }
 
 function capacityRow({ accounts, loadAverage, result }) {
@@ -299,7 +302,7 @@ export function renderReport(report) {
     '- OS footprint: macOS `footprint` phys_footprint per app process, added up. Private bytes: Windows `privateBytes` added up. Each is reported only on its own OS.',
     '- System: free memory from the OS, macOS swap used and memory pressure level.',
     '- CPU: cumulative CPU time of every app process over the settle window, as a percentage of one core / of all cores.',
-    "- Selection latency: from selecting an account until the panel shows that account's data and has drawn a frame (median / p95 / max ms). Wrong counts selections where the panel was not visible or another account's game was.",
+    "- Selection latency: from selecting an account until the panel shows that account's data and has drawn a frame (median / p95 / max ms). Data shown is the part until that data was on the page, before the panel's next frame. Wrong counts selections where the panel was not visible or another account's game was.",
     `- Continuity: each placeholder page counts a ${TICK_MS} ms heartbeat, holds a WebSocket test connection to a local server, and has a stand-in client with an empty map on which every account runs Tự Đánh, while the benchmark switches tabs and minimizes and restores the window. At the end it crashes the panel's renderer, which must stop Tự Đánh on every account.`,
     '',
     '## Capacity',

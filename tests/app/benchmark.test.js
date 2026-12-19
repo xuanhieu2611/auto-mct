@@ -58,7 +58,7 @@ test('the report names its revision and separates working-set sum from OS footpr
     startup: sample,
     settled: sample,
     cpu: { percentOfOneCore: 3, percentOfAllCores: 0.4 },
-    switching: { latenciesMs: [10, 20], wrong: 0, timedOut: 0 },
+    switching: { latenciesMs: [10, 20], shownMs: [2, 4], wrong: 0, timedOut: 0 },
     afterSwitching: [{ switches: 20, documents: { game: { count: 2, pids: 2 }, panel: { count: 1, pids: 1 } }, ...sample }],
   };
   const progress = { ticks: 62, expected: 62, ratio: 1, progressed: true };
@@ -85,6 +85,7 @@ test('the report names its revision and separates working-set sum from OS footpr
   assert.match(text, /Electron 45\.6\.0/);
   assert.match(text, /not unique physical RAM/);
   assert.match(text, /\| 2 \| 2 \(2 PIDs\) \| 2 \(2 PIDs\) \| 1\.2 \| 600 \| 300 \| 600 \| 300 \(game 50, panel 120, other 130\) \| n\/a \|/);
+  assert.match(text, /\| 10 \/ 20 \/ 20 \(n=2, wrong 0, timed out 0; data shown 2 \/ 4 \/ 4\) \|/);
   assert.match(text, /\| 40 \| failed: boom \|/);
   assert.match(text, /\| 2 \| settled, before switching \| 2, 2 \| 300 \(game 50, panel 120, other 130\) \| 600 \| n\/a \|/);
   assert.match(text, /\| 2 \| after 20 selections \| 2, 1 \| 300 \(game 50, panel 120, other 130\) \| 600 \| n\/a \|/);
