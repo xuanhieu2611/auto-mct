@@ -1764,11 +1764,9 @@ test('requires the client buff state for this character', async () => {
   assert.match(t.command('status').message, /Game hoặc bản đồ đã thay đổi/);
 });
 
-test('does not start on an unknown live build or alongside the built-in mode', async () => {
+test('allows an unknown live build but not alongside the built-in mode', async () => {
   const { combatPage } = await loadPage;
   const t = fixture(combatPage, 'https://h5.mongchiton.vn');
-  assert.match(t.command('start').message, /Phiên bản game/);
-  t.dom.scripts.push({ src: 'https://cdn-mct.tepaylink.vn/h5/v/0d9fd47ae15f/src/main.js' });
   t.game.auto.state.isStart = true;
   assert.match(t.command('start').message, /Tự Đánh của game/);
   t.game.auto.state.isStart = false;
