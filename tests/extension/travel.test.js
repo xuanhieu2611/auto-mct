@@ -60,7 +60,7 @@ function fixture(travelPage, { pageOrigin = origin } = {}) {
     command: (command, settings, id = 'trip') => invoke(command, pageOrigin, 3, id, settings),
     // Hop to the destination map and walk onto a tile.
     arrive(sceneId, tx, ty, name = 'Tuyệt Tình Cốc') { scene.info = { id: sceneId, name }; player.tx = tx; player.ty = ty; },
-    event(name) { listeners.get(name)?.(); },
+    event(name, payload) { listeners.get(name)?.(payload); },
     // Like the client: NPC characters are kind 2, keyed by 0xc0000000 + NPC ID.
     addNpc(id, tx, ty) { scene.chars.set(0xc0000000 + id, { id: 0xc0000000 + id, kind: 2, cfgId: id, tx, ty }); },
     end, travel, game, player, scene, win, dom, emitted, gameEvents,
@@ -111,6 +111,23 @@ test('return to spot requests the client’s free VIP flight, then walks from th
   t.step();
   assert.deepEqual(plain(t.sent('travel:to')), [['travel:to', { sceneId: 20005, tx: 120, ty: 40 }]]);
   t.arrive(20005, 120, 40);
+  t.end(true, 'arrived');
+  t.step();
+  assert.equal(t.command('status').arrived, true);
+});
+
+test('a trip to an NPC can fly free too, then walks up to the NPC', async () => {
+  const t = fixture((await loadPage).travelPage);
+  t.game.buffStore = { selfId: 3, own: [{ id: 80000, endAt: 50000 }] };
+  t.arrive(20015, 100, 41, 'Hoa Sơn');
+  const trip = { origin, characterId: 3, sceneId: 20002, sceneName: 'Tương Dương', npcId: 1724, npcName: 'Trưởng Lão', vipFlight: true };
+  assert.equal(t.command('start', trip).vipPending, true);
+  assert.deepEqual(plain(t.sent('auto:bay')), [['auto:bay', { sceneId: 20002, walk: { sceneId: 20002, npcId: 1724 } }]]);
+  t.arrive(20002, 9, 24, 'Tương Dương');
+  t.step();
+  assert.deepEqual(plain(t.sent('travel:to')), [['travel:to', { sceneId: 20002, npcId: 1724 }]]);
+  t.addNpc(1724, 92, 68);
+  t.arrive(20002, 90, 70, 'Tương Dương');
   t.end(true, 'arrived');
   t.step();
   assert.equal(t.command('status').arrived, true);
@@ -211,7 +228,10 @@ test('maps the client’s own stop reasons and never retries', async () => {
   ]) {
     t.command('start', spot());
     // A player's click replaces the route, which the client reports as `manual`.
-    if (reason === 'manual') t.game.route = [70, 60, 71, 60];
+    if (reason === 'manual') {
+      t.win.vlcm.bus.emit('self:walk', { tay: true });
+      t.game.route = [70, 60, 71, 60];
+    }
     t.end(false, reason, t.travel.trip, detail);
     t.step();
     t.game.route = null;
@@ -219,6 +239,32 @@ test('maps the client’s own stop reasons and never retries', async () => {
   }
   assert.equal(t.sent('travel:to').length, 7);
   assert.equal(t.sent('travel:cancel').length, 0);
+});
+
+test('a route the game replaces on its own, as when it mounts for a long walk, is a halt, not the player', async () => {
+  const t = fixture((await loadPage).travelPage);
+  t.command('start', spot());
+  t.win.vlcm.bus.emit('self:walk', {});
+  t.game.route = [70, 60, 71, 60];
+  t.end(false, 'manual');
+  t.step();
+  assert.equal(t.command('status').halted, true);
+  assert.match(t.command('status').message, /Game dừng nhân vật giữa đường/);
+  t.game.route = null;
+  // An untrusted key or a jump the game makes doesn't count as the player either; a pad action does.
+  for (const [input, halted] of [
+    [() => t.event('keydown', { isTrusted: false, code: 'ArrowUp' }), true],
+    [() => t.win.vlcm.bus.emit('self:jump', {}), true],
+    [() => t.win.vlcm.bus.emit('pad:act', { kind: 'attack' }), undefined],
+  ]) {
+    t.command('start', spot());
+    input();
+    t.game.route = [70, 60, 71, 60];
+    t.end(false, 'manual');
+    t.step();
+    assert.equal(t.command('status').halted, halted);
+    t.game.route = null;
+  }
 });
 
 test('a walk the game or server halts is told apart from bạn tự di chuyển', async () => {
@@ -229,8 +275,10 @@ test('a walk the game or server halts is told apart from bạn tự di chuyển'
   assert.deepEqual(plain(t.command('status')), {
     active: false, message: 'Game dừng nhân vật giữa đường. Đã dừng chuyến đi.', arrived: false, halted: true,
   });
+  const inputs = { route: () => t.win.vlcm.bus.emit('self:walk', { tay: true }), keyWalking: () => t.event('keydown', { isTrusted: true, code: 'ArrowUp' }) };
   for (const [field, value] of [['route', [70, 60, 71, 60]], ['keyWalking', true]]) {
     t.command('start', spot());
+    inputs[field]();
     t.game[field] = value;
     t.end(false, 'manual');
     t.step();

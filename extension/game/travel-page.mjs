@@ -1,7 +1,7 @@
 // Runs in the existing game's main world. Keep this function self-contained for Chrome scripting.
 // Walks to a remembered spot, or up to an NPC, with the client's own auto-travel (`travel:to`), the
-// route finder behind the world map's walk and the task links. For return to a saved spot, the
-// client's auto:bay may first request a server-confirmed free VIP flight. It never selects paid flight.
+// route finder behind the world map's walk and the task links. For a trip that asks for it, to a saved spot or an
+// NPC, the client's auto:bay may first request a server-confirmed free VIP flight. It never selects paid flight.
 export function travelPage(command, origin, characterId, runId, spot = {}) {
   const key = Symbol.for('auto-mct.travel-run');
   const now = () => performance.now();
@@ -101,7 +101,7 @@ export function travelPage(command, origin, characterId, runId, spot = {}) {
   // the request to an exact candidate makes the saved map the closest possible destination.
   const flightMaps = new Set([20002, 20010, 20006, 20009, 20003, 20004, 20005, 20007, 20001, 20015, 20011, 20012, 20013, 20014, 20212]);
   const buffs = game.buffStore;
-  const flight = spot.vipFlight === true && !npcId && !anywhere && start.sceneId !== destination.sceneId
+  const flight = spot.vipFlight === true && !anywhere && start.sceneId !== destination.sceneId
     && flightMaps.has(destination.sceneId) && buffs?.selfId === characterId && Array.isArray(buffs.own)
     && buffs.own.some(buff => buff?.id === 80000 && buff.endAt > now());
   let flightWaiting = flight;
@@ -117,6 +117,13 @@ export function travelPage(command, origin, characterId, runId, spot = {}) {
   // The handlers only record. Stopping inside the client's emit loop could skip its other listeners.
   const onStarted = event => { if (active && !ended) started = event ?? {}; };
   const onEnded = event => { if (active && !ended) ended = event ?? {}; };
+  // Whether the player walked, jumped, or acted during the trip. H5 marks a walk or jump of the player's own
+  // with `tay`, as Tự Đánh relies on too; its own moves, like mounting for a long walk and walking on, are unmarked.
+  let playerInput = false;
+  const onWalk = event => { if (event?.tay === true) playerInput = true; };
+  const onPad = () => { playerInput = true; };
+  const motionKeys = new Set(['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight']);
+  const onKey = event => { if (event?.isTrusted && motionKeys.has(event.code)) playerInput = true; };
   const reasons = {
     dead: 'Nhân vật đã chết. Đã dừng chuyến đi.',
     corrected: 'Máy chủ đã chỉnh lại vị trí của bạn. Đã dừng chuyến đi.',
@@ -142,6 +149,10 @@ export function travelPage(command, origin, characterId, runId, spot = {}) {
     clearInterval(timer);
     bus.off('travel:started', onStarted);
     bus.off('travel:ended', onEnded);
+    bus.off('self:walk', onWalk);
+    bus.off('self:jump', onWalk);
+    bus.off('pad:act', onPad);
+    window.removeEventListener('keydown', onKey, true);
     window.removeEventListener('pagehide', pageHidden);
     document.removeEventListener('visibilitychange', visibility);
     if (!cancel || ended) return;
@@ -173,9 +184,10 @@ export function travelPage(command, origin, characterId, runId, spot = {}) {
     }
     if (event.ok !== true) {
       // The client reports `manual` whenever its route changes under it. With no click route or key walk
-      // taking over, the game itself halted the character, as when a long walk on foot makes it mount.
+      // taking over, or none of the player's own input during the trip, the game itself halted or re-routed the
+      // character, as when a long walk on foot makes it mount and walk on (live, 2026-12-19).
       // A server correction never comes from the player either.
-      const gameHalted = event.reason === 'manual' && game.route === null && !game.keyWalking;
+      const gameHalted = event.reason === 'manual' && ((game.route === null && !game.keyWalking) || !playerInput);
       halted = gameHalted || event.reason === 'corrected';
       if (gameHalted) return stop('Game dừng nhân vật giữa đường. Đã dừng chuyến đi.');
       const detail = typeof event.detail === 'string' && event.detail ? ` ${event.detail}` : '';
@@ -244,6 +256,10 @@ export function travelPage(command, origin, characterId, runId, spot = {}) {
   };
   bus.on('travel:started', onStarted);
   bus.on('travel:ended', onEnded);
+  bus.on('self:walk', onWalk);
+  bus.on('self:jump', onWalk);
+  bus.on('pad:act', onPad);
+  window.addEventListener('keydown', onKey, true);
   window.addEventListener('pagehide', pageHidden);
   document.addEventListener('visibilitychange', visibility);
   try {
