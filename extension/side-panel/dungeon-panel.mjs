@@ -1,12 +1,4 @@
-import { createCombatAdapter } from '../game/combat-adapter.mjs';
-import { crossPage } from '../game/cross-page.mjs';
-import { dungeonEntryPage } from '../game/dungeon-entry-page.mjs';
-import { dungeonProbe } from '../game/dungeon-probe.mjs';
-import { leavePage } from '../game/leave-page.mjs';
-import { createPageAdapter } from '../game/page-adapter.mjs';
-import { travelPage } from '../game/travel-page.mjs';
 import { DUNGEONS, dungeonById } from '../routines/dungeon.mjs';
-import { createDungeonRun } from '../runner/dungeon-run.mjs';
 import { showHolder } from './ui.mjs';
 
 // What each run does, for the player choosing one.
@@ -17,9 +9,10 @@ const ABOUT = {
   'luong-nghi': 'Từ Tương Dương, đội trưởng có thể tự mở lượt Thường độ khó Sơ. Tổ đội tự xác nhận trong game. Dọn 5 lượt Thủ Vệ, đánh Chủ Lưỡng Nghi, rồi ra cổng.',
 };
 
+// Shows a phó bản session (runner/dungeon-session.mjs) and passes the player's actions to it.
 // `loot` gives the Tự Đánh pickup filter, null with Nhặt đồ off, or undefined while it can't start.
 // `lootLabel` says in a few words what that filter picks up.
-export function mountDungeonPanel({ document, window, api, loot, lootLabel, otherBusy, holder, onChange }) {
+export function mountDungeonPanel({ document, window, session, loot, lootLabel, otherBusy, holder, onChange }) {
   const byId = id => document.getElementById(id);
   const choice = byId('dungeon-choice');
   const check = byId('check-dungeon');
@@ -33,13 +26,8 @@ export function mountDungeonPanel({ document, window, api, loot, lootLabel, othe
   const about = byId('dungeon-about');
   const lootText = byId('dungeon-loot');
   const lootLink = lootText.nextElementSibling;
-  const probe = createPageAdapter(api, dungeonProbe);
-  const runner = createDungeonRun({
-    fighter: createCombatAdapter(api), walker: createPageAdapter(api, travelPage), leaver: createPageAdapter(api, leavePage),
-    prober: probe, crosser: createPageAdapter(api, crossPage), entrant: createPageAdapter(api, dungeonEntryPage), onState: render,
-  });
-  let checking = false;
-  const busy = () => checking || runner.getState().phase !== 'off';
+  const { busy } = session;
+  let shownFacts = null;
 
   for (const dungeon of DUNGEONS) {
     const option = document.createElement('option');
@@ -56,8 +44,10 @@ export function mountDungeonPanel({ document, window, api, loot, lootLabel, othe
     lootText.textContent = lootLabel();
     showHolder(lockNote, busy() ? null : holder());
   }
-  function render({ phase, message, progress: counts }) {
+  function render({ phase, message, progress: counts, dungeonId, facts: found }) {
     const focused = document.activeElement;
+    // The phó bản running is the one chosen.
+    if (phase !== 'off' && dungeonId) choice.value = dungeonId;
     badge.textContent = {
       starting: 'Đang khởi động', entry: 'Đang vào phó bản', clear: 'Đang dọn quái', bosses: 'Đánh boss', gate: 'Qua cổng', exit: 'Đang ra', stopping: 'Đang dừng', off: 'Tắt',
     }[phase];
@@ -68,6 +58,7 @@ export function mountDungeonPanel({ document, window, api, loot, lootLabel, othe
     start.hidden = phase !== 'off';
     stop.hidden = phase === 'off';
     stop.disabled = phase === 'stopping';
+    if (found !== shownFacts) showFacts(found);
     sync();
     if ((focused === start && start.hidden) || (focused === stop && (stop.hidden || stop.disabled))) status.focus();
     onChange();
@@ -79,7 +70,11 @@ export function mountDungeonPanel({ document, window, api, loot, lootLabel, othe
   ].filter(Boolean).join(' · ');
   const guardLine = ({ cfgId, sex, file, alive, at }) =>
     `Guard: cfgId ${cfgId ?? '?'} · sex ${sex ?? '?'} · model ${file ?? '?'} · ${alive} alive · nearest at (${at[0]}, ${at[1]})`;
-  function showFacts({ sceneId, sceneName, size, at, monsters, bosses = [], guardVariants = [], nextGateOpen, hud }) {
+  function showFacts(found) {
+    shownFacts = found;
+    facts.hidden = !found;
+    if (!found) return;
+    const { sceneId, sceneName, size, at, monsters, bosses = [], guardVariants = [], nextGateOpen, hud } = found;
     const lines = [
       `${sceneName || 'Unknown map'} · ${sceneId ?? '?'}${size ? ` · ${size[0]}×${size[1]} tiles` : ''} · you at (${at[0]}, ${at[1]})`,
       ...monsters.map(group => `${group.name || 'Unnamed'} · mobType ${group.mobType ?? '?'} · ${group.alive} alive${group.dead ? `, ${group.dead} dead` : ''} · farthest ${group.farthest} tiles`),
@@ -94,46 +89,20 @@ export function mountDungeonPanel({ document, window, api, loot, lootLabel, othe
       item.textContent = text;
       return item;
     }));
-    facts.hidden = false;
   }
 
-  check.addEventListener('click', async () => {
-    if (check.disabled) return;
-    checking = true;
-    facts.hidden = true;
-    status.textContent = 'Reading the map…';
-    sync();
-    onChange();
-    try {
-      const { target, message } = await probe.prepare();
-      if (!target) status.textContent = message;
-      else {
-        const result = await probe.command(target, '', 'read');
-        status.textContent = result.message;
-        if (result.facts) showFacts(result.facts);
-      }
-    } catch {
-      status.textContent = 'Could not read the map in this game tab.';
-    } finally {
-      checking = false;
-      sync();
-      onChange();
-    }
+  check.addEventListener('click', () => {
+    if (!check.disabled) void session.check();
   });
   start.addEventListener('click', event => {
     const dungeon = dungeonById(choice.value);
     if (start.disabled || start.hidden || event.detail >= 2 || !dungeon) return;
-    const pickup = loot();
-    if (pickup === undefined) {
-      status.textContent = 'Kiểm tra cài đặt Nhặt đồ trong Tự Đánh trước.';
-      return;
-    }
-    facts.hidden = true;
-    void runner.start(dungeon, pickup);
+    void session.start(dungeon, loot());
   });
   choice.addEventListener('change', sync);
-  stop.addEventListener('click', () => runner.stop());
-  window.addEventListener('pagehide', () => runner.stop());
-  sync();
-  return { busy, sync };
+  stop.addEventListener('click', () => session.stop());
+  window.addEventListener('pagehide', () => session.stop());
+  session.subscribe(render);
+  render(session.snapshot());
+  return { sync };
 }
