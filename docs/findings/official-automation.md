@@ -25,11 +25,11 @@ A [read-only live trace](pho-ban.md#thiên-quan-level-20) captured Trợ Chiến
 
 ## Desktop app go/no-go runs
 
-User-run live evidence from the [go/no-go procedure](../development.md#gono-go-run), one row per run. Isolated fixture runs of the app don't belong here.
+User-run live evidence from the [go/no-go procedure](../development.md#gono-go-run), one row per run, a before and an after row per pair. Isolated fixture runs of the app don't belong here; the [desktop benchmark](../development.md#desktop-benchmark) keeps those.
 
-| Date | Machine and app commit | Accounts and spots | Duration | Total memory (start, peak, end) | EXP rate, visible vs hidden | Stalls, disconnects, unloads | Result |
-| --- | --- | --- | --- | --- | --- | --- | --- |
+| Date | Build (before or after) and commit | Machine | Accounts, spots, and settings | Duration | Total memory MB (start, peak, end) | Free memory, swap, pressure | EXP per hour, visible vs hidden | Stalls, disconnects, reloads, and their cause | Responsiveness | Result |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
 
-No runs recorded yet.
+No runs recorded yet. **The single-panel release gate is pending:** the fixture results are under [after the single panel](../development.md#after-the-single-panel), but no supervised live pair has been run, and fixtures alone can't pass it.
 
 Before any go/no-go run, the user reported (2026-12-17) that in the app two accounts logged in separately, trained with Tự Đánh at the same time, and were still logged in after quitting and reopening the app. Memory, duration, and hidden-account EXP rates weren't recorded.

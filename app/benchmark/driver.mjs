@@ -355,8 +355,18 @@ export function createBenchmark(configPath) {
       settled,
       cpu: { percentOfOneCore: Math.round(share * 10) / 10, percentOfAllCores: Math.round(share / cpus().length * 10) / 10 },
     };
-    if (config.scenario === 'capacity') result.switching = await switching(config.switches, CAPACITY_SWITCH_GAP_MS);
-    else {
+    if (config.scenario === 'capacity') {
+      // Repeated rounds of selections, with documents and memory read after each, show whether switching accumulates.
+      result.switching = { latenciesMs: [], wrong: 0, timedOut: 0 };
+      result.afterSwitching = [];
+      for (let round = 1; round <= config.rounds; round++) {
+        const outcome = await switching(config.switches, CAPACITY_SWITCH_GAP_MS);
+        result.switching.latenciesMs.push(...outcome.latenciesMs);
+        result.switching.wrong += outcome.wrong;
+        result.switching.timedOut += outcome.timedOut;
+        result.afterSwitching.push({ switches: round * config.switches, documents: documents(), ...await sample() });
+      }
+    } else {
       result.continuity = await continuity();
       result.switching = result.continuity.switching;
     }

@@ -46,31 +46,39 @@ The user plays for a couple of hours and leaves accounts training the rest of th
 - **Hidden tabs can be unloaded.** Memory Saver can drop a hidden tab, which logs the game out.
 - **Accounts share a login.** Accounts on one site share it, so each needs its own Chrome profile.
 
-The app owns the engine, so it can switch all of this off per account.
+The app owns the engine, so it can switch all of this off per account. It also owns each account's routines, apart from whichever account is on screen.
 
 ```text
-Electron main process      accounts, settings, metrics, keep-awake
-└─ one window, a tab per account
-    ├─ game view           h5.mongchiton.vn/choi/, storage partition persist:<account>
-    └─ panel view          extension/side-panel/ unchanged, with the app's `api` stand-in
+Electron main process        accounts, settings, metrics, keep-awake, and the relay below
+├─ session host              one utility process: every account's Tự Đánh, walk back, Phó bản, and Võ công sessions
+└─ one window
+    ├─ tab strip             a tab per account
+    ├─ game view, per account    h5.mongchiton.vn/choi/, storage partition persist:<account>
+    └─ one panel view        extension/side-panel/, showing the selected account's sessions
 ```
 
-- **Shared code runs unchanged.** `game/`, `routines/`, `runner/`, and `side-panel/` only see the injected `api` object. The app's stand-in implements the subset they use:
+- **Sessions belong to accounts, not to the panel.** The session host builds one set of sessions per account with `runner/account-sessions.mjs`, the same builder the extension's panel uses, on that account's own `api` stand-in. It runs off main's event loop, with no queue or lock shared between accounts. Main does no gameplay work: it relays each script run, port message, and storage call to the account and game document it names, and a call for one account never waits on another's.
+- **Shared code runs unchanged.** `game/`, `routines/`, and `runner/` only see the injected `api` object. The session host's stand-in for each account implements the subset they use:
   - `tabs.query` returns the account's game view.
-  - `scripting.executeScript` runs a self-contained function with its arguments in the page's main world, with a new document ID per page load.
+  - `scripting.executeScript` runs a self-contained function with its arguments in the page's main world, with a new document ID per page load or crash. Work aimed at an earlier document is refused, never redirected to the new one.
   - `scripting.executeScript` with `files` runs extension scripts, such as the skill-notice watcher and the broadcast filter, in their own isolated world of the game page, as Chrome runs content scripts. The game view's preload gives that world the subset those scripts use: `runtime.onConnect` and read-only `storage.local` with `onChanged`. Chromium already defines `chrome` there, so the preload exposes it under another name and main wraps each file to see it as `chrome`. The game's own scripts can't reach it.
-  - `tabs.connect` opens a port that main relays to the game page. A new page, a refused connection, or a reloaded panel ends it, as in Chrome.
+  - `tabs.connect` opens a port that main relays between the session host and the game page. Port IDs are per account. A new page, a refused connection, or a stopped session host ends it, as a closed tab does in Chrome. Switching the panel to another account doesn't.
   - `storage.local` is a file per account, and `storage.session` lives in memory. Changes to `storage.local` reach the game page's `onChanged`.
   - `permissions` are always granted, because the app only loads the game.
   - Main injects the broadcast filter into every game page once it is parsed, in place of the extension's registered content script.
+- **One panel shows the selected account.** The window has one panel view, not one per account. Selecting a tab shows that account's game and points the panel at its sessions: the panel gets their latest snapshots and renders the same controls as the extension, with stand-ins that send each action to the host as a plain command. It never runs game scripts or holds ports, and the panel bridge carries only the account's storage, the app's version, and session commands. Each showing is numbered. Stop, cancel, and saving settings go to the account the control was rendered for, even after a switch; starting, approving, or spending must match the account and showing still on screen, or it is refused. The host sends updates only for the shown account, so a late update from one account can't paint over another. Unsent panel state, such as a half-typed setting, isn't kept across a switch.
+- **Switching never touches a game.** It doesn't reload, recreate, park, or slow any game view or routine, and minimizing the window doesn't either.
+- **Losing the panel stops everything.** If the panel reloads or its renderer crashes, no account has a Stop control left, so main tells the host and every account's training, trip, phó bản run, and automatic upgrades stop, and any pending quote is dropped. Nothing starts again on its own. If the session host itself stops, every routine has stopped with it: ports to the game pages end, combat leases run out, and a new host starts with every session off. Game pages and logins are kept.
 - **Background accounts run at full speed without drawing.** The app starts Chromium with background timer throttling, renderer backgrounding, occluded-window backgrounding, and intensive wake-up throttling turned off. An account you aren't looking at stays hidden to the page, so it draws nothing. Its timers keep full speed, so the game advances on its own timer fallback (see [official automation](findings/official-automation.md)) and Tự Đánh keeps its 80 ms step. You start routines on the visible account, and they keep running after you switch away. The stand-in sets `api.host.hiddenPagesRunFullSpeed`, which isn't part of Chrome. With it, page routines may start or keep going on a hidden account, so a phó bản's next phase or a walk back after a death goes on there. Chrome has no such flag, so in the extension these routines still need a visible game tab.
 - **One account, one login.** Each account has its own storage partition, so logins never mix. The user logs in by hand in that account's tab. Removing an account asks first, then closes its views and deletes its partition data and settings file.
 - **The computer stays awake** while any routine runs.
 
-**Go/no-go:** run three accounts on a 4 GB machine for two hours, one visible and two hidden. It passes when:
+**Go/no-go:** a supervised [before and after run](development.md#gono-go-run) of three accounts on a 4 GB machine for two hours each, with the same spots, settings, and schedule of switching and minimizing. It is the single panel's release gate, and it passes when:
 - total memory stays under about 3.5 GB without climbing,
-- hidden accounts gain EXP at about the visible account's rate,
-- and nothing stalls or unloads.
+- switching and minimizing cause no reload, disconnect, or stall, and progress and logs are intact,
+- and hidden accounts gain EXP at about the visible account's rate, comparable to the before run.
+
+The [desktop benchmark](development.md#desktop-benchmark) measures the single panel's saving on placeholder pages; it doesn't replace this run.
 
 If memory fails, background accounts can later move to a headless run of the game's own code, and the visible account stays as it is.
 

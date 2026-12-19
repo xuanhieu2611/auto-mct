@@ -1,6 +1,6 @@
 // Runs the desktop benchmark: a fresh app process per run with a disposable profile and local placeholder
 // game pages, then a JSON and a Markdown report. Never contacts the live game. See docs/development.md#desktop-benchmark.
-//   npm run benchmark -- [--accounts 1,10,40] [--continuity 3] [--settle 30] [--switches 20] [--out <dir>]
+//   npm run benchmark -- [--accounts 1,10,40] [--continuity 3] [--settle 30] [--switches 20] [--rounds 1] [--out <dir>]
 import { execFileSync, spawn } from 'node:child_process';
 import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { createRequire } from 'node:module';
@@ -20,11 +20,12 @@ const { values: options } = parseArgs({
     continuity: { type: 'string', default: '3' },
     settle: { type: 'string', default: '30' },
     switches: { type: 'string', default: '20' },
+    rounds: { type: 'string', default: '1' },
     out: { type: 'string', default: join(appDir, 'benchmark-results') },
   },
 });
 const counts = list => list.split(',').filter(Boolean).map(Number);
-const settings = { settleSeconds: Number(options.settle), switches: Number(options.switches) };
+const settings = { settleSeconds: Number(options.settle), switches: Number(options.switches), rounds: Number(options.rounds) };
 
 function command(file, args) {
   try {
@@ -55,6 +56,7 @@ async function runOnce(scenario, accounts) {
     accounts: Array.from({ length: accounts }, (_, index) => ({ id: `bench-${index + 1}`, label: `Benchmark ${index + 1}` })),
     settleSeconds: settings.settleSeconds,
     switches: settings.switches,
+    rounds: settings.rounds,
     phases: { steadyMs: 5_000, switchingMs: 10_000, minimizedMs: 5_000, restoredMs: 5_000 },
   };
   const configPath = join(profile, 'config.json');

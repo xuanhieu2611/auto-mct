@@ -104,6 +104,23 @@ function capacityRow({ accounts, loadAverage, result }) {
   ];
 }
 
+// The settled reading, then one after each round of selections, so growth across rounds shows accumulation.
+function repeatedSwitchingRows({ accounts, result }) {
+  if (result.error || !result.afterSwitching?.length) return [];
+  const row = (label, documents, reading) => [
+    accounts,
+    label,
+    `${documents.game.count}, ${documents.panel.count}`,
+    reading.footprintMB ? `${reading.footprintMB.total} (game ${reading.footprintMB.game}, panel ${reading.footprintMB.panel}, other ${reading.footprintMB.other})` : null,
+    reading.workingSetMB?.total,
+    reading.privateMB?.total,
+  ];
+  return [
+    row('settled, before switching', result.documents, result.settled),
+    ...result.afterSwitching.map(entry => row(`after ${entry.switches} selections`, entry.documents, entry)),
+  ];
+}
+
 function continuitySection({ accounts, result }) {
   if (result.error) return `Continuity fixture at ${accounts} accounts failed: ${result.error}`;
   const { phases, pages, panelLoads, trainingAfter, panelLoss } = result.continuity;
@@ -163,7 +180,7 @@ export function renderReport(report) {
     `- OS: ${environment.os}, ${environment.arch}`,
     `- Hardware: ${environment.hardware}, ${environment.cpu} x${environment.cores}, ${environment.memoryMB} MB RAM`,
     `- App ${show(versions?.app)}, Electron ${show(versions?.electron)}, Chromium ${show(versions?.chrome)}`,
-    `- Settle time ${report.settings.settleSeconds} s, ${report.settings.switches} selections per capacity run`,
+    `- Settle time ${report.settings.settleSeconds} s, ${report.settings.switches} selections per round, ${report.settings.rounds ?? 1} round${report.settings.rounds > 1 ? 's' : ''} per capacity run`,
     '',
     '## Method',
     '',
@@ -182,6 +199,15 @@ export function renderReport(report) {
     table(
       ['Accounts', 'Game docs', 'Panel docs', 'Startup s', 'Startup working-set sum MB', 'Startup OS footprint MB', 'Settled working-set sum MB', 'Settled OS footprint MB', 'Settled private bytes MB', 'Settled CPU % one core / all cores', 'Selection latency ms', 'System memory MB', 'Load average before'],
       capacity.map(capacityRow),
+    ),
+    '',
+    '## Repeated switching',
+    '',
+    'Documents and memory after the settle time, then after each round of selections. Documents or memory that keep growing from round to round would mean switching accumulates.',
+    '',
+    table(
+      ['Accounts', 'Reading', 'Game, panel docs', 'OS footprint MB', 'Working-set sum MB', 'Private bytes MB'],
+      capacity.flatMap(repeatedSwitchingRows),
     ),
     '',
     '## Continuity',
