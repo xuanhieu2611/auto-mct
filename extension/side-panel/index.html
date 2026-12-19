@@ -297,6 +297,14 @@
           <p id="dungeon-one-shot-note" class="hint" hidden>Bật nếu một chiêu thường đủ hạ quái. Tự đổi mục tiêu sau mỗi chiêu, rồi có thể quay lại đánh quái còn sống. Boss và Tinh Anh vẫn nhận mọi chiêu.</p>
         </div>
 
+        <div class="row">
+          <span class="row-label"><label for="dungeon-boss-spacing"><span>Giữ khoảng cách với boss<small>ra chiêu rồi lùi khi boss ở gần</small></span></label>
+            <button type="button" class="q" aria-expanded="false" aria-controls="dungeon-boss-spacing-note" aria-label="Giải thích giữ khoảng cách với boss">?</button>
+          </span>
+          <input id="dungeon-boss-spacing" class="switch" type="checkbox" role="switch" aria-describedby="dungeon-boss-spacing-note">
+          <p id="dungeon-boss-spacing-note" class="hint" hidden>Sau khi ra chiêu vào boss hoặc Tinh Anh ở gần, nhân vật lùi tối đa 2 ô nếu có đường an toàn và vẫn trong tầm của ít nhất một chiêu. Quái thường không đổi cách đánh.</p>
+        </div>
+
         <button id="start-dungeon" class="btn btn-ink btn-hero"><span class="i-play" aria-hidden="true"></span>Bắt đầu</button>
         <button id="stop-dungeon" class="btn btn-stop btn-hero" disabled hidden><span class="i-stop" aria-hidden="true"></span>Dừng</button>
         <p id="dungeon-progress" class="status progress"></p>

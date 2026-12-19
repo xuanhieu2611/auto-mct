@@ -6,7 +6,7 @@ export function combatPage(command, origin, characterId, runId, settings = {}) {
   const {
     targetMode = 'monsters', loot = null, range = 20, playerRange = range, revive = false, oneShot = false, elites = true,
     jumpToPlayers = false, spare = 'none', leaseMs = 2000, map = null, runsHidden = false, townOnDeath = false,
-    wholeMap = false,
+    wholeMap = false, bossSpacing = false,
   } = settings ?? {};
   const key = Symbol.for('auto-mct.combat-run');
   const now = () => performance.now();
@@ -43,6 +43,8 @@ export function combatPage(command, origin, characterId, runId, settings = {}) {
   if (playersFirst && !anywhere && (!Number.isSafeInteger(playerRange) || playerRange < range || playerRange > 100)) {
     return report('Hãy chọn phạm vi người chơi từ phạm vi luyện đến 100 ô.');
   }
+  if (typeof bossSpacing !== 'boolean') return report('Cài đặt Giữ khoảng cách với boss không hợp lệ.');
+  if (bossSpacing && !map) return report('Giữ khoảng cách với boss chỉ dùng trong phó bản.');
   if (typeof oneShot !== 'boolean') return report('Cài đặt Một chiêu một quái không hợp lệ.');
   if (playersOnly && oneShot) return report('Một chiêu một quái chỉ dành cho quái. Hãy tắt nó để chỉ đánh người chơi.');
   if (typeof elites !== 'boolean') return report('Cài đặt Tinh Anh không hợp lệ.');
@@ -304,6 +306,9 @@ export function combatPage(command, origin, characterId, runId, settings = {}) {
   let returnStalls = 0;
   let errorSince = null;
   let approach = null;
+  // One chance to step back after a sent boss attack, and the short route it started, if any.
+  let spacingShot = null;
+  let retreat = null;
   // A jump Tự Đánh sent toward a player, until the character lands or the client drops the flight.
   let leap = null;
   let leaping = false;
@@ -356,10 +361,10 @@ export function combatPage(command, origin, characterId, runId, settings = {}) {
   const sweepSteps = 12;
   const gateGap = 2;
   const waypoints = [];
+  const gates = (anywhere && Array.isArray(scene.info?.trans) ? scene.info.trans : [])
+    .filter(gate => Number.isSafeInteger(gate?.x) && Number.isSafeInteger(gate.y));
+  const byGate = (x, y) => gates.some(gate => Math.max(Math.abs(gate.x - x), Math.abs(gate.y - y)) <= gateGap);
   if (anywhere) {
-    const gates = (Array.isArray(scene.info?.trans) ? scene.info.trans : [])
-      .filter(gate => Number.isSafeInteger(gate?.x) && Number.isSafeInteger(gate.y));
-    const byGate = ([x, y]) => gates.some(gate => Math.max(Math.abs(gate.x - x), Math.abs(gate.y - y)) <= gateGap);
     const half = Math.floor(sweepGap / 2);
     for (let y = half, row = 0; y < grid.h + half; y += sweepGap, row++) {
       const xs = [];
@@ -367,7 +372,7 @@ export function combatPage(command, origin, characterId, runId, settings = {}) {
       if (row % 2) xs.reverse();
       for (const x of xs) {
         const end = grid.nearestWalkable(x, Math.min(y, grid.h - 1));
-        if (Array.isArray(end) && !byGate(end) && !waypoints.some(([wx, wy]) => wx === end[0] && wy === end[1])) waypoints.push(end);
+        if (Array.isArray(end) && !byGate(...end) && !waypoints.some(([wx, wy]) => wx === end[0] && wy === end[1])) waypoints.push(end);
       }
     }
   }
@@ -461,6 +466,7 @@ export function combatPage(command, origin, characterId, runId, settings = {}) {
       bus.off('notice', onNotice);
     }
     window.removeEventListener('pagehide', pageHidden);
+    if (retreat && game.route === retreat.route && !guard() && client.socket?.open === true) game.haltHere();
   }
   // Something other than Tự Đánh moved the character or attacked: the player, or the game on its own.
   // Training pauses and lets it be. Each new input from the player pushes the end of the pause back;
@@ -470,7 +476,7 @@ export function combatPage(command, origin, characterId, runId, settings = {}) {
     if (!pausedUntil || reason !== pausedFor) note(`Tạm dừng: ${reason}.`);
     if (!pausedUntil) {
       releasePickup();
-      target = aggressor = queued = approach = leg = leap = lastShot = null;
+      target = aggressor = queued = approach = leg = leap = lastShot = spacingShot = retreat = null;
       legStopping = recheckShot = false;
       movingSince = null;
     }
@@ -576,6 +582,7 @@ export function combatPage(command, origin, characterId, runId, settings = {}) {
   // Tinh Anh and named bosses: monsters with far more HP than normal ones (mobType 0). A map can name
   // its bosses too, in case the client doesn't mark them.
   const isElite = actor => isMonster(actor) && (actor.mobType === 2 || bossNames.has(actor.name));
+  const spacingBoss = actor => bossSpacing && !!actor && actor.hp > 0 && isElite(actor);
   // On a map being cleared, every other monster counts as normal, whatever its mobType.
   const targeted = actor => playersOnly ? isPlayer(actor)
     : isElite(actor) ? (map ? map.elites : elites)
@@ -712,8 +719,10 @@ export function combatPage(command, origin, characterId, runId, settings = {}) {
   function pick(at, readyAttacks) {
     const canHitNow = actor => readyAttacks.some(({ known }) => inReach(known.def, actor));
     if (aggressor && (!looting() || canHitNow(aggressor))) return aggressor;
-    if (oneShot && monstersOnly && !readyAttacks.length) return null;
     const reachable = actor => !(blocked.get(actor) > at || shotUntil.get(actor) > at);
+    // Stay with a live boss during cooldowns instead of resuming one-shot farming around it.
+    if (!looting() && spacingBoss(target) && valid(target) && reachable(target)) return target;
+    if (oneShot && monstersOnly && !readyAttacks.length) return null;
     // Outside the training area, only a hunted player is approached; anything else waits for the walk back.
     const outside = !inArea(player.tx, player.ty);
     const canChase = actor => !looting() && (hunted(actor) || (!outside && (!oneShot || !isMonster(actor))));
@@ -896,7 +905,10 @@ export function combatPage(command, origin, characterId, runId, settings = {}) {
     casts++;
     rejected = 0;
     lastSentAt = at;
-    if (kind === 'attack') lastShot = { entry, actor, aim };
+    if (kind === 'attack') {
+      lastShot = { entry, actor, aim };
+      spacingShot = spacingBoss(aim) ? aim : null;
+    }
     if (aim && isPlayer(aim)) playerShots.set(aim, at);
     // One shot won't kill a Tinh Anh, so it isn't skipped like a normal monster.
     if (actor && !isElite(actor)) shotUntil.set(actor, at + shotGraceMs);
@@ -917,7 +929,7 @@ export function combatPage(command, origin, characterId, runId, settings = {}) {
       sent(entry, at, actor, aim);
       if (actor || loot) {
         // Keep a ready follow-up shot ahead of movement. Otherwise use the gap to walk.
-        if (active && game.canAct && !aggressor && !game.autoAttack && !game.keyWalking && !game.stickHeld
+        if (!spacingShot && active && game.canAct && !aggressor && !game.autoAttack && !game.keyWalking && !game.stickHeld
           && !player.dead && !player.jumping && !player.moving && !game.route && !hotbar.pending()
           && !shotReady(at)) walkGap(at, actor);
         recheckShot = true;
@@ -981,6 +993,44 @@ export function combatPage(command, origin, characterId, runId, settings = {}) {
     }
     const route = path.slice(0, (last + 1) * 2);
     return routeInArea(route, limit) ? route : null;
+  }
+
+  // After a close-range boss cast, take up to two steps away. Never go round a wall toward the boss,
+  // stop next to a gate, or give up the reach of every affordable attack just to gain space.
+  function stepBack(actor, affordable, at) {
+    if (!spacingBoss(actor) || !eligible(actor) || looting() || game.stickHeld) return false;
+    const bx = worldX(actor) / 25, by = worldY(actor) / 25;
+    const gap = (x, y) => (x - bx) ** 2 + (y - by) ** 2;
+    const { tx, ty } = player;
+    const here = gap(tx, ty);
+    if (gap(worldX(player) / 25, worldY(player) / 25) > 4) return false;
+    const reach = Math.max(0, ...affordable.map(({ known }) => known.def.range)) ** 2;
+    const safe = (x, y) => x >= 0 && y >= 0 && x < grid.w && y < grid.h && !byGate(x, y)
+      && (!map.gate || distance(x, y, map.gate) > gateGap);
+    for (const steps of [2, 1]) {
+      const ends = patrolPoints.map(([dx, dy]) => [tx + dx * steps, ty + dy * steps]);
+      ends.sort(([x, y], [u, v]) => gap(u, v) - gap(x, y));
+      for (const [x, y] of ends) {
+        if (!safe(x, y) || gap(x, y) <= here || gap(x, y) > reach) continue;
+        const route = game.findRoute(x, y);
+        if (!isTileRoute(route) || route.length !== (steps + 1) * 2 || route[0] !== tx || route[1] !== ty
+          || route.at(-2) !== x || route.at(-1) !== y) continue;
+        let prev = here;
+        let good = true;
+        for (let i = 2; i < route.length; i += 2) {
+          const rx = route[i], ry = route[i + 1];
+          const next = gap(rx, ry);
+          if (!safe(rx, ry) || next <= prev) { good = false; break; }
+          prev = next;
+        }
+        if (!good) continue;
+        if (!startWalk(route)) return false;
+        retreat = { route, actor, until: at + 1500 };
+        message = `Đang lùi xa ${actor.name || 'boss'}…`;
+        return true;
+      }
+    }
+    return false;
   }
 
   function approachTo(actor, def, at) {
@@ -1325,7 +1375,7 @@ export function combatPage(command, origin, characterId, runId, settings = {}) {
       note('Nhân vật đã chết.');
       releasePickup();
       death = { requested: false, manual: false, town: false };
-      target = aggressor = queued = confirming = approach = leg = leap = null;
+      target = aggressor = queued = confirming = approach = leg = leap = spacingShot = retreat = null;
       legStopping = recheckShot = false;
       shotUntil = new WeakMap();
       movingSince = null;
@@ -1426,6 +1476,14 @@ export function combatPage(command, origin, characterId, runId, settings = {}) {
     if (!active) return;
     if (!leap && (player.jumping || (jumps && leaper.isFlying(player)))) pause('có cú nhảy không do Tự Đánh', false);
     if (paused(at)) return;
+    if (retreat) {
+      const { route, actor, until } = retreat;
+      if (game.route === route) {
+        if (at < until && spacingBoss(actor) && eligible(actor)) return;
+        game.haltHere();
+      }
+      retreat = null;
+    }
     if (huntChase()) huntOut = true;
     if (!airborne && !inArea(player.tx, player.ty, outerLimit())) strayed(at);
     const moving = player.moving || game.route;
@@ -1516,10 +1574,16 @@ export function combatPage(command, origin, characterId, runId, settings = {}) {
         return cast(boost, at);
       }
     }
+    const equipped = skills();
+    // A retreat waits for the shot to be sent and for the character to be free to walk.
+    if (spacingShot && !moving && !airborne) {
+      const actor = spacingShot;
+      spacingShot = null;
+      if (stepBack(actor, equipped.filter(({ known }) => known.mpCost <= model.mp), at)) return;
+    }
     // Standing still never patrols, so a wanted drop goes first. The walk still fires like a leg.
     if (!oneShot && !moving && !airborne && startPickup(at)) return;
 
-    const equipped = skills();
     if (aggressor && (!attackable(aggressor) || blocked.get(aggressor) > at)) aggressor = null;
     if (!equipped.length) {
       message = 'Thanh phím không có chiêu tấn công. Hãy đặt một chiêu lên phím 1–0 để luyện tiếp…';
@@ -1584,7 +1648,14 @@ export function combatPage(command, origin, characterId, runId, settings = {}) {
       }
       // A gap with no immediate shot goes to a wanted drop before any approach.
       if (!moving && startPickup(at)) return;
-      // Otherwise keep the existing approach and cooldown behavior.
+      // Don't walk straight back to use a shorter skill. Hold position while a skill that can
+      // reach cools down, and only approach if the boss is out of reach and a shot is ready.
+      if (spacingBoss(target) && (!readyAttacks.length || affordable.some(({ known }) => inReach(known.def, target)))) {
+        if (approach && moving) game.haltHere();
+        approach = null;
+        message = `Đang giữ khoảng cách với ${target.name || 'boss'}…`;
+        return;
+      }
       const { def } = nextInRotation(readyAttacks.length ? readyAttacks : affordable).known;
       if (!inReach(def, target)) approachTo(target, def, at);
       else {

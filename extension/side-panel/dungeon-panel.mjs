@@ -17,6 +17,7 @@ export function mountDungeonPanel({ document, session, loot, lootLabel, otherBus
   const byId = id => document.getElementById(id);
   const choice = byId('dungeon-choice');
   const oneShot = byId('dungeon-one-shot');
+  const bossSpacing = byId('dungeon-boss-spacing');
   const check = byId('check-dungeon');
   const start = byId('start-dungeon');
   const stop = byId('stop-dungeon');
@@ -41,18 +42,19 @@ export function mountDungeonPanel({ document, session, loot, lootLabel, otherBus
 
   function sync() {
     const locked = busy() || otherBusy();
-    oneShot.disabled = choice.disabled = check.disabled = start.disabled = locked;
+    bossSpacing.disabled = oneShot.disabled = choice.disabled = check.disabled = start.disabled = locked;
     lootLink.disabled = busy();
     about.textContent = ABOUT[choice.value] ?? '';
     lootText.textContent = lootLabel();
     showHolder(lockNote, busy() ? null : holder());
   }
-  function render({ phase, message, progress: counts, dungeonId, oneShot: runningOneShot, facts: found }) {
+  function render({ phase, message, progress: counts, dungeonId, oneShot: runningOneShot, bossSpacing: runningSpacing, facts: found }) {
     const focused = document.activeElement;
     // The phó bản running is the one chosen.
     if (phase !== 'off' && dungeonId) {
       choice.value = dungeonId;
       oneShot.checked = runningOneShot ?? dungeonById(dungeonId)?.oneShot ?? false;
+      bossSpacing.checked = runningSpacing === true;
     }
     badge.textContent = {
       starting: 'Đang khởi động', entry: 'Đang vào phó bản', clear: 'Đang dọn quái', bosses: 'Đánh boss', gate: 'Qua cổng', exit: 'Đang ra', stopping: 'Đang dừng', off: 'Tắt',
@@ -103,7 +105,7 @@ export function mountDungeonPanel({ document, session, loot, lootLabel, otherBus
   start.addEventListener('click', event => {
     const dungeon = dungeonById(choice.value);
     if (start.disabled || start.hidden || event.detail >= 2 || !dungeon) return;
-    void session.start(dungeon, loot(), oneShot.checked);
+    void session.start(dungeon, loot(), oneShot.checked, bossSpacing.checked);
   });
   function choose() {
     oneShot.checked = dungeonById(choice.value)?.oneShot ?? false;
@@ -117,6 +119,7 @@ export function mountDungeonPanel({ document, session, loot, lootLabel, otherBus
     detach();
     session = next;
     choice.selectedIndex = 0;
+    bossSpacing.checked = false;
     choose();
     shownFacts = undefined;
     detach = session.subscribe(render);

@@ -84,7 +84,7 @@ function fakeModules() {
         };
       });
       const dungeon = fakeSession({ phase: 'off', started: null }, session => ({
-        start: (chosen, loot, oneShot) => session.notify({ started: { id: chosen.id, loot, oneShot } }),
+        start: (chosen, loot, oneShot, bossSpacing) => session.notify({ started: { id: chosen.id, loot, oneShot, bossSpacing } }),
         stop() {},
         check() {},
       }));
@@ -354,12 +354,13 @@ test('commands are a fixed list of actions with plain arguments, never script te
     app.command('a', 'training', 'start', ['() => 1']),
     app.command('a', 'dungeon', 'start', ['nowhere', null]),
     app.command('a', 'dungeon', 'start', ['lien-tram', null, 'false']),
+    app.command('a', 'dungeon', 'start', ['lien-tram', null, true, 'true']),
   ];
-  const accepted = app.command('a', 'dungeon', 'start', ['lien-tram', null, false]);
+  const accepted = app.command('a', 'dungeon', 'start', ['lien-tram', null, false, true]);
   await settle();
   for (const id of refused) assert.ok(app.replyTo('a', id)?.error, `command ${id} was not refused`);
   assert.deepEqual(app.replyTo('a', accepted), { type: 'reply', id: accepted });
-  assert.deepEqual(app.state('a', 'dungeon').started, { id: 'lien-tram', loot: null, oneShot: false });
+  assert.deepEqual(app.state('a', 'dungeon').started, { id: 'lien-tram', loot: null, oneShot: false, bossSpacing: true });
   // An unknown account or a removed one gets nothing.
   app.command('zzz', 'training', 'stop');
 });

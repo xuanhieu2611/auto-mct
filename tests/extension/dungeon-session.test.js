@@ -72,12 +72,13 @@ test('a phó bản moves from clearing to bosses to the exit with no panel attac
   const { dungeonById } = await loadRoutine;
   const loot = { categories: ['money'], minLevel: 0, minQuality: 0, ownSect: false };
   const { session: s, calls } = await session('A');
-  const running = s.start(dungeonById('lien-tram'), loot, false);
+  const running = s.start(dungeonById('lien-tram'), loot, false, true);
   await settle();
   assert.equal(s.snapshot().phase, 'clear');
   assert.equal(s.snapshot().dungeonId, 'lien-tram');
   assert.equal(s.snapshot().loot, loot);
   assert.equal(s.snapshot().oneShot, false);
+  assert.equal(s.snapshot().bossSpacing, true);
   assert.equal(s.busy(), true);
   await ticks(t, 2);
   assert.equal(s.snapshot().phase, 'bosses');
@@ -90,6 +91,7 @@ test('a phó bản moves from clearing to bosses to the exit with no panel attac
   assert.equal(s.busy(), false);
   const starts = calls.filter(([who, command]) => who === 'fight' && command === 'start').map(([, , settings]) => settings);
   assert.deepEqual(starts.map(settings => settings.oneShot), [false, false], 'explicitly off overrides the Liên Trảm default');
+  assert.ok(starts.every(settings => settings.bossSpacing), 'spacing is forwarded to both phases, including for a boss that attacks during clearing');
   assert.ok(starts.every(settings => settings.loot === loot), 'each phase picks up with the filter the run started with');
 });
 
@@ -107,6 +109,7 @@ test('two accounts run phó bản independently, and detaching a panel stops not
   await ticks(t, 2);
   assert.equal(seen.length, heard, 'a detached panel hears nothing');
   assert.equal(a.session.snapshot().phase, 'bosses');
+  assert.equal(a.session.snapshot().bossSpacing, false, 'spacing is off by default');
   assert.equal(b.session.snapshot().phase, 'off');
   assert.equal(b.session.busy(), false);
   assert.equal(b.calls.length, 0);
