@@ -4,6 +4,10 @@
 // leave an action behind:
 // - accept, handin, find: pick the mission in the open NPC's dialog, the row the client marks (nhận), (giao), or
 //   (đối thoại), as the client's own mission runner does, and confirm it from the server's task:result and the store.
+//   A hand-in with `submit` hands in a plain one of that item in the game's Nộp picker.
+// - buy: buy `count` of item `itemId` from the shop of an NPC standing at the objective's tile (`x`, `y`), opened
+//   with its Giao dịch row, at the listed price plus the city's tax, at most `limit` đồng in all, confirmed by the
+//   bag and the đồng spent.
 // - reward: on the game's reward panel, press Tăng phần thưởng and confirm its Thưởng Phạt Lệnh prompt until the
 //   level reaches `top` or, with a `prize`, the items offered include it (only with `raise`), checking each press
 //   spent exactly one, then close the panel.
@@ -73,10 +77,13 @@ export function missionPage(command, origin, characterId, runId, settings = {}) 
   }
 
   if (window[key]) return report('Một thao tác nhiệm vụ đang chạy.');
-  const { op, name, npcId, index, raise, top, itemId, prize = null, runsHidden } = settings;
+  const { op, name, npcId, index, raise, top, itemId, prize = null, submit = 0, count, x, y, limit, runsHidden } = settings;
   const talking = ['accept', 'handin', 'find'].includes(op);
-  if (!(talking || op === 'reward')
-    || (talking && (typeof name !== 'string' || !name || !Number.isSafeInteger(npcId) || npcId <= 0))
+  const buying = op === 'buy';
+  if (!(talking || buying || op === 'reward')
+    || (talking && (typeof name !== 'string' || !name || !Number.isSafeInteger(npcId) || npcId <= 0 || !Number.isSafeInteger(submit) || submit < 0))
+    || (buying && (typeof name !== 'string' || !name || !Number.isSafeInteger(itemId) || itemId <= 0 || !Number.isSafeInteger(count)
+      || count < 1 || count > 99 || !Number.isSafeInteger(x) || !Number.isSafeInteger(y) || !Number.isSafeInteger(limit) || limit <= 0))
     || (op === 'find' && !Number.isSafeInteger(index))
     || (op === 'reward' && (typeof raise !== 'boolean' || !Number.isSafeInteger(top) || !Number.isSafeInteger(itemId)
       || (prize !== null && !(Number.isSafeInteger(prize?.id) && prize.id > 0 && typeof prize.name === 'string' && prize.name))))) {
@@ -103,6 +110,10 @@ export function missionPage(command, origin, characterId, runId, settings = {}) 
   let nexts = 0;
   let raised = 0;
   let pressed = null;
+  let handed = null;
+  let seller = null;
+  let tried = 0;
+  let bought = null;
   const results = [];
   const onResult = event => {
     if (event?.taskId === taskId) results.push({ act: event.act, ok: event.ok === true, npcId: event.npcId });
@@ -160,10 +171,15 @@ export function missionPage(command, origin, characterId, runId, settings = {}) 
     const changed = now && (op === 'accept' ? now.state === 1
       : op === 'handin' ? now.round === before.round + 1
         : now.state === 2 || (now.counts[index] ?? 0) > (before.counts[index] ?? 0));
-    if (answered && changed) {
+    const given = !handed || (itemCount(submit) ?? handed.have) < handed.have;
+    if (answered && changed && given) {
       return end(op === 'handin' ? `Đã trả ${name} lần ${now.round}/${now.max}.` : `Đã ${verb.toLowerCase()} ${name}.`, { done: true });
     }
-    if (shown(document, '.lt-submit').length) return end('Game đang hỏi nộp vật phẩm hoặc thú cưỡi. Hãy tự chọn trong game.', { uncertain: true });
+    const pickers = shown(document, '.lt-submit');
+    if (pickers.length) {
+      if (op !== 'handin' || !submit || handed) return end('Game đang hỏi nộp vật phẩm hoặc thú cưỡi. Hãy tự chọn trong game.', { uncertain: true });
+      return hand(pickers);
+    }
     // A talk can take a few pages, which the client's own runner turns with the dialog's next button.
     if (ownDialog() && dialog.next && nexts < 5 && visible(dialog.underEl)) {
       nexts++;
@@ -171,6 +187,117 @@ export function missionPage(command, origin, characterId, runId, settings = {}) 
       return pending();
     }
     if (Date.now() >= deadline) return end(`Đã chọn ${name} nhưng chưa xác nhận được. Hãy kiểm tra trong game.`, { uncertain: true });
+    return pending();
+  }
+
+  // The Nộp picker lists the bag's slots holding the item, the first selected. Only a plain one, as a shop sells it,
+  // is handed in, so an upgraded or socketed copy is never given away.
+  const bag = game.items?.store;
+  const plain = slot => {
+    const item = bag?.slots?.get?.(slot);
+    return item?.id === submit && (item.quality ?? 0) <= 1 && !item.stars?.length && !item.opts?.length && !item.gems?.length
+      && !item.ascend && !item.innate;
+  };
+  function hand(pickers) {
+    const box = pickers[0];
+    const ok = box.querySelector('.lt-submit-ok');
+    const cancel = box.querySelector('.lt-submit-cancel');
+    const exact = pickers.length === 1 && box.classList.contains('lt-submit-item') && text(box.querySelector('.lt-submit-title')) === 'Trả nhiệm vụ'
+      && visible(ok) && text(ok) === 'Nộp' && visible(cancel) && text(cancel) === 'Hủy';
+    const face = exact ? shown(box, '.lt-submit-face').find(node => plain(Number(node.dataset.slot))) : null;
+    const item = bag?.def?.(submit)?.name?.trim() || 'vật phẩm';
+    if (!exact || !face) {
+      if (visible(cancel)) cancel.click();
+      return end(exact ? `Không có ${item} thường để nộp. Hãy tự trả ${name} trong game.` : 'Hộp nộp vật phẩm khác thường nên đã bấm Hủy.');
+    }
+    if (!face.classList.contains('is-select')) face.click();
+    if (!face.classList.contains('is-select') || ok.disabled) {
+      cancel.click();
+      return end(`Không chọn được ${item} để nộp.`);
+    }
+    handed = { have: itemCount(submit) ?? 0 };
+    after(8000);
+    message = `Đã nộp ${item}. Đang chờ game xác nhận…`;
+    ok.click();
+    return pending();
+  }
+
+  // Thu thập: the seller is an NPC standing at the objective's tile whose Giao dịch row opens a shop listing the item.
+  // Shops in Tương Dương add the city's tax, as the client's own buy prompt does.
+  const TAX_CITY = 20002;
+  const apart = (actor, tx, ty) => Math.max(Math.abs(actor.tx - tx), Math.abs(actor.ty - ty));
+  const sellers = buying ? [...(scene.chars?.values?.() ?? [])]
+    .filter(actor => actor?.kind === 2 && apart(actor, x, y) <= 6 && apart(actor, player.tx, player.ty) <= 4)
+    .sort((a, b) => apart(a, x, y) - apart(b, x, y)) : [];
+  const sellerName = () => seller?.name?.trim() || 'NPC';
+  function buy() {
+    if (phase === 'talk') {
+      seller = sellers[tried++] ?? null;
+      if (!seller) return end(`Không thấy ai bán ${name} ở đây. Hãy tự mua.`);
+      phase = 'menu';
+      after(5000);
+      message = `Đang hỏi ${sellerName()}…`;
+      try { game.interact(seller); }
+      catch { return end('Không nói chuyện được với NPC.'); }
+      return pending();
+    }
+    if (phase === 'menu') {
+      if (modal()) return end('Game đang mở một hộp thoại khác. Chưa mua.');
+      if (dialog.isOpen !== true || dialog.npcId !== seller.cfgId) {
+        return Date.now() >= deadline ? end(`Không mở được hộp thoại của ${sellerName()}.`) : pending();
+      }
+      const trade = shown(dialog.listEl, '.npc-func').filter(row => text(row).replace(/^☞\s*/, '') === 'Giao dịch');
+      if (trade.length !== 1) {
+        dialog.close?.();
+        phase = 'talk';
+        return pending();
+      }
+      phase = 'shop';
+      after(5000);
+      trade[0].click();
+      return pending();
+    }
+    if (phase === 'shop') {
+      const shop = bag.shop;
+      if (shop?.npcId !== seller.cfgId) return Date.now() >= deadline ? end(`Không mở được cửa hàng của ${sellerName()}.`) : pending();
+      const entry = shop.items?.find?.(listed => listed.id === itemId);
+      if (!entry) {
+        bag.closeShop();
+        phase = 'talk';
+        return pending();
+      }
+      const rate = game.siege?.taxRate?.();
+      if (!Number.isSafeInteger(entry.price) || entry.price <= 0 || !(Number.isFinite(rate) && rate >= 0)) {
+        bag.closeShop();
+        return end(`Không đọc được giá ${name}. Hãy tự mua.`);
+      }
+      const base = entry.price * count;
+      const total = base + (scene.info?.id === TAX_CITY ? Math.floor((base * Math.round(rate * 10000)) / 10000) : 0);
+      const copper = bag.copper;
+      const slots = Math.ceil(count / Math.max(1, bag.def?.(itemId)?.stack ?? 1));
+      const why = total > limit ? `${count} ${name} giá ${total} đồng, hơn mức ${limit} đồng. Hãy tự mua.`
+        : !(Number.isSafeInteger(copper) && copper >= total) ? `Không đủ ${total} đồng để mua ${count} ${name}.`
+          : !(bag.freeSlots?.() >= slots) ? `Hành trang không còn chỗ cho ${name}.` : '';
+      if (why) {
+        bag.closeShop();
+        return end(why);
+      }
+      bought = { have: itemCount(itemId) ?? 0, copper, total };
+      phase = 'buying';
+      after(5000);
+      message = `Đang mua ${count} ${name}, ${total} đồng…`;
+      bag.buy(itemId, count);
+      return pending();
+    }
+    // Buying: the bag gains the items and exactly the total goes.
+    const have = itemCount(itemId) ?? 0;
+    if (have >= bought.have + count) {
+      const spent = bought.copper - bag.copper;
+      bag.closeShop();
+      if (spent !== bought.total) return end(`Đã mua ${count} ${name} nhưng tốn ${spent} đồng thay vì ${bought.total}. Đã dừng.`, { uncertain: true });
+      return end(`Đã mua ${count} ${name} của ${sellerName()}, ${spent} đồng.`, { done: true, spent });
+    }
+    if (Date.now() >= deadline) return end(`Chưa xác nhận được lần mua ${name}. Hãy kiểm tra trong game.`, { uncertain: true });
     return pending();
   }
 
@@ -260,7 +387,7 @@ export function missionPage(command, origin, characterId, runId, settings = {}) 
   function poll() {
     renew();
     if (!tied()) return end('Kết nối hoặc nhân vật đã thay đổi.');
-    return talking ? talk() : reward();
+    return talking ? talk() : buying ? buy() : reward();
   }
 
   if (talking) {
@@ -271,6 +398,16 @@ export function missionPage(command, origin, characterId, runId, settings = {}) 
     phase = 'open';
     after(5000);
     message = `Đang nói chuyện với ${actor.name?.trim() || 'NPC'}…`;
+  } else if (buying) {
+    if (modal()) return report('Game đang mở một hộp thoại khác. Hãy đóng nó trước.');
+    if (dialog.isOpen === true) return report('Hộp thoại NPC đang mở. Hãy đóng nó trước.');
+    if (typeof game.interact !== 'function' || typeof bag?.buy !== 'function' || typeof bag.closeShop !== 'function') {
+      return report('Phiên bản game này không cho mua ở NPC.');
+    }
+    if (bag.shop) return report('Cửa hàng đang mở. Hãy đóng nó trước.');
+    if (!sellers.length) return report(`Không thấy ai bán ${name} ở đây. Hãy tự mua.`);
+    phase = 'talk';
+    message = `Đang tìm người bán ${name}…`;
   } else {
     if (!box()) return report('Bảng nhiệm vụ của game không mở.');
     phase = 'check';
@@ -278,7 +415,7 @@ export function missionPage(command, origin, characterId, runId, settings = {}) 
   }
   window[key] = {
     id: runId, poll,
-    stop: () => end(phase === 'sent' || phase === 'raising' ? 'Đã dừng. Lựa chọn đã gửi có thể vẫn diễn ra.' : 'Đã dừng.'),
+    stop: () => end(['sent', 'raising', 'buying'].includes(phase) ? 'Đã dừng. Lựa chọn đã gửi có thể vẫn diễn ra.' : 'Đã dừng.'),
   };
   renew();
   bus.on('task:result', onResult);

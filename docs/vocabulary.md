@@ -77,6 +77,8 @@ One name per idea, so the code, the docs, the panel, and what players say all po
 | reward level | mức thưởng | The game's panel calls it Mức độ, 1 to 10, raised by its Tăng phần thưởng button. |
 | milestone round | lần 10, lần 20 | A daily's 10th and 20th rounds, which also offer items, rerolled with each Tăng phần thưởng press. |
 | accept, hand in | nhận, trả | The NPC dialog marks them `(nhận)` and `(giao)`. |
+| collect objective, buying it | Thu thập, **Đang mua** | A Thu thập item is bought at the shop (Giao dịch) of the NPC at the objective's spot. |
+| hand in an item | nộp, **Nộp** | The game's picker at a hand-in that takes an item, titled "Trả nhiệm vụ". |
 | dungeon reward | phần thưởng phó bản | The server's "Phần thưởng phó bản đã gửi vào thư" means the run is finished. |
 | round (Lưỡng Nghi) | lượt | The HUD says Lượt. |
 | teleport | dịch chuyển | |

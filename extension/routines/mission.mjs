@@ -18,11 +18,13 @@ export const ACCEPTABLE = 0;
 export const DOING = 1;
 export const READY = 2;
 
-// Objective kinds. Đánh bại and Tìm are supported. Thu thập needs a purchase or drops, Bắt a wild mount and a free
-// stable slot, and Mua a purchase, so those are left to the player.
+// Objective kinds. Đánh bại, Tìm, and Thu thập are supported; a Thu thập item is bought from the NPC shop at the
+// objective's tile. Bắt needs a wild mount and a free stable slot, and Mua a purchase of another kind, so those are
+// left to the player.
 export const KILL = 1;
 export const FIND = 2;
-const MANUAL_KINDS = new Map([[3, 'Thu thập'], [8, 'Bắt'], [9, 'Mua']]);
+export const COLLECT = 3;
+const MANUAL_KINDS = new Map([[8, 'Bắt'], [9, 'Mua']]);
 
 // The reward panel's Mức độ tops out at 10. One Tăng phần thưởng press spends one Thưởng Phạt Lệnh and can raise
 // it by more than one level (live: 1, 2, 5, 8, 9, 10).
@@ -35,6 +37,10 @@ export const REWARD_ITEM_ID = 1014;
 // - top: every round, up to 10.
 export const RAISES = Object.freeze(['off', 'prize', 'top']);
 
+// A Thu thập purchase costs at most this much đồng, tax included; a dearer one is left to the player. Live
+// objectives were jewelry at 500 đồng.
+export const BUY_LIMIT = 20_000;
+
 // Tự Đánh hunts the objective monster this far around the objective's tile, as far as the client's own mission
 // runner searches.
 export const HUNT_RANGE = 30;
@@ -43,7 +49,8 @@ export const HUNT_RANGE = 30;
 export const HUNT_STALL_MS = 3 * 60_000;
 
 const objectiveLine = (objective, count) => {
-  const verb = objective.kind === FIND ? 'Tìm' : objective.kind === KILL ? 'Đánh bại' : MANUAL_KINDS.get(objective.kind) ?? 'Mục tiêu';
+  const verb = objective.kind === FIND ? 'Tìm' : objective.kind === KILL ? 'Đánh bại' : objective.kind === COLLECT ? 'Thu thập'
+    : MANUAL_KINDS.get(objective.kind) ?? 'Mục tiêu';
   return objective.kind === FIND ? `${verb} ${objective.name}` : `${verb} ${objective.name} (${count}/${objective.need})`;
 };
 
@@ -76,8 +83,10 @@ const npcValid = npc => Number.isSafeInteger(npc?.id) && npc.id > 0 && Number.is
 // - done or stop, with a message: the run ends.
 // - reward: the reward panel for this mission is open; raise its level as `raise` (one of RAISES) says, up to 10 or
 //   until `prize` is offered, then close it.
-// - accept, handin, or find: walk to `npc` and pick this mission in its dialog.
+// - accept, handin, or find: walk to `npc` and pick this mission in its dialog. A hand-in with `submit` hands in
+//   that item in the game's Nộp picker.
 // - hunt: Tự Đánh on `objective`, the objective at `index`.
+// - buy: buy `count` of the Thu thập `objective` from the shop at its tile.
 // - wait: every objective is met and the server hasn't marked the round ready yet.
 export function nextStep(mission, facts, { raise = 'off' } = {}) {
   const task = facts?.mission;
@@ -101,11 +110,10 @@ export function nextStep(mission, facts, { raise = 'off' } = {}) {
     return { kind: 'accept', npc: task.acceptNpc };
   }
   if (task.state === READY) {
-    // A hand-in that takes an item or a mount opens the game's own picker, which the player decides.
-    if (task.pickItem > 0) return { kind: 'stop', message: `Lần này cần nộp vật phẩm. Hãy tự trả ${mission.name} trong game.` };
+    // A hand-in that takes a mount opens the game's own picker, which the player decides.
     if (task.pickMount > 0) return { kind: 'stop', message: `Lần này cần nộp thú cưỡi. Hãy tự trả ${mission.name} trong game.` };
     if (!npcValid(task.endNpc)) return { kind: 'stop', message: `Không biết NPC trả ${mission.name}.` };
-    return { kind: 'handin', npc: task.endNpc };
+    return task.pickItem > 0 ? { kind: 'handin', npc: task.endNpc, submit: task.pickItem } : { kind: 'handin', npc: task.endNpc };
   }
   if (task.state !== DOING) return { kind: 'stop', message: `${mission.name} đang ở trạng thái lạ (${task.state}).` };
   const open = openObjective(task);
@@ -113,7 +121,7 @@ export function nextStep(mission, facts, { raise = 'off' } = {}) {
   const { objective, index } = open;
   const manual = MANUAL_KINDS.get(objective.kind);
   if (manual) return { kind: 'stop', message: `Lần này là “${manual} ${objective.name}”. Auto MCT chưa làm loại này, hãy tự làm trong game.` };
-  if (objective.kind !== KILL && objective.kind !== FIND) {
+  if (objective.kind !== KILL && objective.kind !== FIND && objective.kind !== COLLECT) {
     return { kind: 'stop', message: `Không rõ mục tiêu “${objective.name}” (loại ${objective.kind}). Hãy tự làm trong game.` };
   }
   if (!(Number.isSafeInteger(objective.sceneId) && objective.sceneId > 0 && Number.isSafeInteger(objective.id) && objective.id > 0)) {
@@ -122,6 +130,7 @@ export function nextStep(mission, facts, { raise = 'off' } = {}) {
   if (objective.kind === FIND) {
     return { kind: 'find', index, npc: { id: objective.id, name: objective.name, sceneId: objective.sceneId, sceneName: objective.sceneName, x: objective.x, y: objective.y } };
   }
+  if (objective.kind === COLLECT) return { kind: 'buy', index, objective, count: objective.need - Math.max(0, task.counts[index] ?? 0) };
   return { kind: 'hunt', index, objective };
 }
 
@@ -131,7 +140,7 @@ export const npcTrip = (target, npc) => ({
   npcId: npc.id, npcName: npc.name, vipFlight: true,
 });
 
-// The travel page's destination for a hunt: the objective's tile.
+// The travel page's destination for a hunt or a purchase: the objective's tile.
 export const huntTrip = (target, objective) => ({
   origin: target.origin, characterId: target.characterId, sceneId: objective.sceneId, sceneName: objective.sceneName,
   tx: objective.x, ty: objective.y, vipFlight: true,
@@ -145,7 +154,15 @@ export const huntSettings = (objective, loot = null) => ({
 });
 
 // The mission page's settings for picking this mission in an NPC's dialog.
-export const talkSettings = (mission, step) => ({ op: step.kind, taskId: mission.taskId, name: mission.name, npcId: step.npc.id, index: step.index });
+export const talkSettings = (mission, step) => ({
+  op: step.kind, taskId: mission.taskId, name: mission.name, npcId: step.npc.id, index: step.index, submit: step.submit ?? 0,
+});
+
+// The mission page's settings for buying a Thu thập objective's item at its tile.
+export const buySettings = (mission, step) => ({
+  op: 'buy', taskId: mission.taskId, itemId: step.objective.id, name: step.objective.name, count: step.count,
+  x: step.objective.x, y: step.objective.y, limit: BUY_LIMIT,
+});
 
 // The mission page's settings for the reward panel.
 export const rewardSettings = (mission, step) => ({

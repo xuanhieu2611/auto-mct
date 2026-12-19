@@ -10,11 +10,11 @@ The first shipped slice is skill upgrades. It includes explicit previews, a manu
 
 ## Missions
 
-The **Nhiệm vụ** tab runs Nhiệm Vụ Ngày and Nhiệm Vụ Tuần from the client's own task store (see [mission findings](findings/missions.md)). Each step was checked live on two daily rounds; supervise the first full panel run of a daily and record it. Next, in order:
+The **Nhiệm vụ** tab runs Nhiệm Vụ Ngày and Nhiệm Vụ Tuần from the client's own task store (see [mission findings](findings/missions.md)). Each step was checked live on daily rounds, and a Thu thập round's purchase and Nộp hand-in were driven live by hand on the same game calls the page uses; supervise the first full panel run of a daily and record it. Next, in order:
 
-1. A weekly round live, including its reward panel closing at the current level.
-2. Thu thập from NPC shops: read the exact price, check it again just before buying, and buy only the requested quantity, as `AGENTS.md` allows.
-3. Hand-ins that take an item from the bag, through the game's own picker.
+1. A Thu thập round run by the panel itself, to see the buy step and the Nộp picker on its own pages.
+2. A weekly round live, including its reward panel closing at the current level.
+3. A milestone hand-in with a full bag: whether the server refuses it or mails the items.
 4. Bắt, once a live sample shows what catching a wild mount costs and how stable slots are checked.
 
 Legacy PvE training remains a reference until there is a fixture and a clear handoff rule.

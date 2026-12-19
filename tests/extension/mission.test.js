@@ -1,7 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  HUNT_RANGE, MISSIONS, REWARD_ITEM_ID, TOP_REWARD, huntSettings, missionById, nextStep, npcTrip, progressText, rewardSettings, talkSettings,
+  BUY_LIMIT, HUNT_RANGE, MISSIONS, REWARD_ITEM_ID, TOP_REWARD, buySettings, huntSettings, missionById, nextStep, npcTrip, progressText,
+  rewardSettings, talkSettings,
 } from '../../extension/routines/mission.mjs';
 
 const daily = missionById('daily');
@@ -70,16 +71,30 @@ test('the period’s last round ends the run as done', () => {
 });
 
 test('objectives and hand-ins Auto MCT doesn’t do are left to the player', () => {
-  for (const kind of [3, 8, 9, 42]) {
+  for (const kind of [8, 9, 42]) {
     const step = nextStep(daily, doing([0], { objectives: [{ ...assassin, kind, name: 'Bì Giáp' }] }));
     assert.equal(step.kind, 'stop');
     assert.match(step.message, /tự làm trong game/);
   }
-  for (const pick of [{ pickItem: 1001 }, { pickMount: 7 }]) {
-    const step = nextStep(daily, facts({ mission: { state: 2, ...pick } }));
-    assert.equal(step.kind, 'stop');
-    assert.match(step.message, /cần nộp/);
-  }
+  const step = nextStep(daily, facts({ mission: { state: 2, pickMount: 7 } }));
+  assert.equal(step.kind, 'stop');
+  assert.match(step.message, /nộp thú cưỡi/);
+});
+
+// The live daily's 11th round of 2026-12-19: one Yết Chi Khấu, sold by Lưu Tư Vũ at that tile in Tương Dương.
+const ring = { kind: 3, id: 110201, need: 1, name: 'Yết Chi Khấu', sceneId: 20002, sceneName: 'Tương Dương', x: 146, y: 107 };
+
+test('a Thu thập objective buys what is still missing at its tile, then hands it in through Nộp', () => {
+  const buy = nextStep(daily, doing([0], { objectives: [ring], pickItem: 110201 }));
+  assert.deepEqual(buy, { kind: 'buy', index: 0, objective: ring, count: 1 });
+  assert.deepEqual(nextStep(daily, doing([1], { objectives: [{ ...ring, need: 3 }] })).count, 2);
+  assert.deepEqual(buySettings(daily, buy), {
+    op: 'buy', taskId: 3002, itemId: 110201, name: 'Yết Chi Khấu', count: 1, x: 146, y: 107, limit: BUY_LIMIT,
+  });
+  const handin = nextStep(daily, facts({ mission: { state: 2, counts: [1], objectives: [ring], pickItem: 110201 } }));
+  assert.deepEqual(handin, { kind: 'handin', npc: elder, submit: 110201 });
+  assert.equal(talkSettings(daily, handin).submit, 110201);
+  assert.match(progressText(daily, { ...doing([0], { objectives: [ring] }).mission, round: 10 }), /Thu thập Yết Chi Khấu \(0\/1\)/);
 });
 
 test('a Tìm objective walks to that NPC and reports there', () => {
@@ -111,7 +126,7 @@ test('settings for the pages: free flight, only the objective monster, and exact
   assert.deepEqual(hunt.quarry, { cfgId: 1830, name: 'Thích Khách Tầm Thù' });
   assert.equal(hunt.range, HUNT_RANGE);
   assert.equal(hunt.targetMode, 'monsters');
-  assert.deepEqual(talkSettings(daily, { kind: 'accept', npc: elder }), { op: 'accept', taskId: 3002, name: 'Nhiệm Vụ Ngày', npcId: 1724, index: undefined });
+  assert.deepEqual(talkSettings(daily, { kind: 'accept', npc: elder }), { op: 'accept', taskId: 3002, name: 'Nhiệm Vụ Ngày', npcId: 1724, index: undefined, submit: 0 });
   assert.deepEqual(rewardSettings(daily, { raise: true, prize: null }), { op: 'reward', taskId: 3002, raise: true, top: 10, itemId: 1014, prize: null });
   assert.deepEqual(rewardSettings(daily, { raise: true, prize: daily.prize }).prize, { id: 1215, name: 'Chân Long Đồng Nhân' });
 });

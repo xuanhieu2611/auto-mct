@@ -62,7 +62,7 @@ export function mountMissionPanel({ document, session, loot, lootLabel, otherBus
       raise.value = raising ?? 'off';
     }
     badge.textContent = {
-      starting: 'Đang khởi động', walk: 'Đang đi', talk: 'Nói chuyện NPC', reward: 'Tăng thưởng', hunt: 'Đang đánh', stopping: 'Đang dừng', off: 'Tắt',
+      starting: 'Đang khởi động', walk: 'Đang đi', talk: 'Nói chuyện NPC', reward: 'Tăng thưởng', buy: 'Đang mua', hunt: 'Đang đánh', stopping: 'Đang dừng', off: 'Tắt',
     }[phase];
     badge.dataset.mode = phase === 'off' ? 'off' : 'on';
     badge.hidden = phase === 'off';

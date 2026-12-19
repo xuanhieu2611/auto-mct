@@ -1,6 +1,7 @@
 import { COMBAT_LEASE_MS } from '../game/combat-page.mjs';
 import {
-  HUNT_STALL_MS, RAISES, REWARD_ITEM_ID, huntSettings, huntTrip, nextStep, npcTrip, progressOf, progressText, rewardSettings, talkSettings,
+  HUNT_STALL_MS, RAISES, REWARD_ITEM_ID, buySettings, huntSettings, huntTrip, nextStep, npcTrip, progressOf, progressText, rewardSettings,
+  talkSettings,
 } from '../routines/mission.mjs';
 import { WALK_RESTARTS, WALK_RESTART_MS, walkingAgain } from '../routines/travel.mjs';
 
@@ -22,8 +23,8 @@ const WAIT_MS = 1000;
 const HUNT_NEAR = 10;
 
 // Runs Nhiệm Vụ Ngày or Nhiệm Vụ Tuần round after round from one read of the game's task store at a time:
-// accept at the NPC, raise a daily's reward level when asked, hunt the objective with Tự Đánh or report to an NPC,
-// then hand in, until the period's rounds are done or a step needs the player. Each step is confirmed from the
+// accept at the NPC, raise a daily's reward level when asked, hunt the objective with Tự Đánh, report to an NPC, or
+// buy the item to collect, then hand in, until the period's rounds are done or a step needs the player. Each step is confirmed from the
 // store before the next; one that isn't is never retried.
 // `fighter` runs the leased combat page, `walker` the leased travel page, and `missioner` the mission page.
 export function createMissionRun({ fighter, walker, missioner, onState }) {
@@ -197,6 +198,18 @@ export function createMissionRun({ fighter, walker, missioner, onState }) {
       if (step.kind === 'reward') {
         update({ phase: 'reward', message: 'Đang xem bảng nhiệm vụ…' });
         const result = await pageStep(s, rewardSettings(mission, step));
+        if (!result.done) return finish(s, result.message);
+        continue;
+      }
+      if (step.kind === 'buy') {
+        const { objective } = step;
+        update({ phase: 'walk', message: `Đang tới chỗ bán ${objective.name}…` });
+        const walk = await trip(s, huntTrip(target, objective));
+        if (walk.stopped) return finish(s, 'Đã dừng. Nhân vật đứng lại ở ô hiện tại.');
+        if (s.stopping) return finish(s, 'Đã dừng.');
+        if (!walk.result.arrived) return finish(s, walk.result.message);
+        update({ phase: 'buy', message: `Đang tìm người bán ${objective.name}…` });
+        const result = await pageStep(s, buySettings(mission, step));
         if (!result.done) return finish(s, result.message);
         continue;
       }

@@ -6,10 +6,12 @@ const origin = 'https://h5.mongchiton.vn';
 const tipText = 'Muốn nhiệm vụ dễ mà phần thưởng tốt?\nChỉ cần trong túi có Thưởng Phạt Lệnh\nthì có thể giảm độ khó và tăng phần thưởng.';
 
 // An element with fixed answers to querySelectorAll; a comma list is the union of its parts.
-function node(textContent = '', { click = () => {}, shown = true } = {}) {
+function node(textContent = '', { click = () => {}, shown = true, classes = [], dataset = {} } = {}) {
   const queries = new Map();
+  const names = new Set(classes);
   const self = {
-    textContent, click, disabled: false, shown, queries,
+    textContent, click, disabled: false, shown, queries, dataset,
+    classList: { contains: name => names.has(name), add: name => names.add(name), remove: name => names.delete(name) },
     getClientRects: () => (self.shown ? [1] : []),
     querySelectorAll: selector => selector.split(',').flatMap(part => queries.get(part.trim()) ?? []),
     querySelector: selector => self.querySelectorAll(selector)[0] ?? null,
@@ -20,8 +22,9 @@ function node(textContent = '', { click = () => {}, shown = true } = {}) {
 
 // The live client's daily at Trưởng Lão, with the server answering each pick the way it did on 2026-12-19:
 // task:result, then the store. `levels` are the reward levels each Tăng phần thưởng press reaches. `offers` gives the
-// items offered at a level, which arrive `late` ms after the level, as their own message.
-function fixture(t, { levels = [2, 5, 8, 9, 10], items = 65, answer = true, offers = null, late = 800 } = {}) {
+// items offered at a level, which arrive `late` ms after the level, as their own message. `pickItem` makes the
+// hand-in open the Nộp picker for that item, as the 11th round's Yết Chi Khấu did; `ring` is what the bag holds of it.
+function fixture(t, { levels = [2, 5, 8, 9, 10], items = 65, answer = true, offers = null, late = 800, pickItem = 0, ring = null, price = 500 } = {}) {
   t.mock.timers.enable({ apis: ['Date', 'setTimeout'], now: 1_000_000 });
   const listeners = new Map();
   const bus = {
@@ -31,23 +34,67 @@ function fixture(t, { levels = [2, 5, 8, 9, 10], items = 65, answer = true, offe
   const elder = { id: 1724, name: 'Trưởng Lão', sceneId: 20002, sceneName: 'Tương Dương', x: 92, y: 68 };
   const info = { id: 3002, type: 3, name: 'Nhiệm Vụ Ngày', level: 20, upLevel: 150, acceptNpc: elder, endNpc: elder, objectives: [], rewards: [] };
   const task = { id: 3002, state: 0, counts: [] };
-  const loop = { id: 3002, loop: 0, max: 20, bonus: 0, active: false, pickItem: 0, pickMount: 0 };
+  const loop = { id: 3002, loop: 0, max: 20, bonus: 0, active: false, pickItem, pickMount: 0 };
   const store = { infos: new Map([[3002, info]]), tasks: new Map([[3002, task]]), loops: new Map([[3002, loop]]), party: 1 };
   const doc = Object.assign(node(), { visibilityState: 'visible' });
   const list = node();
-  const dialog = { isOpen: false, npcId: 0, next: false, listEl: list, underEl: node() };
+  const dialog = { isOpen: false, npcId: 0, next: false, listEl: list, underEl: node(), close() { dialog.isOpen = false; } };
   const cyc = { isOpen: false, taskId: 0 };
   const box = node();
-  const counts = { items, clicks: [], presses: 0 };
+  const counts = { items, clicks: [], presses: 0, bought: [], asked: [] };
+  // The bag: slot 207 holds `ring`, an item instance as the client keeps it.
+  const slots = new Map(ring ? [[207, { slot: 207, id: 110201, count: 1, quality: 1, stars: [], opts: [], gems: [], innate: 0, ascend: 0, ...ring }]] : []);
+  const bag = {
+    copper: 203_028_197, shop: null, slots,
+    countOf: id => (id === 1014 ? counts.items : [...slots.values()].filter(item => item.id === id).reduce((sum, item) => sum + item.count, 0)),
+    def: id => (id === 110201 ? { name: 'Yết Chi Khấu', stack: 1 } : null),
+    freeSlots: () => 13,
+    closeShop() { bag.shop = null; },
+    buy(id, n) {
+      counts.bought.push([bag.shop?.npcId, id, n]);
+      setTimeout(() => {
+        slots.set(208, { slot: 208, id, count: n, quality: 1, stars: [], opts: [], gems: [], innate: 0, ascend: 0 });
+        bag.copper -= n * price + Math.floor(n * price * 0.1);
+        task.counts = [n];
+        task.state = 2;
+      }, 300);
+    },
+  };
   const showPanel = () => {
     cyc.isOpen = true;
     cyc.taskId = 3002;
     doc.set('.lt-cyc', box);
   };
+  // The Nộp picker as the client builds it: one face per bag slot holding the item, the first selected.
+  const picker = () => {
+    const box = node('', { classes: ['lt-submit', 'lt-submit-item'] });
+    const faces = [...slots.values()].filter(item => item.id === pickItem).map((item, i) => {
+      const face = node('', { classes: i === 0 ? ['lt-submit-face', 'is-select'] : ['lt-submit-face'], dataset: { slot: String(item.slot) } });
+      face.click = () => {
+        for (const other of faces) other.classList.remove('is-select');
+        face.classList.add('is-select');
+      };
+      return face;
+    });
+    box.set('.lt-submit-title', node('Trả nhiệm vụ'));
+    box.set('.lt-submit-face', ...faces);
+    box.set('.lt-submit-ok', node('Nộp', { click() {
+      doc.set('.lt-submit');
+      const chosen = faces.find(face => face.classList.contains('is-select'));
+      counts.clicks.push(`Nộp ${chosen.dataset.slot}`);
+      slots.delete(Number(chosen.dataset.slot));
+      task.state = 0;
+      loop.loop++;
+      bus.emit('task:result', { act: 3, taskId: 3002, ok: true, npcId: 1724 });
+    } }));
+    box.set('.lt-submit-cancel', node('Hủy', { click: () => doc.set('.lt-submit') }));
+    doc.set('.lt-submit', box);
+  };
   const row = (text, act) => node(text, { click() {
     counts.clicks.push(text);
     dialog.isOpen = false;
     if (!answer) return;
+    if (act === 3 && pickItem) return picker();
     if (act === 1) {
       task.state = 1;
       task.counts = [0];
@@ -85,17 +132,31 @@ function fixture(t, { levels = [2, 5, 8, 9, 10], items = 65, answer = true, offe
     doc.set('.lt-cyc');
   } }));
   const actor = { kind: 2, cfgId: 1724, name: 'Trưởng Lão', tx: 92, ty: 68 };
+  // At the Yết Chi Khấu tile (146, 107): the jeweler Lưu Tư Vũ, and Liễu Xuân Đào, who sells nothing.
+  const jeweler = { kind: 2, cfgId: 1640, name: 'Lưu Tư Vũ', tx: 148, ty: 105 };
+  const passerby = { kind: 2, cfgId: 1110, name: 'Liễu Xuân Đào', tx: 142, ty: 108 };
   const player = { tx: 90, ty: 70, moving: false, dead: false };
-  const scene = { main: player, info: { id: 20002, name: 'Tương Dương' }, chars: new Map([[0xc0000000 + 1724, actor]]) };
+  const scene = {
+    main: player, info: { id: 20002, name: 'Tương Dương' },
+    chars: new Map([[0xc0000000 + 1724, actor], [0xc0000000 + 1640, jeweler], [0xc0000000 + 1110, passerby]]),
+  };
+  const leave = () => node('☞ Rời khỏi');
+  const trade = () => node('☞ Giao dịch', { click() {
+    counts.clicks.push(`Giao dịch ${dialog.npcId}`);
+    dialog.isOpen = false;
+    bag.shop = { npcId: 1640, shopType: 3, items: [{ id: 107201, price: 500 }, { id: 110201, price }] };
+  } });
   const game = {
     self: { id: 42 }, canAct: true, loading: false, route: null, keyWalking: false, attr: { level: 90 },
     auto: { state: { isStart: false } }, travelActive: () => false,
     tasks: { store, dialog }, loopTask: { cyc },
-    items: { store: { countOf: id => (id === 1014 ? counts.items : 0) } },
+    items: { store: bag },
+    siege: { taxRate: () => 0.1 },
     interact(target) {
-      assert.equal(target, actor);
-      rows();
-      Object.assign(dialog, { isOpen: true, npcId: 1724 });
+      counts.asked.push(target.cfgId);
+      if (target === actor) rows();
+      else list.set('.npc-func', ...(target === jeweler ? [trade(), leave()] : [leave()]));
+      Object.assign(dialog, { isOpen: true, npcId: target.cfgId });
     },
   };
   const client = { game, scene, bus, socket: { open: true } };
@@ -119,7 +180,7 @@ function fixture(t, { levels = [2, 5, 8, 9, 10], items = 65, answer = true, offe
     }
     return result;
   };
-  return { run, finish, task, loop, info, dialog, cyc, counts, player, tip, box, doc, showPanel, tick: ms => t.mock.timers.tick(ms) };
+  return { run, finish, task, loop, info, dialog, cyc, counts, player, tip, box, doc, bag, slots, jeweler, passerby, showPanel, tick: ms => t.mock.timers.tick(ms) };
 }
 
 const accept = { op: 'accept', name: 'Nhiệm Vụ Ngày', npcId: 1724 };
@@ -254,4 +315,71 @@ test('a press that doesn’t raise the level ends uncertain without pressing aga
   assert.equal(result.uncertain, true);
   assert.match(result.message, /Chưa xác nhận được lần tăng/);
   assert.equal(f.counts.items, 64);
+});
+
+const ring = { op: 'buy', itemId: 110201, name: 'Yết Chi Khấu', count: 1, x: 146, y: 107, limit: 20_000 };
+const atRing = f => {
+  Object.assign(f.player, { tx: 146, ty: 107 });
+  Object.assign(f.task, { state: 1, counts: [0] });
+};
+
+test('a Thu thập item is bought from the NPC at its tile, at the listed price plus the city’s tax', t => {
+  const f = fixture(t);
+  atRing(f);
+  const result = f.finish(f.run('start', ring));
+  assert.deepEqual([result.done, result.spent], [true, 550]);
+  assert.match(result.message, /Đã mua 1 Yết Chi Khấu của Lưu Tư Vũ, 550 đồng/);
+  assert.deepEqual(f.counts.asked, [1640]);
+  assert.deepEqual(f.counts.bought, [[1640, 110201, 1]]);
+  assert.equal(f.bag.shop, null);
+});
+
+test('an NPC at the tile without a shop is passed over for one that sells the item', t => {
+  const f = fixture(t);
+  atRing(f);
+  Object.assign(f.passerby, { tx: 145, ty: 107 });
+  const result = f.finish(f.run('start', ring));
+  assert.equal(result.done, true);
+  assert.deepEqual(f.counts.asked, [1110, 1640]);
+});
+
+test('a purchase over the limit, or one costing other than its price, isn’t made or is stopped', t => {
+  const f = fixture(t);
+  atRing(f);
+  const dear = f.finish(f.run('start', { ...ring, limit: 500 }));
+  assert.match(dear.message, /550 đồng, hơn mức 500 đồng/);
+  assert.deepEqual(f.counts.bought, []);
+  assert.equal(f.bag.shop, null);
+
+  const buy = f.bag.buy;
+  f.bag.buy = (id, n) => {
+    buy(id, n);
+    f.bag.copper -= 1000;
+  };
+  const odd = f.finish(f.run('start', ring));
+  assert.equal(odd.uncertain, true);
+  assert.match(odd.message, /tốn 1550 đồng thay vì 550/);
+});
+
+test('a hand-in that takes the item presses Nộp on a plain one and confirms the round went up', t => {
+  const f = fixture(t, { pickItem: 110201, ring: {} });
+  f.task.state = 2;
+  const result = f.finish(f.run('start', { ...accept, op: 'handin', submit: 110201 }));
+  assert.equal(result.done, true);
+  assert.match(result.message, /Đã trả Nhiệm Vụ Ngày lần 1\/20/);
+  assert.deepEqual(f.counts.clicks.slice(1), ['Nộp 207']);
+});
+
+test('an upgraded copy is never handed in: a plain one is chosen, or the picker is cancelled', t => {
+  const f = fixture(t, { pickItem: 110201, ring: { stars: [3] } });
+  f.task.state = 2;
+  const none = f.finish(f.run('start', { ...accept, op: 'handin', submit: 110201 }));
+  assert.match(none.message, /Không có Yết Chi Khấu thường để nộp/);
+  assert.deepEqual(f.counts.clicks.slice(1), []);
+  assert.equal(f.loop.loop, 0);
+
+  f.slots.set(209, { slot: 209, id: 110201, count: 1, quality: 1, stars: [], opts: [], gems: [], innate: 0, ascend: 0 });
+  const plain = f.finish(f.run('start', { ...accept, op: 'handin', submit: 110201 }));
+  assert.equal(plain.done, true);
+  assert.deepEqual(f.counts.clicks.filter(click => click.startsWith('Nộp')), ['Nộp 209']);
 });
