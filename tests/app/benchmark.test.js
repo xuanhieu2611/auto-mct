@@ -91,3 +91,53 @@ test('the report names its revision and separates working-set sum from OS footpr
   assert.match(text, /\| Minimized \| 5 \| progressed 62\/62 \(1\) \| STALLED 0\/62 \(0\) \|/);
   assert.match(text, /\| a \| a:1, a:1 \| yes \| 0, 0 \| no \|/);
 });
+
+test('step gaps count a gap of two or more steps as missed ones', async () => {
+  const { stepGaps } = await load;
+  assert.deepEqual(stepGaps([0, 80, 241, 500]), { steps: 3, missed: 3, maxGapMs: 259 });
+  assert.deepEqual(stepGaps([0, 80, 159]), { steps: 2, missed: 0, maxGapMs: 80 });
+  assert.deepEqual(stepGaps([]), { steps: 0, missed: 0, maxGapMs: 0 });
+});
+
+test('cpu share turns cumulative seconds by role into a percentage of one core', async () => {
+  const { cpuShare } = await load;
+  assert.deepEqual(cpuShare({ total: 1, game: 0.5 }, { total: 1.2, game: 0.55 }, 10), { total: 2, game: 0.5 });
+});
+
+test('the combat section reports status overhead and eligible-to-cast times per group of accounts', async () => {
+  const { combatSummary, renderReport } = await load;
+  const account = (casts, roundTripsMs) => ({
+    status: { count: 2, receivedBytes: 2 * 81_920, sentBytes: 2 * 512, replyBytes: 2 * 205, roundTripsMs },
+    steps: { steps: 125, missed: 1, maxGapMs: 170 },
+    casts,
+  });
+  const phase = {
+    name: 'Minimized', seconds: 10,
+    cpu: { total: 3.6, game: 1.3, panel: 0.3, host: 0.4, main: 0.6, gpu: 1.1, other: 0 },
+    accounts: {
+      a: account([{ by: 'target', ms: 10 }, { by: 'skill', ms: 40 }], [1, 2]),
+      b: account([{ by: 'skill', ms: 60 }], [3, 4]),
+    },
+    memory: { footprintMB: { total: 400, game: 130, panel: 70, other: 200 } },
+  };
+  const all = combatSummary(phase, ['a', 'b']);
+  assert.equal(all.checksPerSecond, 0.4);
+  assert.deepEqual([all.receivedKB, all.sentKB, all.replyKB], [80, 0.5, 0.2]);
+  assert.deepEqual(all.roundTrip, { count: 4, median: 2, p95: 4, max: 4 });
+  assert.deepEqual([all.casts, all.afterTarget.median, all.afterSkill.median, all.missed, all.steps], [3, 10, 40, 2, 250]);
+  const text = renderReport({
+    createdAt: '2026-12-18T00:00:00.000Z',
+    revision: { commit: 'abc1234', dirty: false },
+    environment: { os: 'Darwin', arch: 'arm64', hardware: 'Mac', cpu: 'M4', cores: 12, memoryMB: 4096 },
+    settings: { settleSeconds: 5, switches: 20, combatPhaseSeconds: 10 },
+    runs: [
+      { scenario: 'combat', accounts: 2, targetMode: 'players', statusPath: 'full', repeat: 1, loadAverage: [1, 1, 1], result: { combat: { phases: [phase], trainingAfter: { a: true, b: true } } } },
+      { scenario: 'combat', accounts: 2, targetMode: 'players', statusPath: 'small', repeat: 1, loadAverage: [1, 1, 1], result: { error: 'boom' } },
+    ],
+  });
+  assert.match(text, /\| players \| full \| 1 \| Minimized \| 3\.6 \(game 1\.3, host 0\.4, main 0\.6, GPU 1\.1, panel 0\.3, other 0\) \| 0\.4 \| 80, 0\.5 \| 0\.2 \| 2 \/ 4 \/ 4 \| 400 \(game 130, panel 70, other 200\) \|/);
+  assert.match(text, /\| players \| full \| 1 \| Minimized \| a \| 2 \| 10 \/ 40 \/ 40 \| 10 \(n=1\) \| 40 \(n=1\) \| 1 \/ 125 \| 170 \|/);
+  assert.match(text, /\| players \| full \| 1 \| Minimized \| other 1 \| 1 \|/);
+  assert.match(text, /\| players \| small \| 1 \| failed: boom \|/);
+  assert.match(text, /still running on every account at the end: yes/);
+});

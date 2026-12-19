@@ -12,7 +12,7 @@ import { join } from 'node:path';
 import { promisify } from 'node:util';
 import { GAME_URL, isGamePage } from '../navigation.mjs';
 import { PANEL_URL } from '../panel-files.mjs';
-import { footprintByRole, groupByRole, heartbeatProgress, parseSwapUsage, pressureLevel } from './report.mjs';
+import { cpuShare, footprintByRole, groupByRole, heartbeatProgress, parseSwapUsage, pressureLevel, stepGaps, TICK_MS } from './report.mjs';
 
 const run = promisify(execFile);
 const LOAD_TIMEOUT_MS = 180_000;
@@ -44,41 +44,102 @@ const TRAINING_SETTINGS = {
 // The live client's script, which Tự Đánh looks for on the game's origin. The placeholder names it, and the request
 // for it fails like every other one.
 const CLIENT_SCRIPT = 'https://cdn-mct.tepaylink.vn/h5/v/0d9fd47ae15f/src/main.js';
+// The session host's utility process, as main names it.
+const HOST_PROCESS = 'Auto MCT sessions';
+// What the combat fixture reads from each page: when every Tự Đánh step ran and every cast so far.
+const COMBAT_READ = 'globalThis.mctCombat ?? null';
+// The combat fixture's `--status small` stand-in for a status check: the same reply from the running routine,
+// without sending the routine's source. Benchmark only, applied by main to the call the host sent, so it shows
+// what a smaller request would save from main onward; the host still builds and sends the full one.
+const SMALL_STATUS = `function status(command, origin, characterId, runId) {
+  if (location.origin !== origin || !['/choi', '/choi/'].includes(location.pathname)) return { active: false, message: 'Trang game đã thay đổi.', casts: 0 };
+  const run = window[Symbol.for('auto-mct.combat-run')];
+  if (!run || run.runId !== runId) return { active: false, message: 'Tự Đánh không chạy.', casts: 0 };
+  run.renew();
+  return run.status();
+}`;
+const isStatusCheck = code => typeof code === 'string' && code.startsWith('(function combatPage(') && code.includes(')(...["status",');
+// The host's call is `(${combatPage})(...${args})`: keep the arguments, swap the function.
+const smallStatusCheck = code => `(${SMALL_STATUS})${code.slice(code.lastIndexOf(')(...[') + 1)}`;
 
 const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
 const withTimeout = (promise, ms) => Promise.race([promise, sleep(ms).then(() => { throw new Error('timeout'); })]);
 
-// Just enough of a game client for Tự Đánh to start and keep looking for monsters on an empty map: a character
-// with one attack skill, connected, standing still. Nothing in it can be hit, so Tự Đánh never casts.
-const FAKE_CLIENT = `
+// The combat fixture's deterministic sequence, the same on every page: whenever no target is alive, one appears
+// next to the character every SPAWN_MS and falls to TARGET_HITS casts of the one attack skill, which cools down
+// for COOLDOWN_MS after each. Neither is a multiple of the 80 ms step: targets appear at every point between
+// steps, and a skill isn't ready right on a step, where timer jitter would split readings between 0 and 80 ms.
+const SPAWN_MS = 1537;
+const COOLDOWN_MS = 440;
+const TARGET_HITS = 3;
+
+// Just enough of a game client for Tự Đánh to start: a character with one attack skill, connected, standing
+// still. With `targets` null the map stays empty, so Tự Đánh keeps looking and never casts. With 'monsters' or
+// 'players', targets come in the combat sequence; a player opens with an attack on the character, as in PK. The
+// page then records in `mctCombat` when each Tự Đánh step ran and, for each cast, when it became possible: the
+// later of the target appearing and the skill being ready by Tự Đánh's own test.
+function fakeClient(targets) {
+  return `
 const player = { tx: 50, ty: 50, hp: 100, maxHp: 100 };
+const skill = { def: { id: 1, name: 'Skill', mode: 1, flags: 0, range: 4 }, mpCost: 1, cdEnd: 0, sentAt: -1e9 };
+const scene = { main: player, list: [], chars: new Map(), target: null, grid: { nearestWalkable: (tx, ty) => [tx, ty] }, pins: new Map([['team', []]]) };
+const combat = { steps: [], casts: [] };
+let readyAt = 0;
 const game = {
-  nowMs: performance.now(), sceneId: 1, self: { id: 7 }, canAct: true, auto: { state: { isStart: false } },
+  get nowMs() { return performance.now(); }, sceneId: 1, self: { id: 7 }, canAct: true, auto: { state: { isStart: false } },
   buffStore: { selfId: 7, own: [] }, skills: { model: { mp: 100 } },
-  skillBar: { bar: [{ known: { def: { id: 1, name: 'Skill', mode: 1, flags: 0, range: 4 }, mpCost: 1, cdEnd: 0, sentAt: -1e9 } }], pending: () => false, cast: () => false },
-  setTarget() {}, canAttack: () => false, findRoute: () => null, startRoute() {}, haltHere() {},
+  skillBar: {
+    bar: [{ known: skill }],
+    pending: () => false,
+    cast(known) {
+      const actor = scene.target;
+      if (${JSON.stringify(!targets)} || !actor || actor.dead) return;
+      const at = performance.now();
+      known.sentAt = at;
+      known.cdEnd = at + ${COOLDOWN_MS};
+      combat.casts.push({ at, eligibleAt: Math.max(actor.since, readyAt), by: actor.since >= readyAt ? 'target' : 'skill' });
+      readyAt = Math.max(known.cdEnd, at + 300);
+      if (--actor.hp > 0) return;
+      actor.dead = true;
+      scene.list.splice(scene.list.indexOf(actor), 1);
+      scene.chars.delete(actor.id);
+      scene.target = null;
+    },
+  },
+  setTarget(actor) { scene.target = actor; }, canAttack: () => true, findRoute: () => null, startRoute() {}, haltHere() {},
 };
 const listeners = new Map();
 window.vlcm = {
-  game, socket: { open: true },
-  scene: { main: player, list: [], chars: new Map(), target: null, grid: { nearestWalkable: (tx, ty) => [tx, ty] }, pins: new Map([['team', []]]) },
+  game, scene, socket: { open: true },
   bus: { on: (name, fn) => listeners.set(name, fn), off: (name) => listeners.delete(name) },
 };
-setInterval(() => { game.nowMs = performance.now(); }, 20);
+${targets ? `globalThis.mctCombat = combat;
+const plainSetInterval = window.setInterval;
+window.setInterval = (fn, ...rest) => plainSetInterval(fn?.name === 'runTick' ? () => { combat.steps.push(performance.now()); fn(); } : fn, ...rest);
+let nextId = 100;
+setInterval(() => {
+  if (!window[Symbol.for('auto-mct.combat-run')]?.status().active || scene.list.length) return;
+  const actor = { id: nextId++, kind: ${targets === 'players' ? 1 : 3}, mobType: 0, name: 'Target', tx: 52, ty: 50, hp: ${TARGET_HITS}, maxHp: ${TARGET_HITS}, since: performance.now() };
+  scene.list.push(actor);
+  scene.chars.set(actor.id, actor);
+  ${targets === 'players' ? "listeners.get('combat:swing')?.({ attackerId: actor.id, targetId: 7 });" : ''}
+}, ${SPAWN_MS});` : ''}
 `;
+}
 
 // The placeholder game page: a heartbeat at Tự Đánh's step and one test connection, standing in for the game's own,
-// and for the continuity fixture a stand-in client that Tự Đánh can run on.
-function placeholderPage(accountId, port, withClient) {
+// and for the continuity and combat fixtures a stand-in client that Tự Đánh can run on.
+// `client` is undefined for no client, null for an empty map, or the combat fixture's 'monsters' or 'players'.
+function placeholderPage(accountId, port, client) {
   return `<!doctype html><meta charset="utf-8"><title>Benchmark game</title>
-${withClient ? `<script src="${CLIENT_SCRIPT}" defer></script>` : ''}
+${client !== undefined ? `<script src="${CLIENT_SCRIPT}" defer></script>` : ''}
 <body style="background:#223;color:#ccd;font:16px sans-serif">Benchmark placeholder for ${accountId}
 <script>
 const state = { doc: crypto.randomUUID(), ticks: 0 };
 globalThis.mctBenchmark = state;
 setInterval(() => { state.ticks++; }, 80);
 new WebSocket('ws://127.0.0.1:${port}/?account=${encodeURIComponent(accountId)}&doc=' + state.doc);
-${withClient ? FAKE_CLIENT : ''}
+${client !== undefined ? fakeClient(client) : ''}
 </script>`;
 }
 
@@ -146,7 +207,8 @@ export function createBenchmark(configPath) {
       const partition = session.fromPartition(`persist:${id}`);
       partition.protocol.handle('https', (request) => {
         if (!isGamePage(request.url) || new URL(request.url).origin !== gameOrigin) return new Response(null, { status: 404 });
-        return new Response(placeholderPage(id, connections.port, config.scenario === 'continuity'), { headers: { 'content-type': 'text/html; charset=utf-8' } });
+        const client = { continuity: null, combat: config.targetMode }[config.scenario];
+        return new Response(placeholderPage(id, connections.port, client), { headers: { 'content-type': 'text/html; charset=utf-8' } });
       });
       partition.protocol.handle('http', () => new Response(null, { status: 404 }));
     }
@@ -244,24 +306,36 @@ export function createBenchmark(configPath) {
       id, await accountViews.get(id).game.webContents.executeJavaScript(TRAINING_READ, true).catch(() => null),
     ])));
 
-    // Counts the Tự Đánh status checks the session host sends each game page, by watching main's script runs.
-    function countStatusChecks() {
-      const counts = Object.fromEntries(ids.map(id => [id, 0]));
+    // Watches the Tự Đánh status checks the session host sends each game page through main: how many, the bytes
+    // main got from the host and sent to the page (they differ only with `small`), the reply's JSON bytes, and
+    // the round trip from main to the page and back.
+    function watchStatusChecks(small = false) {
+      const checks = Object.fromEntries(ids.map(id => [id, { count: 0, receivedBytes: 0, sentBytes: 0, replyBytes: 0, roundTripsMs: [] }]));
       for (const id of ids) {
         const contents = accountViews.get(id).game.webContents;
         const run = contents.executeJavaScript.bind(contents);
         contents.executeJavaScript = (code, ...rest) => {
-          if (typeof code === 'string' && code.startsWith('(function combatPage(') && code.includes(')(...["status",')) counts[id]++;
-          return run(code, ...rest);
+          if (!isStatusCheck(code)) return run(code, ...rest);
+          const entry = checks[id];
+          const sent = small ? smallStatusCheck(code) : code;
+          entry.count++;
+          entry.receivedBytes += Buffer.byteLength(code);
+          entry.sentBytes += Buffer.byteLength(sent);
+          const started = performance.now();
+          return run(sent, ...rest).then((result) => {
+            entry.roundTripsMs.push(Math.round((performance.now() - started) * 100) / 100);
+            entry.replyBytes += Buffer.byteLength(JSON.stringify(result) ?? '');
+            return result;
+          });
         };
       }
-      return counts;
+      return checks;
     }
 
     // Starts Tự Đánh on every account through the session host, as a panel command would, and waits until each
     // page's run is active.
-    async function startTraining() {
-      for (const id of ids) postToHost({ type: 'command', accountId: id, id: 0, session: 'training', action: 'start', args: [TRAINING_SETTINGS] });
+    async function startTraining(settings = TRAINING_SETTINGS) {
+      for (const id of ids) postToHost({ type: 'command', accountId: id, id: 0, session: 'training', action: 'start', args: [settings] });
       const deadline = Date.now() + LOAD_TIMEOUT_MS;
       for (;;) {
         const active = await readTraining();
@@ -289,12 +363,13 @@ export function createBenchmark(configPath) {
       const countPanelLoad = () => { panelLoadCount.value++; };
       panel.webContents.on('did-navigate', countPanelLoad);
       const eventsBefore = connections.events.length;
-      const statusChecks = countStatusChecks();
+      const statusChecks = watchStatusChecks();
+      const statusCounts = () => Object.fromEntries(ids.map(id => [id, statusChecks[id].count]));
       await startTraining();
       const firstReads = await readAllHeartbeats();
       const phases = [];
       let reads = firstReads;
-      let checks = { ...statusChecks };
+      let checks = statusCounts();
       const phase = async (name, durationMs, body) => {
         const started = performance.now();
         await body(durationMs);
@@ -302,11 +377,11 @@ export function createBenchmark(configPath) {
         const next = await readAllHeartbeats();
         const accounts = Object.fromEntries(ids.map(id => [id, {
           ...heartbeatProgress(reads[id], next[id]),
-          statusChecks: statusChecks[id] - checks[id],
+          statusChecks: statusChecks[id].count - checks[id],
         }]));
         phases.push({ name, durationMs: Math.round(performance.now() - started), accounts });
         reads = next;
-        checks = { ...statusChecks };
+        checks = statusCounts();
       };
       const { steadyMs, switchingMs, minimizedMs, restoredMs } = config.phases;
       select(ids[0]);
@@ -338,6 +413,68 @@ export function createBenchmark(configPath) {
       return { phases, pages, panelLoads: panelLoadCount.value, switching: switches, trainingAfter, panelLoss };
     }
 
+    // Cumulative CPU seconds of every app process, by role: game, panel, the session host, main, GPU, and other.
+    function cpuByRole() {
+      const roles = owners();
+      const seconds = { total: 0, game: 0, panel: 0, host: 0, main: 0, gpu: 0, other: 0 };
+      for (const entry of app.getAppMetrics()) {
+        const role = roles.get(entry.pid) ?? (entry.type === 'Browser' ? 'main' : entry.type === 'GPU' ? 'gpu'
+          : entry.type === 'Utility' && entry.name === HOST_PROCESS ? 'host' : 'other');
+        const used = entry.cpu?.cumulativeCPUUsage ?? 0;
+        seconds[role] += used;
+        seconds.total += used;
+      }
+      return seconds;
+    }
+
+    const readCombat = async () => Object.fromEntries(await Promise.all(ids.map(async id => [
+      id, await accountViews.get(id).game.webContents.executeJavaScript(COMBAT_READ, true),
+    ])));
+    const copyChecks = checks => Object.fromEntries(ids.map(id => [id, { ...checks[id], roundTripsMs: checks[id].roundTripsMs.length }]));
+
+    // Tự Đánh on every account against the combat sequence, with the first account shown and the rest hidden,
+    // then switching, then minimized. Per phase: CPU by role, status checks, each page's steps and casts, and
+    // memory at the end.
+    async function combatLoad() {
+      const statusChecks = watchStatusChecks(config.statusPath === 'small');
+      select(ids[0]);
+      await startTraining({ ...TRAINING_SETTINGS, targetMode: config.targetMode });
+      const phases = [];
+      const phase = async (name, body) => {
+        const pagesBefore = await readCombat();
+        const checksBefore = copyChecks(statusChecks);
+        const cpuBefore = cpuByRole();
+        const started = performance.now();
+        await body(config.combatPhaseMs);
+        await sleep(Math.max(0, config.combatPhaseMs - (performance.now() - started)));
+        const cpuAfter = cpuByRole();
+        const seconds = (performance.now() - started) / 1000;
+        const pagesAfter = await readCombat();
+        const accounts = Object.fromEntries(ids.map((id) => {
+          const before = checksBefore[id];
+          const after = statusChecks[id];
+          const { steps, casts } = pagesAfter[id];
+          return [id, {
+            status: {
+              count: after.count - before.count,
+              receivedBytes: after.receivedBytes - before.receivedBytes,
+              sentBytes: after.sentBytes - before.sentBytes,
+              replyBytes: after.replyBytes - before.replyBytes,
+              roundTripsMs: after.roundTripsMs.slice(before.roundTripsMs),
+            },
+            // From the last step before the phase, so the gap into the phase counts too.
+            steps: stepGaps(steps.slice(Math.max(0, pagesBefore[id].steps.length - 1)), TICK_MS),
+            casts: casts.slice(pagesBefore[id].casts.length).map(cast => ({ by: cast.by, ms: Math.round((cast.at - cast.eligibleAt) * 100) / 100 })),
+          }];
+        }));
+        phases.push({ name, seconds: Math.round(seconds * 10) / 10, cpu: cpuShare(cpuBefore, cpuAfter, seconds), accounts, memory: await sample() });
+      };
+      await phase('Steady, first account shown', async () => {});
+      await phase(`Switching every ${CONTINUITY_SWITCH_EVERY_MS} ms`, async durationMs => switching(Math.floor(durationMs / CONTINUITY_SWITCH_EVERY_MS), CONTINUITY_SWITCH_EVERY_MS));
+      await phase('Minimized', async () => window.minimize());
+      return { targetMode: config.targetMode, statusPath: config.statusPath, phases, trainingAfter: await readTraining() };
+    }
+
     await waitForLoad();
     const startupSeconds = Math.round(process.uptime() * 10) / 10;
     const startup = await sample();
@@ -366,6 +503,8 @@ export function createBenchmark(configPath) {
         result.switching.timedOut += outcome.timedOut;
         result.afterSwitching.push({ switches: round * config.switches, documents: documents(), ...await sample() });
       }
+    } else if (config.scenario === 'combat') {
+      result.combat = await combatLoad();
     } else {
       result.continuity = await continuity();
       result.switching = result.continuity.switching;

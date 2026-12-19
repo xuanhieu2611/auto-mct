@@ -1,6 +1,7 @@
 // Runs the desktop benchmark: a fresh app process per run with a disposable profile and local placeholder
 // game pages, then a JSON and a Markdown report. Never contacts the live game. See docs/development.md#desktop-benchmark.
-//   npm run benchmark -- [--accounts 1,10,40] [--continuity 3] [--settle 30] [--switches 20] [--rounds 1] [--out <dir>]
+//   npm run benchmark -- [--accounts 1,10,40] [--continuity 3] [--combat <accounts>] [--targets monsters,players]
+//     [--status full,small] [--phase 10] [--repeat 1] [--settle 30] [--switches 20] [--rounds 1] [--out <dir>]
 import { execFileSync, spawn } from 'node:child_process';
 import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { createRequire } from 'node:module';
@@ -18,6 +19,11 @@ const { values: options } = parseArgs({
   options: {
     accounts: { type: 'string', default: '1,10,40' },
     continuity: { type: 'string', default: '3' },
+    combat: { type: 'string', default: '' },
+    targets: { type: 'string', default: 'monsters,players' },
+    status: { type: 'string', default: 'full,small' },
+    repeat: { type: 'string', default: '1' },
+    phase: { type: 'string', default: '10' },
     settle: { type: 'string', default: '30' },
     switches: { type: 'string', default: '20' },
     rounds: { type: 'string', default: '1' },
@@ -25,7 +31,7 @@ const { values: options } = parseArgs({
   },
 });
 const counts = list => list.split(',').filter(Boolean).map(Number);
-const settings = { settleSeconds: Number(options.settle), switches: Number(options.switches), rounds: Number(options.rounds) };
+const settings = { settleSeconds: Number(options.settle), switches: Number(options.switches), rounds: Number(options.rounds), repeat: Number(options.repeat), combatPhaseSeconds: Number(options.phase) };
 
 function command(file, args) {
   try {
@@ -47,7 +53,7 @@ function environment() {
   };
 }
 
-async function runOnce(scenario, accounts) {
+async function runOnce(scenario, accounts, extra = {}) {
   const profile = await mkdtemp(join(tmpdir(), 'auto-mct-benchmark-'));
   const config = {
     scenario,
@@ -58,11 +64,13 @@ async function runOnce(scenario, accounts) {
     switches: settings.switches,
     rounds: settings.rounds,
     phases: { steadyMs: 5_000, switchingMs: 10_000, minimizedMs: 5_000, restoredMs: 5_000 },
+    combatPhaseMs: settings.combatPhaseSeconds * 1000,
+    ...extra,
   };
   const configPath = join(profile, 'config.json');
   await writeFile(configPath, JSON.stringify(config));
   const loadAverage = loadavg();
-  console.log(`Running ${scenario} at ${accounts} account${accounts === 1 ? '' : 's'}...`);
+  console.log(`Running ${scenario} at ${accounts} account${accounts === 1 ? '' : 's'}${Object.keys(extra).length ? ` (${Object.values(extra).join(', ')})` : ''}...`);
   try {
     const output = [];
     const child = spawn(electron, [appDir, `--mct-benchmark=${configPath}`], { stdio: ['ignore', 'pipe', 'pipe'] });
@@ -78,15 +86,24 @@ async function runOnce(scenario, accounts) {
       result = { error: `no result; app output: ${Buffer.concat(output).toString().trim().slice(-500)}` };
     }
     if (result.error) console.error(`  failed: ${result.error}`);
-    return { scenario, accounts, loadAverage, result };
+    return { scenario, accounts, ...extra, loadAverage, result };
   } finally {
     await rm(profile, { recursive: true, force: true });
   }
 }
 
 const runs = [];
-for (const accounts of counts(options.accounts)) runs.push(await runOnce('capacity', accounts));
-for (const accounts of counts(options.continuity)) runs.push(await runOnce('continuity', accounts));
+const names = list => list.split(',').filter(Boolean);
+// Repeats go round every scenario in turn, so matched runs alternate rather than run back to back.
+for (let repeat = 1; repeat <= Number(options.repeat); repeat++) {
+  for (const accounts of counts(options.accounts)) runs.push(await runOnce('capacity', accounts));
+  for (const accounts of counts(options.continuity)) runs.push(await runOnce('continuity', accounts));
+  for (const accounts of counts(options.combat)) {
+    for (const targetMode of names(options.targets)) {
+      for (const statusPath of names(options.status)) runs.push(await runOnce('combat', accounts, { targetMode, statusPath, repeat }));
+    }
+  }
+}
 
 const report = {
   createdAt: new Date().toISOString(),
