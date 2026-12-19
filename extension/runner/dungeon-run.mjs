@@ -16,8 +16,8 @@ const FLOOR_LOAD_POLL_MS = 500;
 // Starts supported entries from Tương Dương or clears a phó bản from inside. On one map: every normal monster, then the bosses,
 // then the walk out through the dungeon's gate. Each phase is its own Tự Đánh session, and its kills add
 // up. On a chain of floors: from the floor the character is on, each floor until its next gate opens,
-// then through that gate, and out through the last floor's gate. Thiên Quan waits for manual gate
-// confirmation at paid gates. The final walk does not authorize clicking a leave dialog.
+// then through that gate, and out through the last floor's gate. At Thiên Quan's paid gates the crossing
+// page confirms the 1 Hoa Hồng prompt once.
 // `loot` is the Tự Đánh pickup filter for every phase, or null.
 // `fighter` runs the leased combat page, `walker` the leased travel page, `leaver` the page that
 // confirms the leave prompt at the gate, `prober` the read-only map check, and `crosser` the page that
@@ -222,7 +222,7 @@ export function createDungeonRun({ fighter, walker, leaver, prober, crosser, ent
           ? `Đã xong ${dungeon.name}. ${leave.result.message}`
           : `${walk.result.arrived ? '' : `${walk.result.message} `}${leave.result.message}`);
       }
-      const cross = await trip(crosser, s, crossSettings(floor, next, dungeon.manualGates));
+      const cross = await trip(crosser, s, crossSettings(floor, next, dungeon.paidGates));
       if (cross.stopped) return finish(s, 'Đã dừng. Game có thể vẫn đưa bạn qua cổng.');
       if (s.stopping) return finish(s, 'Đã dừng.');
       if (!cross.result.arrived) {

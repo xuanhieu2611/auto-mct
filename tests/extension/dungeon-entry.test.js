@@ -4,12 +4,12 @@ import { dungeonEntryPage } from '../../extension/game/dungeon-entry-page.mjs';
 import { townDungeonEntry } from '../../extension/routines/dungeon-entry.mjs';
 
 test('town entry is limited to the configured dungeons, mode Thường and difficulty Sơ', () => {
-  for (const [id, scene, level] of [['lien-tram', 20032, 15], ['doanh-trai', 20060, 25], ['luong-nghi', 20176, 35]]) {
+  for (const [id, scene, level] of [['lien-tram', 20032, 15], ['thien-quan', 20038, 20], ['doanh-trai', 20060, 25], ['luong-nghi', 20176, 35]]) {
     const entry = townDungeonEntry(id, 20002);
     assert.deepEqual([entry.npcId, entry.dungeonSceneId, entry.level, entry.mode, entry.difficulty], [1656, scene, level, 1, 0]);
     assert.equal(townDungeonEntry(id, scene), null);
   }
-  assert.equal(townDungeonEntry('thien-quan', 20002), null);
+  assert.equal(townDungeonEntry('phu-tu', 20002), null);
 });
 
 function pageFixture(t, id = 'doanh-trai') {
@@ -100,6 +100,14 @@ test('Liên Trảm submits the normal entry and rejects an unexpected arrival', 
   scene.info.id = 20060;
   assert.equal(command('status').arrived, false);
   assert.equal(submissions(), 1);
+});
+
+test('Thiên Quan submits the normal entry and verifies stage 1', t => {
+  const { command, scene, submissions } = pageFixture(t, 'thien-quan');
+  for (const name of ['start', 'status', 'status', 'status']) assert.equal(command(name).active, true);
+  assert.equal(submissions(), 1);
+  scene.info.id = 20038;
+  assert.deepEqual(command('status'), { active: false, arrived: true, message: 'Đã vào Thiên Quan 1.' });
 });
 
 test('native list entry does not submit after Stop or a change to ticket mode', async t => {

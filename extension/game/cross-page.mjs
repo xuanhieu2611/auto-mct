@@ -1,8 +1,8 @@
 // Runs in the existing game's main world. Keep this function self-contained for Chrome scripting.
 // Waits at an open gate, like the one to the next Doanh Trại floor, until the next map loads. Standing
-// still next to an open gate, H5 itself sends the one request to go through; this page sends nothing and
-// presses nothing. An unexpected dialog stops it. At the known paid Thiên Quan gate it can wait for
-// the player to decide and resume only once the expected next floor loads.
+// still next to an open gate, H5 itself sends the one request to go through; this page sends nothing.
+// An unexpected dialog stops it. At a paid Thiên Quan gate, as the user approved, it presses Xác nhận
+// once on the exact 1 Hoa Hồng prompt, then waits for the expected next stage. It never presses again.
 export function crossPage(command, origin, characterId, runId, settings = {}) {
   const key = Symbol.for('auto-mct.cross-run');
   const now = () => performance.now();
@@ -17,10 +17,10 @@ export function crossPage(command, origin, characterId, runId, settings = {}) {
   }
   if (command !== 'start') return report('Lệnh qua cổng không hợp lệ.');
 
-  const { sceneId, mapName, gate, nextSceneId, nextName, manualGate = false } = settings ?? {};
+  const { sceneId, mapName, gate, nextSceneId, nextName, paidGate = false } = settings ?? {};
   const tile = value => Number.isSafeInteger(value) && value >= 0 && value <= 32767;
   if (!Number.isSafeInteger(sceneId) || !tile(gate?.tx) || !tile(gate?.ty) || !Number.isSafeInteger(nextSceneId)
-    || typeof mapName !== 'string' || typeof nextName !== 'string' || typeof manualGate !== 'boolean') {
+    || typeof mapName !== 'string' || typeof nextName !== 'string' || typeof paidGate !== 'boolean') {
     return report('Cài đặt qua cổng không hợp lệ.');
   }
   const client = window.vlcm;
@@ -53,15 +53,34 @@ export function crossPage(command, origin, characterId, runId, settings = {}) {
     return null;
   }
 
+  // The paid prompt, and nothing else: a visible box whose whole text is the cost and its two buttons.
+  // Returns its Xác nhận button.
   const paidPrompt = 'Vào bản đồ này cần tốn một Hoa Hồng';
-  if (!atGate() && !(manualGate && atGate(2) && prompt() === paidPrompt)) return report(`Không ở cổng của ${mapName}.`);
+  function paidConfirm() {
+    for (const button of document.querySelectorAll('button, [role="button"]')) {
+      if (squash(button.textContent) !== squash('Xác nhận') || !isVisible(button)) continue;
+      let box = button.parentElement;
+      for (let depth = 0; box && depth < 6; depth++, box = box.parentElement) {
+        const text = squash(box.textContent);
+        if (!text.includes(squash(paidPrompt))) continue;
+        const buttons = [...box.querySelectorAll('button, [role="button"]')].filter(isVisible).map(b => squash(b.textContent));
+        const exact = text === squash(`${paidPrompt}Xác nhậnHủy bỏ`) && buttons.length === 2 && buttons.includes(squash('Hủy bỏ'));
+        if (exact && isVisible(box)) return button;
+        break;
+      }
+    }
+    return null;
+  }
+
+  if (!atGate() && !(paidGate && atGate(2) && prompt() === paidPrompt)) return report(`Không ở cổng của ${mapName}.`);
   // H5 marks each gate closed or open from the server's gate list.
-  const entry = (Array.isArray(scene.info.trans) ? scene.info.trans : []).find(t => t?.x === gate.tx && t.y === gate.ty);
-  if (entry?.closed !== false) return report(`Cổng sang ${nextName} chưa mở.`);
+  const gateOpen = () => (Array.isArray(scene.info.trans) ? scene.info.trans : [])
+    .find(t => t?.x === gate.tx && t.y === gate.ty)?.closed === false;
+  if (!gateOpen()) return report(`Cổng sang ${nextName} chưa mở.`);
 
   const crossMs = 10_000;
   const loadMs = 30_000;
-  const decisionMs = 90_000;
+  const arriveMs = 15_000;
   const dismissMs = 5000;
   const leaseMs = 2000;
   const began = now();
@@ -69,8 +88,7 @@ export function crossPage(command, origin, characterId, runId, settings = {}) {
   let active = true;
   let arrived = false;
   let message = `Đang qua cổng sang ${nextName}…`;
-  let promptAt = null;
-  let dismissedAt = null;
+  let confirmedAt = null;
   let loadingAt = null;
   let timer;
 
@@ -99,20 +117,27 @@ export function crossPage(command, origin, characterId, runId, settings = {}) {
       return;
     }
     loadingAt = null;
-    if (!atGate(manualGate ? 2 : 1)) return stop(`Đã rời khỏi cổng của ${mapName}.`);
+    if (!atGate(paidGate ? 2 : 1)) return stop(`Đã rời khỏi cổng của ${mapName}.`);
     const asked = prompt();
-    if (asked !== null) {
-      if (!manualGate || asked !== paidPrompt) return stop(`Cổng hỏi “${asked}”. Auto MCT không trả lời để bạn tự quyết.`);
-      promptAt ??= at;
-      dismissedAt = null;
-      if (at - promptAt >= decisionMs) return stop('Hết thời gian chờ bạn xác nhận ở cổng. Auto MCT không dùng Hoa Hồng nào.');
-      message = `Hãy tự bấm Xác nhận để dùng 1 Hoa Hồng. Auto MCT sẽ dọn tiếp khi ${nextName} tải xong.`;
+    if (confirmedAt !== null) {
+      // The prompt can take a moment to close. One that stays, or comes back, is left to the player.
+      if (asked !== null && at - confirmedAt >= dismissMs) {
+        return stop(`Cổng vẫn hỏi “${asked}” sau khi đã xác nhận. Không xác nhận lại.`);
+      }
+      if (at - confirmedAt >= arriveMs) {
+        return stop(`Đã xác nhận dùng 1 Hoa Hồng, nhưng sau ${arriveMs / 1000} giây vẫn chưa tới ${nextName}. Không xác nhận lại.`);
+      }
+      message = `Đã dùng 1 Hoa Hồng. Đang chờ ${nextName} tải xong…`;
       return;
     }
-    if (promptAt !== null) {
-      dismissedAt ??= at;
-      if (at - dismissedAt >= dismissMs) return stop(`Hộp thoại đã đóng mà chưa tới ${nextName}. Đã dừng.`);
-      message = `Đang chờ ${nextName} tải xong…`;
+    if (asked !== null) {
+      if (!paidGate || asked !== paidPrompt) return stop(`Cổng hỏi “${asked}”. Auto MCT không trả lời để bạn tự quyết.`);
+      const button = paidConfirm();
+      if (!button) return stop(`Hộp thoại “${asked}” có nút lạ. Auto MCT không trả lời để bạn tự quyết.`);
+      if (!gateOpen()) return stop(`Cổng sang ${nextName} không còn mở. Không xác nhận.`);
+      confirmedAt = at;
+      message = `Đã dùng 1 Hoa Hồng. Đang chờ ${nextName} tải xong…`;
+      button.click();
       return;
     }
     if (!atGate()) return stop(`Đã rời khỏi cổng của ${mapName}.`);
