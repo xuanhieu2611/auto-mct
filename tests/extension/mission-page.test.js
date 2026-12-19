@@ -19,8 +19,9 @@ function node(textContent = '', { click = () => {}, shown = true } = {}) {
 }
 
 // The live client's daily at Trưởng Lão, with the server answering each pick the way it did on 2026-12-19:
-// task:result, then the store. `levels` are the reward levels each Tăng phần thưởng press reaches.
-function fixture(t, { levels = [2, 5, 8, 9, 10], items = 65, answer = true } = {}) {
+// task:result, then the store. `levels` are the reward levels each Tăng phần thưởng press reaches. `offers` gives the
+// items offered at a level, which arrive `late` ms after the level, as their own message.
+function fixture(t, { levels = [2, 5, 8, 9, 10], items = 65, answer = true, offers = null, late = 800 } = {}) {
   t.mock.timers.enable({ apis: ['Date', 'setTimeout'], now: 1_000_000 });
   const listeners = new Map();
   const bus = {
@@ -28,16 +29,16 @@ function fixture(t, { levels = [2, 5, 8, 9, 10], items = 65, answer = true } = {
     emit: (name, event) => listeners.get(name)?.(event),
   };
   const elder = { id: 1724, name: 'Trưởng Lão', sceneId: 20002, sceneName: 'Tương Dương', x: 92, y: 68 };
-  const info = { id: 3002, type: 3, name: 'Nhiệm Vụ Ngày', level: 20, upLevel: 150, acceptNpc: elder, endNpc: elder, objectives: [] };
+  const info = { id: 3002, type: 3, name: 'Nhiệm Vụ Ngày', level: 20, upLevel: 150, acceptNpc: elder, endNpc: elder, objectives: [], rewards: [] };
   const task = { id: 3002, state: 0, counts: [] };
   const loop = { id: 3002, loop: 0, max: 20, bonus: 0, active: false, pickItem: 0, pickMount: 0 };
-  const store = { infos: new Map([[3002, info]]), tasks: new Map([[3002, task]]), loops: new Map([[3002, loop]]) };
+  const store = { infos: new Map([[3002, info]]), tasks: new Map([[3002, task]]), loops: new Map([[3002, loop]]), party: 1 };
   const doc = Object.assign(node(), { visibilityState: 'visible' });
   const list = node();
   const dialog = { isOpen: false, npcId: 0, next: false, listEl: list, underEl: node() };
   const cyc = { isOpen: false, taskId: 0 };
   const box = node();
-  const counts = { items, clicks: [] };
+  const counts = { items, clicks: [], presses: 0 };
   const showPanel = () => {
     cyc.isOpen = true;
     cyc.taskId = 3002;
@@ -52,6 +53,7 @@ function fixture(t, { levels = [2, 5, 8, 9, 10], items = 65, answer = true } = {
       task.counts = [0];
       info.objectives = [{ kind: 1, id: 1830, need: 20, name: 'Thích Khách Tầm Thù', sceneId: 20015, sceneName: 'Hoa Sơn', x: 100, y: 41 }];
       Object.assign(loop, { bonus: 1, active: true });
+      if (offers) info.rewards = offers(1);
     } else {
       task.state = 0;
       loop.loop++;
@@ -71,6 +73,9 @@ function fixture(t, { levels = [2, 5, 8, 9, 10], items = 65, answer = true } = {
     doc.set('.lt-tip');
     loop.bonus = levels.shift();
     counts.items--;
+    counts.presses++;
+    const level = loop.bonus;
+    if (offers) setTimeout(() => { info.rewards = offers(level); }, late);
   } }));
   tip.set('.lt-tip-cancel', node('Hủy', { click: () => doc.set('.lt-tip') }));
   tip.set('.lt-btn2', tip.querySelector('.lt-tip-ok'), tip.querySelector('.lt-tip-cancel'));
@@ -118,7 +123,11 @@ function fixture(t, { levels = [2, 5, 8, 9, 10], items = 65, answer = true } = {
 }
 
 const accept = { op: 'accept', name: 'Nhiệm Vụ Ngày', npcId: 1724 };
-const reward = (raise = true) => ({ op: 'reward', raise, top: 10, itemId: 1014 });
+const reward = (raise = true, prize = null) => ({ op: 'reward', raise, top: 10, itemId: 1014, prize });
+const dragon = { id: 1215, name: 'Chân Long Đồng Nhân' };
+// The 10th daily's items as seen live: at level 4 without the prize, at 7 with it.
+const meridian = { id: 1010, count: 1, party: 0, name: 'Kinh Mạch Đồng Nhân', icon: 2235 };
+const withPrize = [{ id: 1215, count: 1, party: 0, name: 'Chân Long Đồng Nhân', icon: 3929 }, meridian];
 
 test('read reports the mission from the client’s store without acting', t => {
   const f = fixture(t);
@@ -212,6 +221,30 @@ test('an unexpected prompt is cancelled, and a press that costs more than one st
   const result = f.finish(f.run('start', reward()));
   assert.equal(result.uncertain, true);
   assert.match(result.message, /tốn hơn 1/);
+});
+
+test('raising for a prize stops once the items offered include it, waiting for each press’s items to arrive', t => {
+  const f = fixture(t, { levels: [5, 7, 9, 10], offers: level => (level >= 7 ? withPrize : [meridian]) });
+  f.finish(f.run('start', accept));
+  assert.deepEqual(f.run('read', { itemId: 1014 }).facts.mission.offered, [{ id: 1010, name: 'Kinh Mạch Đồng Nhân', count: 1 }]);
+  const result = f.finish(f.run('start', reward(true, dragon)));
+  assert.deepEqual([result.done, result.raised, result.bonus, result.prize, f.counts.presses, f.counts.items, f.cyc.isOpen], [true, 2, 7, true, 2, 63, false]);
+  assert.match(result.message, /lên 7 bằng 2 Thưởng Phạt Lệnh\. Phần thưởng có Chân Long Đồng Nhân\./);
+});
+
+test('a prize already offered needs no press', t => {
+  const offered = fixture(t, { offers: () => withPrize });
+  offered.finish(offered.run('start', accept));
+  const kept = offered.finish(offered.run('start', reward(true, dragon)));
+  assert.deepEqual([kept.done, kept.raised, kept.bonus, kept.prize, offered.counts.items], [true, 0, 1, true, 65]);
+});
+
+test('a prize for another sect doesn’t count, so the level goes up to 10', t => {
+  const f = fixture(t, { offers: () => [{ ...withPrize[0], party: 2 }] });
+  f.finish(f.run('start', accept));
+  const result = f.finish(f.run('start', reward(true, dragon)));
+  assert.deepEqual([result.done, result.raised, result.bonus, result.prize, f.counts.items], [true, 5, 10, false, 60]);
+  assert.match(result.message, /chưa có Chân Long Đồng Nhân/);
 });
 
 test('a press that doesn’t raise the level ends uncertain without pressing again', t => {

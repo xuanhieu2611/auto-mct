@@ -33,8 +33,8 @@ test('the daily and weekly are the game’s tasks 3002 and 3001; only the daily 
 test('a round goes accept, reward panel, hunt, hand in', () => {
   assert.deepEqual(nextStep(daily, facts()), { kind: 'accept', npc: elder });
   const panel = facts({ panel: 3002, mission: { state: 1, counts: [0], objectives: [assassin], bonus: 1 } });
-  assert.deepEqual(nextStep(daily, panel, { raise: true }), { kind: 'reward', raise: true });
-  assert.deepEqual(nextStep(daily, panel), { kind: 'reward', raise: false });
+  assert.deepEqual(nextStep(daily, panel, { raise: 'top' }), { kind: 'reward', raise: true, prize: null });
+  assert.deepEqual(nextStep(daily, panel), { kind: 'reward', raise: false, prize: null });
   assert.deepEqual(nextStep(daily, doing([7])), { kind: 'hunt', index: 0, objective: assassin });
   assert.equal(nextStep(daily, doing([20])).kind, 'wait');
   assert.deepEqual(nextStep(daily, facts({ mission: { state: 2, counts: [20], objectives: [assassin] } })), { kind: 'handin', npc: elder });
@@ -42,10 +42,23 @@ test('a round goes accept, reward panel, hunt, hand in', () => {
 
 test('a raised daily, a weekly, or an open panel for another task is not raised', () => {
   const at = (bonus, mission = daily, type = 3, taskId = 3002) =>
-    nextStep(mission, facts({ panel: taskId, mission: { taskId, type, state: 1, bonus } }), { raise: true });
-  assert.deepEqual(at(TOP_REWARD), { kind: 'reward', raise: false });
-  assert.deepEqual(at(1, weekly, 5, 3001), { kind: 'reward', raise: false });
+    nextStep(mission, facts({ panel: taskId, mission: { taskId, type, state: 1, bonus } }), { raise: 'top' });
+  assert.deepEqual(at(TOP_REWARD), { kind: 'reward', raise: false, prize: null });
+  assert.deepEqual(at(1, weekly, 5, 3001), { kind: 'reward', raise: false, prize: null });
   assert.equal(nextStep(daily, facts({ panel: 3001 })).kind, 'stop');
+});
+
+test('raising for the prize happens only on the 10th and 20th rounds, below level 10', () => {
+  const panel = (round, bonus = 4) => facts({ panel: 3002, mission: { state: 1, counts: [0], objectives: [assassin], round, bonus } });
+  const prize = { kind: 'reward', raise: true, prize: { id: 1215, name: 'Chân Long Đồng Nhân' } };
+  const none = { kind: 'reward', raise: false, prize: null };
+  // `round` counts the rounds handed in, so the 10th is in progress at 9.
+  assert.deepEqual(nextStep(daily, panel(9), { raise: 'prize' }), prize);
+  assert.deepEqual(nextStep(daily, panel(19), { raise: 'prize' }), prize);
+  for (const round of [0, 8, 10, 18]) assert.deepEqual(nextStep(daily, panel(round), { raise: 'prize' }), none);
+  assert.deepEqual(nextStep(daily, panel(9, TOP_REWARD), { raise: 'prize' }), none);
+  assert.deepEqual(nextStep(daily, panel(9), { raise: 'off' }), none);
+  assert.deepEqual(nextStep(daily, panel(9), { raise: 'sometimes' }), none);
 });
 
 test('the period’s last round ends the run as done', () => {
@@ -99,5 +112,6 @@ test('settings for the pages: free flight, only the objective monster, and exact
   assert.equal(hunt.range, HUNT_RANGE);
   assert.equal(hunt.targetMode, 'monsters');
   assert.deepEqual(talkSettings(daily, { kind: 'accept', npc: elder }), { op: 'accept', taskId: 3002, name: 'Nhiệm Vụ Ngày', npcId: 1724, index: undefined });
-  assert.deepEqual(rewardSettings(daily, { raise: true }), { op: 'reward', taskId: 3002, raise: true, top: 10, itemId: 1014 });
+  assert.deepEqual(rewardSettings(daily, { raise: true, prize: null }), { op: 'reward', taskId: 3002, raise: true, top: 10, itemId: 1014, prize: null });
+  assert.deepEqual(rewardSettings(daily, { raise: true, prize: daily.prize }).prize, { id: 1215, name: 'Chân Long Đồng Nhân' });
 });

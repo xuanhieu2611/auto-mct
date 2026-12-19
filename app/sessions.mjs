@@ -18,12 +18,12 @@ import { createChromeApi } from './host/chrome-api.mjs';
 // The shared code the host runs, from the extension's folder, which a packaged app keeps outside its archive.
 export async function loadSessionModules(extensionRoot) {
   const load = path => import(pathToFileURL(join(extensionRoot, path)).href);
-  const [{ createAccountSessions }, { dungeonById }, { missionById }] = await Promise.all([
+  const [{ createAccountSessions }, { dungeonById }, { missionById, RAISES }] = await Promise.all([
     load('runner/account-sessions.mjs'),
     load('routines/dungeon.mjs'),
     load('routines/mission.mjs'),
   ]);
-  return { createAccountSessions, dungeonById, missionById };
+  return { createAccountSessions, dungeonById, missionById, RAISES };
 }
 
 const plainObject = value => value !== null && typeof value === 'object' && !Array.isArray(value);
@@ -33,7 +33,7 @@ const settingsArg = (value) => {
 };
 
 // What a panel may ask of each session, with its arguments checked. Nothing here takes script text.
-function commandsFor({ training, dungeon, mission, skill }, { dungeonById, missionById }) {
+function commandsFor({ training, dungeon, mission, skill }, { dungeonById, missionById, RAISES }) {
   return {
     training: {
       saveSettings: settings => training.saveSettings(settingsArg(settings)),
@@ -61,7 +61,7 @@ function commandsFor({ training, dungeon, mission, skill }, { dungeonById, missi
         const chosen = missionById(String(missionId));
         if (!chosen) throw new Error(`Unknown mission ${missionId}`);
         if (loot !== null && loot !== undefined) settingsArg(loot);
-        if (typeof raise !== 'boolean') throw new Error('Invalid mission reward setting');
+        if (!RAISES.includes(raise)) throw new Error('Invalid mission reward setting');
         return mission.start(chosen, loot, raise);
       },
       stop: () => mission.stop(),

@@ -5,7 +5,8 @@
 // - accept, handin, find: pick the mission in the open NPC's dialog, the row the client marks (nhận), (giao), or
 //   (đối thoại), as the client's own mission runner does, and confirm it from the server's task:result and the store.
 // - reward: on the game's reward panel, press Tăng phần thưởng and confirm its Thưởng Phạt Lệnh prompt until the
-//   level reaches `top` (only with `raise`), checking each press spent exactly one, then close the panel.
+//   level reaches `top` or, with a `prize`, the items offered include it (only with `raise`), checking each press
+//   spent exactly one, then close the panel.
 // Nothing is retried: a click whose result isn't confirmed ends the step as uncertain.
 export function missionPage(command, origin, characterId, runId, settings = {}) {
   const report = (message, extra = {}) => ({ active: false, message, ...extra });
@@ -38,6 +39,11 @@ export function missionPage(command, origin, characterId, runId, settings = {}) 
     return Number.isSafeInteger(count) && count >= 0 ? count : null;
   };
   const npc = n => n && { id: n.id, name: n.name, sceneId: n.sceneId, sceneName: n.sceneName, x: n.x, y: n.y };
+  // The items the reward panel shows: the task's rewards for every sect (party 0) or the character's.
+  const offered = () => {
+    const rewards = store.infos.get(taskId)?.rewards;
+    return Array.isArray(rewards) ? rewards.filter(reward => reward && (reward.party === 0 || reward.party === store.party)) : [];
+  };
   function mission() {
     const info = store.infos.get(taskId);
     const task = store.tasks.get(taskId);
@@ -50,6 +56,7 @@ export function missionPage(command, origin, characterId, runId, settings = {}) 
       acceptNpc: npc(info.acceptNpc), endNpc: npc(info.endNpc),
       round: loop.loop, max: loop.max, bonus: loop.bonus, active: loop.active === true,
       pickItem: loop.pickItem, pickMount: loop.pickMount,
+      offered: offered().map(({ id, name, count }) => ({ id, name, count })),
     };
   }
   const panelTask = () => (cyc?.isOpen === true ? cyc.taskId : 0);
@@ -66,12 +73,13 @@ export function missionPage(command, origin, characterId, runId, settings = {}) 
   }
 
   if (window[key]) return report('Một thao tác nhiệm vụ đang chạy.');
-  const { op, name, npcId, index, raise, top, itemId, runsHidden } = settings;
+  const { op, name, npcId, index, raise, top, itemId, prize = null, runsHidden } = settings;
   const talking = ['accept', 'handin', 'find'].includes(op);
   if (!(talking || op === 'reward')
     || (talking && (typeof name !== 'string' || !name || !Number.isSafeInteger(npcId) || npcId <= 0))
     || (op === 'find' && !Number.isSafeInteger(index))
-    || (op === 'reward' && (typeof raise !== 'boolean' || !Number.isSafeInteger(top) || !Number.isSafeInteger(itemId)))) {
+    || (op === 'reward' && (typeof raise !== 'boolean' || !Number.isSafeInteger(top) || !Number.isSafeInteger(itemId)
+      || (prize !== null && !(Number.isSafeInteger(prize?.id) && prize.id > 0 && typeof prize.name === 'string' && prize.name))))) {
     return report('Yêu cầu nhiệm vụ không hợp lệ.');
   }
   const player = scene.main;
@@ -173,12 +181,17 @@ export function missionPage(command, origin, characterId, runId, settings = {}) 
     return found.length === 1 && cyc?.isOpen === true && cyc.taskId === taskId ? found[0] : null;
   };
   const bonus = () => store.loops.get(taskId)?.bonus;
+  const won = () => prize !== null && offered().some(reward => reward.id === prize.id);
+  const offer = () => JSON.stringify(offered().map(reward => [reward.id, reward.count]));
   function reward() {
     if (!tied()) return end('Kết nối hoặc nhân vật đã thay đổi.');
     if (phase === 'closing') {
       if (cyc.isOpen !== true) {
         const level = bonus();
-        return end(raised ? `Đã tăng mức thưởng lên ${level} bằng ${raised} Thưởng Phạt Lệnh.` : `Nhận ở mức thưởng ${level}.`, { done: true, raised, bonus: level });
+        const got = won();
+        const outcome = raised ? `Đã tăng mức thưởng lên ${level} bằng ${raised} Thưởng Phạt Lệnh.` : `Nhận ở mức thưởng ${level}.`;
+        const sought = prize === null || !raise ? '' : got ? ` Phần thưởng có ${prize.name}.` : ` Phần thưởng chưa có ${prize.name}.`;
+        return end(outcome + sought, { done: true, raised, bonus: level, prize: got });
       }
       if (Date.now() >= deadline) return end('Không đóng được bảng nhiệm vụ.');
       return pending();
@@ -189,17 +202,17 @@ export function missionPage(command, origin, characterId, runId, settings = {}) 
       const level = bonus();
       const count = itemCount(itemId);
       const richer = panel.querySelector('.lt-c-richer');
-      if (raise && level < top && count > 0 && visible(richer) && !richer.disabled) {
+      if (raise && level < top && count > 0 && !won() && visible(richer) && !richer.disabled) {
         phase = 'tip';
         after(3000);
-        message = `Đang tăng mức thưởng (${level}/${top})…`;
-        pressed = { level, count };
+        message = prize ? `Đang tăng mức thưởng (${level}/${top}) để có ${prize.name}…` : `Đang tăng mức thưởng (${level}/${top})…`;
+        pressed = { level, count, offer: offer() };
         richer.click();
         return pending();
       }
       const ok = panel.querySelector('.lt-c-ok');
       if (!visible(ok) || text(ok) !== 'Nhận nhiệm vụ') return end('Không thấy nút Nhận nhiệm vụ trên bảng.');
-      if (raise && level < top && count === 0) message = 'Hết Thưởng Phạt Lệnh. Nhận ở mức hiện tại.';
+      if (raise && level < top && count === 0 && !won()) message = 'Hết Thưởng Phạt Lệnh. Nhận ở mức hiện tại.';
       phase = 'closing';
       after(3000);
       ok.click();
@@ -223,13 +236,20 @@ export function missionPage(command, origin, characterId, runId, settings = {}) 
       ok.click();
       return pending();
     }
+    // Settling: the server sends the press's new items apart from its new level, so with a prize in mind, wait for
+    // the items to change before deciding on another press.
+    if (phase === 'settle') {
+      if (offer() !== pressed.offer || Date.now() >= deadline) phase = 'check';
+      return pending();
+    }
     // Raising: the level goes up, by one or more, and exactly one Thưởng Phạt Lệnh goes.
     const level = bonus();
     const count = itemCount(itemId);
     if (count !== null && count < pressed.count - 1) return end('Lần tăng tốn hơn 1 Thưởng Phạt Lệnh. Đã dừng.', { uncertain: true });
     if (level > pressed.level && count === pressed.count - 1) {
       raised++;
-      phase = 'check';
+      phase = prize ? 'settle' : 'check';
+      after(1500);
       message = `Mức thưởng ${level}/${top}.`;
       return pending();
     }

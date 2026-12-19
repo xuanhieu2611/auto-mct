@@ -9,9 +9,9 @@ const assassin = { kind: 1, id: 1830, need: 20, name: 'Thích Khách Tầm Thù'
 
 // A stand-in game for the three pages: the mission page reads and changes the store, the travel page moves the
 // character, and Tự Đánh kills `perStatus` of the objective monster per status check.
-function fixture({ max = 2, perStatus = 5, talk = null } = {}) {
+function fixture({ max = 2, round = 0, perStatus = 5, talk = null } = {}) {
   const target = { origin, characterId: 42, tabId: 1, documentId: 'doc' };
-  const game = { sceneId: 20002, tx: 88, ty: 72, panel: 0, items: 65, state: 0, counts: [], round: 0, max, bonus: 0 };
+  const game = { sceneId: 20002, tx: 88, ty: 72, panel: 0, items: 65, state: 0, counts: [], round, max, bonus: 0 };
   const calls = [];
   const facts = () => ({
     sceneId: game.sceneId, sceneName: '', tx: game.tx, ty: game.ty, level: 90, dead: false, panel: game.panel, items: game.items,
@@ -82,7 +82,7 @@ async function until(t, done, limit = 2000) {
 test('a daily goes round after round: accept, raise to 10, hunt only the objective, hand in, until done', async t => {
   t.mock.timers.enable({ apis: ['setTimeout', 'Date'] });
   const { session, calls, game } = fixture();
-  void session.start(missionById('daily'), null, true);
+  void session.start(missionById('daily'), null, 'top');
   await until(t, () => session.snapshot().phase === 'off');
   assert.equal(session.snapshot().message, 'Đã trả 2 lần. Đã xong 2/2 Nhiệm Vụ Ngày hôm nay.');
   assert.equal(game.round, 2);
@@ -100,17 +100,28 @@ test('the weekly never raises its reward level, even if asked', async t => {
   t.mock.timers.enable({ apis: ['setTimeout', 'Date'] });
   const { session, calls } = fixture({ max: 1 });
   // The fixture's store is the daily's, so the weekly stops on the first read; the session already dropped raise.
-  void session.start(missionById('weekly'), null, true);
-  assert.equal(session.snapshot().raise, false);
+  void session.start(missionById('weekly'), null, 'top');
+  assert.equal(session.snapshot().raise, 'off');
   await until(t, () => session.snapshot().phase === 'off');
   assert.match(session.snapshot().message, /Không đọc được Nhiệm Vụ Tuần/);
   assert.deepEqual(calls, []);
 });
 
+test('raising for the prize happens on the 10th round only', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout', 'Date'] });
+  const { session, calls } = fixture({ max: 11, round: 9 });
+  void session.start(missionById('daily'), null, 'prize');
+  assert.equal(session.snapshot().raise, 'prize');
+  await until(t, () => session.snapshot().phase === 'off');
+  assert.equal(session.snapshot().message, 'Đã trả 2 lần. Đã xong 11/11 Nhiệm Vụ Ngày hôm nay.');
+  const rewards = calls.filter(([kind]) => kind === 'reward').map(([, settings]) => [settings.raise, settings.prize?.id ?? null]);
+  assert.deepEqual(rewards, [[true, 1215], [false, null]]);
+});
+
 test('a pick the game doesn’t confirm stops the run and is not tried again', async t => {
   t.mock.timers.enable({ apis: ['setTimeout', 'Date'] });
   const { session, calls } = fixture({ talk: () => ({ active: false, uncertain: true, message: 'Đã chọn Nhiệm Vụ Ngày nhưng chưa xác nhận được.' }) });
-  void session.start(missionById('daily'), null, false);
+  void session.start(missionById('daily'), null, 'off');
   await until(t, () => session.snapshot().phase === 'off');
   assert.match(session.snapshot().message, /chưa xác nhận được/);
   assert.equal(calls.filter(([kind]) => kind === 'accept').length, 1);
@@ -119,7 +130,7 @@ test('a pick the game doesn’t confirm stops the run and is not tried again', a
 test('a hunt with no kills for 3 minutes stops Tự Đánh and the run', async t => {
   t.mock.timers.enable({ apis: ['setTimeout', 'Date'] });
   const { session, calls } = fixture({ perStatus: 0 });
-  void session.start(missionById('daily'), null, false);
+  void session.start(missionById('daily'), null, 'off');
   await until(t, () => session.snapshot().phase === 'off');
   assert.match(session.snapshot().message, /Không hạ thêm được Thích Khách Tầm Thù trong 3 phút/);
   assert.equal(calls.filter(([kind]) => kind === 'fight').length, 1);
@@ -129,7 +140,7 @@ test('a hunt with no kills for 3 minutes stops Tự Đánh and the run', async t
 test('Stop during a hunt halts Tự Đánh and ends the run', async t => {
   t.mock.timers.enable({ apis: ['setTimeout', 'Date'] });
   const { session, calls } = fixture({ perStatus: 1 });
-  void session.start(missionById('daily'), null, false);
+  void session.start(missionById('daily'), null, 'off');
   await until(t, () => session.snapshot().phase === 'hunt');
   session.stop();
   await until(t, () => session.snapshot().phase === 'off');
@@ -140,7 +151,7 @@ test('Stop during a hunt halts Tự Đánh and ends the run', async t => {
 
 test('a run needs the Tự Đánh loot setting to be readable', () => {
   const { session, calls } = fixture();
-  session.start(missionById('daily'), undefined, true);
+  session.start(missionById('daily'), undefined, 'top');
   assert.equal(session.busy(), false);
   assert.match(session.snapshot().message, /Nhặt đồ/);
   assert.deepEqual(calls, []);

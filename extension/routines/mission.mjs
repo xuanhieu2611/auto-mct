@@ -1,8 +1,13 @@
 // Nhiệm Vụ Ngày and Nhiệm Vụ Tuần, round after round, from the client's own task store (game.tasks.store).
-// Task IDs, types, states, and objective kinds come from the live client build 0df63b6751ac and one user-approved
-// live daily round (2026-12-19). See docs/findings/missions.md.
+// Task IDs, types, states, and objective kinds come from the live client build 0df63b6751ac and user-approved
+// live daily rounds (2026-12-19). See docs/findings/missions.md.
+// A daily's 10th and 20th rounds (`milestones`) also offer items, rerolled with each Tăng phần thưởng press; `prize`
+// is the one the player raises for.
 export const MISSIONS = Object.freeze([
-  Object.freeze({ id: 'daily', taskId: 3002, type: 3, name: 'Nhiệm Vụ Ngày', label: 'Nhiệm vụ ngày', period: 'hôm nay', raises: true }),
+  Object.freeze({
+    id: 'daily', taskId: 3002, type: 3, name: 'Nhiệm Vụ Ngày', label: 'Nhiệm vụ ngày', period: 'hôm nay', raises: true,
+    milestones: Object.freeze([10, 20]), prize: Object.freeze({ id: 1215, name: 'Chân Long Đồng Nhân' }),
+  }),
   Object.freeze({ id: 'weekly', taskId: 3001, type: 5, name: 'Nhiệm Vụ Tuần', label: 'Nhiệm vụ tuần', period: 'tuần này', raises: false }),
 ]);
 
@@ -23,6 +28,12 @@ const MANUAL_KINDS = new Map([[3, 'Thu thập'], [8, 'Bắt'], [9, 'Mua']]);
 // it by more than one level (live: 1, 2, 5, 8, 9, 10).
 export const TOP_REWARD = 10;
 export const REWARD_ITEM_ID = 1014;
+
+// How a daily's reward level is raised:
+// - off: never.
+// - prize: only on milestone rounds, until the items offered include the mission's prize or the level is 10.
+// - top: every round, up to 10.
+export const RAISES = Object.freeze(['off', 'prize', 'top']);
 
 // Tự Đánh hunts the objective monster this far around the objective's tile, as far as the client's own mission
 // runner searches.
@@ -63,18 +74,22 @@ const npcValid = npc => Number.isSafeInteger(npc?.id) && npc.id > 0 && Number.is
 
 // The next step of a run from one read of the game, as { kind, ... }:
 // - done or stop, with a message: the run ends.
-// - reward: the reward panel for this mission is open, raise its level (daily, when `raise` is on) then close it.
+// - reward: the reward panel for this mission is open; raise its level as `raise` (one of RAISES) says, up to 10 or
+//   until `prize` is offered, then close it.
 // - accept, handin, or find: walk to `npc` and pick this mission in its dialog.
 // - hunt: Tự Đánh on `objective`, the objective at `index`.
 // - wait: every objective is met and the server hasn't marked the round ready yet.
-export function nextStep(mission, facts, { raise = false } = {}) {
+export function nextStep(mission, facts, { raise = 'off' } = {}) {
   const task = facts?.mission;
   if (!task || task.taskId !== mission.taskId || task.type !== mission.type) {
     return { kind: 'stop', message: `Không đọc được ${mission.name} trong game.` };
   }
   if (facts.dead) return { kind: 'stop', message: 'Nhân vật đã chết. Hãy hồi sinh rồi bắt đầu lại.' };
   if (facts.panel === mission.taskId) {
-    return { kind: 'reward', raise: raise && mission.raises && task.state === DOING && task.bonus < TOP_REWARD };
+    const open = mission.raises && task.state === DOING && task.bonus < TOP_REWARD;
+    if (open && raise === 'top') return { kind: 'reward', raise: true, prize: null };
+    if (open && raise === 'prize' && mission.milestones.includes(task.round + 1)) return { kind: 'reward', raise: true, prize: mission.prize };
+    return { kind: 'reward', raise: false, prize: null };
   }
   if (facts.panel) return { kind: 'stop', message: 'Bảng nhiệm vụ của game đang mở cho nhiệm vụ khác. Hãy đóng nó trước.' };
   if (task.state === ACCEPTABLE || task.state === null) {
@@ -133,4 +148,6 @@ export const huntSettings = (objective, loot = null) => ({
 export const talkSettings = (mission, step) => ({ op: step.kind, taskId: mission.taskId, name: mission.name, npcId: step.npc.id, index: step.index });
 
 // The mission page's settings for the reward panel.
-export const rewardSettings = (mission, step) => ({ op: 'reward', taskId: mission.taskId, raise: step.raise, top: TOP_REWARD, itemId: REWARD_ITEM_ID });
+export const rewardSettings = (mission, step) => ({
+  op: 'reward', taskId: mission.taskId, raise: step.raise, top: TOP_REWARD, itemId: REWARD_ITEM_ID, prize: step.prize ?? null,
+});

@@ -18,7 +18,7 @@ One name per idea, so the code, the docs, the panel, and what players say all po
 | The game's built-in Tự Đánh | **Tự Đánh của game** | `game.auto` | auto của game |
 | Phó bản run | **Phó bản** (tab) | `dungeon` | auto phó bản, đi phó bản |
 | Mission run: Nhiệm Vụ Ngày or Nhiệm Vụ Tuần, round after round | **Nhiệm vụ** (tab) | `mission` | auto nhiệm vụ, nv ngày, nv tuần, nhiệm vụ vòng |
-| Raise a daily's reward level with Thưởng Phạt Lệnh | **Tăng phần thưởng lên 10** | `raise` | tăng thưởng, up thưởng |
+| Raise a daily's reward level with Thưởng Phạt Lệnh: never, on the 10th and 20th rounds until Chân Long Đồng Nhân is offered, or every round to 10 | **Tăng phần thưởng**: **Không tăng**, **Lần 10, 20: tới khi có Chân Long Đồng Nhân**, **Mọi lần: lên mức 10** | `raise`: `off`, `prize`, `top` | tăng thưởng, up thưởng, up tới khi ra Chân Long |
 | Check map (developer only) | Check map | `dungeon-probe` | |
 | Walk back after a death | **Quay lại chỗ luyện**, **Dừng chuyến đi** | `walkBack`, `townOnDeath`, `walk-back`, `return-trip` | chết tự chạy về, tự về bãi |
 | Auto-upgrade | **Tự nâng võ công** | `auto-upgrade`, `notification-upgrades` | auto nâng skill, tự up skill |
@@ -75,6 +75,7 @@ One name per idea, so the code, the docs, the panel, and what players say all po
 | weekly mission | Nhiệm Vụ Tuần, **Nhiệm vụ tuần** | Task 3001, 200 a week. |
 | mission round | lần | The game's dialog and tracker count rounds as `(n/20)` and `Lần [n/20]`. |
 | reward level | mức thưởng | The game's panel calls it Mức độ, 1 to 10, raised by its Tăng phần thưởng button. |
+| milestone round | lần 10, lần 20 | A daily's 10th and 20th rounds, which also offer items, rerolled with each Tăng phần thưởng press. |
 | accept, hand in | nhận, trả | The NPC dialog marks them `(nhận)` and `(giao)`. |
 | dungeon reward | phần thưởng phó bản | The server's "Phần thưởng phó bản đã gửi vào thư" means the run is finished. |
 | round (Lưỡng Nghi) | lượt | The HUD says Lượt. |

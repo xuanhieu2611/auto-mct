@@ -1,3 +1,4 @@
+import { RAISES } from '../routines/mission.mjs';
 import { createMissionRun } from './mission-run.mjs';
 
 // One account's Nhiệm vụ, apart from any panel. It owns the run with its phase, progress, and message, and which
@@ -26,14 +27,15 @@ export function createMissionSession({ fighter, walker, missioner }) {
     },
     // A run controls the character.
     busy,
-    // `loot` is the Tự Đánh pickup filter, null with Nhặt đồ off, or undefined while it can't start.
-    start(mission, loot, raise = false) {
+    // `loot` is the Tự Đánh pickup filter, null with Nhặt đồ off, or undefined while it can't start. `raise` is one
+    // of RAISES, and only a daily's reward level goes up.
+    start(mission, loot, raise = 'off') {
       if (busy()) return;
       if (loot === undefined) {
         notify({ message: 'Kiểm tra cài đặt Nhặt đồ trong Tự Đánh trước.' });
         return;
       }
-      const raising = mission.raises && raise === true;
+      const raising = mission.raises && RAISES.includes(raise) ? raise : 'off';
       notify({ missionId: mission.id, raise: raising });
       return runner.start(mission, { loot, raise: raising });
     },

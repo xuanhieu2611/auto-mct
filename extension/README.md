@@ -133,13 +133,18 @@ The dungeon's guide says its monsters have genders and that a male and a female 
 **Nhiệm vụ** runs **Nhiệm vụ ngày** (Nhiệm Vụ Ngày, 20 a day) or **Nhiệm vụ tuần** (Nhiệm Vụ Tuần, 200 a week) round after round, from anywhere the game's auto-travel reaches. Each step reads the mission from the game's own task data, not the tracker's text:
 
 1. **Accept.** Walk to Trưởng Lão in Tương Dương, flying free when Võ Lâm Lệnh allows, and pick the mission's `(nhận)` row in his dialog. The game's answer and the mission's new state confirm it.
-2. **Reward.** The game then shows its reward panel. With **Tăng phần thưởng lên 10** on, for a daily only, Auto MCT presses **Tăng phần thưởng** and confirms its Thưởng Phạt Lệnh prompt until the level reaches 10 or none are left. Each press costs one and can raise the level by more than one; two live rounds took 5 and 4. Each press is confirmed by the level going up and exactly one Thưởng Phạt Lệnh going. Any other prompt is cancelled. Then it presses **Nhận nhiệm vụ**, which only closes the panel. A weekly keeps the level it has.
+2. **Reward.** The game then shows its reward panel. For a daily, the **Tăng phần thưởng** choice says whether Auto MCT presses the panel's **Tăng phần thưởng** and confirms its Thưởng Phạt Lệnh prompt:
+   - **Không tăng** (default): never.
+   - **Lần 10, 20: tới khi có Chân Long Đồng Nhân**: only on the 10th and 20th rounds, the ones whose reward includes items. Each press rerolls those items, so it presses until they include Chân Long Đồng Nhân, the level reaches 10, or none are left. Live, one press on the 10th took the level from 4 to 7 and brought it.
+   - **Mọi lần: lên mức 10**: every round, until the level reaches 10 or none are left. Two live rounds took 5 and 4.
+
+   Each press costs one and can raise the level by more than one. It is confirmed by the level going up and exactly one Thưởng Phạt Lệnh going. Any other prompt is cancelled. Then it presses **Nhận nhiệm vụ**, which only closes the panel. A weekly keeps the level it has.
 3. **Đánh bại.** Walk to the objective's spot and run Tự Đánh on that one monster within 30 tiles, picking up drops by your **Nhặt đồ** settings. It stops once the game counts the objective done, or after 3 minutes without a kill counted. A **Tìm** objective walks to that NPC and picks the mission's `(đối thoại)` row.
 4. **Hand in.** Walk back to Trưởng Lão and pick the `(giao)` row. The round going up confirms it.
 
 It ends when the period's rounds are done. It stops, for you to finish in the game, on **Thu thập**, **Bắt**, or **Mua** objectives, a hand-in that takes an item or mount, a death, or any step it can't confirm, which it never sends again. It doesn't buy anything or use the five-Thưởng Phạt Lệnh quick finish. Stop ends it at once; a pick or press already sent can still take effect.
 
-The data and each page step were checked live on two daily rounds (2026-12-19). The run chaining them has fixture coverage only. See [mission findings](../docs/findings/missions.md).
+The data and each page step were checked live on three daily rounds (2026-12-19), including the 10th, where the items, Chân Long Đồng Nhân among them, went into the bag at hand-in. The run chaining them has fixture coverage only. See [mission findings](../docs/findings/missions.md).
 
 ## Walk back after a death
 

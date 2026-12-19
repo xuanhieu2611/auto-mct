@@ -1,6 +1,6 @@
 import { COMBAT_LEASE_MS } from '../game/combat-page.mjs';
 import {
-  HUNT_STALL_MS, REWARD_ITEM_ID, huntSettings, huntTrip, nextStep, npcTrip, progressOf, progressText, rewardSettings, talkSettings,
+  HUNT_STALL_MS, RAISES, REWARD_ITEM_ID, huntSettings, huntTrip, nextStep, npcTrip, progressOf, progressText, rewardSettings, talkSettings,
 } from '../routines/mission.mjs';
 import { WALK_RESTARTS, WALK_RESTART_MS, walkingAgain } from '../routines/travel.mjs';
 
@@ -225,11 +225,13 @@ export function createMissionRun({ fighter, walker, missioner, onState }) {
 
   return {
     getState: () => state,
-    // `loot` is the Tự Đánh pickup filter, or null. `raise` lets a daily's reward level go up to 10 with
-    // Thưởng Phạt Lệnh.
-    async start(mission, { loot = null, raise = false } = {}) {
+    // `loot` is the Tự Đánh pickup filter, or null. `raise`, one of RAISES, says when a daily's reward level goes
+    // up with Thưởng Phạt Lệnh.
+    async start(mission, { loot = null, raise = 'off' } = {}) {
       if (session) return;
-      const s = { id: crypto.randomUUID(), stopping: false, target: null, page: null, mission, loot, raise: raise === true, rounds: 0 };
+      const s = {
+        id: crypto.randomUUID(), stopping: false, target: null, page: null, mission, loot, raise: RAISES.includes(raise) ? raise : 'off', rounds: 0,
+      };
       session = s;
       update({ phase: 'starting', message: 'Đang kiểm tra game…', progress: '', rounds: 0 });
       try {

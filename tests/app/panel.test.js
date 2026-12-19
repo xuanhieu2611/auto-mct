@@ -47,6 +47,7 @@ function fakeModules() {
     created,
     dungeonById: () => null,
     missionById: () => null,
+    RAISES: [],
     createAccountSessions(api) {
       const training = fakeSession({ settings: null, phase: 'off', ticks: 0, events: [], quote: { cost: 100 }, approvals: 0 }, (session) => {
         let run = null;

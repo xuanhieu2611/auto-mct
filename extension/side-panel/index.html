@@ -343,12 +343,14 @@
           <p id="mission-about" class="about"></p>
         </div>
 
-        <div class="row">
-          <span class="row-label"><label for="mission-raise"><span>Tăng phần thưởng lên 10<small>mỗi lần bấm tốn 1 Thưởng Phạt Lệnh</small></span></label>
-            <button type="button" class="q" aria-expanded="false" aria-controls="mission-raise-note" aria-label="Giải thích tăng phần thưởng">?</button>
-          </span>
-          <input id="mission-raise" class="switch" type="checkbox" role="switch" aria-describedby="mission-raise-note">
-          <p id="mission-raise-note" class="hint" hidden>Chỉ cho Nhiệm vụ ngày. Sau khi nhận, Auto MCT bấm “Tăng phần thưởng” trên bảng của game cho tới mức 10 hoặc hết Thưởng Phạt Lệnh. Mỗi lần bấm tốn 1 cái và có thể tăng hơn một mức, thường khoảng 5 cái cho một lần nhiệm vụ.</p>
+        <div class="field">
+          <label class="field-lbl" for="mission-raise">Tăng phần thưởng</label>
+          <span class="sel"><select id="mission-raise" class="input" aria-describedby="mission-raise-about">
+            <option value="off">Không tăng</option>
+            <option value="prize">Lần 10, 20: tới khi có Chân Long Đồng Nhân</option>
+            <option value="top">Mọi lần: lên mức 10</option>
+          </select></span>
+          <p id="mission-raise-about" class="about"></p>
         </div>
 
         <button id="start-mission" class="btn btn-ink btn-hero"><span class="i-play" aria-hidden="true"></span>Bắt đầu</button>
