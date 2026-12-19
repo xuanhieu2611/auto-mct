@@ -1,7 +1,7 @@
 {
   "name": "auto-mct",
   "productName": "Auto MCT",
-  "version": "0.6.0",
+  "version": "0.7.0",
   "private": true,
   "description": "Desktop app for playing Mộng Chí Tôn H5 and training several accounts in the background",
   "author": "Hieu Le",
@@ -17,9 +17,20 @@
   },
   "build": {
     "appId": "com.hieule.automct",
-    "directories": { "output": "dist" },
-    "extraResources": [{ "from": "../extension", "to": "extension" }],
-    "win": { "target": "nsis" },
-    "nsis": { "artifactName": "Auto-MCT-Setup-${version}.${ext}" }
+    "directories": {
+      "output": "dist"
+    },
+    "extraResources": [
+      {
+        "from": "../extension",
+        "to": "extension"
+      }
+    ],
+    "win": {
+      "target": "nsis"
+    },
+    "nsis": {
+      "artifactName": "Auto-MCT-Setup-${version}.${ext}"
+    }
   }
 }
