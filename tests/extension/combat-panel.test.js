@@ -1,0 +1,132 @@
+// The Tự Đánh controls on a fake DOM: status updates change only what changed on screen, and the log, collapsed
+// or open, always holds the shown account's latest entries.
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const { createDocument } = require('../fake-dom.js');
+
+const load = import('../../extension/side-panel/combat-panel.mjs');
+const settingsLoad = import('../../extension/side-panel/training-settings.mjs');
+
+const AT = Date.UTC(2026, 11, 18, 10, 0, 0);
+const event = (text, seconds, count = 1) => ({ at: AT + seconds * 1000, text, count });
+
+async function snapshotWith(training) {
+  const { normalizeTrainingSettings } = await settingsLoad;
+  return {
+    settings: normalizeTrainingSettings(),
+    training: { phase: 'on', message: '', casts: 0, events: [], stats: { ms: 5_000, copper: 120, exp: 0.5 }, ...training },
+    trip: { phase: 'off', message: '', quote: null },
+  };
+}
+
+// A training session that hears status replies: each update is a fresh copy, as the session host sends.
+function fakeSession(initial) {
+  const listeners = new Set();
+  let snap = initial;
+  return {
+    snapshot: () => snap,
+    subscribe(listener) {
+      listeners.add(listener);
+      return () => listeners.delete(listener);
+    },
+    reply(change = {}) {
+      snap = structuredClone(snap);
+      Object.assign(snap.training, change);
+      for (const listener of listeners) listener(snap);
+    },
+    busy: () => snap.training.phase !== 'off',
+    trainingBusy: () => snap.training.phase !== 'off',
+    saveSettings: async () => {},
+    start: async () => {},
+    stop: async () => {},
+  };
+}
+
+async function mount(session) {
+  const { mountCombatPanel } = await load;
+  const document = createDocument();
+  const copied = [];
+  const panel = mountCombatPanel({
+    document, session,
+    api: { runtime: { getManifest: () => ({ version: '1.2.3' }) }, host: {} },
+    clipboard: { writeText: async (text) => { copied.push(text); } },
+    otherBusy: () => false,
+    onChange: () => {},
+  });
+  const byId = id => document.getElementById(id);
+  const rows = () => byId('training-events').children.map(row => ({
+    at: row.children[0].dateTime, text: row.children[1].textContent,
+  }));
+  const openLog = () => {
+    byId('training-log').open = true;
+    byId('training-log').dispatchEvent({ type: 'toggle' });
+  };
+  const copy = () => {
+    byId('copy-training-log').click();
+    return copied.at(-1);
+  };
+  return { panel, byId, rows, openLog, copy };
+}
+
+test('repeated status updates keep unchanged stats and log rows, and change only what changed', async () => {
+  const session = fakeSession(await snapshotWith({ events: [event('Gặp Tinh Anh', 1)] }));
+  const { byId, openLog } = await mount(session);
+  openLog();
+  const time = byId('training-stat-time');
+  const copper = byId('training-stat-copper');
+  const exp = byId('training-stat-exp');
+  const list = byId('training-events');
+  const nodes = () => [...time.childNodes, ...copper.childNodes, ...exp.childNodes, ...list.childNodes];
+  const before = nodes();
+  const texts = () => [time.textContent, copper.textContent, exp.textContent, byId('training-latest').textContent];
+  const shown = texts();
+  assert.equal(shown[0], '0:05');
+  assert.equal(list.children.length, 1);
+
+  for (let round = 0; round < 3; round++) session.reply();
+  assert.ok(nodes().every((node, index) => node === before[index]), 'nothing replaced');
+  assert.deepEqual(texts(), shown);
+
+  // A minute later: the time and rates change in their own nodes; the log rows stay.
+  session.reply({ stats: { ms: 65_000, copper: 120, exp: 0.5 } });
+  assert.ok(nodes().every((node, index) => node === before[index]));
+  assert.equal(time.textContent, '1:05');
+  assert.match(copper.childNodes[1].textContent, /\/giờ$/);
+
+  // A new entry rebuilds the rows, newest first.
+  session.reply({ events: [event('Gặp Tinh Anh', 1), event('Nhặt đồ', 2)] });
+  assert.equal(list.children.length, 2);
+  assert.equal(list.children[0].children[1].textContent, 'Nhặt đồ');
+  assert.equal(copper.childNodes[0], before[1], 'the stats still kept their nodes');
+});
+
+test('a collapsed log keeps the latest entries, so it copies and opens with them, for the account shown', async () => {
+  const session = fakeSession(await snapshotWith({ events: [event('Bắt đầu', 0)] }));
+  const { panel, byId, rows, openLog, copy } = await mount(session);
+  assert.equal(byId('training-log').hidden, false);
+  for (let count = 1; count <= 3; count++) session.reply({ events: [event('Bắt đầu', 0), event('Hết máu', 4, count)] });
+  assert.equal(byId('training-events').children.length, 0, 'no rows built while collapsed');
+  assert.equal(byId('training-latest').textContent, 'Hết máu (×3)');
+  assert.equal(byId('training-note-count').textContent, '2 ghi chú');
+  assert.match(copy(), /Bắt đầu\n.*Hết máu \(×3\)$/);
+
+  openLog();
+  assert.deepEqual(rows(), [
+    { at: new Date(AT + 4000).toISOString(), text: 'Hết máu (×3)' },
+    { at: new Date(AT).toISOString(), text: 'Bắt đầu' },
+  ]);
+
+  // Another account: its own entries, collapsed, and nothing of the first one, even from a late update.
+  const other = fakeSession(await snapshotWith({ events: [event('Tài khoản B', 9)] }));
+  panel.show(other);
+  session.reply({ events: [event('Muộn', 10)] });
+  assert.equal(byId('training-log').open, false);
+  assert.equal(byId('training-latest').textContent, 'Tài khoản B');
+  assert.equal(byId('training-note-count').textContent, '1 ghi chú');
+  const report = copy();
+  assert.match(report, /Tài khoản B$/);
+  assert.doesNotMatch(report, /Hết máu|Muộn/);
+  other.reply({ events: [event('Tài khoản B', 9), event('Mới', 11)] });
+  openLog();
+  assert.deepEqual(rows().map(({ text }) => text), ['Mới', 'Tài khoản B']);
+});

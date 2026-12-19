@@ -1,11 +1,11 @@
-import { createCombatAdapter } from '../game/combat-adapter.mjs';
-import { createCombatRun } from '../runner/combat-run.mjs';
-import { createWalkBack } from '../runner/walk-back.mjs';
-import { loadTrainingSettings, saveTrainingSettings } from './training-settings.mjs';
+import { DEFAULT_TRAINING_SETTINGS } from './training-settings.mjs';
 
-// `goBack(home)` walks to where training started, `{ target, spot }`, and resolves with { arrived, message }.
+// Shows a training session (runner/training-session.mjs) and passes the player's actions to it.
+// `otherBusy` says a routine outside the session controls the character.
 // `onLootChanged` hears of any settings change, since Phó bản shows the Nhặt đồ settings.
-export function mountCombatPanel({ document, window, api, clipboard, otherBusy, goBack, onChange, onLootChanged }) {
+// `show(session, api)` shows another account's session in the same controls, as if they had just mounted for it.
+// Status updates change only what they change on screen: stats in place, and log rows only while the log is open.
+export function mountCombatPanel({ document, api, session, clipboard, otherBusy, onChange, onLootChanged }) {
   const start = document.getElementById('start-training');
   const stop = document.getElementById('stop-training');
   const settings = document.getElementById('training-settings');
@@ -47,18 +47,10 @@ export function mountCombatPanel({ document, window, api, clipboard, otherBusy, 
   const copyLog = document.getElementById('copy-training-log');
   const copyStatus = document.getElementById('copy-training-status');
   const badge = document.getElementById('training-state');
-  const storage = api.storage.local;
   let loaded = false;
-  // The session the player started: its settings, whether to walk back after a death, and where it started.
-  // Sessions started again after walking back keep that first spot, so it doesn't drift.
-  let chain = null;
-  let resuming = false;
-  const walkBacks = createWalkBack({ goBack, resume });
-  const runner = createCombatRun(createCombatAdapter(api), render, (result, target) => {
-    if (resuming || !result.spot || !chain?.walkBack) return;
-    chain.home = { target, spot: result.spot };
-  }, ended);
-  const busy = () => runner.getState().phase !== 'off';
+  let shown = null;
+  let detach = () => {};
+  const busy = () => session.trainingBusy();
   const categories = () => lootOptions.filter(option => option.checked).map(option => option.value);
   // Tinh Anh and one-shot farming are about monsters, which Chỉ đánh người chơi never targets.
   const fightsMonsters = () => targetMode.value !== 'playersOnly';
@@ -138,8 +130,13 @@ export function mountCombatPanel({ document, window, api, clipboard, otherBusy, 
     ];
     return rows.map(([label, items]) => [label, items.filter(Boolean)]).filter(([, parts]) => parts.length);
   }
+  let shownSummary = null;
   function renderSummary() {
-    summary.replaceChildren(...summaryRows().flatMap(([label, parts]) => {
+    const rows = summaryRows();
+    const key = JSON.stringify(rows);
+    if (key === shownSummary) return;
+    shownSummary = key;
+    summary.replaceChildren(...rows.flatMap(([label, parts]) => {
       const key = document.createElement('span');
       key.className = 'sum-key';
       key.textContent = label;
@@ -155,7 +152,7 @@ export function mountCombatPanel({ document, window, api, clipboard, otherBusy, 
     }));
   }
   function sync() {
-    const locked = busy() || otherBusy();
+    const locked = session.busy() || otherBusy();
     const selected = categories();
     equipFilters.disabled = !selected.includes('equip');
     lootFilters.hidden = !lootToggle.checked || busy();
@@ -177,9 +174,23 @@ export function mountCombatPanel({ document, window, api, clipboard, otherBusy, 
     renderSummary();
     onLootChanged?.();
   }
-  function render({ phase, message, events, stats }) {
+  // Settings show once they load, or at once when the session already has them. Later changes come from here.
+  function update(snap) {
+    if (!loaded && snap.settings) {
+      applySettings(snap.settings);
+      loaded = true;
+      sync();
+      // Loot with no item type can't start, and the reason is inside the settings.
+      if (lootToggle.checked && !categories().length) settings.open = true;
+    }
+    if (snap.training !== shown) render(snap.training);
+    else sync();
+  }
+  function render(training) {
+    shown = training;
+    const { phase, message, events, stats } = training;
     const focused = document.activeElement;
-    badge.textContent = { starting: 'Đang khởi động', on: 'Đang chạy', stopping: 'Đang dừng', off: 'Tắt' }[phase];
+    setText(badge, { starting: 'Đang khởi động', on: 'Đang chạy', stopping: 'Đang dừng', off: 'Tắt' }[phase]);
     badge.dataset.mode = phase === 'on' ? 'on' : 'off';
     // Start and Stop already say On and Off.
     badge.hidden = phase === 'on' || phase === 'off';
@@ -196,16 +207,26 @@ export function mountCombatPanel({ document, window, api, clipboard, otherBusy, 
     onChange();
   }
   // Hidden until something besides the start and end of a session is noted, then headed by the
-  // newest note. Inside, newest first, so the reason a session ended sits at the top.
+  // newest note. Inside, newest first, so the reason a session ended sits at the top. The rows are built
+  // only while the log is open, and again only when the entries they show changed; Copy uses `shownEvents`.
   function renderEvents(events) {
-    const notes = events.filter(event => !event.session);
-    log.hidden = !notes.length;
-    if (log.hidden) log.open = false;
-    const newest = notes.at(-1);
-    latest.textContent = newest ? eventText(newest) : '';
-    noteCount.textContent = `${notes.length} ghi chú`;
     shownEvents = events;
-    logList.replaceChildren(...events.toReversed().map(({ at, text, count }) => {
+    const notes = events.filter(event => !event.session);
+    setHidden(log, !notes.length);
+    if (log.hidden && log.open) log.open = false;
+    const newest = notes.at(-1);
+    setText(latest, newest ? eventText(newest) : '');
+    setText(noteCount, `${notes.length} ghi chú`);
+    if (log.open) renderRows();
+  }
+  // Status replies carry fresh copies, so entries are compared by what they say.
+  const sameEvents = (a, b) => a.length === b.length
+    && a.every((event, index) => event.at === b[index].at && event.text === b[index].text && event.count === b[index].count);
+  let rowEvents = null;
+  function renderRows() {
+    if (rowEvents && sameEvents(rowEvents, shownEvents)) return;
+    rowEvents = shownEvents;
+    logList.replaceChildren(...shownEvents.toReversed().map(({ at, text, count }) => {
       const item = document.createElement('li');
       const time = document.createElement('time');
       const when = new Date(at);
@@ -223,6 +244,12 @@ export function mountCombatPanel({ document, window, api, clipboard, otherBusy, 
   const clock = when => when.toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: false });
   let shownEvents = [];
   let shownStats = null;
+  const setText = (node, text) => {
+    if (node.textContent !== text) node.textContent = text;
+  };
+  const setHidden = (node, hidden) => {
+    if (node.hidden !== hidden) node.hidden = hidden;
+  };
   function duration(ms) {
     const seconds = Math.floor(ms / 1000);
     const hours = Math.floor(seconds / 3600);
@@ -236,18 +263,28 @@ export function mountCombatPanel({ document, window, api, clipboard, otherBusy, 
   });
   const copperText = stats => rated(stats, stats.copper, value => copper.format(value));
   const expText = stats => rated(stats, stats.exp, value => `${percent.format(value)}%`);
+  // The time, each total, and each rate keep their own node, and only text that changed is set.
+  const timeText = document.createTextNode('');
+  statTime.replaceChildren(timeText);
+  function statCell(cell) {
+    const total = document.createTextNode('');
+    const rate = document.createElement('small');
+    cell.replaceChildren(total, rate);
+    return (text) => {
+      if (total.data !== text.total) total.data = text.total;
+      setText(rate, text.rate);
+    };
+  }
+  const showCopper = statCell(statCopper);
+  const showExp = statCell(statExp);
   function renderStats(stats) {
     shownStats = stats;
-    statsList.hidden = !stats;
+    setHidden(statsList, !stats);
     if (!stats) return;
-    statTime.textContent = duration(stats.ms);
-    const show = (cell, { total, rate }) => {
-      const small = document.createElement('small');
-      small.textContent = rate;
-      cell.replaceChildren(total, small);
-    };
-    show(statCopper, copperText(stats));
-    show(statExp, expText(stats));
+    const time = duration(stats.ms);
+    if (timeText.data !== time) timeText.data = time;
+    showCopper(copperText(stats));
+    showExp(expText(stats));
   }
   const eventText = ({ text, count }) => count > 1 ? `${text} (×${count})` : text;
   // Plain text a player can paste into a message to report a problem: the version, settings, metrics,
@@ -271,7 +308,7 @@ export function mountCombatPanel({ document, window, api, clipboard, otherBusy, 
     // An invalid number is still being typed; the next valid edit saves everything. A player range
     // below a raised training range still saves, and Start asks for a larger one.
     const playerRangeTyped = playerRange.validity.valid || playerRange.validity.rangeUnderflow;
-    if (loaded && range.validity.valid && playerRangeTyped && lootLevel.validity.valid) void saveTrainingSettings(storage, readSettings()).catch(() => {});
+    if (loaded && range.validity.valid && playerRangeTyped && lootLevel.validity.valid) void session.saveSettings(readSettings()).catch(() => {});
   }
   start.addEventListener('click', event => {
     if (start.disabled || start.hidden || event.detail >= 2) return;
@@ -284,37 +321,24 @@ export function mountCombatPanel({ document, window, api, clipboard, otherBusy, 
       return;
     }
     settings.open = false;
-    const session = {
+    void session.start({
       targetMode: targetMode.value, loot: lootSettings(), wholeMap: wholeMap.checked,
       range: Number(range.value), playerRange: Number(playerRange.value),
       revive: revive.checked, townOnDeath: walkBack.checked,
       oneShot: fightsMonsters() && oneShot.checked, elites: elites.checked, jumpToPlayers: jumpToPlayers.checked,
       spare: spare.value,
-    };
-    chain = { settings: session, walkBack: walkBack.checked, home: null };
-    void runner.start(session);
+    });
   });
-  // A session that a death ended in town walks back and trains again, if the player chose that when starting.
-  async function ended(result) {
-    const { walkBack: wanted, home, settings: session } = chain ?? {};
-    if (!result.sentToTown || !wanted || !home) return;
-    const died = status.textContent;
-    status.textContent = `${died} Đang đi về chỗ luyện…`;
-    const note = await walkBacks.afterDeath(home, session);
-    if (note) status.textContent = `${died} ${note}`;
-  }
-  async function resume(session) {
-    if (busy() || otherBusy()) return 'Một chức năng khác đang chạy, nên Tự Đánh không chạy lại.';
-    resuming = true;
-    try {
-      await runner.start(session, { patient: true });
-    } finally {
-      resuming = false;
-    }
-  }
   settings.addEventListener('change', changed);
   settings.addEventListener('input', changed);
-  stop.addEventListener('click', () => void runner.stop());
+  stop.addEventListener('click', () => void session.stop());
+  // The rows are ready before the log opens, so it never opens on old ones.
+  log.querySelector('summary')?.addEventListener('click', () => {
+    if (!log.open) renderRows();
+  });
+  log.addEventListener('toggle', () => {
+    if (log.open) renderRows();
+  });
   copyLog.addEventListener('click', async () => {
     try {
       await clipboard.writeText(logReport());
@@ -323,14 +347,24 @@ export function mountCombatPanel({ document, window, api, clipboard, otherBusy, 
       copyStatus.textContent = 'Không sao chép được. Bạn có thể bôi đen và sao chép nhật ký bằng tay.';
     }
   });
-  window.addEventListener('pagehide', () => void runner.stop());
-  sync();
-  void loadTrainingSettings(storage).then(saved => {
-    applySettings(saved);
-    loaded = true;
-    sync();
-    // Loot with no item type can't start, and the reason is inside the settings.
-    if (lootToggle.checked && !categories().length) settings.open = true;
-  });
-  return { busy, sync, loot: sharedLoot, lootLabel };
+  // Nothing typed, opened, or copied for the account shown before carries over. Until the new account's saved
+  // settings load, the controls show the defaults and Start stays off.
+  function show(next, nextApi = api) {
+    detach();
+    const switching = Boolean(shown);
+    session = next;
+    api = nextApi;
+    loaded = false;
+    shown = null;
+    if (switching) {
+      settings.open = true;
+      log.open = false;
+      copyStatus.textContent = '';
+      if (!session.snapshot().settings) applySettings(DEFAULT_TRAINING_SETTINGS);
+    }
+    detach = session.subscribe(update);
+    update(session.snapshot());
+  }
+  show(session);
+  return { sync, loot: sharedLoot, lootLabel, show };
 }

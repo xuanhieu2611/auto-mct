@@ -1,4 +1,4 @@
-// The extension's injected scripts in the app, end to end: the panel's Chrome stand-in, main's port relay and
+// The extension's injected scripts in the app, end to end: a session's Chrome stand-in, main's port relay and
 // storage, the game preload, and the real extension files, joined by fake IPC that delivers in order, later.
 const test = require('node:test');
 const assert = require('node:assert/strict');
@@ -66,10 +66,10 @@ async function app() {
   // Main to the game page, and the game preload's IPC.
   const gameListeners = new Map();
   const toGame = (channel, ...args) => later(() => { for (const fn of gameListeners.get(channel) ?? []) fn({}, ...args); });
-  let panelListener;
-  const toPanel = (channel, portId, payload) => later(() => panelListener(channel === 'port:message'
+  let hostListener;
+  const toHost = (channel, portId, payload) => later(() => hostListener(channel === 'port:message'
     ? { type: 'message', portId, message: payload } : { type: 'disconnect', portId, error: payload }));
-  const ports = m.createPortRelay({ documents, toPanel, toGame });
+  const ports = m.createPortRelay({ documents, toHost, toGame });
   const fromGame = { 'game:port-message': ports.gameMessage, 'game:port-disconnect': ports.gameDisconnect, 'game:port-refuse': ports.gameRefused };
   const ipcRenderer = {
     on: (channel, fn) => gameListeners.set(channel, [...gameListeners.get(channel) ?? [], fn]),
@@ -86,7 +86,7 @@ async function app() {
   assert.equal(exposed.world, m.EXTENSION_WORLD);
   const page = gamePage(exposed.api, exposed.key);
 
-  // The panel's bridge, doing what main does for each call.
+  // The session host's bridge, doing what main does for each call.
   const bridge = {
     tabId: 7,
     url: async () => 'https://h5.mongchiton.vn/choi/',
@@ -97,9 +97,9 @@ async function app() {
       return { documentId: current, result: undefined };
     },
     connect: request => later(() => ports.connect(request)),
-    postMessage: (portId, message) => later(() => ports.panelMessage(portId, message)),
-    disconnect: portId => later(() => ports.panelDisconnect(portId)),
-    onPort: (listener) => { panelListener = listener; },
+    postMessage: (portId, message) => later(() => ports.hostMessage(portId, message)),
+    disconnect: portId => later(() => ports.hostDisconnect(portId)),
+    onPort: (listener) => { hostListener = listener; },
     storageGet: async (area, keys) => storage[area].get(keys),
     async storageSet(area, items) {
       const changes = await storage[area].set(items);
@@ -149,10 +149,10 @@ test('a new page ends the watch for the panel', async () => {
   assert.deepEqual(w.stops, ['Tab game đã ngắt kết nối.']);
 });
 
-test('a reloaded panel ends the watch for the page, so the next panel can watch', async () => {
+test('a stopped session host ends the watch for the page, so the next host can watch', async () => {
   const { m, api, ports, target } = await app();
   await m.watchSkillNotices(api, target, watcher().handlers);
-  ports.panelGone();
+  ports.hostGone();
   await settle();
   const close = await m.watchSkillNotices(api, target, watcher().handlers);
   close();

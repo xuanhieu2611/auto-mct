@@ -59,25 +59,136 @@ Electron downloads its binary on the first start. Add an account with **Add acco
 The app keeps its files in Electron's user data folder, `~/Library/Application Support/Auto MCT` on macOS and `%APPDATA%\Auto MCT` on Windows:
 - `accounts.json` holds the account list.
 - `storage/<accountId>.json` holds each account's panel settings.
-- `metrics/<start-time>.csv` holds a new file per run. Every 30 seconds it gets a row per process with `time,name,pid,memoryMB,cpuPercent`, then a `Total` row. Account processes are named `<accountId> game` and `<accountId> panel`; the others by Electron's process type, such as `Browser`, `GPU`, or `Utility`. Memory is the working set. CPU is the average share of the whole computer, all cores together, since the previous sample, so it reads 0 in the first.
+- `metrics/<start-time>.csv` holds a new file per run. Every 30 seconds it gets a row per process with `time,name,pid,memoryMB,cpuPercent`, then a `Total` row. Each account's game process is named `<accountId> game` and the window's one side panel `panel`; the others by Electron's process type, such as `Browser`, `GPU`, or `Utility`. Memory is the working set, so the `Total` row is a sum of working sets: pages that processes share count in each one, and it isn't unique physical RAM, the OS memory footprint, or a sign of swapping. CPU is the average share of the whole computer, all cores together, since the previous sample, so it reads 0 in the first.
 
 The tab strip shows the latest total memory. **Keep awake**, on at every start, stops the computer from going to sleep while the app runs; the screen can still turn off. Untick it to let the computer sleep.
 
+### Desktop benchmark
+
+A repeatable, opt-in fixture benchmark of the app's own overhead. It never contacts the live game: each run starts a fresh app process with a disposable profile, and every account's game view gets a local placeholder page served in place of the game URL, while any other request from a game view fails. The real side panel loads. No login runs, and the only routine is Tự Đánh on a stand-in client in the continuity fixture, so it measures panel and process overhead, not live capacity. Don't use it as a capacity claim or record it with live evidence.
+
+```sh
+cd app
+npm install
+npm run benchmark
+```
+
+Options: `--accounts 1,10,40` for the capacity runs, `--continuity 3` for the continuity fixture, `--combat <accounts>` for the combat fixture, off by default, with `--targets monsters,players`, `--status full,small`, and `--phase 10` seconds per phase, `--settle 30` seconds before the settled reading, `--switches 20` tab selections per round and `--rounds 1` rounds per capacity run, `--repeat 1` times to go round every run, alternating, and `--out <dir>`, by default `app/benchmark-results/`, which git ignores. It writes `benchmark-<time>.json` and a `.md` report. The window opens on screen while it runs; leave it uncovered, because a covered window on macOS doesn't draw and selection latency would time out. The benchmark only runs in a development build started with `--mct-benchmark=<config>`, which `npm run benchmark` passes. Without it, and always in a packaged app, startup is unchanged.
+
+The report records:
+- **Environment:** commit and whether the tree had changes, OS, hardware model, CPU and core count, RAM, app, Electron, and Chromium versions, and the load average before each run.
+- **Capacity**, per account count: game and panel documents loaded and their distinct renderer PIDs; startup time from main process start until every document loaded and every placeholder opened its test connection; memory at startup and after the settle time; CPU over the settle window; and selection-to-correct-panel latency, from selecting an account until the panel shows that account's data and has drawn a frame, with only that account's game visible. The probe notices the data as soon as it is on the page, then waits for the panel's next frame, and the report gives the part until the data was shown too. Before the in-place panel, the probe checked once per frame, so data that arrived between frames counted a frame late.
+- **Repeated switching**, per account count: game and panel documents and memory after the settle time and again after each round of selections. Documents or memory that keep growing from round to round would mean switching accumulates; run more rounds, such as `--rounds 5 --switches 100`, to check.
+- **Memory, kept apart:** the working-set sum, the same figure as the metrics CSV `Total`; the OS memory footprint, macOS `footprint` phys_footprint per app process added up, or Windows private bytes; and system free memory, swap used, and pressure level on macOS. Only the footprint is comparable to Activity Monitor's Memory column, and none of them is a live RAM requirement.
+- **Continuity:** a smaller fixture where each placeholder page counts an 80 ms heartbeat, holds a WebSocket test connection to a local server in the app, and has a stand-in game client with an empty map. Every account starts Tự Đánh there through the session host. It holds steady, switches tabs every 500 ms, minimizes, then restores. Per phase it reports each account's heartbeat ticks against the expected count and the Tự Đánh status checks its session sent; over the whole fixture whether any game document, page, or test connection was replaced, how many panel documents loaded, and whether Tự Đánh still runs everywhere. Last, it crashes the panel's renderer and reports whether that stopped Tự Đánh on every account.
+- **Combat load:** every account runs Tự Đánh against the same deterministic sequence on a stand-in client: whenever no target is alive, one appears next to the character every 1,537 ms and falls to three casts of one skill with a 440 ms cooldown. With `players`, the target is a player who opens with an attack on the character, as in PK; with `monsters`, a normal monster. The first account is shown and the others hidden, then the benchmark switches tabs every 500 ms, then minimizes the window. Per phase it reports CPU by process role (game, session host, main, GPU, panel); the Tự Đánh status checks per second, each check's size as main got it from the session host and as it sent it to the page, the reply's size, and the round trip from main to the page and back; the OS footprint at the end of the phase; and in each page, for the first account and for the others, the casts, the time from a cast becoming possible (the later of the target appearing and the skill being ready by Tự Đánh's own test) to the cast call, and missed 80 ms steps with the longest gap. Status path `full` is what the app sends today. `small` is a benchmark-only stand-in: main swaps each status check the host sent for a short call to the running routine with the same reply, so it shows what a smaller request would save from main onward, while the host still builds and sends the full one. The app itself never sends it.
+
+Compare before and after runs only on the same machine with the same options, and repeat a run to see run-to-run variation.
+
+#### Baseline before the single panel
+
+Commit 4d25106 plus the benchmark on an Apple M4 Pro Mac16,8, 12 cores, 24 GB, macOS 26 (Darwin 25.3.0), app 0.6.0, Electron 45.6.0, Chromium 156; `npm run benchmark -- --settle 10`, load average about 5 before each run (other apps open). One run, so no run-to-run variation is known yet.
+
+| Accounts | Game, panel documents (PIDs) | Startup s | Settled working-set sum MB | Settled OS footprint MB (game, panel, other) | Settled CPU % of one core | Selection latency ms (median, p95, max) |
+| --- | --- | --- | --- | --- | --- | --- |
+| 1 | 1, 1 (1, 1) | 0.4 | 628 | 196 (17, 40, 139) | 0.4 | n/a |
+| 10 | 10, 10 (10, 10) | 0.6 | 2,503 | 729 (168, 378, 184) | 1.1 | 5, 12, 13 |
+| 40 | 40, 40 (40, 40) | 1.8 | 7,952 | 2,521 (675, 1,543, 303) | 4.9 | 10, 16, 16 |
+
+Memory pressure stayed normal with no swap. In the 3-account continuity fixture every account kept its 80 ms heartbeat (ratio 1.0) while steady, switching every 500 ms, minimized, and restored, and no game document, page, test connection, or panel document was replaced.
+
+#### After the single panel
+
+A matched before and after on the same Mac as the baseline: before is commit 4d4ca2e, the baseline's per-account panels, run from a separate worktree; after is commit 9dcf433, the single panel, plus the `--rounds` option. Both ran `npm run benchmark -- --accounts 10,40 --settle 10`, twice each, alternating before, after, before, after. Load average was 6 to 11 before each run, higher than for the baseline, with other apps open, including another Electron app. Settled readings are taken before any selection, as in the baseline.
+
+| Accounts | Build | Game, panel documents (PIDs) | Startup s | Settled working-set sum MB | Settled OS footprint MB (game, panel, other) | Settled CPU % of one core | Selection latency ms (median, p95, max) |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| 10 | before, run 1 | 10, 10 (10, 10) | 0.6 | 2,552 | 761 (168, 406, 188) | 1.2 | 1,003, 1,010, 1,010 (window not drawing) |
+| 10 | before, run 2 | 10, 10 (10, 10) | 0.6 | 2,544 | 751 (168, 394, 190) | 1.1 | 5, 10, 11 |
+| 10 | after, run 1 | 10, 1 (10, 1) | 0.5 | 1,505 | 393 (167, 41, 185) | 1.1 | 15, 21, 23 |
+| 10 | after, run 2 | 10, 1 (10, 1) | 0.4 | 1,509 | 394 (168, 42, 185) | 1.2 | 16, 17, 21 |
+| 40 | before, run 1 | 40, 40 (40, 40) | 1.8 | 7,874 | 2,479 (671, 1,505, 304) | 3.3 | 1,010, 1,014, 1,015 (window not drawing) |
+| 40 | before, run 2 | 40, 40 (40, 40) | 1.7 | 7,730 | 2,502 (675, 1,521, 307) | 4.1 | 8, 13, 15 |
+| 40 | after, run 1 | 40, 1 (40, 1) | 1.0 | 4,171 | 973 (669, 42, 262) | 2.8 | 16, 17, 18 |
+| 40 | after, run 2 | 40, 1 (40, 1) | 1.0 | 4,167 | 967 (669, 42, 256) | 3.0 | 16, 21, 24 |
+
+- **Memory:** the settled OS footprint fell by about 360 MB (48%) at 10 accounts and about 1,520 MB (61%) at 40, all of it the panels': one panel takes about 42 MB where each per-account panel took 38 to 40 MB. Game processes are unchanged, and the other processes, which now include the session host, are no larger. The two runs of each build differ by 1 to 2%, so the saving is far outside run-to-run variation. Memory pressure stayed normal with no swap in every run.
+- **CPU and startup:** settled CPU is within run-to-run variation at 10 accounts and lower at 40 (2.8 to 3.0% of one core against 3.3 to 4.1%). Startup at 40 accounts fell from 1.7 to 1.0 s.
+- **Selection latency rose.** The before build's first run timed every selection at about 1 s because its window wasn't drawing (see the uncovered-window note above), so only its second run and the continuity fixture count: medians of 4 to 8 ms before and 15 to 16 ms after, with the after runs within 1 ms of each other. The p95 and max are within a few ms of the before figures. The before panel was already drawn and only had to be shown; the shared panel waits for the account's snapshots from the session host and mounts its controls again, so the account's data appears about one display frame later. That is a measurable regression beyond run-to-run variation, though still well under what a person notices.
+- **Background cadence:** in the 3-account continuity fixture every account kept its 80 ms heartbeat (ratio 1.0) while steady, switching every 500 ms, minimized, and restored, in all four runs. No game document, page, test connection, or panel document was replaced. In the after runs, Tự Đánh kept sending status checks on every account in every phase, still ran everywhere at the end, and stopped on every account within about 110 ms of the panel's renderer being crashed. Its continuity CPU isn't comparable, since the before build ran no routine there.
+- **No accumulation:** one after run, `--accounts 10,40 --continuity "" --settle 10 --switches 100 --rounds 5`, made 500 selections at each count. Documents stayed at 10 or 40 game and 1 panel throughout. The footprint rose after the first 100 selections, as the panel and host warmed up, then held: at 10 accounts 396 MB settled, then 570, 522, 535, 533, and 533 MB; at 40 accounts 974 MB settled, then 1,208, 1,094, 1,096, 1,104, and 1,106 MB. Selection latency over the 500 stayed at a median of 15 ms, with no time-outs or wrong panels.
+
+These are fixture results on placeholder pages and don't pass the live [go/no-go run](#gono-go-run).
+
+#### Switching the panel in place
+
+The single panel first mounted every control again from the page's template on each switch and always waited for the session host to send the account's snapshots. Now the controls mount once and show each account in place, and the panel shows an account at once from the snapshots it already has when main knows they are still the latest; otherwise it stays hidden until the host sends them. Measured on the same Mac as above with `npm run benchmark -- --accounts 10,40 --settle 10`, twice each, alternating after, before, after, before. Before is commit fa41167, the single panel as Task 6 measured it, run from a separate worktree. Both builds used the new probe, which notices the panel showing the account at once rather than at the next frame; with the old probe the in-place panel's data usually arrived just after it checked, so it counted two frames. Load average was 7.8 to 11.1 before each run, with other apps open.
+
+| Accounts | Build | Settled OS footprint MB (game, panel, other) | Selection latency ms (median, p95, max) | Data shown ms (median, p95, max) |
+| --- | --- | --- | --- | --- |
+| 10 | before, run 1 | 398 (166, 42, 190) | 14.1, 20.4, 20.4 | 5.4, 7.2, 7.7 |
+| 10 | before, run 2 | 394 (167, 43, 185) | 15.1, 20.4, 22.1 | 6.1, 8.6, 9.0 |
+| 10 | after, run 1 | 392 (167, 41, 184) | 15.4, 18.3, 19.7 | 5.3, 9.5, 10.1 |
+| 10 | after, run 2 | 396 (168, 41, 188) | 14.9, 18.9, 27.2 | 6.1, 10.0, 10.3 |
+| 40 | before, run 1 | 969 (670, 42, 258) | 15.2, 17.6, 17.8 | 7.5, 12.3, 14.2 |
+| 40 | before, run 2 | 970 (670, 42, 259) | 15.6, 17.7, 24.9 | 6.3, 8.1, 10.3 |
+| 40 | after, run 1 | 968 (670, 41, 257) | 15.2, 17.4, 19.0 | 8.5, 9.9, 10.5 |
+| 40 | after, run 2 | 975 (669, 44, 263) | 15.0, 18.9, 19.6 | 7.8, 10.0, 10.6 |
+
+- **Selection latency didn't return to 4 to 8 ms.** Both builds draw the selected account about 15 ms after the selection, one display frame at 60 Hz. The data is on the page 5 to 9 ms after the selection, including main's own work and the messages between processes; the rest is the wait for the panel's next frame. The benchmark waits 250 ms between selections, exactly 15 frames, so every selection starts just after a frame and waits most of one. In one exploratory run with a random 0 to 17 ms added to that wait, the in-place panel's median fell to 10.7 ms at 10 accounts, but 18.4 ms at 40, so that run settles nothing. The per-account panels measured 4 to 8 ms because a view that was hidden draws its first frame as soon as it is shown; the one panel is always shown, so it draws on the display's frame. The continuity fixture, where every account trains and the panel always waits for the host, gave 14.4 and 15.3 ms after against 15.0 and 16.8 ms before.
+- **What the panel itself does got cheaper.** Instrumented runs, not kept in the benchmark, timed the in-place showing at 0.4 to 2 ms after the snapshots arrived. Keeping the hidden panel's layout, rather than taking it out of the page, cut the frame's own style, layout, and paint after a showing from up to 7 ms to 1 to 4 ms.
+- **Memory, documents, and continuity are unchanged:** 1 panel document; the continuity fixture's heartbeats kept a ratio of 1.0 while steady, switching, minimized, and restored; no game document, page, test connection, or panel document was replaced; and crashing the panel's renderer stopped Tự Đánh on every account within 103 to 116 ms.
+
+These are fixture results on placeholder pages and don't pass the live [go/no-go run](#gono-go-run).
+
+#### Status checks under combat load
+
+Measured on commit 790043b, the single panel, plus the combat fixture, on the same Mac as above. What the app sends: every 500 ms after the last reply, each account's Tự Đánh runner in the session host calls `combatAdapter.command(target, runId, 'status')`. The Chrome stand-in (`app/host/chrome-api.mjs`) turns that into `(${combatPage})(...[args])`, the whole routine's source, about 82,000 characters or 83.8 KB as UTF-8, since it contains Vietnamese text. The host posts it to main, main runs it in the account's game view with `executeJavaScript`, and the reply, about 0.2 KB, goes back the same way. In plain Node on this Mac, building that string and serializing it as a message takes about 9 microseconds.
+
+Runs: `npm run benchmark -- --accounts "" --continuity "" --combat 4 --repeat 2 --settle 5`, 10 s phases, which made two runs of each target and status path, alternating; then `--targets monsters --phase 60` once per status path, to see whether memory keeps growing. Load average was 5.6 to 9.0 before the runs, with other apps open, including another Electron app. Memory pressure stayed normal with no swap. Ranges below are over the four 10 s runs of each status path, both targets together; all figures are for 4 accounts.
+
+| Phase | Status path | CPU % of one core: total (game, host, main) | Status round trip from main, ms (median, p95) | Game processes' OS footprint MB at the end, 10 s phases (60 s phases) |
+| --- | --- | --- | --- | --- |
+| Steady, first account shown | full | 25.8 to 27.5 (1.3 to 1.4, 0.2, 0.4 to 0.5) | 0.5 to 0.7, 1.7 to 2.4 | 92 to 93 (101) |
+| Steady, first account shown | small | 26.8 to 28.1 (1.0 to 1.3, 0.2, 0.4) | 0.4 to 0.5, 0.9 to 2.1 | 76 (78) |
+| Switching every 500 ms | full | 34.7 to 35.8 (1.7 to 1.8, 0.2, 1.6 to 1.9) | 0.4 to 0.8, 1.1 to 2.4 | 115 to 117 (93) |
+| Switching every 500 ms | small | 34.8 to 36.0 (1.5 to 1.7, 0.2 to 0.4, 1.7 to 1.8) | 0.3 to 0.4, 1.4 to 2.2 | 79 to 80 (76) |
+| Minimized | full | 3.6 to 3.8 (1.2 to 1.3, 0.3 to 0.5, 0.5 to 0.6) | 0.5 to 0.7, 1.7 to 2.3 | 132 to 134 (106) |
+| Minimized | small | 3.3 to 3.6 (1.0 to 1.2, 0.2 to 0.4, 0.5) | 0.3 to 0.5, 1.3 to 1.5 | 82 to 83 (78) |
+
+- **CPU:** status checks are a small part of the app's CPU either way. Four accounts sent 7.6 to 8.2 checks a second in total, and the session host used 0.2 to 0.5% of one core on both paths. The small request used about 0.1 to 0.3% of one core less in the game processes and up to 0.1% less in main, which is about the run-to-run variation of those figures; minimized, the whole app used 3.3 to 3.6% against 3.6 to 3.8%. With the window shown, the GPU process took about 21% of one core while steady and 24% while switching, against about 1% minimized, and the panel 4 to 7%, on both paths, far more than the status path. The panel's running indicators have endless CSS animations, which may keep the compositor drawing; that was not checked.
+- **Round trip:** the small request halves main's round trip to the page, from a median of 0.4 to 0.8 ms to 0.3 to 0.5 ms, next to a 500 ms schedule.
+- **Memory:** the one repeatable difference. With the full request, the four game processes' footprint was 17 MB higher after the first 10 s phase and 50 MB higher after the third, about 4 to 12 MB per account. In the 60 s phases it stayed between 93 and 106 MB against 76 to 78 MB, so over 3 minutes it went up and down rather than kept growing, at about 4 to 7 MB per account. Two hours were not measured.
+- **Combat timing:** the same on both paths, in every phase, shown, hidden, switching, and minimized. No 80 ms step was missed in about 30,000 steps, and the longest gap was 84.8 ms. From a cast becoming possible to the cast call took a median of 40 ms (35 to 38 ms with players) and at most 81.8 ms, under one step, on both paths. A player's opening attack was answered within 0.1 ms, through Tự Đánh's own immediate step on an attack, and a skill coming ready while a target stood there was used about 40 ms later, which is where its 440 ms cooldown falls between steps.
+
+**Is a smaller status request worth pursuing?** Not for CPU or combat timing: the measured CPU difference is about the size of run-to-run variation, the round trip was already under a millisecond, and combat timing doesn't change. The only measured gain is a few MB of game-process memory per account, about 4 to 7 MB in the 60 s phases, which is small next to a live game page and wasn't measured over hours. That is worth a change only if those MB matter on a 4 GB computer. The small path here was the benchmark's stand-in from main onward, so the host still built and sent the full request; a real change would also save the host's 9 microseconds and the 83.8 KB host-to-main message per check, which the host and main CPU figures above already include. These are fixture results on placeholder pages, not live evidence.
+
 ### Go/no-go run
 
-This answers whether three accounts can train for two hours on a 4 GB computer. Only a user-run live session counts; the isolated fixture runs used to build the app don't.
+This is the release gate for the single panel, and it answers whether three accounts can train for two hours on a 4 GB computer. Only a supervised, user-run live session counts. The [desktop benchmark](#desktop-benchmark) shows the app's own overhead on placeholder pages and can't pass this gate, however good its numbers. Until both runs below are recorded, the live gate is pending.
 
-1. Use a computer with 4 GB of memory, or a virtual machine given 4 GB. Note the OS, CPU, and the app's commit.
-2. Close other apps. Start the app with three accounts, log in to each, and start Tự Đánh on each at a training spot. Note each account's EXP percent.
-3. Select one account and leave the other two in the background for two hours. Keep **Keep awake** on, and keep the window uncovered with the screen on: on macOS a fully covered window reports even the selected view as hidden, so the visible account would stop drawing.
-4. At the end, note each account's Tự Đánh session time and EXP percent, and anything that stalled, disconnected, or reloaded. Keep that run's CSV.
+It is a matched pair: a before run on the last build with a panel per account, commit 4d4ca2e, and an after run on the single-panel build, on the same computer with everything else the same.
 
-It passes when:
-- total memory stays under about 3.5 GB without climbing: compare the `Total` rows of the first and last half hour,
-- the hidden accounts gain EXP at about the visible account's rate,
-- and nothing stalls or unloads.
+1. **Computer.** Use a computer with 4 GB of memory, or a virtual machine given 4 GB. Note the OS, CPU, and each build's commit. Start both builds the same way: both packaged from the [release workflow](#releasing) run by hand, or both from source with `npm start`.
+2. **Match the runs.** Use the same three accounts, the same training spot and map for each, the same Tự Đánh settings, and the same time of day, ideally back to back. Close other apps. Keep **Keep awake** on, and keep the window uncovered with the screen on: on macOS a fully covered window reports even the selected view as hidden, so the visible account would stop drawing.
+3. **Start.** Log in to each account, start Tự Đánh on each at its spot, and note each account's level and EXP percent, đồng, and the time.
+4. **Follow the same schedule in both runs:**
+   - 0:00 to 0:30: account 1 selected, the other two in the background.
+   - 0:30 to 0:40: switch tabs about every 10 seconds, through all three, and open each account's log and stats once.
+   - 0:40 to 1:00: minimize the window.
+   - 1:00 to 2:00: restore it with account 1 selected.
+   Note anything that felt slow: a tab or panel that took noticeably long to show, the game stuttering, or a click that did nothing.
+5. **End.** At 2:00 note each account's Tự Đánh session time, EXP percent and level, and đồng; copy each account's log; and keep that run's metrics CSV. On macOS, also note free memory, swap used, and memory pressure from Activity Monitor at the start, at each schedule change, and at the end; on Windows, available memory from Task Manager.
+6. **Sort every interruption.** For any stall, disconnect, login screen, or reload, note the time and which accounts it hit. An ordinary network outage or server maintenance hits every account, in both builds' runs alike, and the game says it lost its connection. Count as app-caused anything that hits one account right when you switch or minimize, a game page that reloads, a routine that stops while its account is hidden, or a log that loses entries.
 
-Record the run under [desktop app go/no-go runs](findings/official-automation.md#desktop-app-gono-go-runs) as user-run live evidence, apart from the static findings there and from fixture results.
+It passes when, in the after run:
+- total memory, the CSV's `Total` rows, stays under about 3.5 GB without climbing: compare the first and last half hour. It should also be lower than in the before run; if not, note it.
+- there is no swapping that slows the game, and pressure stays out of critical,
+- no app-caused reload, disconnect, or stall happens when switching or minimizing, every routine keeps running, and each account's progress and log are intact after switching back to it,
+- hidden accounts gain EXP at about the visible account's rate, and each account's EXP per hour is comparable to the same account in the before run. A different map, monster spawns, or deaths change EXP rates on their own, so look at Tự Đánh's logs before calling a gap a slowdown, and repeat the pair if it isn't clear,
+- and switching tabs and the panel feel at least as responsive as in the before run.
+
+Record both runs under [desktop app go/no-go runs](findings/official-automation.md#desktop-app-gono-go-runs) as user-run live evidence, apart from the static findings there and from fixture results.
 
 ## Releasing
 

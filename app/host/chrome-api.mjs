@@ -1,5 +1,6 @@
 // The app's stand-in for the Chrome subset the shared extension code reaches through `api`.
-// Pure: no electron import. It runs in the panel's main world and reaches main only through `bridge`:
+// Pure: no electron import. Each account's sessions use one in the session host (app/sessions.mjs), and a panel
+// uses one for its storage and version (app/panel/host.mjs). It reaches main only through `bridge`:
 // - tabId: this account's tab number.
 // - version: the app's version, which is also the extension's.
 // - url(): the game view's current URL.
@@ -10,8 +11,9 @@
 // - onPort(listener): calls listener({ type: 'message', portId, message }) or ({ type: 'disconnect', portId, error }).
 // - storageGet(area, keys): resolves the stored items for keys, an array of strings, or every item for null.
 // - storageSet(area, items): stores items.
+// The panel's bridge for an account has only version and storage: the game calls and ports belong to the session host.
 
-// As main's relay reports a port no page took. Shared with app/ports.mjs, which the panel can't load.
+// As main's relay reports a port no page took. Shared with app/ports.mjs, which a panel can't load.
 const NO_RECEIVER = 'Could not establish connection. Receiving end does not exist.';
 
 function createEvent() {
@@ -58,7 +60,7 @@ export function createChromeApi(bridge) {
     }
   }
 
-  bridge.onPort(({ type, portId, message, error }) => {
+  bridge.onPort?.(({ type, portId, message, error }) => {
     if (type === 'message') ports.get(portId)?.onMessage.fire(message);
     else if (type === 'disconnect') ended(portId, error);
   });

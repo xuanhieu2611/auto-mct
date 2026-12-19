@@ -61,6 +61,8 @@
 
 * { box-sizing: border-box; }
 [hidden] { display: none !important; }
+/* The desktop app hides the panel while an account's data is on its way. Keeping its layout makes showing it again cheap. */
+body[hidden] { display: block !important; visibility: hidden; }
 body { margin: 0; font-size: .875rem; }
 body::after {
   content: '';
