@@ -139,7 +139,7 @@ h1, h2, h3, p, ul, dl, dd, pre { margin: 0; }
 
 /* Tabs: one per feature, with a dot while that feature runs */
 .tabs { background: color-mix(in srgb, var(--paper) 92%, transparent); backdrop-filter: blur(6px); border-bottom: 1px solid var(--line); }
-.tablist { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); max-width: 34rem; margin-inline: auto; padding-inline: .5rem; }
+.tablist { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); max-width: 34rem; margin-inline: auto; padding-inline: .5rem; }
 [role='tab'] {
   position: relative;
   min-height: 2.75rem;

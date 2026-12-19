@@ -1,0 +1,103 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {
+  HUNT_RANGE, MISSIONS, REWARD_ITEM_ID, TOP_REWARD, huntSettings, missionById, nextStep, npcTrip, progressText, rewardSettings, talkSettings,
+} from '../../extension/routines/mission.mjs';
+
+const daily = missionById('daily');
+const weekly = missionById('weekly');
+const elder = { id: 1724, name: 'Trưởng Lão', sceneId: 20002, sceneName: 'Tương Dương', x: 92, y: 68 };
+const assassin = { kind: 1, id: 1830, need: 20, name: 'Thích Khách Tầm Thù', sceneId: 20015, sceneName: 'Hoa Sơn', x: 100, y: 41 };
+
+// One read of the game as the mission page reports it, from the live daily of 2026-12-19.
+function facts({ mission = {}, ...rest } = {}) {
+  return {
+    sceneId: 20002, sceneName: 'Tương Dương', tx: 88, ty: 72, level: 90, dead: false, panel: 0, items: 65,
+    mission: {
+      taskId: 3002, type: 3, name: 'Nhiệm Vụ Ngày', minLevel: 20, maxLevel: 150, state: 0, counts: [], objectives: [],
+      acceptNpc: elder, endNpc: elder, round: 0, max: 20, bonus: 0, active: false, pickItem: 0, pickMount: 0,
+      ...mission,
+    },
+    ...rest,
+  };
+}
+const doing = (counts = [0], extra = {}) => facts({ mission: { state: 1, counts, objectives: [assassin], bonus: 10, active: true, ...extra } });
+
+test('the daily and weekly are the game’s tasks 3002 and 3001; only the daily raises its reward', () => {
+  assert.deepEqual(MISSIONS.map(({ id, taskId, type, raises }) => [id, taskId, type, raises]), [['daily', 3002, 3, true], ['weekly', 3001, 5, false]]);
+  assert.equal(missionById('monthly'), null);
+  assert.equal(TOP_REWARD, 10);
+  assert.equal(REWARD_ITEM_ID, 1014);
+});
+
+test('a round goes accept, reward panel, hunt, hand in', () => {
+  assert.deepEqual(nextStep(daily, facts()), { kind: 'accept', npc: elder });
+  const panel = facts({ panel: 3002, mission: { state: 1, counts: [0], objectives: [assassin], bonus: 1 } });
+  assert.deepEqual(nextStep(daily, panel, { raise: true }), { kind: 'reward', raise: true });
+  assert.deepEqual(nextStep(daily, panel), { kind: 'reward', raise: false });
+  assert.deepEqual(nextStep(daily, doing([7])), { kind: 'hunt', index: 0, objective: assassin });
+  assert.equal(nextStep(daily, doing([20])).kind, 'wait');
+  assert.deepEqual(nextStep(daily, facts({ mission: { state: 2, counts: [20], objectives: [assassin] } })), { kind: 'handin', npc: elder });
+});
+
+test('a raised daily, a weekly, or an open panel for another task is not raised', () => {
+  const at = (bonus, mission = daily, type = 3, taskId = 3002) =>
+    nextStep(mission, facts({ panel: taskId, mission: { taskId, type, state: 1, bonus } }), { raise: true });
+  assert.deepEqual(at(TOP_REWARD), { kind: 'reward', raise: false });
+  assert.deepEqual(at(1, weekly, 5, 3001), { kind: 'reward', raise: false });
+  assert.equal(nextStep(daily, facts({ panel: 3001 })).kind, 'stop');
+});
+
+test('the period’s last round ends the run as done', () => {
+  const done = nextStep(daily, facts({ mission: { round: 20 } }));
+  assert.equal(done.kind, 'done');
+  assert.match(done.message, /20\/20 Nhiệm Vụ Ngày hôm nay/);
+  assert.equal(nextStep(daily, facts({ mission: { round: 20, state: null } })).kind, 'done');
+  assert.equal(nextStep(daily, facts({ mission: { state: null } })).kind, 'stop');
+});
+
+test('objectives and hand-ins Auto MCT doesn’t do are left to the player', () => {
+  for (const kind of [3, 8, 9, 42]) {
+    const step = nextStep(daily, doing([0], { objectives: [{ ...assassin, kind, name: 'Bì Giáp' }] }));
+    assert.equal(step.kind, 'stop');
+    assert.match(step.message, /tự làm trong game/);
+  }
+  for (const pick of [{ pickItem: 1001 }, { pickMount: 7 }]) {
+    const step = nextStep(daily, facts({ mission: { state: 2, ...pick } }));
+    assert.equal(step.kind, 'stop');
+    assert.match(step.message, /cần nộp/);
+  }
+});
+
+test('a Tìm objective walks to that NPC and reports there', () => {
+  const find = { kind: 2, id: 1510, need: 1, name: 'Anh Cô', sceneId: 20015, sceneName: 'Hoa Sơn', x: 50, y: 60 };
+  assert.deepEqual(nextStep(daily, doing([0], { objectives: [find] })), {
+    kind: 'find', index: 0, npc: { id: 1510, name: 'Anh Cô', sceneId: 20015, sceneName: 'Hoa Sơn', x: 50, y: 60 },
+  });
+});
+
+test('levels, deaths, and a store that doesn’t match stop the run', () => {
+  assert.match(nextStep(daily, facts({ level: 10 })).message, /cần cấp 20/);
+  assert.match(nextStep(daily, facts({ level: 151 })).message, /cấp 150 trở xuống/);
+  assert.match(nextStep(daily, facts({ dead: true })).message, /hồi sinh/);
+  assert.equal(nextStep(daily, facts({ mission: { type: 5 } })).kind, 'stop');
+  assert.equal(nextStep(daily, { mission: null }).kind, 'stop');
+  assert.equal(nextStep(daily, doing([0], { objectives: [{ ...assassin, sceneId: 0 }] })).kind, 'stop');
+});
+
+test('the panel line shows the round, the reward level, and the open objective', () => {
+  assert.equal(progressText(daily, facts().mission), 'Lần 1/20');
+  assert.equal(progressText(daily, doing([7]).mission), 'Lần 1/20 · Mức thưởng 10/10 · Đánh bại Thích Khách Tầm Thù (7/20)');
+  assert.equal(progressText(daily, facts({ mission: { round: 20 } }).mission), 'Đã xong 20/20 hôm nay');
+});
+
+test('settings for the pages: free flight, only the objective monster, and exact reward rules', () => {
+  const target = { origin: 'https://h5.mongchiton.vn', characterId: 9 };
+  assert.deepEqual(npcTrip(target, elder), { ...target, sceneId: 20002, sceneName: 'Tương Dương', npcId: 1724, npcName: 'Trưởng Lão', vipFlight: true });
+  const hunt = huntSettings(assassin, null);
+  assert.deepEqual(hunt.quarry, { cfgId: 1830, name: 'Thích Khách Tầm Thù' });
+  assert.equal(hunt.range, HUNT_RANGE);
+  assert.equal(hunt.targetMode, 'monsters');
+  assert.deepEqual(talkSettings(daily, { kind: 'accept', npc: elder }), { op: 'accept', taskId: 3002, name: 'Nhiệm Vụ Ngày', npcId: 1724, index: undefined });
+  assert.deepEqual(rewardSettings(daily, { raise: true }), { op: 'reward', taskId: 3002, raise: true, top: 10, itemId: 1014 });
+});

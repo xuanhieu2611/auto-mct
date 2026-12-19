@@ -4,16 +4,18 @@ import { dungeonEntryPage } from '../game/dungeon-entry-page.mjs';
 import { dungeonProbe } from '../game/dungeon-probe.mjs';
 import { inspectActiveTab, inspectPinnedSkills } from '../game/inspect.mjs';
 import { leavePage } from '../game/leave-page.mjs';
+import { missionPage } from '../game/mission-page.mjs';
 import { createNativeUpgrade } from '../game/native-upgrade.mjs';
 import { createPageAdapter } from '../game/page-adapter.mjs';
 import { teleportPage } from '../game/teleport-page.mjs';
 import { travelPage } from '../game/travel-page.mjs';
 import { watchSkillNotices } from '../game/watch-skill-notices.mjs';
 import { createDungeonSession } from './dungeon-session.mjs';
+import { createMissionSession } from './mission-session.mjs';
 import { createSkillSession } from './skill-session.mjs';
 import { createTrainingSession } from './training-session.mjs';
 
-// One account's routine sessions, built on that account's `api`: Võ công, Phó bản, and Tự Đánh with its
+// One account's routine sessions, built on that account's `api`: Võ công, Phó bản, Nhiệm vụ, and Tự Đánh with its
 // walk back after a death. The extension's panel builds them itself; the desktop app builds one set per account
 // in its session host, apart from any panel.
 export function createAccountSessions(api) {
@@ -28,12 +30,15 @@ export function createAccountSessions(api) {
     prober: createPageAdapter(api, dungeonProbe), crosser: createPageAdapter(api, crossPage),
     entrant: createPageAdapter(api, dungeonEntryPage),
   });
+  const mission = createMissionSession({
+    fighter: createCombatAdapter(api), walker: createPageAdapter(api, travelPage), missioner: createPageAdapter(api, missionPage),
+  });
   const training = createTrainingSession({
     combat: createCombatAdapter(api),
     walker: createPageAdapter(api, travelPage),
     teleport: createPageAdapter(api, teleportPage),
     storage: api.storage.local,
-    otherBusy: () => skill.busy() || dungeon.busy(),
+    otherBusy: () => skill.busy() || dungeon.busy() || mission.busy(),
   });
-  return { training, dungeon, skill };
+  return { training, dungeon, mission, skill };
 }

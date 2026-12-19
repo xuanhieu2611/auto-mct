@@ -8,16 +8,16 @@ Auto MCT is a personal companion to the original browser game, not a replacement
 
 The first shipped slice is skill upgrades. It includes explicit previews, a manual test allowance, and an opt-in watcher for fully trained skills and new training notices. User-run one-shot tests succeeded. The watcher passed an isolated Chrome fixture; supervise its first real notice and record the result.
 
-## Next slice: finish the current daily combat mission
+## Missions
 
-Use the [legacy mission script](../tools/legacy/daily-mission-auto.js) and the [mission notes](findings/missions.md) as behavior references. Start with one known combat objective, not an entire unattended daily run:
+The **Nhiệm vụ** tab runs Nhiệm Vụ Ngày and Nhiệm Vụ Tuần from the client's own task store (see [mission findings](findings/missions.md)). Each step was checked live on two daily rounds; supervise the first full panel run of a daily and record it. Next, in order:
 
-1. Read the scoped tracker and identify the exact objective.
-2. Verify arrival, fight progress, and the actual turn-in separately.
-3. Stop on an unfamiliar objective, NPC state, dialog, or changed cost.
-4. Test decisions against fixtures before running one supervised flow. Only then expand to repeated dailies or verified weekly branches.
+1. A weekly round live, including its reward panel closing at the current level.
+2. Thu thập from NPC shops: read the exact price, check it again just before buying, and buy only the requested quantity, as `AGENTS.md` allows.
+3. Hand-ins that take an item from the bag, through the game's own picker.
+4. Bắt, once a live sample shows what catching a wild mount costs and how stable slots are checked.
 
-Collection purchases and item submission have more unknowns and should be separate work. Legacy PvE training remains a reference until there is a fixture and a clear handoff rule.
+Legacy PvE training remains a reference until there is a fixture and a clear handoff rule.
 
 ## Desktop app
 

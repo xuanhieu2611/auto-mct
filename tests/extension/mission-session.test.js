@@ -1,0 +1,147 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { createMissionSession } from '../../extension/runner/mission-session.mjs';
+import { missionById } from '../../extension/routines/mission.mjs';
+
+const origin = 'https://h5.mongchiton.vn';
+const elder = { id: 1724, name: 'Trưởng Lão', sceneId: 20002, sceneName: 'Tương Dương', x: 92, y: 68 };
+const assassin = { kind: 1, id: 1830, need: 20, name: 'Thích Khách Tầm Thù', sceneId: 20015, sceneName: 'Hoa Sơn', x: 100, y: 41 };
+
+// A stand-in game for the three pages: the mission page reads and changes the store, the travel page moves the
+// character, and Tự Đánh kills `perStatus` of the objective monster per status check.
+function fixture({ max = 2, perStatus = 5, talk = null } = {}) {
+  const target = { origin, characterId: 42, tabId: 1, documentId: 'doc' };
+  const game = { sceneId: 20002, tx: 88, ty: 72, panel: 0, items: 65, state: 0, counts: [], round: 0, max, bonus: 0 };
+  const calls = [];
+  const facts = () => ({
+    sceneId: game.sceneId, sceneName: '', tx: game.tx, ty: game.ty, level: 90, dead: false, panel: game.panel, items: game.items,
+    mission: {
+      taskId: 3002, type: 3, name: 'Nhiệm Vụ Ngày', minLevel: 20, maxLevel: 150, state: game.state, counts: [...game.counts],
+      objectives: game.state === 0 ? [] : [assassin], acceptNpc: elder, endNpc: elder,
+      round: game.round, max: game.max, bonus: game.bonus, active: game.state !== 0, pickItem: 0, pickMount: 0,
+    },
+  });
+  let pending = null;
+  const missioner = {
+    prepare: async () => ({ target }),
+    async command(_target, _id, command, settings) {
+      if (command === 'read') return { active: false, message: '', facts: facts() };
+      if (command === 'start') {
+        calls.push([settings.op, settings]);
+        pending = settings;
+        return { active: true, message: 'Đang nói chuyện…' };
+      }
+      if (command === 'stop') return { active: false, message: 'Đã dừng.' };
+      const op = pending.op;
+      if (talk) return talk(op, game);
+      if (op === 'accept') Object.assign(game, { state: 1, counts: [0], bonus: 1, panel: 3002 });
+      if (op === 'reward') Object.assign(game, { panel: 0, bonus: pending.raise ? 10 : game.bonus, items: game.items - (pending.raise ? 5 : 0) });
+      if (op === 'handin') Object.assign(game, { state: 0, counts: [], round: game.round + 1, bonus: 0 });
+      return { active: false, done: true, message: `${op} ok` };
+    },
+  };
+  let destination = null;
+  const walker = {
+    async command(_target, _id, command, settings) {
+      if (command === 'start') {
+        calls.push(['walk', settings]);
+        destination = settings;
+        return { active: true, message: 'Đang đi…' };
+      }
+      const to = destination.npcId ? elder : { sceneId: destination.sceneId, x: destination.tx, y: destination.ty };
+      Object.assign(game, { sceneId: to.sceneId, tx: to.x, ty: to.y });
+      return { active: false, arrived: true, message: 'Đã tới.' };
+    },
+  };
+  const fighter = {
+    async command(_target, _id, command, settings) {
+      if (command === 'start') {
+        calls.push(['fight', settings]);
+        return { active: true, message: 'Đang tìm Thích Khách Tầm Thù…' };
+      }
+      if (command === 'stop') {
+        calls.push(['fight-stop']);
+        return { active: false, message: 'Đã dừng.' };
+      }
+      game.counts = [Math.min(assassin.need, game.counts[0] + perStatus)];
+      if (game.counts[0] >= assassin.need) game.state = 2;
+      return { active: true, message: 'Đang đánh…' };
+    },
+  };
+  return { session: createMissionSession({ fighter, walker, missioner }), calls, game };
+}
+
+const settle = async () => { for (let i = 0; i < 20; i++) await new Promise(resolve => setImmediate(resolve)); };
+async function until(t, done, limit = 2000) {
+  for (let i = 0; i < limit && !done(); i++) {
+    t.mock.timers.tick(500);
+    await settle();
+  }
+}
+
+test('a daily goes round after round: accept, raise to 10, hunt only the objective, hand in, until done', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout', 'Date'] });
+  const { session, calls, game } = fixture();
+  void session.start(missionById('daily'), null, true);
+  await until(t, () => session.snapshot().phase === 'off');
+  assert.equal(session.snapshot().message, 'Đã trả 2 lần. Đã xong 2/2 Nhiệm Vụ Ngày hôm nay.');
+  assert.equal(game.round, 2);
+  assert.deepEqual(calls.map(([kind]) => kind), ['walk', 'accept', 'reward', 'walk', 'fight', 'fight-stop', 'walk', 'handin', 'walk', 'accept', 'reward', 'walk', 'fight', 'fight-stop', 'walk', 'handin']);
+  const [, reward] = calls.find(([kind]) => kind === 'reward');
+  assert.equal(reward.raise, true);
+  const [, fight] = calls.find(([kind]) => kind === 'fight');
+  assert.deepEqual(fight.quarry, { cfgId: 1830, name: 'Thích Khách Tầm Thù' });
+  const [, walk] = calls.find(([kind]) => kind === 'walk');
+  assert.equal(walk.vipFlight, true);
+  assert.equal(walk.npcId, 1724);
+});
+
+test('the weekly never raises its reward level, even if asked', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout', 'Date'] });
+  const { session, calls } = fixture({ max: 1 });
+  // The fixture's store is the daily's, so the weekly stops on the first read; the session already dropped raise.
+  void session.start(missionById('weekly'), null, true);
+  assert.equal(session.snapshot().raise, false);
+  await until(t, () => session.snapshot().phase === 'off');
+  assert.match(session.snapshot().message, /Không đọc được Nhiệm Vụ Tuần/);
+  assert.deepEqual(calls, []);
+});
+
+test('a pick the game doesn’t confirm stops the run and is not tried again', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout', 'Date'] });
+  const { session, calls } = fixture({ talk: () => ({ active: false, uncertain: true, message: 'Đã chọn Nhiệm Vụ Ngày nhưng chưa xác nhận được.' }) });
+  void session.start(missionById('daily'), null, false);
+  await until(t, () => session.snapshot().phase === 'off');
+  assert.match(session.snapshot().message, /chưa xác nhận được/);
+  assert.equal(calls.filter(([kind]) => kind === 'accept').length, 1);
+});
+
+test('a hunt with no kills for 3 minutes stops Tự Đánh and the run', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout', 'Date'] });
+  const { session, calls } = fixture({ perStatus: 0 });
+  void session.start(missionById('daily'), null, false);
+  await until(t, () => session.snapshot().phase === 'off');
+  assert.match(session.snapshot().message, /Không hạ thêm được Thích Khách Tầm Thù trong 3 phút/);
+  assert.equal(calls.filter(([kind]) => kind === 'fight').length, 1);
+  assert.equal(calls.at(-1)[0], 'fight-stop');
+});
+
+test('Stop during a hunt halts Tự Đánh and ends the run', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout', 'Date'] });
+  const { session, calls } = fixture({ perStatus: 1 });
+  void session.start(missionById('daily'), null, false);
+  await until(t, () => session.snapshot().phase === 'hunt');
+  session.stop();
+  await until(t, () => session.snapshot().phase === 'off');
+  assert.match(session.snapshot().message, /Đã dừng/);
+  assert.equal(calls.at(-1)[0], 'fight-stop');
+  assert.equal(session.busy(), false);
+});
+
+test('a run needs the Tự Đánh loot setting to be readable', () => {
+  const { session, calls } = fixture();
+  session.start(missionById('daily'), undefined, true);
+  assert.equal(session.busy(), false);
+  assert.match(session.snapshot().message, /Nhặt đồ/);
+  assert.deepEqual(calls, []);
+});

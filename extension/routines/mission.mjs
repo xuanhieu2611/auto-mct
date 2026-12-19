@@ -1,0 +1,136 @@
+// Nhiệm Vụ Ngày and Nhiệm Vụ Tuần, round after round, from the client's own task store (game.tasks.store).
+// Task IDs, types, states, and objective kinds come from the live client build 0df63b6751ac and one user-approved
+// live daily round (2026-12-19). See docs/findings/missions.md.
+export const MISSIONS = Object.freeze([
+  Object.freeze({ id: 'daily', taskId: 3002, type: 3, name: 'Nhiệm Vụ Ngày', label: 'Nhiệm vụ ngày', period: 'hôm nay', raises: true }),
+  Object.freeze({ id: 'weekly', taskId: 3001, type: 5, name: 'Nhiệm Vụ Tuần', label: 'Nhiệm vụ tuần', period: 'tuần này', raises: false }),
+]);
+
+export const missionById = id => MISSIONS.find(mission => mission.id === id) ?? null;
+
+// The store's task states.
+export const ACCEPTABLE = 0;
+export const DOING = 1;
+export const READY = 2;
+
+// Objective kinds. Đánh bại and Tìm are supported. Thu thập needs a purchase or drops, Bắt a wild mount and a free
+// stable slot, and Mua a purchase, so those are left to the player.
+export const KILL = 1;
+export const FIND = 2;
+const MANUAL_KINDS = new Map([[3, 'Thu thập'], [8, 'Bắt'], [9, 'Mua']]);
+
+// The reward panel's Mức độ tops out at 10. One Tăng phần thưởng press spends one Thưởng Phạt Lệnh and can raise
+// it by more than one level (live: 1, 2, 5, 8, 9, 10).
+export const TOP_REWARD = 10;
+export const REWARD_ITEM_ID = 1014;
+
+// Tự Đánh hunts the objective monster this far around the objective's tile, as far as the client's own mission
+// runner searches.
+export const HUNT_RANGE = 30;
+// With no kill counted for this long, something else is going on: other players taking the spawns, or a monster
+// out of reach.
+export const HUNT_STALL_MS = 3 * 60_000;
+
+const objectiveLine = (objective, count) => {
+  const verb = objective.kind === FIND ? 'Tìm' : objective.kind === KILL ? 'Đánh bại' : MANUAL_KINDS.get(objective.kind) ?? 'Mục tiêu';
+  return objective.kind === FIND ? `${verb} ${objective.name}` : `${verb} ${objective.name} (${count}/${objective.need})`;
+};
+
+// The first objective not yet met, with its index, or null.
+export function openObjective(task) {
+  const index = task.objectives.findIndex((objective, i) => (task.counts[i] ?? 0) < objective.need);
+  return index < 0 ? null : { index, objective: task.objectives[index] };
+}
+
+// The sum of the objective counts, which only grows while a round is in progress.
+export const progressOf = task => task.counts.reduce((sum, count) => sum + Math.max(0, count ?? 0), 0);
+
+// What the panel shows under the controls: the round, the reward level, and the open objective.
+export function progressText(mission, task) {
+  if (!task) return '';
+  const done = task.round >= task.max;
+  const round = done ? `Đã xong ${task.max}/${task.max} ${mission.period}` : `Lần ${task.round + 1}/${task.max}`;
+  const parts = [round];
+  if (!done && task.state !== ACCEPTABLE && task.state !== null) {
+    parts.push(`Mức thưởng ${task.bonus}/${TOP_REWARD}`);
+    const open = task.state === DOING ? openObjective(task) : null;
+    if (open) parts.push(objectiveLine(open.objective, task.counts[open.index] ?? 0));
+  }
+  return parts.join(' · ');
+}
+
+const npcValid = npc => Number.isSafeInteger(npc?.id) && npc.id > 0 && Number.isSafeInteger(npc.sceneId) && npc.sceneId > 0;
+
+// The next step of a run from one read of the game, as { kind, ... }:
+// - done or stop, with a message: the run ends.
+// - reward: the reward panel for this mission is open, raise its level (daily, when `raise` is on) then close it.
+// - accept, handin, or find: walk to `npc` and pick this mission in its dialog.
+// - hunt: Tự Đánh on `objective`, the objective at `index`.
+// - wait: every objective is met and the server hasn't marked the round ready yet.
+export function nextStep(mission, facts, { raise = false } = {}) {
+  const task = facts?.mission;
+  if (!task || task.taskId !== mission.taskId || task.type !== mission.type) {
+    return { kind: 'stop', message: `Không đọc được ${mission.name} trong game.` };
+  }
+  if (facts.dead) return { kind: 'stop', message: 'Nhân vật đã chết. Hãy hồi sinh rồi bắt đầu lại.' };
+  if (facts.panel === mission.taskId) {
+    return { kind: 'reward', raise: raise && mission.raises && task.state === DOING && task.bonus < TOP_REWARD };
+  }
+  if (facts.panel) return { kind: 'stop', message: 'Bảng nhiệm vụ của game đang mở cho nhiệm vụ khác. Hãy đóng nó trước.' };
+  if (task.state === ACCEPTABLE || task.state === null) {
+    if (task.round >= task.max) return { kind: 'done', message: `Đã xong ${task.max}/${task.max} ${mission.name} ${mission.period}.` };
+    if (task.state === null) return { kind: 'stop', message: `Game chưa cho nhận ${mission.name}.` };
+    if (facts.level < task.minLevel) return { kind: 'stop', message: `${mission.name} cần cấp ${task.minLevel}.` };
+    if (task.maxLevel > 0 && facts.level > task.maxLevel) return { kind: 'stop', message: `${mission.name} chỉ dành cho cấp ${task.maxLevel} trở xuống.` };
+    if (!npcValid(task.acceptNpc)) return { kind: 'stop', message: `Không biết NPC nhận ${mission.name}.` };
+    return { kind: 'accept', npc: task.acceptNpc };
+  }
+  if (task.state === READY) {
+    // A hand-in that takes an item or a mount opens the game's own picker, which the player decides.
+    if (task.pickItem > 0) return { kind: 'stop', message: `Lần này cần nộp vật phẩm. Hãy tự trả ${mission.name} trong game.` };
+    if (task.pickMount > 0) return { kind: 'stop', message: `Lần này cần nộp thú cưỡi. Hãy tự trả ${mission.name} trong game.` };
+    if (!npcValid(task.endNpc)) return { kind: 'stop', message: `Không biết NPC trả ${mission.name}.` };
+    return { kind: 'handin', npc: task.endNpc };
+  }
+  if (task.state !== DOING) return { kind: 'stop', message: `${mission.name} đang ở trạng thái lạ (${task.state}).` };
+  const open = openObjective(task);
+  if (!open) return { kind: 'wait', message: 'Đã đủ mục tiêu. Đang chờ game cho trả nhiệm vụ…' };
+  const { objective, index } = open;
+  const manual = MANUAL_KINDS.get(objective.kind);
+  if (manual) return { kind: 'stop', message: `Lần này là “${manual} ${objective.name}”. Auto MCT chưa làm loại này, hãy tự làm trong game.` };
+  if (objective.kind !== KILL && objective.kind !== FIND) {
+    return { kind: 'stop', message: `Không rõ mục tiêu “${objective.name}” (loại ${objective.kind}). Hãy tự làm trong game.` };
+  }
+  if (!(Number.isSafeInteger(objective.sceneId) && objective.sceneId > 0 && Number.isSafeInteger(objective.id) && objective.id > 0)) {
+    return { kind: 'stop', message: `Không biết đi đâu cho “${objective.name}”.` };
+  }
+  if (objective.kind === FIND) {
+    return { kind: 'find', index, npc: { id: objective.id, name: objective.name, sceneId: objective.sceneId, sceneName: objective.sceneName, x: objective.x, y: objective.y } };
+  }
+  return { kind: 'hunt', index, objective };
+}
+
+// The travel page's destination for an NPC, flying free with Võ Lâm Lệnh when the server allows it.
+export const npcTrip = (target, npc) => ({
+  origin: target.origin, characterId: target.characterId, sceneId: npc.sceneId, sceneName: npc.sceneName,
+  npcId: npc.id, npcName: npc.name, vipFlight: true,
+});
+
+// The travel page's destination for a hunt: the objective's tile.
+export const huntTrip = (target, objective) => ({
+  origin: target.origin, characterId: target.characterId, sceneId: objective.sceneId, sceneName: objective.sceneName,
+  tx: objective.x, ty: objective.y, vipFlight: true,
+});
+
+// Tự Đánh settings for a hunt: only the objective monster, around where it lives. `loot` is the Tự Đánh pickup
+// filter, or null.
+export const huntSettings = (objective, loot = null) => ({
+  targetMode: 'monsters', loot, range: HUNT_RANGE, revive: false, oneShot: false, elites: true, jumpToPlayers: false,
+  quarry: { cfgId: objective.id, name: objective.name },
+});
+
+// The mission page's settings for picking this mission in an NPC's dialog.
+export const talkSettings = (mission, step) => ({ op: step.kind, taskId: mission.taskId, name: mission.name, npcId: step.npc.id, index: step.index });
+
+// The mission page's settings for the reward panel.
+export const rewardSettings = (mission, step) => ({ op: 'reward', taskId: mission.taskId, raise: step.raise, top: TOP_REWARD, itemId: REWARD_ITEM_ID });

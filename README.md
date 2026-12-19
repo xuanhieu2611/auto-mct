@@ -12,7 +12,7 @@ Auto MCT is an independent, player-built companion for [Mộng Chí Tôn H5](htt
 - **Phó bản:** Once you're inside Liên Trảm, clear every monster on the map, then the bosses one by one, then walk out to Tương Dương. Doanh Trại clears floor by floor, and Lưỡng Nghi clears its 5 rounds before fighting its boss. A read-only **Check map** lists what the game shows first. Fixture-tested only; it hasn't run live yet.
 - **Walk back after a death:** Opt in under Tự Đánh to return to where training started and resume training. It uses the game's own auto-travel and can use a free VIP flight on supported maps. For Cổ Mộ Mật Thất, it walks to Truyền Tống and teleports to the floor, then walks to the tile. Floors 1 and 2 go straight in; floors 3 to 5 wait for you to approve the exact cost. Walking back and the free floors were confirmed in user-run live tests; a priced floor has only fixture coverage.
 
-Mission tools are still standalone scripts.
+- **Nhiệm vụ:** Run Nhiệm Vụ Ngày or Nhiệm Vụ Tuần round after round from the game's own task data: accept at Trưởng Lão, optionally raise a daily's reward to 10 with Thưởng Phạt Lệnh, hunt only the objective's monster, and hand in. It stops on objectives that need buying or catching, and on anything it can't confirm. Its steps were run live for two daily rounds; the panel run as a whole has only fixture coverage.
 
 ## Install a release
 
@@ -24,7 +24,7 @@ Download the latest [release](https://github.com/xuanhieu2611/auto-mct/releases/
 2. Choose **Load unpacked** and select [`extension/`](extension/). There is no build or install step.
 3. Open the game and sign in normally. Click **Mộng Chí Tôn Companion** in the toolbar. If the panel asks for site access, click **Cho phép truy cập**. The panel is in Vietnamese, with a tab per feature. A source checkout also shows the developer tools, such as a simulated upgrade under **Khác**.
 
-See the [extension guide](extension/README.md) for upgrades, permissions, the [Tự Đánh](extension/README.md#try-custom-tự-đánh), and [walking back after a death](extension/README.md#walk-back-after-a-death).
+See the [extension guide](extension/README.md) for upgrades, permissions, the [Tự Đánh](extension/README.md#try-custom-tự-đánh), [Nhiệm vụ](extension/README.md#nhiệm-vụ), and [walking back after a death](extension/README.md#walk-back-after-a-death).
 
 ## Repository layout
 
