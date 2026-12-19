@@ -2,7 +2,7 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const { runInNewContext } = require('node:vm');
 
-const origin = 'http://localhost:3100';
+const origin = 'https://h5.mongchiton.vn';
 const plain = value => JSON.parse(JSON.stringify(value));
 const settings = { sceneId: 20060, mapName: 'Doanh Trại 1', gate: { tx: 86, ty: 29 }, nextSceneId: 20110, nextName: 'Doanh Trại 2' };
 const loadPage = import('../../extension/game/cross-page.mjs');
@@ -25,11 +25,11 @@ function fixture(crossPage, { gateSettings = settings, at = [gateSettings.gate.t
   const trans = [{ id: 1051, x: 6, y: 27, target: 20002 }, { id: 1050, x: gateSettings.gate.tx, y: gateSettings.gate.ty, target: 0, closed }];
   const scene = { info: { id: gateSettings.sceneId, trans }, main: { tx: at[0], ty: at[1] } };
   const client = { game: { self: { id: 3 }, loading: false }, scene };
-  const document = { scripts: [], querySelectorAll: selector => (selector === 'button, [role="button"]' ? dialogs : []) };
+  const document = { querySelectorAll: selector => (selector === 'button, [role="button"]' ? dialogs : []) };
   const invoke = runInNewContext(`(${crossPage.toString()})`, {
     window: { vlcm: client }, document, location: { origin, pathname: '/choi/' },
     getComputedStyle: () => ({ visibility: 'visible' }),
-    performance: { now: () => time, getEntriesByName: () => [] },
+    performance: { now: () => time },
     setInterval: fn => { tick = fn; return 1; }, clearInterval: () => { tick = null; },
   });
   return {

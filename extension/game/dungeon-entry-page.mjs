@@ -9,11 +9,8 @@ export function dungeonEntryPage(command, origin, characterId, runId, settings =
     if (run?.id !== runId) return report('Không còn thao tác vào phó bản.');
     return command === 'stop' ? run.stop() : command === 'status' ? run.poll() : report('Lệnh không hợp lệ.');
   }
-  const main = 'https://cdn-mct.tepaylink.vn/h5/v/0d9fd47ae15f/src/main.js';
-  if (origin !== 'https://h5.mongchiton.vn' || document.documentElement.classList.contains('vl-touch')
-    || !([...document.scripts].some(script => script.src === main)
-      || performance.getEntriesByName(main, 'resource').some(entry => entry.initiatorType === 'script'))) {
-    return report('Phiên bản game này chưa được kiểm tra với tự vào phó bản.');
+  if (origin !== 'https://h5.mongchiton.vn' || document.documentElement.classList.contains('vl-touch')) {
+    return report('Tự vào phó bản chỉ dùng được trên giao diện máy tính của game H5.');
   }
   if (window[key]) return report('Một thao tác vào phó bản đang chạy.');
   const { npcId, townSceneId, dungeonSceneId, rowName, arrivalName, level, group, mode, difficulty, runsHidden } = settings;

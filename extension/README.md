@@ -2,7 +2,7 @@
 
 The panel is in Vietnamese and has a tab per feature: **Tự Đánh**, **Phó bản**, **Võ công** (auto and manual upgrades), and **Khác** (display settings and the about box). The [vocabulary](../docs/vocabulary.md) maps each English feature name in this guide to its panel label. A source checkout also shows the developer view: controls marked with a dashed border, in English. See [developer view](../docs/development.md#developer-view).
 
-The demo runs entirely in the side panel with a fake character. No offline game install, server, or build step is needed. The compatibility check and learned-skill preview are read-only. The separate real upgrade control supports the exposed upgrade callback and, on live desktop build `0d9fd47ae15f`, an experimental route using the game's existing client sender. Manual upgrades require explicit approval. Notification auto-upgrade is a separate, off-by-default session.
+The demo runs entirely in the side panel with a fake character. No offline game install, server, or build step is needed. The compatibility check and learned-skill preview are read-only. The separate real upgrade control uses the game's upgrade callback when exposed, or the existing client sender on H5 desktop. It checks the connection and skill state, not the build number. Manual upgrades require explicit approval. Notification auto-upgrade is a separate, off-by-default session.
 
 ## Load and try it
 
@@ -142,7 +142,7 @@ No portal leads into Cổ Mộ Mật Thất 1–5. Players enter through **Truy�
 
 If you're already on the saved floor, it just walks. Any other map without a walking route is refused. If the game offers to walk to a teleport NPC instead, that detour is cancelled.
 
-Only live build `0d9fd47ae15f` and compatible localhost instances are supported. A static trace of the live script found the same `travel:to` handler, its `travel:started` and `travel:ended` events, and portal-only stepping. It also found the NPC menu's `npc:menu-open` event and its teleport sender. Node and isolated-Chrome fixtures passed, including the paid teleport. User-run live tests (2026-12-12) reported that walking back and the free Cổ Mộ Mật Thất teleport work. A floor that costs đồng hasn't been tested live.
+Return to spot checks the game's travel controls and NPC menu at runtime, without requiring a specific H5 build. The travel events and NPC teleport action were traced in public builds `0d9fd47ae15f` and `710081f42de1`. Node and isolated-Chrome fixtures passed, including the paid teleport. Earlier user-run live tests reported that walking back and the free Cổ Mộ Mật Thất teleport worked. The new build and paid floors have not been tested on a live account.
 
 ## Hide top announcements
 

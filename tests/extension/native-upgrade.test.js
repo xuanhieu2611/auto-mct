@@ -6,7 +6,7 @@ const load = import('../../extension/game/native-upgrade.mjs');
 const target = { tabId: 7, documentId: 'doc-game', characterId: 42, origin: 'https://h5.mongchiton.vn' };
 
 async function setup({
-  callback = true, applies = true, desktop = false, matchedBuild = desktop, queue = true,
+  callback = true, applies = true, desktop = false, queue = true,
   chiCost = 0, chiBalance = 300, chiCharged = chiCost, copperReward = 0,
 } = {}) {
   const { createNativeUpgrade } = await load;
@@ -15,10 +15,8 @@ async function setup({
     location: { origin: target.origin, pathname: '/choi/' },
     document: {
       visibilityState: 'visible', querySelectorAll: () => [],
-      documentElement: { classList: { contains: () => false } },
-      scripts: matchedBuild ? [{ src: 'https://cdn-mct.tepaylink.vn/h5/v/0d9fd47ae15f/src/main.js' }] : [],
+      documentElement: { classList: { contains: name => name === 'vl-touch' && !desktop } },
     },
-    performance: { getEntriesByName: () => [] },
     onUpgrade(id, usePill) {
       assert.equal(id, 100);
       assert.equal(usePill, false);
@@ -65,7 +63,7 @@ async function setup({
       applyUpgrade(100);
       return true;
     } };
-    window = { vlcm: { game, get socket() { if (!desktop) throw new Error('must use only the normal action'); return clientSender; } } };
+    window = { vlcm: { game, socket: desktop ? clientSender : { open: true } } };
   `);
   const api = {
     tabs: { query: async () => [{ id: activeId, url: `${target.origin}/choi/` }] },
@@ -140,7 +138,7 @@ test('auto-upgrade never retries if the level gain is not observed, even if the 
   assert.equal(submitted(), 1);
 });
 
-test('desktop without the expected callback or pinned build cannot prepare or send', async () => {
+test('touch without the normal callback cannot prepare or send', async () => {
   const { action, submitted } = await setup({ callback: false });
   const preview = await action.prepare(target, 100);
   assert.equal(preview.kind, 'blocked');
@@ -149,9 +147,9 @@ test('desktop without the expected callback or pinned build cannot prepare or se
   assert.equal(submitted(), 0);
 });
 
-test('known desktop build uses the normal client sender once with the skill menu closed', async () => {
+test('desktop auto-upgrade uses the existing sender once without checking the bundle version', async () => {
   const { action, submitted } = await setup({ callback: false, desktop: true });
-  const preview = await action.prepare(target, 100);
+  const preview = await action.prepare(target, 100, { automatic: true });
   assert.equal(preview.kind, 'preview');
   assert.equal(preview.route, 'desktop-client');
   assert.equal(submitted(), 0);
@@ -159,12 +157,26 @@ test('known desktop build uses the normal client sender once with the skill menu
   assert.equal(submitted(), 1);
 });
 
-test('the desktop action blocks unknown builds, pending menus, and a closed connection', async () => {
-  const unknown = await setup({ callback: false, desktop: true, matchedBuild: false });
-  assert.equal((await unknown.action.prepare(target, 100)).kind, 'blocked');
-  assert.equal(unknown.submitted(), 0);
+test('a missing sender and a disconnected callback or sender report the actual blocker', async () => {
+  for (const options of [{ callback: false, desktop: true }, { callback: true, desktop: false }]) {
+    const { action, run, submitted } = await setup(options);
+    run('window.vlcm.socket.open = false');
+    const preview = await action.prepare(target, 100, { automatic: true });
+    assert.equal(preview.kind, 'blocked');
+    assert.match(preview.message, /Kết nối với game đã đóng/);
+    assert.equal(submitted(), 0);
+  }
+  const { action, run, submitted } = await setup({ callback: false, desktop: true });
+  run('delete clientSender.send');
+  const preview = await action.prepare(target, 100, { automatic: true });
+  assert.equal(preview.kind, 'blocked');
+  assert.match(preview.message, /không hỗ trợ/);
+  assert.equal(submitted(), 0);
+});
+
+test('the desktop action still blocks a lost sender, pending menus, or a closed connection at submit', async () => {
   for (const change of [
-    'document.scripts.length = 0', 'clientSender.open = false',
+    'delete clientSender.send', 'clientSender.open = false',
     'document.querySelectorAll = selector => selector === ".skill-panel" ? [{ getClientRects: () => [1] }] : []',
   ]) {
     const { action, run, submitted } = await setup({ callback: false, desktop: true });

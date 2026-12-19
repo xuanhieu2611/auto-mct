@@ -16,12 +16,6 @@ export function crossPage(command, origin, characterId, runId, settings = {}) {
     return previous.status();
   }
   if (command !== 'start') return report('Lệnh qua cổng không hợp lệ.');
-  if (origin === 'https://h5.mongchiton.vn') {
-    const main = 'https://cdn-mct.tepaylink.vn/h5/v/0d9fd47ae15f/src/main.js';
-    const recognized = [...document.scripts].some(script => script.src === main)
-      || performance.getEntriesByName(main, 'resource').some(entry => entry.initiatorType === 'script');
-    if (!recognized) return report('Phiên bản game này chưa được kiểm tra với việc qua cổng.');
-  }
 
   const { sceneId, mapName, gate, nextSceneId, nextName, manualGate = false } = settings ?? {};
   const tile = value => Number.isSafeInteger(value) && value >= 0 && value <= 32767;

@@ -15,12 +15,6 @@ export function travelPage(command, origin, characterId, runId, spot = {}) {
     return previous.status();
   }
   if (command !== 'here' && command !== 'start') return report('Lệnh chuyến đi không hợp lệ.');
-  if (origin === 'https://h5.mongchiton.vn') {
-    const main = 'https://cdn-mct.tepaylink.vn/h5/v/0d9fd47ae15f/src/main.js';
-    const recognized = [...document.scripts].some(script => script.src === main)
-      || performance.getEntriesByName(main, 'resource').some(entry => entry.initiatorType === 'script');
-    if (!recognized) return report('Phiên bản game này chưa được kiểm tra với tự tìm đường.');
-  }
 
   const client = window.vlcm;
   const { game, scene, bus } = client ?? {};

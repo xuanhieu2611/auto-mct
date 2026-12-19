@@ -7,12 +7,6 @@ export async function teleportPage(command, origin, characterId, runId, settings
   const report = message => ({ active: false, message });
   if (location.origin !== origin || !['/choi', '/choi/'].includes(location.pathname)) return report('Trang game đã thay đổi.');
   if (command !== 'quote' && command !== 'enter') return report('Lệnh dịch chuyển không hợp lệ.');
-  if (origin === 'https://h5.mongchiton.vn') {
-    const main = 'https://cdn-mct.tepaylink.vn/h5/v/0d9fd47ae15f/src/main.js';
-    const recognized = [...document.scripts].some(script => script.src === main)
-      || performance.getEntriesByName(main, 'resource').some(entry => entry.initiatorType === 'script');
-    if (!recognized) return report('Phiên bản game này chưa được kiểm tra với dịch chuyển qua NPC.');
-  }
 
   const { npcId, func, sceneId, cost: approved, runsHidden = false } = settings ?? {};
   const id = value => Number.isSafeInteger(value) && value > 0;

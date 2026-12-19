@@ -18,12 +18,6 @@ export function leavePage(command, origin, characterId, runId, settings = {}) {
     return previous.status();
   }
   if (command !== 'start') return report('Lệnh rời bản đồ không hợp lệ.');
-  if (origin === 'https://h5.mongchiton.vn') {
-    const main = 'https://cdn-mct.tepaylink.vn/h5/v/0d9fd47ae15f/src/main.js';
-    const recognized = [...document.scripts].some(script => script.src === main)
-      || performance.getEntriesByName(main, 'resource').some(entry => entry.initiatorType === 'script');
-    if (!recognized) return report('Phiên bản game này chưa được kiểm tra với việc rời phó bản.');
-  }
 
   const { sceneId, mapName, gate, exitSceneId, exitName, rounds, bossNames } = settings ?? {};
   const tile = value => Number.isSafeInteger(value) && value >= 0 && value <= 32767;
@@ -49,7 +43,7 @@ export function leavePage(command, origin, characterId, runId, settings = {}) {
   const squash = text => String(text ?? '').normalize('NFC').replace(/\s+/g, '');
   // The HUD's Đã hạ: the server's count of every monster killed here. In a dungeon in rounds, its
   // BOSS wave after the last round, with no named boss alive. A boss at 0 HP is in its death countdown.
-  const bossAlive = () => (Array.isArray(scene.list) ? scene.list : [])
+  const noLivingBoss = () => Array.isArray(scene.list) && !scene.list
     .some(actor => actor?.kind === 3 && bossNames.includes(actor.name) && !actor.dead && actor.hp !== 0);
   function cleared() {
     for (const line of document.querySelectorAll('.pb-hud-line')) {
@@ -57,7 +51,7 @@ export function leavePage(command, origin, characterId, runId, settings = {}) {
       const text = String(line.textContent ?? '').normalize('NFC');
       if (rounds) {
         const wave = /BOSS:\s*(\d+)\/(\d+)/.exec(text);
-        if (wave) return Number(wave[1]) === rounds && Number(wave[2]) === rounds && !bossAlive();
+        if (wave) return Number(wave[1]) === rounds && Number(wave[2]) === rounds && noLivingBoss();
       } else {
         const killed = /Đã hạ:\s*(\d+)\/(\d+)/.exec(text);
         if (killed) return Number(killed[2]) > 0 && Number(killed[1]) >= Number(killed[2]);

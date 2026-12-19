@@ -2,7 +2,7 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const { runInNewContext } = require('node:vm');
 
-const origin = 'http://localhost:3100';
+const origin = 'https://h5.mongchiton.vn';
 const plain = value => JSON.parse(JSON.stringify(value));
 const settings = { sceneId: 20032, mapName: 'Khu Liên Trảm', gate: { tx: 133, ty: 17 }, exitSceneId: 20002, exitName: 'Tương Dương' };
 const loadPage = import('../../extension/game/leave-page.mjs');
@@ -27,13 +27,12 @@ function fixture(leavePage, { at = [133, 17], hud = 'BOSS: 8/8   Đã hạ: 1208
   const scene = { info: { id: sceneId }, main: { tx: at[0], ty: at[1] }, list: monsters };
   const client = { game: { self: { id: 3 }, loading: false }, scene };
   const document = {
-    scripts: [],
     querySelectorAll: selector => (selector === '.pb-hud-line' ? [hudLine] : selector === 'button, [role="button"]' ? dialogs : []),
   };
   const invoke = runInNewContext(`(${leavePage.toString()})`, {
     window: { vlcm: client }, document, location: { origin, pathname: '/choi/' },
     getComputedStyle: () => ({ visibility: 'visible' }),
-    performance: { now: () => time, getEntriesByName: () => [] },
+    performance: { now: () => time },
     setInterval: fn => { tick = fn; return 1; }, clearInterval: () => { tick = null; },
   });
   return {
@@ -156,6 +155,7 @@ test('rechecks the gate, boss phase, and living boss before clicking a delayed L
     [() => {}, null],
     [t => { t.scene.main.tx = 50; }, /Không ở cổng/],
     [t => t.setHud('Lượt: 5/5'), /chưa cho thấy lượt cuối/],
+    [t => { delete t.scene.list; }, /chưa cho thấy lượt cuối/],
     [t => t.scene.list.push({ kind: 3, name: 'Chủ Lưỡng Nghi', hp: 100 }), /chưa cho thấy lượt cuối/],
   ]) {
     const t = fixture(leavePage, { at: [45, 111], sceneId: 20176, hud: 'BOSS: 5/5', leave });

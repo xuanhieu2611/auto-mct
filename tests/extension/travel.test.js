@@ -3,6 +3,7 @@ const assert = require('node:assert/strict');
 const { runInNewContext } = require('node:vm');
 
 const origin = 'http://localhost:3100';
+const liveOrigin = 'https://h5.mongchiton.vn';
 // Values made inside the page sandbox have another realm's prototypes.
 const plain = value => JSON.parse(JSON.stringify(value));
 const spot = (overrides = {}) => ({ origin, characterId: 3, sceneId: 20005, sceneName: 'Tuyệt Tình Cốc', tx: 120, ty: 40, ...overrides });
@@ -40,13 +41,13 @@ function fixture(travelPage, { pageOrigin = origin } = {}) {
   });
   bus.on('travel:cancel', () => { if (travel.trip) end(false, 'cancelled'); });
   const dom = {
-    scripts: [], visibilityState: 'visible',
+    visibilityState: 'visible',
     addEventListener: (name, fn) => listeners.set(name, fn), removeEventListener: name => listeners.delete(name),
   };
   const win = { vlcm: { game, scene, bus, socket: { open: true } }, addEventListener: dom.addEventListener, removeEventListener: dom.removeEventListener };
   const invoke = runInNewContext(`(${travelPage.toString()})`, {
     window: win, document: dom, location: { origin: pageOrigin, pathname: '/choi/' },
-    performance: { now: () => time, getEntriesByName: () => [] },
+    performance: { now: () => time },
     setInterval: fn => { tick = fn; return 1; }, clearInterval: () => { tick = null; },
     setTimeout: (fn, ms) => { timeouts.push({ fn, at: time + ms }); return timeouts.length; },
   });
@@ -353,10 +354,17 @@ test('a host that keeps hidden pages at full speed walks while hidden', async ()
   assert.equal(t.sent('travel:cancel').length, 0);
 });
 
-test('only runs on the inspected live build', async () => {
-  const t = fixture((await loadPage).travelPage, { pageOrigin: 'https://h5.mongchiton.vn' });
-  assert.match(t.command('start', spot({ origin: 'https://h5.mongchiton.vn' })).message, /chưa được kiểm tra/);
+test('H5 reads the current position and walks without checking the bundle version', async () => {
+  const t = fixture((await loadPage).travelPage, { pageOrigin: liveOrigin });
+  const destination = spot({ origin: liveOrigin });
+  assert.equal(t.command('here').spot.sceneId, 20002);
   assert.deepEqual(t.emitted, []);
+  assert.equal(t.command('start', destination).active, true);
+  assert.deepEqual(plain(t.sent('travel:to')), [['travel:to', { sceneId: 20005, tx: 120, ty: 40 }]]);
+  t.arrive(20005, 120, 40);
+  t.end(true, 'arrived');
+  t.step();
+  assert.equal(t.command('status').arrived, true);
 });
 
 test('remembered spots are tied to one character and server', async () => {
@@ -444,15 +452,14 @@ function teleportFixture(teleportPage, { visibilityState = 'visible' } = {}) {
   };
   const win = { vlcm: { game, scene, bus, socket: { open: true } } };
   const invoke = runInNewContext(`(${teleportPage.toString()})`, {
-    window: win, document: { scripts: [], visibilityState }, location: { origin, pathname: '/choi/' },
-    performance: { getEntriesByName: () => [] },
+    window: win, document: { visibilityState }, location: { origin: liveOrigin, pathname: '/choi/' },
     setTimeout: (fn, ms = 0) => { const t = { fn, at: time + ms }; timers.push(t); return t; },
     clearTimeout: t => { const i = timers.indexOf(t); if (i >= 0) timers.splice(i, 1); },
   });
   const flush = () => new Promise(resolve => setImmediate(resolve));
   return {
     async run(command, settings, ms = 20000) {
-      const pending = invoke(command, origin, 3, 'trip', settings);
+      const pending = invoke(command, liveOrigin, 3, 'trip', settings);
       const end = time + ms;
       for (;;) {
         await flush();

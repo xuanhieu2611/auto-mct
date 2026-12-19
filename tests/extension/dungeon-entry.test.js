@@ -24,7 +24,6 @@ function pageFixture(t, id = 'doanh-trai') {
   };
   const doc = Object.assign(node(), {
     documentElement: node(), visibilityState: 'visible',
-    scripts: [{ src: 'https://cdn-mct.tepaylink.vn/h5/v/0d9fd47ae15f/src/main.js' }],
   });
   const panel = node();
   const row = node('', { button: true, click: () => row.classes.add('is-selected') });
@@ -77,7 +76,7 @@ function pageFixture(t, id = 'doanh-trai') {
   return { command, mode, scene, showPartyPrompt: () => add(doc, '.pb-ask', node()), submissions: () => submissions };
 }
 
-test('native list entry selects Sơ and clicks Vào only once, then verifies floor 1', t => {
+test('native list entry without a build check selects Sơ, clicks Vào once, and verifies floor 1', t => {
   const { command, scene, submissions } = pageFixture(t);
   for (const name of ['start', 'status', 'status', 'status', 'status']) assert.equal(command(name).active, true);
   assert.equal(submissions(), 1);

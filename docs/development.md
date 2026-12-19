@@ -42,7 +42,7 @@ Prefer this over the VLCM-Offline readable copy, which mirrors an older build. N
 
 When a question needs the live game, such as server behavior or what the logged-in character sees, ask the user first. With their approval, use the Chrome DevTools AXI skill on their logged-in game tab. Start with read-only checks, stay on the game tab, and don't capture credentials or session tokens.
 
-If a client update disables the desktop path, confirm the new client's state and normal action behavior before changing the supported build. Do not just update the hash. Tests should never contact a live game account.
+If a client update breaks an adapter, confirm the new client's state and normal action behavior before changing it. The adapters don't require a build hash. Tests should never contact a live game account.
 
 ## Desktop app
 
