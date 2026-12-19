@@ -202,10 +202,10 @@ function fixture(combatPage, origin = 'http://localhost:3100') {
     startWith(settings) { return invoke('start', origin, 3, 'trial', settings); },
     startRevive(loot) { return this.command('start', 'trial', 'monsters', loot, 20, true); },
     // Clearing a phó bản on a map of the given size, with no area limit.
-    startMap(map = {}, [w, h] = [160, 120], loot = null, oneShot = false) {
+    startMap(map = {}, [w, h] = [160, 120], loot = null, oneShot = false, bossSpacing = false) {
       Object.assign(scene.grid, { w, h });
       return invoke('start', origin, 3, 'trial', {
-        targetMode: 'monsters', loot, oneShot,
+        targetMode: 'monsters', loot, oneShot, bossSpacing,
         map: { sceneId: 1, name: 'Khu Liên Trảm', bossNames: ['Quan Liên Trảm'], normals: true, elites: false, idle: 'sweep', ...map },
       });
     },
@@ -2773,10 +2773,10 @@ test('one-shot clearing gives each monster one shot, then walks toward the neare
   t.addMonster(11, 11);
   t.addMonster(12, 10, 12);
   const far = t.addMonster(13, 40, 10);
-  assert.equal(t.startMap({}, undefined, null, true).active, true);
+  assert.equal(t.startMap({}, undefined, null, true, true).active, true);
   t.step();
   t.frame();
-  assert.deepEqual(t.attempts, [[11, 1], [12, 3]], 'one skill each, without waiting for the first to die');
+  assert.deepEqual(t.attempts, [[11, 1], [12, 3]], 'spacing doesn’t affect normal monsters: one skill each without waiting for the first to die');
   assert.deepEqual(t.routes[0], [10, 10, 11, 10, 12, 10], 'a short leg toward the monster not yet hit');
   assert.match(t.command('status').message, /Đang tới quái tiếp theo/);
   far.dead = true;
@@ -2803,17 +2803,113 @@ test('one-shot clearing skips a monster it has no route to, and sweeps with none
   assert.match(t.command('status').message, /Đang quét bản đồ/);
 });
 
+test('a close named boss gets a cast, a short retreat, and another cast when it follows', async () => {
+  const t = fixture((await loadPage).combatPage);
+  const boss = t.addMonster(11, 11, 10, { name: 'Quan Liên Trảm' });
+  t.game.typedRoutes = true;
+  t.equip(0, 1, { def: { id: 1, mode: 1, range: 4 } });
+  t.equip(2, 3, { def: { id: 3, mode: 1, range: 1 } });
+  t.startMap({ elites: true }, undefined, null, true, true);
+  t.step();
+  assert.deepEqual(t.attempts, [[11, 1]]);
+  assert.equal(t.routes.length, 0, 'cast before moving');
+  t.game.skillBar.bar[0].known.cdEnd = t.game.nowMs + 500;
+  t.step();
+  const path = [...t.routes[0]];
+  const [x, y] = path.slice(-2);
+  const gap = (x, y) => Math.hypot(x - boss.tx, y - boss.ty);
+  assert.equal(path.length, 6, 'the starting tile plus two steps');
+  assert.ok(gap(...path.slice(2, 4)) > 1 && gap(x, y) > gap(...path.slice(2, 4)) && gap(x, y) <= 4);
+  t.step(300);
+  assert.equal(t.attempts.length, 1, 'does not cast during retreat');
+  t.walk();
+  t.step();
+  assert.equal(t.routes.length, 1, 'does not walk back for the ready short-range skill');
+  assert.match(t.command('status').message, /Đang giữ khoảng cách/);
+  Object.assign(boss, { tx: x + 1, ty: y });
+  t.step(60);
+  assert.deepEqual(t.attempts, [[11, 1], [11, 3]], 'the boss followed back into range before the ranged skill was ready');
+  t.step();
+  assert.equal(t.routes.length, 2, 'one new retreat for the new cast');
+});
+
+test('boss spacing can take one step back, then reapproach if the boss is truly out of range', async () => {
+  const t = fixture((await loadPage).combatPage);
+  const boss = t.addMonster(11, 11, 10, { mobType: 2 });
+  const skill = t.equip(0, 1, { def: { id: 1, mode: 1, range: 2 } });
+  t.game.skillBar.bar[2] = null;
+  t.startMap({ elites: true }, undefined, null, false, true);
+  t.step();
+  t.step();
+  assert.equal(t.routes[0].length, 4, 'take one step when two would leave skill range');
+  t.walk();
+  boss.tx = 20;
+  skill.cdEnd = t.game.nowMs + 500;
+  t.step(400);
+  assert.equal(t.routes.length, 1, 'no approach on cooldown');
+  t.step(100);
+  assert.equal(t.routes.length, 2, 'walk back into range when a skill is ready');
+  t.walk();
+  t.step();
+  assert.deepEqual(t.attempts, [[11, 1], [11, 1]]);
+});
+
+test('boss spacing waits for a queued cast to be sent and Stop halts its retreat', async () => {
+  const t = fixture((await loadPage).combatPage);
+  t.addMonster(11, 11, 10, { mobType: 2 });
+  t.startMap({ elites: true }, undefined, null, false, true);
+  t.game.holdCasts = true;
+  t.step();
+  t.step();
+  assert.equal(t.command('status').casts, 0);
+  assert.equal(t.routes.length, 0, 'a queued cast does not trigger a retreat');
+  t.arrive(10);
+  t.step();
+  assert.equal(t.command('status').casts, 1);
+  assert.equal(t.routes.length, 1);
+  assert.equal(t.command('stop').active, false);
+  assert.equal(t.game.route, null);
+});
+
+test('boss spacing skips unsafe routes and still fights if there is nowhere to retreat', async () => {
+  const t = fixture((await loadPage).combatPage);
+  t.addMonster(11, 11, 10, { mobType: 2 });
+  // Away from the boss but next to the gate is not safe. All other routes are blocked
+  // or try to go through the boss before ending at a safe-looking destination.
+  t.scene.info = { trans: [{ x: 7, y: 10, closed: false }] };
+  const straight = t.game.findRoute;
+  t.game.findRoute = (x, y) => x < 10 ? straight(x, y) : [10, 10, 11, 10, x, y];
+  t.startMap({ elites: true }, undefined, null, false, true);
+  t.step();
+  t.step();
+  assert.deepEqual(t.routes, []);
+  assert.deepEqual(t.attempts, [[11, 1], [11, 3]], 'no safe retreat does not stop skill rotation');
+});
+
+test('boss spacing is opt-in and does not retreat from a boss already at range', async () => {
+  for (const [bossSpacing, tx] of [[false, 11], [true, 14]]) {
+    const t = fixture((await loadPage).combatPage);
+    t.addMonster(11, tx, 10, { mobType: 2 });
+    t.startMap({ elites: true }, undefined, null, false, bossSpacing);
+    t.step();
+    t.step();
+    assert.deepEqual(t.attempts, [[11, 1], [11, 3]]);
+    assert.deepEqual(t.routes, []);
+  }
+});
+
 test('the boss phase keeps hitting a boss left at 0 HP, counts it, and lets it go after 30 s', async () => {
   const t = fixture((await loadPage).combatPage);
   const boss = t.addMonster(12, 12, 10, { mobType: 2 });
   t.addMonster(13, 11, 10, { hp: 0 });
-  t.startMap({ normals: true, elites: true, idle: 'rally' });
+  t.startMap({ normals: true, elites: true, idle: 'rally' }, undefined, null, false, true);
   t.step();
   assert.deepEqual(t.attempts, [[12, 1]]);
   boss.hp = 0;
   t.step(300);
   t.step(300);
   assert.deepEqual(t.attempts.map(([id]) => id), [12, 12, 12], 'alive in the client at 0 HP, so still hit');
+  assert.deepEqual(t.routes, [], 'no retreat from a defeated boss');
   assert.deepEqual([progressOf(t).elites, progressOf(t).bossDown], [1, true], 'counted once, at 0 HP');
   play(t, t.game.nowMs + 30_000);
   const hits = t.attempts.length;

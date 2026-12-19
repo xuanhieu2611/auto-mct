@@ -82,7 +82,9 @@ Filtered pickup uses the client's item definitions and skips items it can't yet 
 
 **Phó bản** supports **Liên Trảm** (level 15), **Thiên Quan** (level 20), **Doanh Trại** (level 25), and **Lưỡng Nghi** (level 35). From Tương Dương, select Liên Trảm, Doanh Trại, or Lưỡng Nghi and press **Bắt đầu** to walk to Truyền Tống and request normal entry on Sơ. For Lưỡng Nghi, start as party leader with an eligible party and handle in-game party confirmations yourselves. Enter Thiên Quan manually. The routine does not use a Phó Bản Lệnh, and the only dialog it confirms is the leave prompt at the gate.
 
-Before starting, turn on **Một chiêu một quái** if one skill usually kills a normal monster. It defaults to on for Liên Trảm and off for the other dungeons. During clearing, it switches targets after each cast and can return to survivors after 1.5 seconds. Bosses and Tinh Anh are not skipped after a cast, and the dedicated boss phase is unchanged.
+Before starting, turn on **Một chiêu một quái** if one skill usually kills a normal monster. It defaults to on for Liên Trảm and off for the other dungeons. During clearing, it switches targets after each cast and can return to survivors after 1.5 seconds. Bosses and Tinh Anh are not skipped after a cast.
+
+**Giữ khoảng cách với boss** is a separate, optional switch. After sending a skill at a living boss or Tinh Anh within 2 tiles, Tự Đánh tries to walk up to 2 tiles away, avoiding gates and staying within reach of at least one affordable attack. It waits for a skill that can reach rather than walking back in for a shorter one. If there's no safe retreat, it fights from where it is. It doesn't retreat during loot trips or from a boss at 0 HP. You can use both switches in the same run. Boss spacing has been tested in fixtures, not in a live dungeon.
 
 ### Liên Trảm
 

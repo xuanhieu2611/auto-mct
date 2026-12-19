@@ -607,13 +607,14 @@ test('Doanh Trại runs from the current floor, through each opened gate, and ou
     crossStatuses: [{ active: false, arrived: true, message: 'Đã qua Doanh Trại 20.' }],
     leaves: [{ active: false, arrived: true, message: 'Đã ở Tương Dương rồi.' }],
   });
-  const running = createDungeonRun(f).start(dungeonById('doanh-trai'), loot, true);
+  const running = createDungeonRun(f).start(dungeonById('doanh-trai'), loot, true, true);
   await drive(t, running);
   await running;
   const fights = f.calls.filter(([w, name]) => w === 'fight' && name === 'start').map(([, , settings]) => settings);
   assert.deepEqual(fights.map(settings => settings.map.sceneId), [20069, 20119]);
   assert.deepEqual(fights.map(settings => settings.loot), [loot, loot]);
   assert.deepEqual(fights.map(settings => settings.oneShot), [true, true]);
+  assert.deepEqual(fights.map(settings => settings.bossSpacing), [true, true]);
   assert.deepEqual(f.calls.filter(([w, name]) => w === 'walk' && name === 'start').map(([, , spot]) => [spot.sceneId, spot.tx, spot.ty]),
     [[20069, 86, 29], [20119, 79, 46]], 'walks onto each gate');
   assert.deepEqual(f.calls.find(([w, name]) => w === 'cross' && name === 'start')[2],

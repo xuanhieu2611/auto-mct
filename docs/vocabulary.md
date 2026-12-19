@@ -45,6 +45,7 @@ One name per idea, so the code, the docs, the panel, and what players say all po
 | Tiles | **ô** | tiles | |
 | Elites | **Đánh Tinh Anh** | `elites` | đánh boss tên |
 | One-shot farming | **Một chiêu một quái** | `oneShot` | đánh lướt |
+| Dungeon boss spacing | **Giữ khoảng cách với boss** | `bossSpacing` | thả diều |
 | Jump to players | **Nhảy tới người chơi** | `jumpToPlayers` | khinh công đuổi |
 | Revive in place | **Hồi sinh tại chỗ** | `revive` | hồi sinh bằng hoa hồng |
 | Loot | **Nhặt đồ** | `loot` | auto nhặt |

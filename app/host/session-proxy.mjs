@@ -53,7 +53,7 @@ export function connectPanel(bridge, { loading, show }) {
       sessions[name] = proxy;
     }
     // The host looks a phó bản up by its ID.
-    sessions.dungeon.start = (dungeon, loot, oneShot) => command(accountId, view, 'dungeon', 'start', [dungeon?.id, loot, oneShot]);
+    sessions.dungeon.start = (dungeon, loot, oneShot, bossSpacing) => command(accountId, view, 'dungeon', 'start', [dungeon?.id, loot, oneShot, bossSpacing]);
     return { accountId, states, sessions, shown: false };
   }
 
