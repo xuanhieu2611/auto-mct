@@ -1,0 +1,181 @@
+// The desktop app's session host: every account's routine sessions, apart from the panels that show them.
+// Pure: no electron import, so tests drive it with fakes. app/session-host.mjs runs it in a utility process.
+// It talks to main only through `post(message)` and `receive(message)`:
+// - From main: { type: 'open', accountId, tabId }, { type: 'close', accountId }, { type: 'panel-gone', accountId },
+//   { type: 'attach', accountId }, { type: 'command', accountId, id, session, action, args },
+//   { type: 'reply', callId, value } or { type: 'reply', callId, error }, and { type: 'port', accountId, event }.
+// - To main: { type: 'call', callId, accountId, method, args } for the game view, storage, and URL;
+//   { type: 'port-connect' | 'port-message' | 'port-disconnect', accountId, portId, ... } for ports to the game page;
+//   and { type: 'panel', accountId, message } for that account's panel, where message is
+//   { type: 'update', session, snapshot, busy } or { type: 'reply', id, error }.
+// Each account has its own Chrome stand-in, port IDs, and sessions, so nothing waits on another account.
+import { join } from 'node:path';
+import { pathToFileURL } from 'node:url';
+import { createChromeApi } from './host/chrome-api.mjs';
+
+// The shared code the host runs, from the extension's folder, which a packaged app keeps outside its archive.
+export async function loadSessionModules(extensionRoot) {
+  const load = path => import(pathToFileURL(join(extensionRoot, path)).href);
+  const [{ createAccountSessions }, { dungeonById }] = await Promise.all([
+    load('runner/account-sessions.mjs'),
+    load('routines/dungeon.mjs'),
+  ]);
+  return { createAccountSessions, dungeonById };
+}
+
+const plainObject = value => value !== null && typeof value === 'object' && !Array.isArray(value);
+const settingsArg = (value) => {
+  if (!plainObject(value)) throw new TypeError('Expected settings.');
+  return value;
+};
+
+// What a panel may ask of each session, with its arguments checked. Nothing here takes script text.
+function commandsFor({ training, dungeon, skill }, dungeonById) {
+  return {
+    training: {
+      saveSettings: settings => training.saveSettings(settingsArg(settings)),
+      start: settings => training.start(settingsArg(settings)),
+      stop: () => training.stop(),
+      approveTrip: () => training.approveTrip(),
+      stopTrip: () => training.stopTrip(),
+    },
+    dungeon: {
+      // A phó bản by its ID. `loot` is null with Nhặt đồ off, or undefined while it can't start.
+      start(dungeonId, loot) {
+        const chosen = dungeonById(String(dungeonId));
+        if (!chosen) throw new Error(`Unknown dungeon ${dungeonId}`);
+        if (loot !== null && loot !== undefined) settingsArg(loot);
+        return dungeon.start(chosen, loot);
+      },
+      stop: () => dungeon.stop(),
+      check: () => dungeon.check(),
+    },
+    skill: {
+      check: includeSkills => skill.check(includeSkills === true),
+      select: id => skill.select(String(id)),
+      prepare: allowTestChi => skill.prepare(allowTestChi === true),
+      approve: () => skill.approve(),
+      cancel: () => skill.cancel(),
+      setAuto: on => skill.setAuto(on === true),
+      stopAuto: () => skill.stopAuto(),
+    },
+  };
+}
+
+// What a panel needs to lock its controls, read from the session itself so there is one source of truth.
+const BUSY = {
+  training: session => ({ busy: session.busy(), trainingBusy: session.trainingBusy(), tripBusy: session.tripBusy() }),
+  dungeon: session => ({ busy: session.busy() }),
+  skill: session => ({ busy: session.busy() }),
+};
+
+// What the panel's pagehide handlers did: stop every routine of the account and drop a quote nobody can approve.
+// An upgrade already sent finishes and is verified under its own rules.
+function stopAll({ training, dungeon, skill }) {
+  for (const stop of [training.stop, training.stopTrip, dungeon.stop, skill.stopAuto]) {
+    Promise.resolve().then(stop).catch(() => {});
+  }
+  const { plan, upgrading } = skill.snapshot();
+  if (plan && !upgrading) skill.cancel();
+}
+
+export function createSessionHost({ modules, post, version = '' }) {
+  const accounts = new Map();
+  // Calls to main waiting for a reply, by a call ID unique across accounts.
+  const calls = new Map();
+  let nextCallId = 1;
+
+  function call(accountId, method, ...args) {
+    const callId = nextCallId++;
+    return new Promise((resolve, reject) => {
+      calls.set(callId, { resolve, reject });
+      post({ type: 'call', callId, accountId, method, args });
+    });
+  }
+
+  const toPanel = (accountId, message) => post({ type: 'panel', accountId, message });
+  const update = (accountId, name, session) => toPanel(accountId, {
+    type: 'update', session: name, snapshot: session.snapshot(), busy: BUSY[name](session),
+  });
+  const sendAll = (accountId, sessions) => {
+    for (const name of Object.keys(BUSY)) update(accountId, name, sessions[name]);
+  };
+
+  function open(accountId, tabId) {
+    if (accounts.has(accountId)) return;
+    let onPort = () => {};
+    const bridge = {
+      tabId,
+      version,
+      url: () => call(accountId, 'url'),
+      run: ({ code, documentId }) => call(accountId, 'run', { code, documentId }),
+      inject: ({ files, documentId }) => call(accountId, 'inject', { files, documentId }),
+      connect: ({ portId, documentId, name }) => post({ type: 'port-connect', accountId, portId, documentId, name }),
+      postMessage: (portId, message) => post({ type: 'port-message', accountId, portId, message }),
+      disconnect: portId => post({ type: 'port-disconnect', accountId, portId }),
+      onPort: (listener) => { onPort = listener; },
+      storageGet: (area, keys) => call(accountId, 'storageGet', area, keys),
+      storageSet: (area, items) => call(accountId, 'storageSet', area, items),
+    };
+    const sessions = modules.createAccountSessions(createChromeApi(bridge));
+    const detach = Object.keys(BUSY).map(name => sessions[name].subscribe(() => update(accountId, name, sessions[name])));
+    accounts.set(accountId, {
+      sessions,
+      commands: commandsFor(sessions, modules.dungeonById),
+      port: event => onPort(event),
+      detach,
+    });
+    sendAll(accountId, sessions);
+  }
+
+  async function command(accountId, entry, { id, session, action, args }) {
+    let error;
+    try {
+      const run = Object.hasOwn(entry.commands, session) && Object.hasOwn(entry.commands[session], action)
+        ? entry.commands[session][action] : null;
+      if (!run) throw new Error(`Unknown command ${session}.${action}`);
+      await run(...(Array.isArray(args) ? args : []));
+    } catch (failure) {
+      error = String(failure?.message ?? failure);
+    }
+    // A closed account has no panel to answer.
+    if (accounts.get(accountId) === entry) toPanel(accountId, { type: 'reply', id, ...(error ? { error } : {}) });
+  }
+
+  return {
+    receive(message) {
+      const entry = accounts.get(message.accountId);
+      switch (message.type) {
+        case 'reply': {
+          const pending = calls.get(message.callId);
+          if (!pending) return;
+          calls.delete(message.callId);
+          if (Object.hasOwn(message, 'error')) pending.reject(new Error(message.error));
+          else pending.resolve(message.value);
+          return;
+        }
+        case 'open':
+          return open(message.accountId, message.tabId);
+        case 'attach':
+          if (entry) sendAll(message.accountId, entry.sessions);
+          return;
+        case 'command':
+          if (entry) void command(message.accountId, entry, message);
+          return;
+        case 'port':
+          entry?.port(message.event);
+          return;
+        case 'panel-gone':
+          if (entry) stopAll(entry.sessions);
+          return;
+        // The account was removed. Its game view is already gone, so its routines end with their page.
+        case 'close':
+          if (!entry) return;
+          accounts.delete(message.accountId);
+          for (const off of entry.detach) off();
+          stopAll(entry.sessions);
+          return;
+      }
+    },
+  };
+}
