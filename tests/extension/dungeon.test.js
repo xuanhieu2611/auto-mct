@@ -442,7 +442,7 @@ test('a Lưỡng Nghi boss that attacks during the rounds stops the run inside',
   assert.equal(f.states.at(-1).message, 'Chủ Lưỡng Nghi đã tấn công trước lượt của nó. Tự Đánh đã dừng.');
 });
 
-test('Thiên Quan waits for the paid popup and resumes after the expected next stage loads', async t => {
+test('Thiên Quan crosses the paid gate and resumes after the expected next stage loads', async t => {
   t.mock.timers.enable({ apis: ['setTimeout'] });
   const { dungeonById } = await loadRoutine;
   const { createDungeonRun } = await loadRunner;
@@ -451,7 +451,7 @@ test('Thiên Quan waits for the paid popup and resumes after the expected next s
   const hud = { stage: 'Lượt', round: 2, rounds: 13, total: null, killed: null };
   const waiting = { gateOpen: false, hud, emptySweeps: 1 };
   const open = { ...waiting, gateOpen: true, elites: 1 };
-  const paid = 'Hãy tự bấm Xác nhận để dùng 1 Hoa Hồng. Auto MCT sẽ dọn tiếp khi Thiên Quan 3 tải xong.';
+  const paid = 'Đã dùng 1 Hoa Hồng. Đang chờ Thiên Quan 3 tải xong…';
   const f = runFixture({ scenes: [20039, 20039, 20040], sessions: [{ statuses: [
     { active: true, message: 'Searching for monsters…', progress: waiting },
     { active: true, message: 'Gate opened.', progress: open },
@@ -466,7 +466,7 @@ test('Thiên Quan waits for the paid popup and resumes after the expected next s
   assert.deepEqual(f.calls.find(([w, name]) => w === 'walk' && name === 'start')[2],
     { origin, characterId: 3, sceneId: 20039, sceneName: 'Thiên Quan 2', tx: 16, ty: 15 });
   assert.deepEqual(f.calls.find(([w, name]) => w === 'cross' && name === 'start')[2],
-    { sceneId: 20039, mapName: 'Thiên Quan 2', gate: { tx: 16, ty: 15 }, nextSceneId: 20040, nextName: 'Thiên Quan 3', manualGate: true });
+    { sceneId: 20039, mapName: 'Thiên Quan 2', gate: { tx: 16, ty: 15 }, nextSceneId: 20040, nextName: 'Thiên Quan 3', paidGate: true });
   assert.deepEqual(named(f.calls, 'leave'), []);
   assert.ok(f.states.some(state => state.phase === 'gate' && state.message === paid));
   const starts = f.calls.filter(([who, name]) => who === 'fight' && name === 'start');
@@ -635,7 +635,8 @@ test('town start walks to Truyền Tống, enters once, and clears only after ve
   const { createDungeonRun } = await loadRunner;
   for (const [dungeonId, arrived, scene, expected] of [
     ['doanh-trai', true, 20060, 20060], ['doanh-trai', false, 20002, undefined], ['doanh-trai', true, 20110, undefined],
-    ['lien-tram', true, 20032, 20032], ['luong-nghi', true, 20176, 20176], ['luong-nghi', true, 20032, undefined],
+    ['lien-tram', true, 20032, 20032], ['thien-quan', true, 20038, 20038], ['thien-quan', true, 20039, undefined],
+    ['luong-nghi', true, 20176, 20176], ['luong-nghi', true, 20032, undefined],
   ]) {
     const f = runFixture({ scenes: [20002, scene], sessions: [{ start: { active: false, message: 'Fixture done.' } }] });
     f.entrant = { async command(_target, _id, command, settings) {

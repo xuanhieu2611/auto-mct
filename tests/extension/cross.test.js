@@ -111,18 +111,18 @@ test('starts only at an open gate on the right floor', async () => {
   assert.equal(t.start().message, 'Không ở Doanh Trại 1.');
 });
 
-test('Thiên Quan waits for manual confirmation, even when the paid prompt is visible two tiles from the gate', async () => {
+test('Thiên Quan presses Xác nhận once on the exact paid prompt, even two tiles from the gate', async () => {
   const { crossPage } = await loadPage;
   const gateSettings = { sceneId: 20039, mapName: 'Thiên Quan 2', gate: { tx: 16, ty: 15 },
-    nextSceneId: 20040, nextName: 'Thiên Quan 3', manualGate: true };
+    nextSceneId: 20040, nextName: 'Thiên Quan 3', paidGate: true };
   const prompt = 'Vào bản đồ này cần tốn một Hoa Hồng';
   const t = fixture(crossPage, { gateSettings, at: [18, 15] });
   assert.match(t.start().message, /Không ở cổng/);
   t.dialog(prompt);
-  assert.deepEqual(t.start(), { active: true, arrived: false,
-    message: 'Hãy tự bấm Xác nhận để dùng 1 Hoa Hồng. Auto MCT sẽ dọn tiếp khi Thiên Quan 3 tải xong.' });
-  t.play(60_000);
-  assert.equal(t.status().active, true);
+  assert.deepEqual(t.start(), { active: true, arrived: false, message: 'Đã dùng 1 Hoa Hồng. Đang chờ Thiên Quan 3 tải xong…' });
+  assert.deepEqual(t.clicks, ['Xác nhận']);
+  t.step();
+  assert.deepEqual(t.clicks, ['Xác nhận'], 'a prompt still closing is not pressed again');
   t.dismiss();
   t.client.game.loading = true;
   t.play(2000);
@@ -130,23 +130,55 @@ test('Thiên Quan waits for manual confirmation, even when the paid prompt is vi
   t.client.game.loading = false;
   t.step();
   assert.deepEqual(t.status(), { active: false, arrived: true, message: 'Đã qua Thiên Quan 3.' });
-  assert.deepEqual(t.clicks, []);
+  assert.deepEqual(t.clicks, ['Xác nhận']);
 
-  const declined = fixture(crossPage, { gateSettings });
-  assert.equal(declined.start().active, true);
-  declined.dialog(prompt);
-  declined.step();
-  assert.match(declined.status().message, /Hãy tự bấm Xác nhận/);
-  declined.dismiss();
-  declined.step();
-  declined.play(5000);
-  assert.match(declined.status().message, /Hộp thoại đã đóng mà chưa tới/);
-  assert.deepEqual(declined.clicks, []);
+  // A prompt that comes back, perhaps without a rose to spend, is not pressed again.
+  const again = fixture(crossPage, { gateSettings });
+  assert.equal(again.start().active, true);
+  again.dialog(prompt);
+  again.step();
+  again.play(5000);
+  assert.match(again.status().message, /sau khi đã xác nhận. Không xác nhận lại/);
+  assert.deepEqual(again.clicks, ['Xác nhận']);
 
-  const idle = fixture(crossPage, { gateSettings });
-  idle.dialog(prompt);
-  idle.start();
-  idle.play(90_000);
-  assert.match(idle.status().message, /Hết thời gian chờ bạn xác nhận ở cổng/);
-  assert.deepEqual(idle.clicks, []);
+  const stuck = fixture(crossPage, { gateSettings });
+  stuck.start();
+  stuck.dialog(prompt);
+  stuck.step();
+  stuck.dismiss();
+  stuck.play(15_000);
+  assert.match(stuck.status().message, /vẫn chưa tới Thiên Quan 3. Không xác nhận lại/);
+  assert.deepEqual(stuck.clicks, ['Xác nhận']);
+});
+
+test('Thiên Quan leaves any other prompt, extra buttons, or a closed gate to the player', async () => {
+  const { crossPage } = await loadPage;
+  const gateSettings = { sceneId: 20039, mapName: 'Thiên Quan 2', gate: { tx: 16, ty: 15 },
+    nextSceneId: 20040, nextName: 'Thiên Quan 3', paidGate: true };
+  const cases = [
+    ['Vào bản đồ này cần tốn hai Hoa Hồng', undefined, /Auto MCT không trả lời/],
+    ['Vào bản đồ này cần tốn một Hoa Hồng', ['Xác nhận', 'Hủy bỏ', 'Nạp'], /có nút lạ/],
+  ];
+  for (const [text, labels, expected] of cases) {
+    const t = fixture(crossPage, { gateSettings });
+    t.start();
+    t.dialog(text, labels);
+    t.step();
+    assert.match(t.status().message, expected);
+    assert.deepEqual(t.clicks, []);
+  }
+  const closed = fixture(crossPage, { gateSettings });
+  closed.start();
+  closed.trans[1].closed = true;
+  closed.dialog('Vào bản đồ này cần tốn một Hoa Hồng');
+  closed.step();
+  assert.match(closed.status().message, /không còn mở. Không xác nhận/);
+  assert.deepEqual(closed.clicks, []);
+  // A plain gate never confirms the paid prompt.
+  const plainGate = fixture(crossPage);
+  plainGate.start();
+  plainGate.dialog('Vào bản đồ này cần tốn một Hoa Hồng');
+  plainGate.step();
+  assert.match(plainGate.status().message, /Auto MCT không trả lời/);
+  assert.deepEqual(plainGate.clicks, []);
 });

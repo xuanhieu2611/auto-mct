@@ -25,7 +25,7 @@ export const DUNGEONS = Object.freeze([
     normals: 1200, bosses: 8, bossNames: Object.freeze(['Quan Liên Trảm']), oneShot: true,
     exit: TUONG_DUONG, gate: Object.freeze({ tx: 133, ty: 17 }),
   }),
-  Object.freeze({ id: 'thien-quan', name: 'Thiên Quan', level: 20, floors: thienQuanFloors, oneShot: false, manualGates: true, exit: TUONG_DUONG }),
+  Object.freeze({ id: 'thien-quan', name: 'Thiên Quan', level: 20, floors: thienQuanFloors, oneShot: false, paidGates: true, exit: TUONG_DUONG }),
   Object.freeze({ id: 'doanh-trai', name: 'Doanh Trại', level: 25, floors: campFloors, oneShot: false, exit: TUONG_DUONG }),
   // A party dungeon in 5 rounds of Thủ Vệ Lưỡng Nghi, each starting once the last is cleared, with
   // Chủ Lưỡng Nghi standing near the middle the whole time. The HUD shows `Lượt: n/5` and no kill
@@ -211,8 +211,8 @@ export const gateSpot = (target, floor) => ({
 });
 
 // Standing at an open gate, the client goes through on its own. The cross page waits for the next floor.
-export const crossSettings = (floor, next, manualGate = false) => ({
+export const crossSettings = (floor, next, paidGate = false) => ({
   sceneId: floor.sceneId, mapName: floor.mapName, gate: { ...floor.gate },
   nextSceneId: next.sceneId, nextName: next.mapName,
-  ...(manualGate && { manualGate }),
+  ...(paidGate && { paidGate }),
 });

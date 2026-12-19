@@ -118,7 +118,7 @@ export function dungeonEntryPage(command, origin, characterId, runId, settings =
       if (!row) return pending();
       if (!hasAttempt(row)) return end(`Không còn lượt ${arrivalName} hoặc không đọc được số lượt.`);
       const filter = one(panel, '.pb-check');
-      if (!button(filter)) return end('Không kiểm tra được điều kiện vào Doanh Trại.');
+      if (!button(filter)) return end(`Không kiểm tra được điều kiện vào ${arrivalName}.`);
       if (!filter.classList.contains('is-on')) filter.click();
       const eligible = dungeonRow(panel);
       if (!button(eligible)) return end(`${arrivalName} không có trong danh sách có thể vào.`);
