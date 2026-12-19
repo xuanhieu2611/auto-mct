@@ -1,6 +1,8 @@
 // Process memory and CPU for the go/no-go run. Pure: no electron import, so tests load it directly.
 // `processMetrics` is `app.getAppMetrics()`, and `owners` maps a pid to `{ accountId, role: 'game' | 'panel' }`.
 // CPU is Electron's average share of all cores since the previous call, so the first call reads 0.
+// The total adds each process's working set. Pages shared between processes count in each, so it is not unique
+// physical RAM; the benchmark (app/benchmark/) reports OS footprint and system pressure beside it.
 const round = value => Math.round(value * 10) / 10;
 
 export const CSV_HEADER = 'time,name,pid,memoryMB,cpuPercent\n';

@@ -1,0 +1,185 @@
+// Pure helpers for the desktop benchmark: grouping, parsing OS readings, and the Markdown report.
+// No electron import, so tests load it directly. See docs/development.md#desktop-benchmark.
+
+// The fixture page's heartbeat step, the same as Tự Đánh's game-side step.
+export const TICK_MS = 80;
+
+const MB = 1024 * 1024;
+const round = value => Math.round(value * 10) / 10;
+
+// Adds a value per process into { total, game, panel, other }. `owners` maps a pid to 'game' or 'panel'.
+// `valueOf(entry)` returns bytes, or null when the process has no reading.
+export function groupByRole(entries, owners, valueOf) {
+  const sums = { total: 0, game: 0, panel: 0, other: 0 };
+  let read = false;
+  for (const entry of entries) {
+    const bytes = valueOf(entry);
+    if (bytes == null) continue;
+    read = true;
+    const role = owners.get(entry.pid) ?? 'other';
+    sums[role] += bytes;
+    sums.total += bytes;
+  }
+  if (!read) return null;
+  return Object.fromEntries(Object.entries(sums).map(([key, bytes]) => [key, round(bytes / MB)]));
+}
+
+// `footprint -j` output: { processes: [{ pid, footprint }] } in bytes. The total is the sum of each process's
+// phys_footprint, the figure Activity Monitor shows as Memory.
+export function footprintByRole(json, owners) {
+  const processes = Array.isArray(json?.processes) ? json.processes : [];
+  return groupByRole(processes, owners, entry => (Number.isFinite(entry.footprint) ? entry.footprint : null));
+}
+
+// `sysctl -n vm.swapusage`: "total = 2048.00M  used = 1024.50M  free = 1023.50M  (encrypted)".
+export function parseSwapUsage(text) {
+  const read = (name) => {
+    const match = new RegExp(`${name} = ([\\d.]+)([MG])`).exec(String(text));
+    if (!match) return null;
+    return round(Number(match[1]) * (match[2] === 'G' ? 1024 : 1));
+  };
+  const totalMB = read('total');
+  const usedMB = read('used');
+  return totalMB == null || usedMB == null ? null : { totalMB, usedMB };
+}
+
+// `sysctl -n kern.memorystatus_vm_pressure_level`.
+export function pressureLevel(text) {
+  return { 1: 'normal', 2: 'warning', 4: 'critical' }[Number(String(text).trim())] ?? null;
+}
+
+export function percentile(sorted, fraction) {
+  if (!sorted.length) return null;
+  return sorted[Math.min(sorted.length - 1, Math.ceil(fraction * sorted.length) - 1)];
+}
+
+export function latencyStats(values) {
+  const sorted = [...values].sort((a, b) => a - b);
+  if (!sorted.length) return null;
+  return { count: sorted.length, median: round(percentile(sorted, 0.5)), p95: round(percentile(sorted, 0.95)), max: round(sorted.at(-1)) };
+}
+
+// Heartbeat progress between two reads of one page: { doc, ticks, at } with `at` in milliseconds.
+export function heartbeatProgress(start, end) {
+  const elapsedMs = end.at - start.at;
+  const ticks = start.doc === end.doc ? end.ticks - start.ticks : null;
+  const expected = Math.floor(elapsedMs / TICK_MS);
+  return {
+    ticks,
+    expected,
+    ratio: ticks == null || !expected ? null : round(ticks / expected),
+    progressed: ticks != null && ticks > 0,
+  };
+}
+
+const show = value => (value == null ? 'n/a' : String(value));
+const table = (header, rows) => [
+  `| ${header.join(' | ')} |`,
+  `| ${header.map(() => '---').join(' | ')} |`,
+  ...rows.map(row => `| ${row.map(show).join(' | ')} |`),
+].join('\n');
+
+function describeLatency(switching) {
+  const latency = latencyStats(switching.latenciesMs);
+  return latency && `${latency.median} / ${latency.p95} / ${latency.max} (n=${latency.count}, wrong ${switching.wrong}, timed out ${switching.timedOut})`;
+}
+
+function capacityRow({ accounts, loadAverage, result }) {
+  if (result.error) return [accounts, `failed: ${result.error}`, ...Array(11).fill(null)];
+  const { documents, startup, settled, cpu, switching } = result;
+  return [
+    accounts,
+    `${documents.game.count} (${documents.game.pids} PIDs)`,
+    `${documents.panel.count} (${documents.panel.pids} PIDs)`,
+    result.startupSeconds,
+    startup.workingSetMB?.total,
+    startup.footprintMB?.total,
+    settled.workingSetMB?.total,
+    settled.footprintMB ? `${settled.footprintMB.total} (game ${settled.footprintMB.game}, panel ${settled.footprintMB.panel}, other ${settled.footprintMB.other})` : null,
+    settled.privateMB?.total,
+    cpu ? `${cpu.percentOfOneCore} / ${cpu.percentOfAllCores}` : null,
+    describeLatency(switching),
+    `${settled.system.freeMB} free, swap ${show(settled.system.swapUsedMB)}, ${show(settled.system.pressure)}`,
+    loadAverage.map(value => value.toFixed(2)).join(' '),
+  ];
+}
+
+function continuitySection({ accounts, result }) {
+  if (result.error) return `Continuity fixture at ${accounts} accounts failed: ${result.error}`;
+  const { phases, pages, panelLoads } = result.continuity;
+  const progress = table(
+    ['Phase', 'Seconds', ...pages.map(page => page.id)],
+    phases.map(phase => [
+      phase.name,
+      round(phase.durationMs / 1000),
+      ...pages.map(({ id }) => {
+        const entry = phase.accounts[id];
+        return `${entry.progressed ? 'progressed' : 'STALLED'} ${show(entry.ticks)}/${entry.expected} (${show(entry.ratio)})`;
+      }),
+    ]),
+  );
+  const identity = table(
+    ['Account', 'Game document (before, after)', 'Page token kept', 'Connection opens, closes', 'Replaced'],
+    pages.map(page => [
+      page.id,
+      `${page.documentBefore}, ${page.documentAfter}`,
+      page.pageTokenKept ? 'yes' : 'no',
+      `${page.connections.opens}, ${page.connections.closes}`,
+      page.replaced ? 'YES' : 'no',
+    ]),
+  );
+  return [
+    `Selection latency while switching, median / p95 / max ms: ${show(describeLatency(result.switching))}.`,
+    '',
+    `Heartbeat ticks seen / expected at ${TICK_MS} ms (ratio):`,
+    '',
+    progress,
+    '',
+    `Game documents and test connections from the start of the first phase to the end of the last. Panel documents loaded in that time: ${panelLoads}.`,
+    '',
+    identity,
+  ].join('\n');
+}
+
+export function renderReport(report) {
+  const { revision, environment, runs } = report;
+  const versions = runs.find(run => run.result.versions)?.result.versions;
+  const capacity = runs.filter(run => run.scenario === 'capacity');
+  const continuity = runs.filter(run => run.scenario === 'continuity');
+  return [
+    '# Auto MCT desktop benchmark',
+    '',
+    `Created ${report.createdAt}. Local placeholder game pages only: no live game, login, or routine ran, so this measures the app's own overhead, not live capacity.`,
+    '',
+    '## Environment',
+    '',
+    `- Revision: ${revision.commit}${revision.dirty ? ' with uncommitted changes' : ''}`,
+    `- OS: ${environment.os}, ${environment.arch}`,
+    `- Hardware: ${environment.hardware}, ${environment.cpu} x${environment.cores}, ${environment.memoryMB} MB RAM`,
+    `- App ${show(versions?.app)}, Electron ${show(versions?.electron)}, Chromium ${show(versions?.chrome)}`,
+    `- Settle time ${report.settings.settleSeconds} s, ${report.settings.switches} selections per capacity run`,
+    '',
+    '## Method',
+    '',
+    '- Each run starts a fresh app process with a disposable profile and the configured accounts. Every account loads the real side panel and a local placeholder game page served in place of the game URL; any other request from a game view fails.',
+    '- Documents: web contents loaded on the game page or the panel, and their distinct renderer PIDs.',
+    '- Startup: main process start until every game and panel document has loaded and every placeholder page has opened its test connection. Settled: after the settle time.',
+    '- Working-set sum: `app.getAppMetrics()` working sets added up, the same figure as the metrics CSV `Total` row. Pages shared between processes are counted in each, so it is not unique physical RAM.',
+    '- OS footprint: macOS `footprint` phys_footprint per app process, added up. Private bytes: Windows `privateBytes` added up. Each is reported only on its own OS.',
+    '- System: free memory from the OS, macOS swap used and memory pressure level.',
+    '- CPU: cumulative CPU time of every app process over the settle window, as a percentage of one core / of all cores.',
+    '- Selection latency: from selecting an account until its panel is visible and has drawn a frame (median / p95 / max ms). Wrong counts selections where another panel was also visible or this one was not.',
+    `- Continuity: each placeholder page counts a ${TICK_MS} ms heartbeat and holds a WebSocket test connection to a local server, while the benchmark switches tabs and minimizes and restores the window.`,
+    '',
+    '## Capacity',
+    '',
+    table(
+      ['Accounts', 'Game docs', 'Panel docs', 'Startup s', 'Startup working-set sum MB', 'Startup OS footprint MB', 'Settled working-set sum MB', 'Settled OS footprint MB', 'Settled private bytes MB', 'Settled CPU % one core / all cores', 'Selection latency ms', 'System memory MB', 'Load average before'],
+      capacity.map(capacityRow),
+    ),
+    '',
+    '## Continuity',
+    '',
+    ...continuity.map(run => `### ${run.accounts} accounts\n\n${continuitySection(run)}\n`),
+  ].join('\n');
+}

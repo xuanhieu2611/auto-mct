@@ -9,7 +9,8 @@
   "type": "module",
   "main": "main.mjs",
   "scripts": {
-    "start": "electron ."
+    "start": "electron .",
+    "benchmark": "node benchmark/run.mjs"
   },
   "devDependencies": {
     "electron": "45.6.0"

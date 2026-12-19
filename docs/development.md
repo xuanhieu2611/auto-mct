@@ -59,9 +59,41 @@ Electron downloads its binary on the first start. Add an account with **Add acco
 The app keeps its files in Electron's user data folder, `~/Library/Application Support/Auto MCT` on macOS and `%APPDATA%\Auto MCT` on Windows:
 - `accounts.json` holds the account list.
 - `storage/<accountId>.json` holds each account's panel settings.
-- `metrics/<start-time>.csv` holds a new file per run. Every 30 seconds it gets a row per process with `time,name,pid,memoryMB,cpuPercent`, then a `Total` row. Account processes are named `<accountId> game` and `<accountId> panel`; the others by Electron's process type, such as `Browser`, `GPU`, or `Utility`. Memory is the working set. CPU is the average share of the whole computer, all cores together, since the previous sample, so it reads 0 in the first.
+- `metrics/<start-time>.csv` holds a new file per run. Every 30 seconds it gets a row per process with `time,name,pid,memoryMB,cpuPercent`, then a `Total` row. Account processes are named `<accountId> game` and `<accountId> panel`; the others by Electron's process type, such as `Browser`, `GPU`, or `Utility`. Memory is the working set, so the `Total` row is a sum of working sets: pages that processes share count in each one, and it isn't unique physical RAM, the OS memory footprint, or a sign of swapping. CPU is the average share of the whole computer, all cores together, since the previous sample, so it reads 0 in the first.
 
 The tab strip shows the latest total memory. **Keep awake**, on at every start, stops the computer from going to sleep while the app runs; the screen can still turn off. Untick it to let the computer sleep.
+
+### Desktop benchmark
+
+A repeatable, opt-in fixture benchmark of the app's own overhead. It never contacts the live game: each run starts a fresh app process with a disposable profile, and every account's game view gets a local placeholder page served in place of the game URL, while any other request from a game view fails. The real side panel loads for each account. No login or routine runs, so it measures panel and process overhead, not live capacity. Don't use it as a capacity claim or record it with live evidence.
+
+```sh
+cd app
+npm install
+npm run benchmark
+```
+
+Options: `--accounts 1,10,40` for the capacity runs, `--continuity 3` for the continuity fixture, `--settle 30` seconds before the settled reading, `--switches 20` tab selections per capacity run, and `--out <dir>`, by default `app/benchmark-results/`, which git ignores. It writes `benchmark-<time>.json` and a `.md` report. The window opens on screen while it runs; leave it uncovered, because a covered window on macOS doesn't draw and selection latency would time out. The benchmark only runs in a development build started with `--mct-benchmark=<config>`, which `npm run benchmark` passes. Without it, and always in a packaged app, startup is unchanged.
+
+The report records:
+- **Environment:** commit and whether the tree had changes, OS, hardware model, CPU and core count, RAM, app, Electron, and Chromium versions, and the load average before each run.
+- **Capacity**, per account count: game and panel documents loaded and their distinct renderer PIDs; startup time from main process start until every document loaded and every placeholder opened its test connection; memory at startup and after the settle time; CPU over the settle window; and selection-to-correct-panel latency, from selecting an account until its own panel is visible and has drawn a frame, with no other panel visible.
+- **Memory, kept apart:** the working-set sum, the same figure as the metrics CSV `Total`; the OS memory footprint, macOS `footprint` phys_footprint per app process added up, or Windows private bytes; and system free memory, swap used, and pressure level on macOS. Only the footprint is comparable to Activity Monitor's Memory column, and none of them is a live RAM requirement.
+- **Continuity:** a smaller fixture where each placeholder page counts an 80 ms heartbeat and holds a WebSocket test connection to a local server in the app. It holds steady, switches tabs every 500 ms, minimizes, then restores. Per phase it reports each account's heartbeat ticks against the expected count, and over the whole fixture whether any game document, page, or test connection was replaced, and how many panel documents loaded.
+
+Compare before and after runs only on the same machine with the same options, and repeat a run to see run-to-run variation.
+
+#### Baseline before the single panel
+
+Commit 4d25106 plus the benchmark on an Apple M4 Pro Mac16,8, 12 cores, 24 GB, macOS 26 (Darwin 25.3.0), app 0.6.0, Electron 45.6.0, Chromium 156; `npm run benchmark -- --settle 10`, load average about 5 before each run (other apps open). One run, so no run-to-run variation is known yet.
+
+| Accounts | Game, panel documents (PIDs) | Startup s | Settled working-set sum MB | Settled OS footprint MB (game, panel, other) | Settled CPU % of one core | Selection latency ms (median, p95, max) |
+| --- | --- | --- | --- | --- | --- | --- |
+| 1 | 1, 1 (1, 1) | 0.4 | 628 | 196 (17, 40, 139) | 0.4 | n/a |
+| 10 | 10, 10 (10, 10) | 0.6 | 2,503 | 729 (168, 378, 184) | 1.1 | 5, 12, 13 |
+| 40 | 40, 40 (40, 40) | 1.8 | 7,952 | 2,521 (675, 1,543, 303) | 4.9 | 10, 16, 16 |
+
+Memory pressure stayed normal with no swap. In the 3-account continuity fixture every account kept its 80 ms heartbeat (ratio 1.0) while steady, switching every 500 ms, minimized, and restored, and no game document, page, test connection, or panel document was replaced.
 
 ### Go/no-go run
 

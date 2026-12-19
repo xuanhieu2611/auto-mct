@@ -4,6 +4,7 @@ import { app, BaseWindow, dialog, ipcMain, powerSaveBlocker, protocol, session, 
 import { appendFile, mkdir } from 'node:fs/promises';
 import { join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
+import { createBenchmark } from './benchmark/driver.mjs';
 import { addAccount, loadAccounts, neighborOf, removeAccount, renameAccount, saveAccounts } from './accounts.mjs';
 import { createDocumentIds } from './documents.mjs';
 import { EXTENSION_WORLD, loadExtensionScripts } from './extension-scripts.mjs';
@@ -18,6 +19,12 @@ app.commandLine.appendSwitch('disable-background-timer-throttling');
 app.commandLine.appendSwitch('disable-renderer-backgrounding');
 app.commandLine.appendSwitch('disable-backgrounding-occluded-windows');
 app.commandLine.appendSwitch('disable-features', 'IntensiveWakeUpThrottling,CalculateNativeWinOcclusion');
+
+// A development build started with --mct-benchmark=<config> runs the benchmark in a disposable profile. See
+// docs/development.md#desktop-benchmark. Without the switch, or in a packaged app, startup is unchanged.
+const BENCHMARK_ARG = '--mct-benchmark=';
+const benchmarkConfig = app.isPackaged ? null : process.argv.find(arg => arg.startsWith(BENCHMARK_ARG))?.slice(BENCHMARK_ARG.length);
+const benchmark = benchmarkConfig ? createBenchmark(benchmarkConfig) : null;
 
 // Panels load the extension's own files over mct:, so module scripts and fetch work as on a secure origin.
 protocol.registerSchemesAsPrivileged([{ scheme: 'mct', privileges: { standard: true, secure: true, supportFetchAPI: true } }]);
@@ -398,8 +405,10 @@ if (!app.requestSingleInstanceLock()) {
       app.quit();
       return;
     }
+    await benchmark?.ready();
     createWindow();
     setKeepAwake(true);
     startMetrics();
+    benchmark?.start({ window, accountViews, select });
   });
 }
