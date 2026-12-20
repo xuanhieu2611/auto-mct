@@ -408,12 +408,35 @@ select.input { appearance: none; -webkit-appearance: none; cursor: pointer; }
 .dlist-item .check { margin: 0; }
 .dlist-on { font-size: .875rem; font-weight: 500; color: var(--ink); }
 .dlist-on small { margin-inline-start: .45rem; font-size: .75rem; font-weight: 400; color: var(--ink-3); }
-.dlist-one { flex-basis: 100%; padding-inline-start: 1.55rem; font-size: .75rem; }
 .dlist-about { flex-basis: 100%; margin: 0; padding-inline-start: 1.55rem; }
 .dlist-moves { display: inline-flex; gap: .25rem; margin-inline-start: auto; }
 .dlist-move { width: 1.75rem; height: 1.75rem; border: 1px solid var(--line-strong); border-radius: 3px; background: transparent; color: var(--ink-2); font: 500 .875rem/1 system-ui, sans-serif; cursor: pointer; }
 .dlist-move:hover:not(:disabled) { color: var(--ink); border-color: var(--ink-3); }
 .dlist-move:disabled { opacity: .35; cursor: not-allowed; }
+/* Phó bản queue: + buttons that add an entry, then one row per entry with its place, name, state, and choices */
+.dadd-list { display: flex; flex-wrap: wrap; gap: .375rem .625rem; margin: .25rem 0 0; padding: 0; list-style: none; }
+.dadd-item { display: inline-flex; align-items: center; gap: .3rem; min-width: 0; }
+.dadd { display: inline-flex; align-items: baseline; gap: .3rem; min-height: 2rem; padding: .3125rem .625rem .3125rem .5rem; border: 1px dashed var(--line-strong); border-radius: 3px; background: transparent; color: var(--ink); font: 500 .8125rem/1.2 system-ui, sans-serif; cursor: pointer; transition: background-color 160ms var(--ease-out), border-color 160ms var(--ease-out); }
+.dadd:hover:not(:disabled) { border-style: solid; border-color: color-mix(in srgb, var(--jade) 55%, transparent); background: var(--jade-wash); }
+.dadd:active:not(:disabled) { transform: scale(.97); }
+.dadd:disabled { opacity: .42; cursor: not-allowed; }
+.dadd-plus { font-weight: 700; color: var(--jade); }
+.dadd small { font-size: .6875rem; color: var(--ink-3); font-variant-numeric: tabular-nums; }
+.dadd-about:not(:has(> :not([hidden]))) { display: none; }
+.dadd-about { margin-block-start: .5rem; }
+.field-head .link { font-weight: 600; }
+.field-head .link:not(:disabled):hover { color: var(--cinnabar-text); }
+.dq-num { flex: none; min-width: 1.25rem; font-size: .75rem; color: var(--ink-3); font-variant-numeric: tabular-nums; }
+.dq-name { min-width: 0; font-size: .875rem; font-weight: 500; color: var(--ink); overflow-wrap: anywhere; }
+.dq-mark { font-size: .625rem; font-weight: 600; letter-spacing: .12em; text-transform: uppercase; color: var(--ink-3); white-space: nowrap; }
+.dq-mark[data-state='running'], .dq-mark[data-state='stopped'] { color: var(--cinnabar-text); }
+.dq-mark[data-state='done'] { color: var(--jade); }
+.dq-opts { display: flex; flex-wrap: wrap; align-items: center; gap: .375rem .75rem; flex-basis: 100%; padding-inline-start: 1.7rem; }
+.dq-opts .check { margin: 0; font-size: .75rem; }
+.dq-repeat { margin-inline-start: auto; }
+.dq-repeat span { padding: .1875rem .5625rem .1875rem .4375rem; font-size: .75rem; }
+.dq-repeat input:disabled { cursor: not-allowed; }
+.dq-remove:hover:not(:disabled) { color: var(--cinnabar-text); }
 .linked { display: flex; align-items: baseline; flex-wrap: wrap; gap: .25rem .625rem; margin-block-start: 1rem; padding-block-start: .75rem; border-top: 1px solid var(--line); font-size: .8125rem; }
 .linked-key { font-size: .6875rem; font-weight: 700; letter-spacing: .12em; text-transform: uppercase; color: var(--ink-3); }
 .linked-value { color: var(--ink-2); }

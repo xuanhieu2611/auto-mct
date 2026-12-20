@@ -296,16 +296,24 @@
           <span id="dungeon-state" class="state" data-mode="off" role="status" hidden>Tắt</span>
           <span id="dungeon-lock" class="lock-note" hidden></span>
         </div>
-        <p class="sect-sub">Chọn phó bản và thứ tự rồi bấm Bắt đầu, ở Tương Dương hoặc trong phó bản đầu tiên.</p>
+        <p class="sect-sub">Thêm phó bản vào hàng chờ rồi bấm Bắt đầu, ở Tương Dương hoặc trong phó bản đầu tiên.</p>
         <p id="dungeon-note" class="hint" hidden>Auto MCT không mua gì và chỉ vào phó bản bằng lượt Thường, độ khó Sơ. Nó chỉ tự xác nhận “Đồng ý rời khỏi bản đồ?” ở cổng sau khi đã hết quái, hoặc ở tầng 16 của Mê Cung, và ở Thiên Quan, “Vào bản đồ này cần tốn một Hoa Hồng” ở cổng sang ải sau.</p>
 
         <div class="field">
+          <span id="dungeon-add-label" class="field-lbl">Thêm vào hàng chờ</span>
+          <ul id="dungeon-add" class="dadd-list" aria-labelledby="dungeon-add-label"></ul>
+          <div id="dungeon-about" class="dadd-about"></div>
+        </div>
+
+        <div class="field">
           <span class="field-head">
-            <span id="dungeon-list-label" class="field-lbl">Danh sách phó bản</span>
-            <button type="button" class="q" aria-expanded="false" aria-controls="dungeon-list-note" aria-label="Giải thích danh sách phó bản">?</button>
+            <span id="dungeon-list-label" class="field-lbl">Hàng chờ <span id="dungeon-count"></span></span>
+            <button type="button" class="q" aria-expanded="false" aria-controls="dungeon-list-note" aria-label="Giải thích hàng chờ">?</button>
+            <button type="button" id="dungeon-clear" class="link">Xóa hết</button>
           </span>
-          <p id="dungeon-list-note" class="hint" hidden>Chạy lần lượt các phó bản đã chọn, theo thứ tự từ trên xuống. Phó bản hết lượt, chưa đủ cấp hoặc không vào được thì bỏ qua. Nếu một phó bản phải dừng giữa chừng, danh sách dừng theo. Một chiêu một quái: bật nếu một chiêu thường đủ hạ quái của phó bản đó. Tự đổi mục tiêu sau mỗi chiêu, rồi có thể quay lại đánh quái còn sống. Boss và Tinh Anh vẫn nhận mọi chiêu.</p>
+          <p id="dungeon-list-note" class="hint" hidden>Bắt đầu chạy lần lượt từng dòng của hàng chờ, từ trên xuống, mỗi dòng một lần. Bấm + nhiều lần để chạy một phó bản nhiều lần, hoặc xen kẽ các phó bản, rồi đổi thứ tự bằng ↑ ↓ và bỏ dòng bằng ×. Dòng nào hết lượt, chưa đủ cấp hoặc không vào được thì bỏ qua và sang dòng sau. Nếu một phó bản phải dừng giữa chừng, cả hàng chờ dừng theo. Hết lượt: chạy phó bản của dòng đó lặp lại tới khi danh sách của Truyền Tống báo đã hết lượt, rồi sang dòng sau. Mỗi lần vào lại, số lượt đã dùng phải tăng so với lần trước, nếu không thì thôi lặp. Một chiêu một quái: bật nếu một chiêu thường đủ hạ quái của phó bản đó. Tự đổi mục tiêu sau mỗi chiêu, rồi có thể quay lại đánh quái còn sống. Boss và Tinh Anh vẫn nhận mọi chiêu.</p>
           <ol id="dungeon-list" class="dlist" aria-labelledby="dungeon-list-label"></ol>
+          <p id="dungeon-empty" class="about">Hàng chờ trống. Bấm một nút + ở trên để thêm phó bản.</p>
         </div>
 
         <div class="row">

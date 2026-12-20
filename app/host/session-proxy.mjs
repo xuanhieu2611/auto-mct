@@ -10,7 +10,7 @@
 //   them, so a reply comes after the updates it caused.
 const SESSIONS = {
   training: { actions: ['saveSettings', 'start', 'stop', 'approveTrip', 'stopTrip'], busy: ['busy', 'trainingBusy', 'tripBusy'] },
-  dungeon: { actions: ['start', 'startList', 'saveList', 'stop', 'check'], busy: ['busy'] },
+  dungeon: { actions: ['start', 'startQueue', 'saveList', 'stop', 'check'], busy: ['busy'] },
   mission: { actions: ['start', 'stop'], busy: ['busy'] },
   skill: { actions: ['check', 'select', 'prepare', 'approve', 'cancel', 'setAuto', 'stopAuto'], busy: ['busy'] },
   escort: { actions: ['saveSettings', 'start', 'stop'], busy: ['busy'] },
@@ -61,9 +61,6 @@ export function connectPanel(bridge, { loading, show }) {
     }
     // The host looks a phó bản and a mission up by their IDs.
     sessions.dungeon.start = (dungeon, loot, oneShot, bossSpacing, revive) => command(accountId, view, 'dungeon', 'start', [dungeon?.id, loot, oneShot, bossSpacing, revive]);
-    sessions.dungeon.startList = (entries, loot, bossSpacing, revive) => command(accountId, view, 'dungeon', 'startList', [
-      entries.map(({ dungeon, oneShot }) => ({ id: dungeon?.id, oneShot })), loot, bossSpacing, revive,
-    ]);
     sessions.mission.start = (mission, loot, raise) => command(accountId, view, 'mission', 'start', [mission?.id, loot, raise]);
     return { accountId, states, sessions, shown: false };
   }

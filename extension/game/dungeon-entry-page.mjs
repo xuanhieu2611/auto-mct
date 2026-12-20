@@ -2,8 +2,11 @@
 // cannot leave behind an action that will submit later. Use the native UI, not packet replay.
 // A phó bản this character can't enter now (level too low, no attempt left, not in the list of those it can enter,
 // or its row or attempt count unreadable) ends `skipped` with the list window closed, so a run can go on to the next.
+// The arrival and a skip for no attempt left report the row's count as `count: { used, max }`. With `lastCount`, the
+// count an earlier pass of the same queue entry read, it enters only if the count went up since, and otherwise ends
+// skipped with `unchanged`, so a repeat never enters on a count the game didn't move.
 export function dungeonEntryPage(command, origin, characterId, runId, settings = {}) {
-  const report = (message, arrived = false, skipped = false) => ({ active: false, message, arrived, ...(skipped && { skipped }) });
+  const report = (message, arrived = false, skipped = false, extra = {}) => ({ active: false, message, arrived, ...(skipped && { skipped }), ...extra });
   if (location.origin !== origin || !['/choi', '/choi/'].includes(location.pathname)) return report('Trang game đã thay đổi.');
   const key = Symbol.for('auto-mct.dungeon-entry');
   if (command !== 'start') {
@@ -15,10 +18,12 @@ export function dungeonEntryPage(command, origin, characterId, runId, settings =
     return report('Tự vào phó bản chỉ dùng được trên giao diện máy tính của game H5.');
   }
   if (window[key]) return report('Một thao tác vào phó bản đang chạy.');
-  const { npcId, townSceneId, dungeonSceneId, rowName, arrivalName, level, group, mode, difficulty, runsHidden } = settings;
+  const { npcId, townSceneId, dungeonSceneId, rowName, arrivalName, level, group, mode, difficulty, runsHidden, lastCount } = settings;
+  const countable = value => Number.isSafeInteger(value) && value >= 0;
   if (!runId || !Number.isSafeInteger(characterId) || characterId <= 0 || npcId !== 1656 || townSceneId !== 20002
     || !Number.isSafeInteger(dungeonSceneId) || dungeonSceneId === townSceneId || !Number.isSafeInteger(level) || level <= 0
-    || !rowName || !arrivalName || !['Hỗn hợp', 'Tổ đội'].includes(group) || mode !== 1 || difficulty !== 0) {
+    || !rowName || !arrivalName || !['Hỗn hợp', 'Tổ đội'].includes(group) || mode !== 1 || difficulty !== 0
+    || (lastCount != null && !(countable(lastCount.used) && countable(lastCount.max) && lastCount.used < lastCount.max))) {
     return report('Yêu cầu vào phó bản không hợp lệ.');
   }
   const client = window.vlcm;
@@ -58,6 +63,8 @@ export function dungeonEntryPage(command, origin, characterId, runId, settings =
   let message = 'Đang nói chuyện với Truyền Tống…';
   let panel;
   let lease;
+  // The row's count as read before pressing Vào.
+  let read = null;
   const onMenu = event => {
     if (phase !== 'npc' || event?.handled || event?.npcId !== npcId || !ready() || !near()) return;
     const func = event.menu?.funcs?.find?.(item => item.id === 16 && item.name === 'Phó bản');
@@ -66,18 +73,18 @@ export function dungeonEntryPage(command, origin, characterId, runId, settings =
     menu = { npcId, func: func.id, name: func.name, handled: false };
   };
   const detach = () => { if (listening) { listening = false; bus.off('npc:menu-open', onMenu); } };
-  const end = (reason, arrived, skipped) => {
+  const end = (reason, arrived, skipped, extra) => {
     detach();
     clearTimeout(lease);
     delete window[key];
-    return report(reason, arrived, skipped);
+    return report(reason, arrived, skipped, extra);
   };
   // Closes the list window with its own close button, which only hides it and sends nothing, then ends skipped.
-  const skip = reason => {
+  const skip = (reason, extra) => {
     const close = one(panel, '.pb-close');
     if (!button(close)) return end(`${reason} Không đóng được danh sách phó bản.`);
     close.click();
-    return panels().length ? end(`${reason} Không đóng được danh sách phó bản.`) : end(reason, false, true);
+    return panels().length ? end(`${reason} Không đóng được danh sách phó bản.`) : end(reason, false, true, extra);
   };
   const renew = () => {
     clearTimeout(lease);
@@ -101,7 +108,7 @@ export function dungeonEntryPage(command, origin, characterId, runId, settings =
     if (!connected()) return end('Kết nối hoặc nhân vật đã thay đổi.');
     if (phase === 'sent') {
       const here = client.scene?.info?.id;
-      if (!game.loading && here === dungeonSceneId) return end(`Đã vào ${arrivalName}.`, true);
+      if (!game.loading && here === dungeonSceneId) return end(`Đã vào ${arrivalName}.`, true, false, { count: read });
       if (!game.loading && Number.isSafeInteger(here) && here !== townSceneId) return end('Game đã chuyển sang bản đồ khác.');
       if (Date.now() >= deadline) return end('Đã bấm Vào nhưng chưa xác nhận được bản đồ. Hãy kiểm tra trong game.');
       if (matches(document, '.pb-alert, .pb-lenh').length) return end('Game đang hỏi xác nhận. Hãy kiểm tra trong game.');
@@ -132,7 +139,11 @@ export function dungeonEntryPage(command, origin, characterId, runId, settings =
       if (!row) return pending();
       const count = attempts(row);
       if (!count) return skip(`Không đọc được số lượt ${arrivalName}.`);
-      if (!hasAttempt(row)) return skip(`${arrivalName} đã hết lượt (${count[1]}/${count[2]} lần).`);
+      read = { used: Number(count[1]), max: Number(count[2]) };
+      if (!hasAttempt(row)) return skip(`${arrivalName} đã hết lượt (${count[1]}/${count[2]} lần).`, { count: read, usedUp: true });
+      if (lastCount && (read.max !== lastCount.max || read.used <= lastCount.used)) {
+        return skip(`Số lượt ${arrivalName} là ${count[1]}/${count[2]} lần, không tăng so với lần trước (${lastCount.used}/${lastCount.max} lần). Không vào lại.`, { count: read, unchanged: true });
+      }
       const filter = one(panel, '.pb-check');
       if (!button(filter)) return end(`Không kiểm tra được điều kiện vào ${arrivalName}.`);
       if (!filter.classList.contains('is-on')) filter.click();

@@ -1,8 +1,8 @@
 import { RAISES } from './mission.mjs';
 
 // Hàng ngày runs the steps the player turned on, one after another. Each step ends as one of:
-// - done: it finished, such as every round of a mission or every phó bản of the list.
-// - skipped: there was nothing it could do now, such as no phó bản ticked or a mission the character can't take, or it
+// - done: it finished, such as every round of a mission or every entry of the phó bản queue.
+// - skipped: there was nothing it could do now, such as an empty phó bản queue or a mission the character can't take, or it
 //   ended normally without finishing, such as a mission round over 15 minutes.
 // - stopped: it needs the player, such as an unexpected dialog, a death, or Dừng. This ends the chain.
 export const continues = ({ outcome }) => outcome !== 'stopped';
@@ -46,10 +46,10 @@ export function arenaEnd({ outcome, message = '' } = {}) {
   return { outcome: ['done', 'skipped'].includes(outcome) ? outcome : 'stopped', message };
 }
 
-// How a phó bản list of `count` ended: stopped if any of them stopped or the list didn't reach its end, done if any
-// ran, else skipped.
+// How a phó bản queue of `count` entries ended: stopped if any of them stopped or the queue didn't reach its end, done
+// if any ran, else skipped.
 export function dungeonEnd({ results = [], message = '' } = {}, count) {
-  if (!count) return { outcome: 'skipped', message: 'Chưa chọn phó bản nào trong Danh sách phó bản.' };
+  if (!count) return { outcome: 'skipped', message: 'Hàng chờ phó bản đang trống.' };
   if (results.length < count || results.some(result => result.outcome === 'stopped')) return { outcome: 'stopped', message };
   return { outcome: results.some(result => result.outcome === 'done') ? 'done' : 'skipped', message };
 }

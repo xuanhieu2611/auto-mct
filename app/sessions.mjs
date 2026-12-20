@@ -62,20 +62,19 @@ function commandsFor({ training, dungeon, mission, skill, escort, assassin, aren
         dungeonRunArgs(loot, oneShot, bossSpacing, revive);
         return dungeon.start(chosen, loot, oneShot, bossSpacing, revive);
       },
-      // Several phó bản in order, each `{ id, oneShot }`, with one loot filter, spacing, and revive choice.
-      startList(entries, loot, bossSpacing, revive) {
-        if (!Array.isArray(entries)) throw new Error('Expected a dungeon list.');
+      // The account's saved queue, with one loot filter, spacing, and revive choice. The session reads the queue itself.
+      startQueue(loot, bossSpacing, revive) {
         dungeonRunArgs(loot, undefined, bossSpacing, revive);
-        const chosen = entries.map((entry) => {
-          if (!plainObject(entry)) throw new Error('Expected a dungeon list entry.');
-          dungeonRunArgs(null, entry.oneShot);
-          return { dungeon: dungeonArg(entry.id), oneShot: entry.oneShot };
-        });
-        return dungeon.startList(chosen, loot, bossSpacing, revive);
+        return dungeon.startQueue(loot, bossSpacing, revive);
       },
-      // The player's saved list. The session keeps only known phó bản, each once.
+      // The player's saved queue, each entry `{ id, oneShot, untilUsedUp }`. The session keeps only known phó bản, up
+      // to its limit.
       saveList(list) {
-        if (!Array.isArray(list) || !list.every(plainObject)) throw new Error('Expected a dungeon list.');
+        if (!Array.isArray(list) || !list.every(plainObject)) throw new Error('Expected a dungeon queue.');
+        for (const { oneShot, untilUsedUp } of list) {
+          if (oneShot !== undefined && typeof oneShot !== 'boolean') throw new Error('Invalid dungeon one-shot setting');
+          if (untilUsedUp !== undefined && typeof untilUsedUp !== 'boolean') throw new Error('Invalid dungeon until-used-up setting');
+        }
         return dungeon.saveList(list);
       },
       stop: () => dungeon.stop(),

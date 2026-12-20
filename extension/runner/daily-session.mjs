@@ -1,5 +1,4 @@
 import { arenaEnd, assassinEnd, chainSummary, continues, dungeonEnd, escortEnd, giftEnd, missionEnd, normalizeDailySettings, trainEnd } from '../routines/daily.mjs';
-import { dungeonById } from '../routines/dungeon.mjs';
 import { missionById } from '../routines/mission.mjs';
 
 // Where the player's Hàng ngày choices are saved, in the account's own `storage.local`.
@@ -21,7 +20,7 @@ export function dailySteps({ mission, dungeon, escort, assassin, arena, gift, tr
     stop: () => mission.stop(),
     end: () => missionEnd(mission.snapshot()),
   });
-  // How many phó bản the list run started with, and what the walk back to training said.
+  // How many entries the phó bản queue started with, and what the walk back to training said.
   let dungeonCount = 0;
   let trained = null;
   return [
@@ -29,11 +28,10 @@ export function dailySteps({ mission, dungeon, escort, assassin, arena, gift, tr
     missionStep(missionById('weekly')),
     {
       id: 'dungeons', label: 'Phó bản',
-      // The ticked phó bản of the Phó bản tab's saved list, in its order. With none, the step is skipped.
+      // The Phó bản tab's saved queue, as its own Bắt đầu runs it. With an empty queue, the step is skipped.
       start(run) {
-        const entries = dungeon.snapshot().list.filter(entry => entry.on).map(({ id, oneShot }) => ({ dungeon: dungeonById(id), oneShot }));
-        dungeonCount = entries.length;
-        if (entries.length) return dungeon.startList(entries, run.loot, run.bossSpacing, run.revive);
+        dungeonCount = dungeon.snapshot().list.length;
+        if (dungeonCount) return dungeon.startQueue(run.loot, run.bossSpacing, run.revive);
       },
       busy: () => dungeon.busy(),
       stop: () => dungeon.stop(),

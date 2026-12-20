@@ -35,9 +35,9 @@ A friend's Windows auto, [Autonhalam](findings/autonhalam.md), drives the same c
 
 1. **A 15-minute budget per mission round.** A stuck round closes only panels the routine recognises, confirms nothing, and ends the mission run.
 2. **Bắt and the mount hand-in in missions,** so those rounds no longer stop.
-3. **A phó bản list:** tick and order several dungeons; one Start runs them in turn, skipping any used up or locked by Truyền Tống's `used/max` count.
+3. **A phó bản queue:** add dungeons in any order, the same one as often as wanted; one Start runs them in turn, skipping any used up or locked by Truyền Tống's `used/max` count. An entry with **Hết lượt** repeats until that count says no attempt is left.
 4. **Mê Cung,** walked floor by floor by learning which gate goes up, with no fighting.
-5. **A daily chain:** a new tab and per-account session that runs, each only if enabled, the daily missions, the weekly missions, the phó bản list, and the activities below, then walks back to the saved training spot and starts Tự Đánh.
+5. **A daily chain:** a new tab and per-account session that runs, each only if enabled, the daily missions, the weekly missions, the phó bản queue, and the activities below, then walks back to the saved training spot and starts Tự Đánh.
 6. **Free gift claiming** from the sign-in and activity windows, as a chain step and a one-off button.
 7. **Vận tiêu,** personal or guild, with the chosen cart, destination, and reward.
 8. **Thích Khách,** with opt-in paid rerolls and extra Thích Khách Mật Lệnh from the bag, off by default.

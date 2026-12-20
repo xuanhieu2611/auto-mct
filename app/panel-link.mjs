@@ -12,7 +12,7 @@
 // they go through even after the panel moved on. Anything that starts, approves, or spends needs the panel to still
 // show that same rendering of that account; otherwise it is refused, never redirected.
 const ANY_TIME = new Set([
-  'training.saveSettings', 'training.stop', 'training.stopTrip', 'dungeon.stop', 'mission.stop', 'escort.saveSettings', 'escort.stop', 'assassin.saveSettings', 'assassin.stop', 'arena.saveSettings', 'arena.stop', 'gift.stop', 'daily.saveSettings', 'daily.stop', 'graphics.setOn',
+  'training.saveSettings', 'training.stop', 'training.stopTrip', 'dungeon.saveList', 'dungeon.stop', 'mission.stop', 'escort.saveSettings', 'escort.stop', 'assassin.saveSettings', 'assassin.stop', 'arena.saveSettings', 'arena.stop', 'gift.stop', 'daily.saveSettings', 'daily.stop', 'graphics.setOn',
   'skill.cancel', 'skill.stopAuto',
 ]);
 const anyTime = (session, action, args) => ANY_TIME.has(`${session}.${action}`) || (session === 'skill' && action === 'setAuto' && args[0] !== true);

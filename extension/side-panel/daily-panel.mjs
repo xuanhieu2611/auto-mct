@@ -4,7 +4,7 @@ import { showHolder } from './ui.mjs';
 const ABOUT = {
   daily: 'Như tab Nhiệm vụ: làm Nhiệm vụ ngày tới hết lượt hôm nay.',
   weekly: 'Như tab Nhiệm vụ: làm Nhiệm vụ tuần tới hết lượt tuần này.',
-  dungeons: 'Chạy các phó bản đã chọn trong Danh sách phó bản, theo thứ tự và cài đặt của tab Phó bản.',
+  dungeons: 'Chạy hàng chờ của tab Phó bản, theo thứ tự và cài đặt ở đó, kể cả các dòng Hết lượt.',
   escort: 'Như Vận tiêu trong tab Khác: đi tiêu cá nhân tới hết lượt hôm nay, hoặc chờ lời mời vận tiêu bang hội 2 phút, với lựa chọn đã lưu ở đó.',
   assassin: 'Như Thích Khách trong tab Khác: nhận và làm Thích Khách tới hết lượt miễn phí hôm nay, với lựa chọn đã lưu ở đó.',
   arena: 'Như Liên Đấu 3vs3 trong tab Khác: cùng hai tài khoản kia lập nhóm và đánh tới hết giờ mở hoặc đủ chân khí hôm nay, với lựa chọn đã lưu ở đó. Hai tài khoản kia cũng phải chạy Liên Đấu 3vs3.',
@@ -23,7 +23,7 @@ const RAISE_ABOUT = {
 // on and picks Nhiệm vụ ngày's Tăng phần thưởng; every change is saved to the session at once.
 // `loot` gives the Tự Đánh pickup filter, null with Nhặt đồ off, or undefined while it can't start, and `lootLabel` says
 // in a few words what it picks up. `dungeonSettings` gives the Phó bản tab's { bossSpacing, revive }, `dungeonLabel`
-// names the ticked phó bản, and `spotLabel` the saved training spot.
+// names the entries of the Phó bản queue, and `spotLabel` the saved training spot.
 // `show(session)` shows another account's session in the same controls, with its own saved choices.
 export function mountDailyPanel({ document, session, loot, lootLabel, dungeonSettings, dungeonLabel, spotLabel, otherBusy, holder, onChange }) {
   const byId = id => document.getElementById(id);

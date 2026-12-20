@@ -1,4 +1,4 @@
-import { dungeonById } from '../routines/dungeon.mjs';
+import { queueLabel } from '../routines/dungeon-queue.mjs';
 import { spotLabel } from '../routines/travel.mjs';
 import { createAccountSessions } from '../runner/account-sessions.mjs';
 import { mountAccessPanel } from './access-panel.mjs';
@@ -73,10 +73,7 @@ function mountPanel({ api, sessions }) {
     loot: training.loot,
     lootLabel: training.lootLabel,
     dungeonSettings: dungeon.settings,
-    dungeonLabel: () => {
-      const names = (current.dungeon.snapshot()?.list ?? []).filter(entry => entry.on).map(entry => dungeonById(entry.id)?.name ?? entry.id);
-      return names.length ? names.join(', ') : 'Chưa chọn';
-    },
+    dungeonLabel: () => queueLabel(current.dungeon.snapshot()?.list ?? []) || 'Hàng chờ trống',
     spotLabel: () => {
       const spot = current.training.snapshot()?.spot;
       return spot ? spotLabel(spot) : 'Chưa có. Bắt đầu Tự Đánh ở chỗ luyện một lần.';

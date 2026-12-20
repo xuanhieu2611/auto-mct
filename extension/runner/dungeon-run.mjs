@@ -5,6 +5,7 @@ import {
   mazeProgressText, mazeRoom, mazeStep, phaseOutcome, phaseSettings, progressText, runningOutcome,
 } from '../routines/dungeon.mjs';
 import { townDungeonEntry } from '../routines/dungeon-entry.mjs';
+import { afterPass, attemptCount, lastCount, queueSummary } from '../routines/dungeon-queue.mjs';
 import { WALK_RESTARTS, WALK_RESTART_MS, walkingAgain } from '../routines/travel.mjs';
 
 // The previous phase's last walk or cast can still be finishing when the next one starts.
@@ -14,7 +15,7 @@ const WALK_LEASE_MS = 2000;
 const FLOOR_LOAD_TRIES = 61;
 const FLOOR_LOAD_POLL_MS = 500;
 
-// Runs a list of phó bản in turn (see runList), each entered from Tương Dương or cleared from inside. On one map: every
+// Runs a queue of phó bản in turn (see runList), each entered from Tương Dương or cleared from inside. On one map: every
 // normal monster, then the bosses, then the walk out through the dungeon's gate. Each phase is its own Tự Đánh
 // session, and its kills add up. On a chain of floors: from the floor the character is on, each floor until its next
 // gate opens, then through that gate, and out through the last floor's gate. At Thiên Quan's paid gates the crossing
@@ -26,9 +27,11 @@ const FLOOR_LOAD_POLL_MS = 500;
 // waits at an open gate for the next floor.
 export function createDungeonRun({ fighter, walker, leaver, prober, crosser, entrant, onState }) {
   let session = null;
-  // `queue` is the list being run, each phó bản's ID and Một chiêu một quái choice, `index` the one running, and
-  // `results` how each one before it ended: `done`, `skipped`, or `stopped`, with its message.
-  let state = { phase: 'off', message: '', progress: '', queue: [], index: 0, results: [] };
+  // `queue` is the queue being run, each entry's phó bản ID, Một chiêu một quái, and Hết lượt choice, `index` the entry
+  // running, `pass` its pass (more than 1 only with Hết lượt), `count` the attempts Truyền Tống's list showed before
+  // this pass entered ({ used, max }, or null until read), and `results` how each entry before it ended: `done`,
+  // `skipped`, or `stopped`, with its message and how many passes finished.
+  let state = { phase: 'off', message: '', progress: '', queue: [], index: 0, pass: 1, count: null, results: [] };
   const update = patch => { state = { ...state, ...patch }; onState(state); };
   const pause = ms => new Promise(resolve => setTimeout(resolve, ms));
   function finish(s, message) {
@@ -36,9 +39,9 @@ export function createDungeonRun({ fighter, walker, leaver, prober, crosser, ent
     session = null;
     update({ phase: 'off', message });
   }
-  // How one phó bản of the list ended. Only `stopped` ends the list.
+  // How one pass of a queue entry ended. Only `stopped` ends the queue. A skip keeps the entry's own reason apart.
   const done = message => ({ outcome: 'done', message });
-  const skip = message => ({ outcome: 'skipped', message });
+  const skip = (message, reason) => ({ outcome: 'skipped', message, reason });
   const quit = message => ({ outcome: 'stopped', message });
 
   async function begin(adapter, s, settings) {
@@ -96,7 +99,9 @@ export function createDungeonRun({ fighter, walker, leaver, prober, crosser, ent
     }
   }
 
-  async function run(s, dungeon, loot) {
+  // One pass. `previous` is the count an earlier pass of the same entry read, which the entry must see go up.
+  async function run(s, dungeon, loot, previous) {
+    s.count = null;
     const { target, message } = await fighter.prepare();
     if (s.stopping) return quit('Đã hủy.');
     if (!target) return quit(message);
@@ -107,8 +112,8 @@ export function createDungeonRun({ fighter, walker, leaver, prober, crosser, ent
       if (s.stopping) return quit('Đã dừng.');
       const entry = entrant && townDungeonEntry(dungeon.id, here.facts?.sceneId);
       if (entry) {
-        const result = await joinFromTown(s, entry);
-        if (!result.facts) return result.skipped ? skip(`Bỏ qua ${dungeon.name}. ${result.message}`) : quit(result.message);
+        const result = await joinFromTown(s, previous ? { ...entry, lastCount: previous } : entry);
+        if (!result.facts) return result.skipped ? skip(`Bỏ qua ${dungeon.name}. ${result.message}`, result.message) : quit(result.message);
         here = result;
       }
       if (!here.facts) return quit(here.message);
@@ -176,6 +181,8 @@ export function createDungeonRun({ fighter, walker, leaver, prober, crosser, ent
     const joined = await follow(entrant, s, started, status => { update({ message: status.message }); });
     if (joined.stopped) return { message: joined.result.message };
     if (s.stopping) return { message: 'Đã dừng. Lần vào đã gửi có thể vẫn diễn ra.' };
+    s.count = attemptCount(joined.result.count);
+    if (s.count) update({ count: s.count });
     if (!joined.result.arrived) return { message: joined.result.message, skipped: joined.result.skipped === true };
     const arrived = await readFloor(s);
     if (s.stopping) return stop;
@@ -315,33 +322,45 @@ export function createDungeonRun({ fighter, walker, leaver, prober, crosser, ent
     }
   }
 
-  // Each phó bản of the list in turn, each from where the one before left the character. One the character can't
-  // enter now is skipped, one that stops ends the list, and Stop starts nothing after the one running.
+  // Each queue entry in turn, each from where the one before left the character. An entry the character can't enter
+  // now is skipped, one that stops ends the queue, and Stop starts nothing after the pass running. A Hết lượt entry
+  // runs pass after pass, as routines/dungeon-queue.mjs decides from the counts its entries read.
   async function runList(s, queue, loot) {
     const results = [];
-    for (const [index, { dungeon, oneShot }] of queue.entries()) {
+    for (const [index, { dungeon, oneShot, untilUsedUp }] of queue.entries()) {
       s.oneShot = oneShot;
-      if (index > 0) update({ phase: 'starting', index, progress: '', message: `Đang bắt đầu ${dungeon.name}…` });
-      const ended = await run(s, dungeon, loot);
-      results.push({ id: dungeon.id, ...ended });
-      update({ results: [...results], ...(ended.outcome === 'skipped' && { message: ended.message }) });
-      if (ended.outcome === 'stopped') return finish(s, ended.message);
+      const passes = [];
+      let ended;
+      do {
+        if (index > 0 || passes.length) {
+          update({ phase: 'starting', index, pass: passes.length + 1, count: null, progress: '', message: `Đang bắt đầu ${dungeon.name}…` });
+        }
+        const pass = await run(s, dungeon, loot, lastCount(passes));
+        passes.push({ ...pass, count: s.count });
+        ended = afterPass(dungeon, untilUsedUp, passes);
+        // Stop starts no other pass; the entry ends as its last pass did.
+        if (ended.again && s.stopping) ended = { again: false, outcome: pass.outcome, message: pass.message };
+      } while (ended.again);
+      const { outcome, message } = ended;
+      results.push({ id: dungeon.id, outcome, message, passes: passes.filter(pass => pass.outcome === 'done').length });
+      update({ results: [...results], ...(outcome === 'skipped' && { message }) });
+      if (outcome === 'stopped') return finish(s, message);
       if (s.stopping) return finish(s, 'Đã dừng.');
     }
     if (queue.length === 1) return finish(s, results[0].message);
-    const count = outcome => results.filter(result => result.outcome === outcome).length;
-    finish(s, `Đã chạy hết danh sách: ${count('done')} xong, ${count('skipped')} bỏ qua.`);
+    finish(s, queueSummary(results));
   }
 
-  // A list of phó bản, in order: each entry is `{ dungeon, oneShot }`, and `oneShot` defaults to the phó bản's own.
+  // A queue of phó bản, in order: each entry is `{ dungeon, oneShot, untilUsedUp }`. `oneShot` defaults to the phó
+  // bản's own, and `untilUsedUp` (Hết lượt) to off. The same phó bản can be in it more than once.
   async function startList(entries, loot = null, bossSpacing = false, revive = false) {
     if (session || !entries.length) return;
-    const queue = entries.map(({ dungeon, oneShot = dungeon.oneShot }) => ({ dungeon, oneShot }));
-    const s = { id: crypto.randomUUID(), stopping: false, target: null, page: null, oneShot: null, bossSpacing, revive };
+    const queue = entries.map(({ dungeon, oneShot = dungeon.oneShot, untilUsedUp = false }) => ({ dungeon, oneShot, untilUsedUp }));
+    const s = { id: crypto.randomUUID(), stopping: false, target: null, page: null, oneShot: null, count: null, bossSpacing, revive };
     session = s;
     update({
       phase: 'starting', message: 'Đang kiểm tra game…', progress: '',
-      queue: queue.map(({ dungeon, oneShot }) => ({ id: dungeon.id, oneShot })), index: 0, results: [],
+      queue: queue.map(({ dungeon, oneShot, untilUsedUp }) => ({ id: dungeon.id, oneShot, untilUsedUp })), index: 0, pass: 1, count: null, results: [],
     });
     try {
       await runList(s, queue, loot);

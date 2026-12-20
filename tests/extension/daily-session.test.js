@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createDailySession, dailySteps } from '../../extension/runner/daily-session.mjs';
-import { normalizeDungeonList } from '../../extension/routines/dungeon.mjs';
+import { normalizeDungeonQueue } from '../../extension/routines/dungeon-queue.mjs';
 
 const settle = async () => { for (let i = 0; i < 20; i++) await new Promise(resolve => setImmediate(resolve)); };
 
@@ -17,7 +17,7 @@ function memoryStorage(initial = {}) {
 // Stand-ins for the sessions Hàng ngày runs, each writing what it was asked to `log`. A planned end is the snapshot a
 // run leaves; 'hold' keeps the run going until its Stop.
 function fakes({
-  missions = {}, dungeons = [], list = ['lien-tram', 'thien-quan'], gifts = { outcome: 'done', message: 'Đã nhận 2 quà: Tích lũy hôm nay, Rương Năng động 40.' },
+  missions = {}, dungeons = [], list = ['lien-tram', 'thien-quan', 'lien-tram'], gifts = { outcome: 'done', message: 'Đã nhận 2 quà: Tích lũy hôm nay, Rương Năng động 40.' },
   trained = { trained: true, message: 'Đang Tự Đánh ở Tuyệt Tình Cốc (120, 40).' },
   escorts = { outcome: 'done', message: 'Đã giao 2 chuyến vận tiêu cá nhân. Đã hết lượt vận tiêu cá nhân hôm nay.' },
   assassins = { outcome: 'done', message: 'Đã xong 2 lượt Thích Khách. Đã hết lượt Thích Khách miễn phí hôm nay.' },
@@ -51,15 +51,17 @@ function fakes({
       missionHold?.release();
     },
   };
-  let dungeonSnap = { phase: 'off', message: '', results: [], list: normalizeDungeonList(list.map(id => ({ id, on: true }))) };
+  // The saved queue: the last Liên Trảm with Hết lượt.
+  let dungeonSnap = { phase: 'off', message: '', results: [], list: normalizeDungeonQueue(list.map((id, i) => ({ id, untilUsedUp: i === 2 }))) };
   const dungeon = {
     snapshot: () => dungeonSnap,
     busy: () => dungeonSnap.phase !== 'off',
-    async startList(entries, loot, bossSpacing, revive) {
-      log.push(['dungeons', entries.map(({ dungeon: { id }, oneShot }) => [id, oneShot]), loot, bossSpacing, revive]);
+    async startQueue(loot, bossSpacing, revive) {
+      const entries = dungeonSnap.list;
+      log.push(['dungeons', entries.map(({ id, oneShot, untilUsedUp }) => [id, oneShot, untilUsedUp]), loot, bossSpacing, revive]);
       dungeonSnap = { ...dungeonSnap, phase: 'starting', results: [] };
       await Promise.resolve();
-      const results = dungeons.length ? dungeons : entries.map(({ dungeon: { id } }) => ({ id, outcome: 'done', message: `${id} xong.` }));
+      const results = dungeons.length ? dungeons : entries.map(({ id }) => ({ id, outcome: 'done', message: `${id} xong.` }));
       dungeonSnap = { ...dungeonSnap, phase: 'off', results, message: results.at(-1).message };
     },
     stop: () => log.push(['dungeon-stop']),
@@ -133,7 +135,7 @@ test('the chain runs the missions, then the phó bản list, then claims gifts, 
   assert.deepEqual(log, [
     ['mission', 'daily', loot, 'prize'],
     ['mission', 'weekly', loot, 'off'],
-    ['dungeons', [['lien-tram', true], ['thien-quan', false]], loot, true, false],
+    ['dungeons', [['lien-tram', true, false], ['thien-quan', false, false], ['lien-tram', true, true]], loot, true, false],
     ['gifts'],
     ['train'],
   ]);
@@ -151,7 +153,7 @@ test('steps turned off are passed over without starting', async () => {
   assert.deepEqual(daily.snapshot().queue, ['daily', 'train']);
 });
 
-test('a mission round over 15 minutes, a mission the character cannot take, and no phó bản ticked all move on', async () => {
+test('a mission round over 15 minutes, a mission the character cannot take, and an empty phó bản queue all move on', async () => {
   const { daily, log } = await chain({
     list: [],
     missions: {
@@ -160,17 +162,20 @@ test('a mission round over 15 minutes, a mission the character cannot take, and 
     },
   });
   await daily.start(null);
-  assert.deepEqual(log.map(([name]) => name), ['mission', 'mission', 'train'], 'an empty list starts no phó bản');
+  assert.deepEqual(log.map(([name]) => name), ['mission', 'mission', 'train'], 'an empty queue starts no phó bản');
   const { results, message } = daily.snapshot();
   assert.deepEqual(results.map(({ outcome }) => outcome), ['skipped', 'skipped', 'skipped', 'done']);
-  assert.equal(results[2].message, 'Chưa chọn phó bản nào trong Danh sách phó bản.');
+  assert.equal(results[2].message, 'Hàng chờ phó bản đang trống.');
   assert.match(message, /^Đã chạy hết Hàng ngày: 1 xong, 3 bỏ qua\./);
 });
 
-test('a phó bản list whose every entry was skipped moves on too', async () => {
+test('a phó bản queue whose every entry was skipped moves on too', async () => {
   const { daily, log } = await chain({
     on: { dungeons: true, train: true },
-    dungeons: [{ id: 'lien-tram', outcome: 'skipped', message: 'Hết lượt.' }, { id: 'thien-quan', outcome: 'skipped', message: 'Hết lượt.' }],
+    dungeons: [
+      { id: 'lien-tram', outcome: 'skipped', message: 'Hết lượt.' }, { id: 'thien-quan', outcome: 'skipped', message: 'Hết lượt.' },
+      { id: 'lien-tram', outcome: 'skipped', message: 'Hết lượt.' },
+    ],
   });
   await daily.start(null);
   assert.deepEqual(log.map(([name]) => name), ['dungeons', 'train']);

@@ -17,7 +17,8 @@ One name per idea, so the code, the docs, the panel, and what players say all po
 | Tự Đánh, our custom training | **Tự Đánh** (tab) | `combat`, `training` | auto đánh, auto train, treo máy, luyện công |
 | The game's built-in Tự Đánh | **Tự Đánh của game** | `game.auto` | auto của game |
 | Phó bản run | **Phó bản** (tab) | `dungeon` | auto phó bản, đi phó bản |
-| The player's ordered list of phó bản to run in one Start, each ticked or not, with its own one-shot choice; progress shows as **Phó bản 2/3: Thiên Quan** and ends with **Đã chạy hết danh sách** | **Danh sách phó bản**, buttons **Đưa … lên**, **Đưa … xuống** | `dungeonList`, `startList`, `queue`, `results` | chạy nhiều phó bản, đi liền nhiều phó bản |
+| The Phó bản queue: the player's ordered entries to run in one Start, each a phó bản added with its **+** button, the same one as often as wanted and in any order, each with its own one-shot and Hết lượt choices; progress shows as **Phó bản 3/4: Liên Trảm** and ends with **Đã chạy hết hàng chờ**. While it runs, each entry is marked **Đang chạy**, **Xong**, **Bỏ qua**, or **Đã dừng** | **Thêm vào hàng chờ** (buttons **+ Liên Trảm** and so on), **Hàng chờ**, **Xóa hết**, buttons **Đưa … lên**, **Đưa … xuống**, **Bỏ … khỏi hàng chờ** | `dungeonQueue` (saved; the older `dungeonList` is migrated once), `list`, `saveList`, `startQueue`, `queue`, `results` | chạy nhiều phó bản, đi liền nhiều phó bản, xếp hàng phó bản, đi xen kẽ |
+| Until used up: a queue entry that runs its phó bản again and again until Truyền Tống's list says no attempt is left; progress shows the pass and the attempts the list showed before it entered, as **Liên Trảm lần 2 (còn 1 lượt)** | **Hết lượt** | `untilUsedUp`, `pass`, `count` | chạy hết lượt, đi tới hết lượt, cày hết lượt |
 | Mission run: Nhiệm Vụ Ngày or Nhiệm Vụ Tuần, round after round | **Nhiệm vụ** (tab) | `mission` | auto nhiệm vụ, nv ngày, nv tuần, nhiệm vụ vòng |
 | Hàng ngày, the daily chain: the steps the player turned on, run one after another; progress shows as **Bước 2/4: Phó bản** and ends with **Đã chạy hết Hàng ngày** | **Hàng ngày** (tab), **Các bước** | `daily`, `daily-session`, `dailySteps`, `dailySettings` | auto hằng ngày, làm hết việc trong ngày, treo cả ngày |
 | Hàng ngày's last step: walk back to the saved training spot and start Tự Đánh with the saved settings | **Về chỗ luyện rồi Tự Đánh**, line **Chỗ luyện**, link **Mở Tự Đánh** | `train`, `trainAtSpot`, `trainingSpot` | về bãi rồi treo |
@@ -85,7 +86,7 @@ One name per idea, so the code, the docs, the panel, and what players say all po
 | Mê Cung's secret room | Mê Cung Thần Bí | The game's name. A gate can lead there; its own gate leads back to a floor. |
 | Dungeon entry phase | **Đang vào phó bản** | NPC walk and entry |
 | step (Hàng ngày) | bước | One routine of the chain, such as Nhiệm vụ ngày or Phó bản. It ends done (xong), skipped (bỏ qua), or stopped, and only a stop ends the chain. |
-| skip a phó bản of the list | bỏ qua, **Bỏ qua** | One with no attempt left (hết lượt), below its level, not in the game's list of those the character can enter, or unreadable. |
+| skip a phó bản of the queue | bỏ qua, **Bỏ qua** | One with no attempt left (hết lượt), below its level, not in the game's list of those the character can enter, or unreadable. |
 | attempt (dungeon entry) | lượt | Truyền Tống's list counts them as `used/max lần`. |
 | stage (Thiên Quan) | ải | |
 | daily mission | Nhiệm Vụ Ngày, **Nhiệm vụ ngày** | The game's own name, task 3002, 20 a day. |
@@ -126,6 +127,9 @@ One name per idea, so the code, the docs, the panel, and what players say all po
 | Starting | Đang khởi động |
 | On, running | Đang chạy |
 | Stopping | Đang dừng |
+| Done | Xong |
+| Skipped | Bỏ qua |
+| Stopped | Đã dừng |
 | Off | Tắt |
 | Paused | Tạm dừng |
 | Resumed | Tiếp tục |

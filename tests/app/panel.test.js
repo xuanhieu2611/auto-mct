@@ -92,8 +92,9 @@ function fakeModules() {
         };
       });
       const dungeon = fakeSession({ phase: 'off', started: null }, session => ({
-        busy: () => false, start() {}, stop() {}, check() {}, saveList() {},
-        startList: (entries, loot) => session.notify({ started: { ids: entries.map(({ dungeon: { id }, oneShot }) => [id, oneShot]), loot } }),
+        busy: () => false, start() {}, stop() {}, check() {},
+        saveList: list => session.notify({ list }),
+        startQueue: (loot, bossSpacing, revive) => session.notify({ started: { queue: session.snapshot().list, loot, bossSpacing, revive } }),
       }));
       const mission = fakeSession({ phase: 'off' }, () => ({ busy: () => false, start() {}, stop() {} }));
       const skill = fakeSession({ notices: 0, ended: false }, (session) => {
@@ -479,14 +480,26 @@ test('main says an account is fresh only once the panel got all its latest snaps
   assert.equal(freshOn('a'), false);
 });
 
-test('the panel stand-in sends a phó bản list as IDs with each one-shot choice', async () => {
+test('the panel stand-in saves the phó bản queue even after the panel moves on, and starts it only while shown', async () => {
   const app = await setup();
   app.addAccount('a');
+  app.addAccount('b');
   app.panelLink.show('a');
   await until(() => app.panel.shown?.accountId === 'a');
-  const dungeon = { id: 'lien-tram', name: 'Liên Trảm' };
-  await app.panel.shown.sessions.dungeon.startList([{ dungeon, oneShot: true }], null, false, true);
-  assert.deepEqual(app.state('a', 'dungeon').started, { ids: [['lien-tram', true]], loot: null });
+  const first = app.panel.shown.sessions.dungeon;
+  const queue = [{ id: 'lien-tram', oneShot: true, untilUsedUp: true }, { id: 'lien-tram', oneShot: false, untilUsedUp: false }];
+  await first.saveList(queue);
+  await first.startQueue(null, false, true);
+  assert.deepEqual(app.state('a', 'dungeon').started, { queue, loot: null, bossSpacing: false, revive: true });
+
+  // Saving is safe on the account it was rendered for; starting needs that account still on screen.
+  app.panelLink.show('b');
+  await until(() => app.panel.shown?.accountId === 'b');
+  await first.saveList([queue[1]]);
+  assert.deepEqual(app.state('a', 'dungeon').list, [queue[1]]);
+  const { STALE_COMMAND } = await loadPanelLink;
+  await assert.rejects(first.startQueue(null, false, true), { message: STALE_COMMAND });
+  assert.deepEqual(app.state('a', 'dungeon').started.queue, queue, 'the stale start is not sent');
 });
 
 test('the panel stand-in starts Hàng ngày, shows it busy, and its Stop still goes through after the panel moves on', async () => {
