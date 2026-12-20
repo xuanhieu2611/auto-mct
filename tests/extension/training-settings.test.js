@@ -22,7 +22,7 @@ test('saved settings round-trip', async () => {
   const storage = memoryStorage();
   const settings = {
     targetMode: 'all', wholeMap: true, range: 35, playerRange: 50, oneShot: true, elites: false, jumpToPlayers: true, spare: 'party',
-    revive: true, walkBack: true,
+    revive: false, walkBack: true,
     loot: { enabled: true, categories: ['equip', 'money'], minLevel: 40, minQuality: 3, ownSect: true },
   };
   await saveTrainingSettings(storage, settings);
@@ -41,14 +41,21 @@ test('malformed values fall back field by field', async () => {
   const storage = memoryStorage({
     trainingSettings: {
       targetMode: 'pvp', wholeMap: 'yes', range: 101, playerRange: 0, oneShot: 'yes', elites: 'no', jumpToPlayers: 1, spare: 'both',
-      revive: true, walkBack: 'on',
+      revive: false, walkBack: 'on',
       loot: { enabled: true, categories: ['equip', 'gems'], minLevel: -1, minQuality: 1, ownSect: 1 },
     },
   });
   assert.deepEqual(await loadTrainingSettings(storage), {
-    ...DEFAULT_TRAINING_SETTINGS, revive: true,
+    ...DEFAULT_TRAINING_SETTINGS, revive: false,
     loot: { ...DEFAULT_TRAINING_SETTINGS.loot, enabled: true, categories: ['equip'] },
   });
+});
+
+test('Hồi sinh tại chỗ is on by default, and a saved choice to turn it off stays', async () => {
+  const { normalizeTrainingSettings, DEFAULT_TRAINING_SETTINGS } = await load;
+  assert.equal(DEFAULT_TRAINING_SETTINGS.revive, true);
+  assert.equal(normalizeTrainingSettings({ revive: 'no' }).revive, true);
+  assert.equal(normalizeTrainingSettings({ revive: false }).revive, false);
 });
 
 test('a storage failure still loads the defaults', async () => {

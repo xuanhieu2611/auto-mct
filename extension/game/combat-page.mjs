@@ -1411,19 +1411,22 @@ export function combatPage(command, origin, characterId, runId, settings = {}) {
       message = `Hãy đóng hộp thoại trong game để tự ${rose ? 'hồi sinh' : 'về thành'}…`;
       return;
     }
-    // Normal field revive: the client enables this button only if a rose is available
-    // or the server marks the revive free. Other modes can use different items or rules.
+    // Normal field revive, or a phó bản's own Hồi sinh panel while clearing one. The client enables
+    // either button only if a rose is in the bag or the server marks the revive free. Other modes can
+    // use different items or rules, and Về thành is pressed only in the field.
     const prompts = [...document.querySelectorAll('.pk-revive, .pb-revive')].filter(isVisible);
     if (!prompts.length) {
       message = 'Đang chờ bảng Hồi sinh…';
       return;
     }
-    if (prompts.length !== 1 || !prompts[0].matches('.pk-revive:not(.is-cisha)')) {
+    const field = prompts.length === 1 && prompts[0].matches('.pk-revive:not(.is-cisha)');
+    const dungeonPrompt = prompts.length === 1 && !!map && rose && prompts[0].matches('.pb-revive:not(.pb-revive-nf)');
+    if (!field && !dungeonPrompt) {
       return waitForRevive(`Chế độ này không hỗ trợ ${rose ? 'tự hồi sinh bằng Hoa Hồng' : 'tự về thành'}.`);
     }
     let reason = 'Nhân vật đã chết.';
     if (rose) {
-      const here = prompts[0].querySelector('button.pk-rv-here');
+      const here = prompts[0].querySelector(field ? 'button.pk-rv-here' : 'button.pb-revive-here');
       reason = !here || !isVisible(here) ? 'Không bấm được nút hồi sinh tại chỗ.'
         : here.disabled || here.classList.contains('is-off') ? 'Không còn Hoa Hồng.' : '';
       if (!reason) {
@@ -1436,7 +1439,7 @@ export function combatPage(command, origin, characterId, runId, settings = {}) {
     }
     // The player asked to walk back after a death in town, so skip the countdown: press Về thành once.
     // The session then ends as a trip to town once the game moves the character.
-    if (townOnDeath !== true) return waitForRevive(reason);
+    if (townOnDeath !== true || !field) return waitForRevive(reason);
     const town = prompts[0].querySelector('button.pk-rv-town');
     if (!town || !isVisible(town) || town.disabled || town.textContent?.trim() !== 'Về thành') {
       return waitForRevive(rose ? reason : 'Không bấm được nút Về thành.');

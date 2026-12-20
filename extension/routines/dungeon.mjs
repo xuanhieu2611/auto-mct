@@ -62,10 +62,11 @@ export const emptyTotals = () => ({ normals: 0, elites: 0, hud: null, rewarded: 
 // that attack where bosses come last. A dungeon whose normal monsters fall to about one skill clears
 // them one shot each, moving on at once. The boss phase also takes any monster clearing left behind,
 // and bosses always get every shot. `loot` is the Tự Đánh pickup filter, or null to pick nothing up.
-export function phaseSettings(dungeon, phase, loot = null, oneShot = dungeon.oneShot, bossSpacing = false) {
+// `revive` presses the phó bản's Hồi sinh once per death, spending a Hoa Hồng.
+export function phaseSettings(dungeon, phase, loot = null, oneShot = dungeon.oneShot, bossSpacing = false, revive = false) {
   const clearing = phase === 'clear';
   return {
-    targetMode: 'monsters', loot, revive: false, oneShot: clearing && oneShot, bossSpacing, jumpToPlayers: false,
+    targetMode: 'monsters', loot, revive, oneShot: clearing && oneShot, bossSpacing, jumpToPlayers: false,
     map: {
       sceneId: dungeon.sceneId, name: dungeon.mapName, bossNames: [...dungeon.bossNames],
       normals: true, elites: !clearing, idle: clearing ? 'sweep' : 'rally',
@@ -172,11 +173,11 @@ export const FLOOR_WAIT_MS = 120_000;
 
 // One Tự Đánh session per floor, fighting every monster on it. A floor with a next gate reports
 // whether the server has opened it.
-export function floorSettings(dungeon, index, loot = null, oneShot = dungeon.oneShot, bossSpacing = false) {
+export function floorSettings(dungeon, index, loot = null, oneShot = dungeon.oneShot, bossSpacing = false, revive = false) {
   const floor = dungeon.floors[index];
   const last = index === dungeon.floors.length - 1;
   return {
-    targetMode: 'monsters', loot, revive: false, oneShot, bossSpacing, jumpToPlayers: false,
+    targetMode: 'monsters', loot, revive, oneShot, bossSpacing, jumpToPlayers: false,
     map: {
       sceneId: floor.sceneId, name: floor.mapName, bossNames: [], normals: true, elites: true, idle: 'sweep',
       ...(!last && { gate: { ...floor.gate } }),

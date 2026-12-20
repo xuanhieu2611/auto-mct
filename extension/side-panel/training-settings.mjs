@@ -12,7 +12,7 @@ export const DEFAULT_TRAINING_SETTINGS = Object.freeze({
   elites: true,
   jumpToPlayers: false,
   spare: 'none',
-  revive: false,
+  revive: true,
   walkBack: false,
   loot: Object.freeze({ enabled: false, categories: CATEGORIES, minLevel: 0, minQuality: 0, ownSect: false }),
 });

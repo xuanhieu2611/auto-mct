@@ -17,7 +17,8 @@ test('Liên Trảm clears 1200 monsters, then 8 bosses, then walks out to Tươn
     { sceneId: 20032, name: 'Khu Liên Trảm', bossNames: ['Quan Liên Trảm'], normals: true, elites: true, idle: 'rally' },
     'the boss phase also takes what clearing left behind');
   assert.equal(phaseSettings(dungeon, 'clear').loot, null, 'picks nothing up unless asked');
-  assert.equal(phaseSettings(dungeon, 'clear').revive, false, 'never revives with items');
+  assert.equal(phaseSettings(dungeon, 'clear').revive, false, 'spends no Hoa Hồng unless asked');
+  assert.deepEqual(['clear', 'bosses'].map(phase => phaseSettings(dungeon, phase, null, false, false, true).revive), [true, true]);
   assert.deepEqual([phaseSettings(dungeon, 'clear').oneShot, phaseSettings(dungeon, 'bosses').oneShot], [true, false],
     'one shot per normal monster, every shot for a boss');
   const loot = { categories: ['money'], minLevel: 0, minQuality: 0, ownSect: false };
@@ -695,7 +696,7 @@ test('Doanh Trại runs from the current floor, through each opened gate, and ou
     crossStatuses: [{ active: false, arrived: true, message: 'Đã qua Doanh Trại 20.' }],
     leaves: [{ active: false, arrived: true, message: 'Đã ở Tương Dương rồi.' }],
   });
-  const running = createDungeonRun(f).start(dungeonById('doanh-trai'), loot, true, true);
+  const running = createDungeonRun(f).start(dungeonById('doanh-trai'), loot, true, true, true);
   await drive(t, running);
   await running;
   const fights = f.calls.filter(([w, name]) => w === 'fight' && name === 'start').map(([, , settings]) => settings);
@@ -703,6 +704,7 @@ test('Doanh Trại runs from the current floor, through each opened gate, and ou
   assert.deepEqual(fights.map(settings => settings.loot), [loot, loot]);
   assert.deepEqual(fights.map(settings => settings.oneShot), [true, true]);
   assert.deepEqual(fights.map(settings => settings.bossSpacing), [true, true]);
+  assert.deepEqual(fights.map(settings => settings.revive), [true, true], 'each floor revives with Hoa Hồng when asked');
   assert.deepEqual(f.calls.filter(([w, name]) => w === 'walk' && name === 'start').map(([, , spot]) => [spot.sceneId, spot.tx, spot.ty]),
     [[20069, 86, 29], [20119, 79, 46]], 'walks onto each gate');
   assert.deepEqual(f.calls.find(([w, name]) => w === 'cross' && name === 'start')[2],

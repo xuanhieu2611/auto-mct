@@ -86,7 +86,7 @@ function fakeModules() {
         };
       });
       const dungeon = fakeSession({ phase: 'off', started: null }, session => ({
-        start: (chosen, loot, oneShot, bossSpacing) => session.notify({ started: { id: chosen.id, loot, oneShot, bossSpacing } }),
+        start: (chosen, loot, oneShot, bossSpacing, revive) => session.notify({ started: { id: chosen.id, loot, oneShot, bossSpacing, revive } }),
         stop() {},
         check() {},
       }));
@@ -361,17 +361,18 @@ test('commands are a fixed list of actions with plain arguments, never script te
     app.command('a', 'dungeon', 'start', ['nowhere', null]),
     app.command('a', 'dungeon', 'start', ['lien-tram', null, 'false']),
     app.command('a', 'dungeon', 'start', ['lien-tram', null, true, 'true']),
+    app.command('a', 'dungeon', 'start', ['lien-tram', null, true, false, 'true']),
     app.command('a', 'mission', 'start', ['monthly', null, false]),
     app.command('a', 'mission', 'start', ['daily', 'loot', false]),
     app.command('a', 'mission', 'start', ['daily', null, 'true']),
     app.command('a', 'mission', 'start', ['daily', null, true]),
   ];
-  const accepted = app.command('a', 'dungeon', 'start', ['lien-tram', null, false, true]);
+  const accepted = app.command('a', 'dungeon', 'start', ['lien-tram', null, false, true, true]);
   const mission = app.command('a', 'mission', 'start', ['daily', null, 'prize']);
   await settle();
   for (const id of refused) assert.ok(app.replyTo('a', id)?.error, `command ${id} was not refused`);
   assert.deepEqual(app.replyTo('a', accepted), { type: 'reply', id: accepted });
-  assert.deepEqual(app.state('a', 'dungeon').started, { id: 'lien-tram', loot: null, oneShot: false, bossSpacing: true });
+  assert.deepEqual(app.state('a', 'dungeon').started, { id: 'lien-tram', loot: null, oneShot: false, bossSpacing: true, revive: true });
   assert.deepEqual(app.replyTo('a', mission), { type: 'reply', id: mission });
   assert.deepEqual(app.state('a', 'mission').started, { id: 'daily', loot: null, raise: 'prize' });
   // An unknown account or a removed one gets nothing.

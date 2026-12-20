@@ -15,7 +15,7 @@ export function createDungeonSession({ fighter, walker, leaver, prober, crosser,
     fighter, walker, leaver, prober, crosser, entrant,
     onState: ({ phase, message, progress }) => notify({ phase, message, progress }),
   });
-  snap = { ...runner.getState(), dungeonId: null, loot: null, oneShot: null, bossSpacing: null, checking: false, facts: null };
+  snap = { ...runner.getState(), dungeonId: null, loot: null, oneShot: null, bossSpacing: null, revive: null, checking: false, facts: null };
   const busy = () => snap.checking || runner.getState().phase !== 'off';
 
   return {
@@ -28,14 +28,14 @@ export function createDungeonSession({ fighter, walker, leaver, prober, crosser,
     // A run or a map check controls the character.
     busy,
     // `loot` is the Tự Đánh pickup filter, null with Nhặt đồ off, or undefined while it can't start.
-    start(dungeon, loot, oneShot = dungeon.oneShot, bossSpacing = false) {
+    start(dungeon, loot, oneShot = dungeon.oneShot, bossSpacing = false, revive = false) {
       if (busy()) return;
       if (loot === undefined) {
         notify({ message: 'Kiểm tra cài đặt Nhặt đồ trong Tự Đánh trước.' });
         return;
       }
-      notify({ dungeonId: dungeon.id, loot, oneShot, bossSpacing, facts: null });
-      return runner.start(dungeon, loot, oneShot, bossSpacing);
+      notify({ dungeonId: dungeon.id, loot, oneShot, bossSpacing, revive, facts: null });
+      return runner.start(dungeon, loot, oneShot, bossSpacing, revive);
     },
     stop: () => runner.stop(),
     // Reads the map without acting on it. The status line, in English, is for the developer view.

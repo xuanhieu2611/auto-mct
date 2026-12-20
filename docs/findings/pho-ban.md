@@ -99,6 +99,14 @@ Do not hard-code HP, level, the boss's starting tile, or gender from this sample
 
 **Sources and boundaries:** The guide and screenshots explain the intended mechanics; the main client and its chunks identify what the browser exposes; the existing live run establishes what happened once. The public build was decoded offline, without login or a new game session. This is independent of [VLCM Master](vlcm-master.md#level-35-lưỡng-nghi-trận), whose downloaded H5 fighting logic was not recovered.
 
+## Death and revive
+
+| Evidence | Finding | Status |
+| --- | --- | --- |
+| Readable client, build `0df63b6751ac`, phó bản death | Inside a phó bản the server's death packet (seconds, free flag) opens the phó bản's own **Hồi sinh** window, `.pb-win.pb-revive`, not the field's `.pk-revive`. It reads "Trước cấp 30 được hồi sinh miễn phí. Sau cấp 30 dùng hoa hồng để hồi sinh. Bạn muốn hồi sinh tại chỗ không?", with a countdown "N giây tự động về thành hồi sinh." Its **Hồi sinh** button (`button.pb-revive-here`) sends the revive packet with the rose choice; **Về thành** (`button.pb-revive-town`) sends the town choice. **Hồi sinh** is disabled (`disabled` and `is-off`) unless the bag holds a Hoa Hồng (items 1201 to 1206) or the server marks the revive free. A variant with `pb-revive-nf` reads "Bại trận không thể phục sinh trong Phó Bản!" and hides **Hồi sinh**; the traced death handler never opens it. Dungeon id 13 shows only a countdown over the character, with no window. | Static. How many roses the server takes, and whether it asks a confirmation after **Hồi sinh**, are unobserved. |
+
+With **Hồi sinh tại chỗ** on in the Phó bản panel, its default, each Tự Đánh session of the run presses that **Hồi sinh** once per death, as the user approved on 2026-12-19. It never presses **Về thành** in a phó bản, never answers a prompt that follows, and leaves a disabled button, the no-revive variant, or a second death request to the player. Fixture-tested only.
+
 ## Still to check live
 
 Run **Phó bản → Check map** once inside Liên Trảm, and again while a boss is up. Then record:
