@@ -286,6 +286,7 @@ test('the list is saved per account and restored, with unknown phó bản droppe
     { id: 'lien-tram', on: true, oneShot: false },
     { id: 'thien-quan', on: false, oneShot: dungeonById('thien-quan').oneShot },
     { id: 'doanh-trai', on: false, oneShot: dungeonById('doanh-trai').oneShot },
+    { id: 'me-cung', on: false, oneShot: dungeonById('me-cung').oneShot },
   ];
   assert.deepEqual(first.session.snapshot().list, saved);
   assert.deepEqual(first.stored.dungeonList, saved);

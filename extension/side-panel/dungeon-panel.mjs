@@ -7,6 +7,7 @@ const ABOUT = {
   'thien-quan': 'Từ Tương Dương, tự tới Truyền Tống và vào Thiên Quan độ khó Sơ (lượt Thường). Nếu đã ở trong, dọn tiếp từ ải hiện tại. Ở cổng mỗi ải, Auto MCT bấm Xác nhận một lần để dùng 1 Hoa Hồng, rồi đánh tiếp khi ải sau tải xong.',
   'doanh-trai': 'Từ Tương Dương, tự tới Truyền Tống và vào Doanh Trại độ khó Sơ (lượt Thường). Nếu đã ở trong, dọn tiếp từ tầng hiện tại.',
   'luong-nghi': 'Từ Tương Dương, đội trưởng có thể tự mở lượt Thường độ khó Sơ. Tổ đội tự xác nhận trong game. Dọn 5 lượt Thủ Vệ, đánh Chủ Lưỡng Nghi, rồi ra cổng.',
+  'me-cung': 'Từ Tương Dương, tự vào Mê Cung độ khó Sơ (lượt Thường). Nếu đã ở trong, đi tiếp từ tầng hiện tại. Không đánh quái: mỗi tầng thử một trong hai cổng và nhớ cổng nào dẫn lên. Tới tầng 16 thì ra cổng về Tương Dương. Chết thì dừng.',
 };
 
 // Shows a phó bản session (runner/dungeon-session.mjs) and passes the player's actions to it.
@@ -72,6 +73,8 @@ export function mountDungeonPanel({ document, session, loot, lootLabel, otherBus
     const moves = make('span', 'dlist-moves');
     moves.append(up, down);
     const one = tick('dlist-one', 'Một chiêu một quái');
+    // Mê Cung fights nothing.
+    one.wrap.hidden = dungeon.maze === true;
     const about = make('p', 'hint', ABOUT[dungeon.id]);
     about.id = `dungeon-about-${dungeon.id}`;
     about.hidden = true;
@@ -173,13 +176,15 @@ export function mountDungeonPanel({ document, session, loot, lootLabel, otherBus
     shownFacts = found;
     facts.hidden = !found;
     if (!found) return;
-    const { sceneId, sceneName, size, at, monsters, bosses = [], guardVariants = [], nextGateOpen, hud } = found;
+    const { sceneId, sceneName, size, at, monsters, bosses = [], guardVariants = [], nextGateOpen, gates = [], hud } = found;
     const lines = [
       `${sceneName || 'Unknown map'} · ${sceneId ?? '?'}${size ? ` · ${size[0]}×${size[1]} tiles` : ''} · you at (${at[0]}, ${at[1]})`,
       ...monsters.map(group => `${group.name || 'Unnamed'} · mobType ${group.mobType ?? '?'} · ${group.alive} alive${group.dead ? `, ${group.dead} dead` : ''} · farthest ${group.farthest} tiles`),
       monsters.length ? '' : 'No monsters in sight.',
       ...guardVariants.map(guardLine),
       nextGateOpen !== undefined && `Next gate (16, 15): ${nextGateOpen === null ? 'not reported' : nextGateOpen ? 'open' : 'closed'}`,
+      ...gates.map(({ tx, ty, target, targetName, open }) =>
+        `Gate (${tx}, ${ty}) → ${targetName || 'unnamed'} · ${target ?? '?'} · ${open ? 'open' : 'closed'}`),
       ...bosses.map(boss => `Boss: ${bossLine(boss)}`),
       ...hud.map(line => `HUD: ${line}`),
     ].filter(Boolean);

@@ -101,6 +101,22 @@ Do not hard-code HP, level, the boss's starting tile, or gender from this sample
 
 **Sources and boundaries:** The guide and screenshots explain the intended mechanics; the main client and its chunks identify what the browser exposes; the existing live run establishes what happened once. The public build was decoded offline, without login or a new game session. This is independent of [VLCM Master](vlcm-master.md#level-35-lưỡng-nghi-trận), whose downloaded H5 fighting logic was not recovered.
 
+## Mê Cung (level 40)
+
+Mê Cung Trận is the level-40 row in the recorded Truyền Tống list. It is 16 floors on one map layout, walked without fighting: each floor has two gates, and the run learns which one goes up. The [Mê Cung routine](../../extension/README.md#mê-cung) relies on the findings below, all **static**. Nothing here has been seen in a live run; the gate learning comes from [Autonhalam](autonhalam.md#mê-cung)'s walker, whose behavior the live game presumably matches, but we haven't observed it.
+
+| Evidence | Finding | Status |
+| --- | --- | --- |
+| User screenshot (2026-12-17), entry menu (see Lưỡng Nghi above) | The row reads **Mê Cung Trận**, 40 cấp. Its group column was not recorded. Autonhalam's dungeon lists use the same name. | Live name and level. The routine assumes **Hỗn hợp**, like Thiên Quan; if the row reads otherwise, entry doesn't find it and skips Mê Cung. |
+| VLCM-Offline client data, commit `c1f3828`, `scenes.json` and `scene/*.json` | Floors 1 to 16 are scenes `20033`, then `20177`–`20191`, named **Mê Cung 1** to **Mê Cung 16**, all on map `migong` (152×88), `isFuben` with `fubenType 1`. The secret rooms are `20192` and `20193`, **Mê Cung Thần Bí 1** and **2**. The map name carries the floor number, as Autonhalam reads it. | Static. The live client loads scene records encrypted from `/data/scene/<id>.json`, so they weren't compared. |
+| Same data, gates | Floors 1–15 each have three gates: (78, 80) to Tương Dương, enabled, and (40, 26) and (116, 28), both `enable: false` and both pointing at the next floor with `targetName` **Mê Cung N+1**. Floor 16 has only (78, 80) to Tương Dương. Each secret room has one gate at (78, 80), to Mê Cung 10. | Static. Both forward gates name the next floor, so the data can't say which really goes up; the live server decides. |
+| Live build `0df63b6751ac`, `Ports` packet and scene drawing | `scene.info.trans` comes from the scene record (`id`, `x`, `y`, `target`, `targetName`); the server's gate list sets `closed` on each and adds any gate the record lacks with `target: 0` and the server's name. The client draws each gate's `targetName` as its label. No gate has a "cổng 1/2" label, so Autonhalam's label match never applies, and gate 1 is the left one by x, then y. | Static. Whether the server closes either forward gate is unknown; the routine, like Autonhalam, treats a gate as open unless the client marks it `closed`. |
+| Live build `0df63b6751ac`, scene loading (`enterScene`) | Every map load, even of the same scene, increments `game.loadSeq` and creates a new `scene.main`. The routine records `loadSeq` with the map check and treats any later load as the gate's result, so a gate back to the same floor is seen. | Static. |
+| Autonhalam `018` | After each load: a higher floor marks the gate good for the floor it left and preferred; the same or a lower floor marks it bad there and prefers the other; both bad stops. The secret room leaves by the gate whose `targetName` is a normal floor, and the gate taken is judged only on the next normal floor. Floor 16 walks to the gate with `target` 20002, where the server asks **Đồng ý rời khỏi bản đồ?**. It waits 500 ms after each map load before reading. | Static, his code. He re-clicks the leave prompt every 1.5 s and waits for revival; we confirm once and stop on death. |
+| VLCM Master's dashboard | Rats on floor 15, and farming a floor for time or a combo goal. | Advertised options only. Our run fights nothing. |
+
+**Automation handoff:** Start in Tương Dương, or inside on any floor or secret room. Town entry expects the row Mê Cung Trận, 40 cấp, Hỗn hợp, and arrival in `20033`. On each map the run waits 500 ms, reads the gates with **Check map**'s read (which in Mê Cung also lists every gate, `loadSeq`, and death), walks onto the chosen gate with the game's auto-travel, then waits at the gate for any map load. A walk that ends off the gate, or a gate that loads nothing in 10 seconds, is walked once more, then the run stops. Any prompt at a floor gate stops it. On floor 16 it walks to the Tương Dương gate, and the leave page presses **Xác nhận** once on the exact prompt there, as the user approved on 2026-12-20, with reaching floor 16 counting as done. A death stops the run. Fixture-tested only.
+
 ## Death and revive
 
 | Evidence | Finding | Status |
@@ -122,6 +138,8 @@ Run **Phó bản → Check map** once inside Liên Trảm, and again while a bos
 7. The entry NPC and its menu (free entries and Phó Bản Lệnh), before entering is automated.
 
 The client's built-in **Trợ Chiến** panel has its own **Phó bản** tab ("Tự vượt các phó bản"), in Miễn phí, Premium, and VIP tiers. Whether the live client offers it, and which dungeons it covers, is unknown.
+
+For Mê Cung, run **Check map** on floor 1, and again in Mê Cung Thần Bí if a gate leads there, then record the scene IDs and names, each gate's tile, `targetName`, and open state, and whether either forward gate is ever closed. On the first supervised run, record which gate went up on each floor, and the time limit and daily entries at the entry NPC.
 
 For Doanh Trại, run **Check map** on floor 1, and again on a later floor, then record:
 

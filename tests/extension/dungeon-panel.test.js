@@ -59,11 +59,13 @@ test('the panel shows the saved order, saves each change, and starts the ticked 
   const { normalizeDungeonList } = await loadRoutine;
   const session = fakeSession(normalizeDungeonList([{ id: 'doanh-trai', on: true }, { id: 'lien-tram', on: false }]));
   const { byId, rows } = await mount(session);
-  assert.deepEqual(rows().map(({ id }) => id), ['doanh-trai', 'lien-tram', 'thien-quan', 'luong-nghi']);
-  assert.deepEqual(rows().map(({ on }) => on.checked), [true, false, false, false]);
-  assert.deepEqual(rows().map(({ one }) => one.checked), [false, true, false, false], 'each phó bản shows its own one-shot default');
+  assert.deepEqual(rows().map(({ id }) => id), ['doanh-trai', 'lien-tram', 'thien-quan', 'luong-nghi', 'me-cung']);
+  assert.deepEqual(rows().map(({ on }) => on.checked), [true, false, false, false, false]);
+  assert.deepEqual(rows().map(({ one }) => one.checked), [false, true, false, false, false], 'each phó bản shows its own one-shot default');
+  assert.deepEqual(rows().map(({ one }) => one.parentNode.hidden === true), [false, false, false, false, true],
+    'Mê Cung fights nothing, so it has no one-shot choice');
   assert.equal(rows()[0].up.disabled, true);
-  assert.equal(rows()[3].down.disabled, true);
+  assert.equal(rows()[4].down.disabled, true);
 
   tick(rows()[2].on);
   rows()[2].up.click();
@@ -74,8 +76,9 @@ test('the panel shows the saved order, saves each change, and starts the ticked 
     { id: 'doanh-trai', on: true, oneShot: false },
     { id: 'lien-tram', on: false, oneShot: true },
     { id: 'luong-nghi', on: false, oneShot: false },
+    { id: 'me-cung', on: false, oneShot: false },
   ]);
-  assert.deepEqual(rows().map(({ id }) => id), ['thien-quan', 'doanh-trai', 'lien-tram', 'luong-nghi']);
+  assert.deepEqual(rows().map(({ id }) => id), ['thien-quan', 'doanh-trai', 'lien-tram', 'luong-nghi', 'me-cung']);
 
   byId('start-dungeon').click();
   assert.deepEqual(session.started, { ids: [['thien-quan', true], ['doanh-trai', false]], loot: null, bossSpacing: false, revive: true });

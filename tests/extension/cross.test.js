@@ -182,3 +182,69 @@ test('Thiên Quan leaves any other prompt, extra buttons, or a closed gate to th
   assert.match(plainGate.status().message, /Auto MCT không trả lời/);
   assert.deepEqual(plainGate.clicks, []);
 });
+
+// A Mê Cung gate, from the map load the runner saw.
+const mazeGate = { sceneId: 20179, mapName: 'Mê Cung 4', gate: { tx: 40, ty: 26 }, maze: true, fromSeq: 4 };
+function mazeFixture(crossPage, options = {}) {
+  const t = fixture(crossPage, { gateSettings: mazeGate, ...options });
+  t.client.game.loadSeq = 4;
+  delete t.trans[1].closed;
+  // H5 loads every map, even the same one again, as a new load with a new player.
+  t.load = (sceneId, loading = false) => {
+    t.client.game.loadSeq++;
+    t.client.game.loading = loading;
+    t.client.scene = { info: { id: sceneId }, main: { tx: 70, ty: 70 } };
+  };
+  return t;
+}
+
+test('a Mê Cung gate waits for any map to load, the same floor again included', async () => {
+  const { crossPage } = await loadPage;
+  for (const sceneId of [20180, 20178, 20179, 20192]) {
+    const t = mazeFixture(crossPage);
+    assert.deepEqual(t.start(), { active: true, message: 'Đang qua cổng của Mê Cung 4…', arrived: false });
+    t.play(1000);
+    t.load(sceneId, true);
+    t.play(1000);
+    assert.equal(t.status().active, true, 'waits for the map to load');
+    t.client.game.loading = false;
+    t.step();
+    assert.deepEqual(t.status(), { active: false, message: 'Đã qua cổng của Mê Cung 4.', arrived: true });
+    assert.deepEqual(t.clicks, []);
+  }
+  const through = mazeFixture(crossPage);
+  through.load(20180);
+  assert.deepEqual(through.start(), { active: false, message: 'Đã qua cổng của Mê Cung 4.', arrived: true }, 'the walk already went through');
+  const loading = mazeFixture(crossPage);
+  loading.load(20180, true);
+  assert.equal(loading.start().retry, true);
+});
+
+test('a Mê Cung gate answers no prompt, stops on death, and says when the walk may be tried again', async () => {
+  const { crossPage } = await loadPage;
+  const asked = mazeFixture(crossPage);
+  asked.start();
+  asked.dialog('Đồng ý rời khỏi bản đồ?');
+  asked.step();
+  assert.deepEqual(asked.status(),
+    { active: false, message: 'Cổng hỏi “Đồng ý rời khỏi bản đồ?”. Auto MCT không trả lời để bạn tự quyết.', arrived: false });
+  assert.deepEqual(asked.clicks, []);
+
+  const dying = mazeFixture(crossPage);
+  dying.start();
+  dying.scene.main.dead = true;
+  dying.step();
+  assert.deepEqual(dying.status(), { active: false, message: 'Nhân vật đã chết. Đã dừng.', arrived: false });
+
+  const idle = mazeFixture(crossPage);
+  idle.start();
+  idle.play(10_000);
+  assert.deepEqual(idle.status(), { active: false, message: 'Vẫn ở Mê Cung 4 10 giây sau khi tới cổng đã mở.', arrived: false, stuck: true });
+  assert.deepEqual(mazeFixture(crossPage, { at: [30, 26] }).start(), { active: false, message: 'Không ở cổng của Mê Cung 4.', arrived: false, stuck: true });
+
+  const closed = mazeFixture(crossPage);
+  closed.trans[1].closed = true;
+  assert.deepEqual(closed.start(), { active: false, message: 'Cổng ở (40, 26) của Mê Cung 4 chưa mở.', arrived: false });
+  assert.equal(fixture(crossPage, { gateSettings: { ...mazeGate, fromSeq: undefined } }).start().message, 'Cài đặt qua cổng không hợp lệ.');
+  assert.equal(fixture(crossPage, { gateSettings: { ...mazeGate, paidGate: true } }).start().message, 'Cài đặt qua cổng không hợp lệ.');
+});

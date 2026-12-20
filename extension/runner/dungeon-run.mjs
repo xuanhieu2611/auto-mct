@@ -1,7 +1,8 @@
 import { COMBAT_LEASE_MS } from '../game/combat-page.mjs';
 import {
   addKills, crossSettings, emptyTotals, exitSpot, floorIndex, floorOutcome, floorProgressText, floorRunningOutcome, floorSettings,
-  gateSpot, kills, leaveSettings, phaseOutcome, phaseSettings, progressText, runningOutcome,
+  gateSpot, kills, learnMazeGate, leaveSettings, MAZE_SETTLE_MS, mazeCrossSettings, mazeGateSpot, mazeLeaveSettings, mazeMemory,
+  mazeProgressText, mazeRoom, mazeStep, phaseOutcome, phaseSettings, progressText, runningOutcome,
 } from '../routines/dungeon.mjs';
 import { townDungeonEntry } from '../routines/dungeon-entry.mjs';
 import { WALK_RESTARTS, WALK_RESTART_MS, walkingAgain } from '../routines/travel.mjs';
@@ -17,7 +18,8 @@ const FLOOR_LOAD_POLL_MS = 500;
 // normal monster, then the bosses, then the walk out through the dungeon's gate. Each phase is its own Tự Đánh
 // session, and its kills add up. On a chain of floors: from the floor the character is on, each floor until its next
 // gate opens, then through that gate, and out through the last floor's gate. At Thiên Quan's paid gates the crossing
-// page confirms the 1 Hoa Hồng prompt once.
+// page confirms the 1 Hoa Hồng prompt once. Mê Cung is walked without fighting: from each floor through the gate
+// learned to go up, and out through floor 16's gate.
 // `loot` is the Tự Đánh pickup filter for every phase, or null.
 // `fighter` runs the leased combat page, `walker` the leased travel page, `leaver` the page that
 // confirms the leave prompt at the gate, `prober` the read-only map check, and `crosser` the page that
@@ -100,7 +102,7 @@ export function createDungeonRun({ fighter, walker, leaver, prober, crosser, ent
     if (!target) return quit(message);
     s.target = target;
     let here;
-    if (dungeon.floors || (entrant && townDungeonEntry(dungeon.id, 20002))) {
+    if (dungeon.floors || dungeon.maze || (entrant && townDungeonEntry(dungeon.id, 20002))) {
       here = await readFloor(s);
       if (s.stopping) return quit('Đã dừng.');
       const entry = entrant && townDungeonEntry(dungeon.id, here.facts?.sceneId);
@@ -110,8 +112,9 @@ export function createDungeonRun({ fighter, walker, leaver, prober, crosser, ent
         here = result;
       }
       if (!here.facts) return quit(here.message);
-      if (!dungeon.floors && here.facts.sceneId !== dungeon.sceneId) return quit(`Hãy vào ${dungeon.name} trước.`);
+      if (!dungeon.floors && !dungeon.maze && here.facts.sceneId !== dungeon.sceneId) return quit(`Hãy vào ${dungeon.name} trước.`);
     }
+    if (dungeon.maze) return runMaze(s, dungeon);
     return dungeon.floors ? runFloors(s, dungeon, loot, here.facts.sceneId) : runMap(s, dungeon, loot);
   }
 
@@ -235,6 +238,63 @@ export function createDungeonRun({ fighter, walker, leaver, prober, crosser, ent
       if (s.stopping) return quit('Đã dừng.');
       if (!cross.result.arrived) {
         return quit(`${walk.result.arrived ? '' : `${walk.result.message} `}${cross.result.message}`);
+      }
+    }
+  }
+
+  // Each map in turn, read once it has settled: the gate to take, the walk onto it, and the wait for the next map.
+  // A walk that ends off the gate, or a gate that does nothing, is walked once more. Nothing is fought, and a death
+  // stops the run.
+  async function runMaze(s, dungeon) {
+    const { target } = s;
+    let memory = mazeMemory();
+    for (let first = true; ; first = false) {
+      await pause(MAZE_SETTLE_MS);
+      if (s.stopping) return quit('Đã dừng.');
+      const read = await readFloor(s);
+      if (s.stopping) return quit('Đã dừng.');
+      const facts = read.facts;
+      if (!facts) return quit(read.message);
+      const room = mazeRoom(facts.sceneName);
+      if (!room) return quit(first ? `Hãy vào ${dungeon.name} trước.` : `Đã tới ${facts.sceneName || 'một bản đồ khác'}, không phải ${dungeon.name}. Đã dừng.`);
+      if (facts.dead) return quit(`Nhân vật đã chết ở ${facts.sceneName}. Đã dừng.`);
+      update({ progress: mazeProgressText(dungeon, room) });
+      // The gate taken is judged on the next normal floor, so a trip through the secret room counts too.
+      let learned = '';
+      if (memory.pending && room.floor) {
+        const { pending } = memory;
+        memory = learnMazeGate(memory, room.floor);
+        learned = room.floor > pending.floor ? `Cổng ${pending.gate} của Mê Cung ${pending.floor} dẫn lên. `
+          : `Cổng ${pending.gate} của Mê Cung ${pending.floor} dẫn lùi. `;
+      }
+      const step = mazeStep(memory, room, facts.gates);
+      if (step.stop) return quit(`${learned}${step.stop}`);
+      if (step.exit) {
+        update({ phase: 'exit', message: `${learned}Đang đi ra ${dungeon.exit.sceneName}…` });
+        const walk = await trip(walker, s, mazeGateSpot(target, facts, step.gate));
+        if (walk.stopped) return quit('Đã dừng. Nhân vật đứng lại ở ô hiện tại.');
+        if (s.stopping) return quit('Đã dừng.');
+        update({ message: 'Đang xác nhận rời bản đồ ở cổng…' });
+        const leave = await trip(leaver, s, mazeLeaveSettings(dungeon, facts, step.gate));
+        if (leave.stopped) return quit('Đã dừng. Lần rời đã xác nhận có thể vẫn diễn ra.');
+        return leave.result.arrived
+          ? done(`Đã xong ${dungeon.name}. ${leave.result.message}`)
+          : quit(`${walk.result.arrived ? '' : `${walk.result.message} `}${leave.result.message}`);
+      }
+      if (step.number) memory = { ...memory, pending: { floor: room.floor, gate: step.number } };
+      const label = step.secret ? `cổng về ${step.gate.targetName}` : `cổng ${step.number}`;
+      for (let attempt = 1; ; attempt++) {
+        update({ phase: 'gate', message: `${learned}Đang đi ${label} của ${facts.sceneName}…` });
+        const walk = await trip(walker, s, mazeGateSpot(target, facts, step.gate));
+        if (walk.stopped) return quit('Đã dừng. Nhân vật đứng lại ở ô hiện tại.');
+        if (s.stopping) return quit('Đã dừng.');
+        const cross = await trip(crosser, s, mazeCrossSettings(facts, step.gate));
+        if (cross.stopped) return quit('Đã dừng. Game có thể vẫn đưa bạn qua cổng.');
+        if (s.stopping) return quit('Đã dừng.');
+        if (cross.result.arrived) break;
+        const reason = `${walk.result.arrived ? '' : `${walk.result.message} `}${cross.result.message}`;
+        if (!cross.result.stuck || attempt >= 2) return quit(reason);
+        learned = `${reason} Đi lại một lần. `;
       }
     }
   }

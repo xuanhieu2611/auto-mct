@@ -9,6 +9,8 @@
 // "Phần thưởng phó bản đã gửi vào thư" notice on this map, as on Thiên Quan 13, whose HUD has no count.
 // A chain's last floor without a kill count (`emptyMap`) counts as cleared with no monster alive in
 // sight, as the user chose: the runner only walks there after searching the floor and finding none.
+// Mê Cung's floor 16 (`reached`) has nothing to clear: reaching it is the whole run, so its prompt is confirmed
+// there without a clear check, as the user approved on 2026-12-20.
 export function leavePage(command, origin, characterId, runId, settings = {}) {
   const key = Symbol.for('auto-mct.leave-run');
   const now = () => performance.now();
@@ -23,13 +25,14 @@ export function leavePage(command, origin, characterId, runId, settings = {}) {
   }
   if (command !== 'start') return report('Lệnh rời bản đồ không hợp lệ.');
 
-  const { sceneId, mapName, gate, exitSceneId, exitName, rounds, bossNames, emptyMap = false } = settings ?? {};
+  const { sceneId, mapName, gate, exitSceneId, exitName, rounds, bossNames, emptyMap = false, reached = false } = settings ?? {};
   const tile = value => Number.isSafeInteger(value) && value >= 0 && value <= 32767;
   if (!Number.isSafeInteger(sceneId) || !tile(gate?.tx) || !tile(gate?.ty) || !Number.isSafeInteger(exitSceneId)
     || typeof mapName !== 'string' || typeof exitName !== 'string'
     || (rounds !== undefined && !(Number.isSafeInteger(rounds) && rounds > 0 && Array.isArray(bossNames) && bossNames.length
       && bossNames.every(name => typeof name === 'string' && name)))
-    || typeof emptyMap !== 'boolean' || (emptyMap && rounds !== undefined)) {
+    || typeof emptyMap !== 'boolean' || (emptyMap && rounds !== undefined)
+    || typeof reached !== 'boolean' || (reached && (emptyMap || rounds !== undefined))) {
     return report('Cài đặt rời bản đồ không hợp lệ.');
   }
   const client = window.vlcm;
@@ -63,7 +66,7 @@ export function leavePage(command, origin, characterId, runId, settings = {}) {
   const reward = window[Symbol.for('auto-mct.dungeon-reward')];
   const rewarded = () => reward?.runId === runId && reward.sceneId === sceneId && scene.info?.id === sceneId;
   function cleared() {
-    if (rewarded()) return true;
+    if (reached || rewarded()) return true;
     if (rounds) {
       const wave = hudMatch(/BOSS:\s*(\d+)\/(\d+)/);
       return !!wave && Number(wave[1]) === rounds && Number(wave[2]) === rounds && noneAlive(bossNames);

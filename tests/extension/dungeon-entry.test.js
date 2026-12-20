@@ -4,7 +4,7 @@ import { dungeonEntryPage } from '../../extension/game/dungeon-entry-page.mjs';
 import { townDungeonEntry } from '../../extension/routines/dungeon-entry.mjs';
 
 test('town entry is limited to the configured dungeons, mode Thường and difficulty Sơ', () => {
-  for (const [id, scene, level] of [['lien-tram', 20032, 15], ['thien-quan', 20038, 20], ['doanh-trai', 20060, 25], ['luong-nghi', 20176, 35]]) {
+  for (const [id, scene, level] of [['lien-tram', 20032, 15], ['thien-quan', 20038, 20], ['doanh-trai', 20060, 25], ['luong-nghi', 20176, 35], ['me-cung', 20033, 40]]) {
     const entry = townDungeonEntry(id, 20002);
     assert.deepEqual([entry.npcId, entry.dungeonSceneId, entry.level, entry.mode, entry.difficulty], [1656, scene, level, 1, 0]);
     assert.equal(townDungeonEntry(id, scene), null);

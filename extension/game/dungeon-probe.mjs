@@ -64,14 +64,23 @@ export function dungeonProbe(command, origin, characterId) {
   const thienQuan = sceneId >= 20038 && sceneId < 20050;
   const trans = Array.isArray(scene.info?.trans) ? scene.info.trans : [];
   const nextGate = thienQuan ? trans.find(entry => entry?.x === 16 && entry.y === 15) : null;
+  // In Mê Cung, every gate as the client knows it, the map load it belongs to, and whether the character is dead.
+  // The client marks a gate closed only when the server's gate list says so.
+  const sceneName = typeof scene.info?.name === 'string' ? scene.info.name : '';
+  const maze = sceneName.normalize('NFC').startsWith('Mê Cung');
+  const gates = maze ? trans.filter(entry => tile(entry?.x) && tile(entry.y)).map(entry => ({
+    tx: entry.x, ty: entry.y, target: Number.isSafeInteger(entry.target) ? entry.target : null,
+    targetName: typeof entry.targetName === 'string' ? entry.targetName : '', open: entry.closed !== true,
+  })) : null;
   return {
     active: false, message: '',
     facts: {
       sceneId,
-      sceneName: typeof scene.info?.name === 'string' ? scene.info.name : '',
+      sceneName,
       size: Number.isSafeInteger(grid?.w) && Number.isSafeInteger(grid?.h) ? [grid.w, grid.h] : null,
       at: [player.tx, player.ty],
       ...(thienQuan && { nextGateOpen: typeof nextGate?.closed === 'boolean' ? !nextGate.closed : null }),
+      ...(maze && { loadSeq: Number.isSafeInteger(game.loadSeq) ? game.loadSeq : null, dead: player.dead === true, gates }),
       monsters: [...groups.values()].sort((a, b) => b.alive - a.alive),
       bosses: bosses.sort((a, b) => a.away - b.away).slice(0, 4),
       ...(sceneId === 20176 && {
