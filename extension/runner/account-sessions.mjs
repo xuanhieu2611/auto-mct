@@ -1,3 +1,4 @@
+import { assassinPage } from '../game/assassin-page.mjs';
 import { createCombatAdapter } from '../game/combat-adapter.mjs';
 import { crossPage } from '../game/cross-page.mjs';
 import { dungeonEntryPage } from '../game/dungeon-entry-page.mjs';
@@ -12,6 +13,7 @@ import { createPageAdapter } from '../game/page-adapter.mjs';
 import { teleportPage } from '../game/teleport-page.mjs';
 import { travelPage } from '../game/travel-page.mjs';
 import { watchSkillNotices } from '../game/watch-skill-notices.mjs';
+import { createAssassinSession } from './assassin-session.mjs';
 import { createDailySession, dailySteps } from './daily-session.mjs';
 import { createDungeonSession } from './dungeon-session.mjs';
 import { createEscortSession } from './escort-session.mjs';
@@ -20,7 +22,7 @@ import { createMissionSession } from './mission-session.mjs';
 import { createSkillSession } from './skill-session.mjs';
 import { createTrainingSession } from './training-session.mjs';
 
-// One account's routine sessions, built on that account's `api`: Võ công, Phó bản, Nhiệm vụ, Vận tiêu, Nhận quà, Tự Đánh with
+// One account's routine sessions, built on that account's `api`: Võ công, Phó bản, Nhiệm vụ, Vận tiêu, Thích Khách, Nhận quà, Tự Đánh with
 // its walk back after a death, and Hàng ngày, which runs the others one after another. The extension's panel builds them itself; the desktop app builds one set per account
 // in its session host, apart from any panel.
 export function createAccountSessions(api) {
@@ -41,6 +43,10 @@ export function createAccountSessions(api) {
   const escort = createEscortSession({
     walker: createPageAdapter(api, travelPage), escorter: createPageAdapter(api, escortPage), storage: api.storage.local,
   });
+  const assassin = createAssassinSession({
+    walker: createPageAdapter(api, travelPage), fighter: createCombatAdapter(api), assassin: createPageAdapter(api, assassinPage),
+    storage: api.storage.local,
+  });
   // Nhận quà moves nothing, so it neither waits for nor holds the routines that control the character.
   const gift = createGiftSession({ gifter: createPageAdapter(api, giftPage) });
   const training = createTrainingSession({
@@ -48,12 +54,12 @@ export function createAccountSessions(api) {
     walker: createPageAdapter(api, travelPage),
     teleport: createPageAdapter(api, teleportPage),
     storage: api.storage.local,
-    otherBusy: () => skill.busy() || dungeon.busy() || mission.busy() || escort.busy(),
+    otherBusy: () => skill.busy() || dungeon.busy() || mission.busy() || escort.busy() || assassin.busy(),
   });
   const daily = createDailySession({
-    steps: dailySteps({ mission, dungeon, escort, gift, training }),
+    steps: dailySteps({ mission, dungeon, escort, assassin, gift, training }),
     storage: api.storage.local,
-    otherBusy: () => skill.busy() || training.busy() || dungeon.busy() || mission.busy() || escort.busy(),
+    otherBusy: () => skill.busy() || training.busy() || dungeon.busy() || mission.busy() || escort.busy() || assassin.busy(),
   });
-  return { training, dungeon, mission, skill, escort, gift, daily };
+  return { training, dungeon, mission, skill, escort, assassin, gift, daily };
 }

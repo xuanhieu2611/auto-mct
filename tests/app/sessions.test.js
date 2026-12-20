@@ -129,7 +129,12 @@ function fakeModules() {
         start: () => session.notify({ starts: session.snapshot().starts + 1 }),
         stop: () => session.notify({ stops: session.snapshot().stops + 1 }),
       }));
-      const sessions = { training, dungeon, mission, skill, escort, gift, daily };
+      const assassin = fakeSession({ phase: 'off', starts: 0, stops: 0, settings: null }, session => ({
+        saveSettings: settings => session.notify({ settings }),
+        start: () => session.notify({ starts: session.snapshot().starts + 1 }),
+        stop: () => session.notify({ stops: session.snapshot().stops + 1 }),
+      }));
+      const sessions = { training, dungeon, mission, skill, escort, assassin, gift, daily };
       created.push(sessions);
       return sessions;
     },
@@ -221,7 +226,7 @@ test('only the account the panel shows has its updates sent, and replies go out 
   assert.deepEqual([...app.panels.values()].flat(), []);
   app.host.receive({ type: 'attach', accountId: 'a' });
   await settle();
-  assert.deepEqual(app.panels.get('a').map(({ session }) => session), ['training', 'dungeon', 'mission', 'skill', 'escort', 'gift', 'daily']);
+  assert.deepEqual(app.panels.get('a').map(({ session }) => session), ['training', 'dungeon', 'mission', 'skill', 'escort', 'assassin', 'gift', 'daily']);
   assert.deepEqual(app.latest('a', 'training').busy, { busy: false, trainingBusy: false, tripBusy: false });
   app.command('a', 'training', 'start', [{}]);
   app.command('b', 'training', 'start', [{}]);
@@ -417,7 +422,7 @@ test('the real sessions build for an account and their snapshots cross a process
   app.addAccount('a');
   app.host.receive({ type: 'attach', accountId: 'a' });
   await settle();
-  for (const session of ['training', 'dungeon', 'mission', 'skill', 'escort', 'gift', 'daily']) assert.ok(app.latest('a', session).snapshot, session);
+  for (const session of ['training', 'dungeon', 'mission', 'skill', 'escort', 'assassin', 'gift', 'daily']) assert.ok(app.latest('a', session).snapshot, session);
   assert.equal(app.latest('a', 'dungeon').busy.busy, false);
   const unknown = app.command('a', 'dungeon', 'start', ['nowhere', null]);
   const script = app.command('a', 'skill', 'eval', ['1']);
@@ -505,6 +510,26 @@ test('Vận tiêu is relayed with plain choices, its busy state reaches the pane
   app.host.receive({ type: 'panel-gone' });
   await settle();
   assert.equal(app.state('a', 'escort').stops, 1);
+});
+
+test('Thích Khách is relayed with plain choices, its busy state reaches the panel, and losing the panel stops it', async () => {
+  const app = await setup();
+  app.addAccount('a');
+  app.host.receive({ type: 'attach', accountId: 'a' });
+  const refused = app.command('a', 'assassin', 'saveSettings', [true]);
+  const saved = app.command('a', 'assassin', 'saveSettings', [{ rerollMap: true, extras: true, extraCount: 3 }]);
+  const started = app.command('a', 'assassin', 'start', []);
+  await settle();
+  assert.ok(app.replyTo('a', refused)?.error);
+  assert.deepEqual(app.replyTo('a', saved), { type: 'reply', id: saved });
+  assert.deepEqual(app.replyTo('a', started), { type: 'reply', id: started });
+  assert.deepEqual(app.state('a', 'assassin').settings, { rerollMap: true, extras: true, extraCount: 3 });
+  assert.equal(app.state('a', 'assassin').starts, 1);
+  assert.deepEqual(app.latest('a', 'assassin').busy, { busy: false });
+
+  app.host.receive({ type: 'panel-gone' });
+  await settle();
+  assert.equal(app.state('a', 'assassin').stops, 1);
 });
 
 test('Nhận quà is relayed, its busy state reaches the panel, and losing the panel stops it', async () => {

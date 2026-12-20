@@ -1,6 +1,6 @@
 # Mộng Chí Tôn Companion: developer preview
 
-The panel is in Vietnamese and has a tab per feature: **Tự Đánh**, **Phó bản**, **Nhiệm vụ**, **Hàng ngày**, **Võ công** (auto and manual upgrades), and **Khác** (**Nhận quà**, **Vận tiêu**, display settings, and the about box). The [vocabulary](../docs/vocabulary.md) maps each English feature name in this guide to its panel label. A source checkout also shows the developer view: controls marked with a dashed border, in English. See [developer view](../docs/development.md#developer-view).
+The panel is in Vietnamese and has a tab per feature: **Tự Đánh**, **Phó bản**, **Nhiệm vụ**, **Hàng ngày**, **Võ công** (auto and manual upgrades), and **Khác** (**Nhận quà**, **Vận tiêu**, **Thích Khách**, display settings, and the about box). The [vocabulary](../docs/vocabulary.md) maps each English feature name in this guide to its panel label. A source checkout also shows the developer view: controls marked with a dashed border, in English. See [developer view](../docs/development.md#developer-view).
 
 The demo runs entirely in the side panel with a fake character. No offline game install, server, or build step is needed. The compatibility check and learned-skill preview are read-only. The separate real upgrade control uses the game's upgrade callback when exposed, or the existing client sender on H5 desktop. It checks the connection and skill state, not the build number. Manual upgrades require explicit approval. Notification auto-upgrade is a separate, off-by-default session.
 
@@ -166,15 +166,16 @@ The data and each page step were checked live on three daily rounds (2026-12-19)
 
 ## Hàng ngày
 
-**Hàng ngày** runs several routines back to back. Under **Các bước**, turn on any of **Nhiệm vụ ngày**, **Nhiệm vụ tuần**, **Phó bản**, **Vận tiêu**, **Nhận quà**, and **Về chỗ luyện rồi Tự Đánh**, and pick Nhiệm vụ ngày's **Tăng phần thưởng**. The choices are saved for the account. On **Bắt đầu**, each step that is on runs in that order, exactly as it runs from its own tab, which shows its progress meanwhile:
+**Hàng ngày** runs several routines back to back. Under **Các bước**, turn on any of **Nhiệm vụ ngày**, **Nhiệm vụ tuần**, **Phó bản**, **Vận tiêu**, **Thích Khách**, **Nhận quà**, and **Về chỗ luyện rồi Tự Đánh**, and pick Nhiệm vụ ngày's **Tăng phần thưởng**. The choices are saved for the account. On **Bắt đầu**, each step that is on runs in that order, exactly as it runs from its own tab, which shows its progress meanwhile:
 
 - **Nhiệm vụ ngày** and **Nhiệm vụ tuần** run the mission with your **Nhặt đồ** settings.
 - **Phó bản** runs the ticked phó bản of the Phó bản tab's **Danh sách phó bản**, in its order, with that tab's **Giữ khoảng cách với boss** and **Hồi sinh tại chỗ** switches.
 - **Vận tiêu** runs the escort with the choices saved in **Khác**: personal escorts until today's turns run out, or a guild escort if the bang chủ's invitation comes within 2 minutes.
+- **Thích Khách** runs Thích Khách with the choices saved in **Khác**, turn after turn until today's free turns, and any extras you allowed, run out.
 - **Nhận quà** claims the free gifts, as its button in **Khác** does. It comes after the missions and phó bản so the Năng động chests they earn are claimed.
 - **Về chỗ luyện rồi Tự Đánh** walks back to the **chỗ luyện**, the spot where you last started Tự Đánh, saved for the account, through the same trip as the walk back after a death (a Cổ Mộ Mật Thất floor that asks still waits for your approval in Tự Đánh), and starts Tự Đánh there with your saved Tự Đánh settings. The chain ends once Tự Đánh runs, and Tự Đánh goes on by itself.
 
-A step that finishes moves on, and so does one with nothing to do now: a mission already done or the character's level outside it, no phó bản ticked or every one skipped, no escort turn, guild, or invitation, or a mission round still unfinished after 15 minutes. A step that stops for you, such as an unexpected prompt, a death, or a step it can't confirm, ends the chain with that step's message. While the chain runs, the other tabs are locked. **Dừng** stops the step running and starts no other. The chain has only run in fixture tests.
+A step that finishes moves on, and so does one with nothing to do now: a mission already done or the character's level outside it, no phó bản ticked or every one skipped, no escort turn, guild, or invitation, no Thích Khách turn or a target offline or out of reach, or a mission round still unfinished after 15 minutes. A step that stops for you, such as an unexpected prompt, a death, or a step it can't confirm, ends the chain with that step's message. While the chain runs, the other tabs are locked. **Dừng** stops the step running and starts no other. The chain has only run in fixture tests.
 
 ## Nhận quà
 
@@ -188,6 +189,18 @@ A step that finishes moves on, and so does one with nothing to do now: a mission
 - **Bang hội:** it waits up to 2 minutes for the bang chủ's invitation, presses **Nhận nhiệm vụ** once, follows the guild cart, and hands in once the game allows. It never starts or leads a guild escort, and never answers a prompt after the invitation.
 
 It needs a guild: a character without one is skipped. Any other dialog, a death, a failed trip, or a step it can't confirm stops it, and nothing is pressed twice. Vận tiêu controls the character, so it runs only while no other routine does. It has only run in fixture tests. See [escort findings](../docs/findings/escort.md).
+
+## Thích Khách
+
+**Thích Khách** in **Khác** runs the game's assassin missions. Each turn: it claims a reward still waiting, walks to Lục Tiểu Phụng in Tương Dương (flying only when it's free), presses his **[Thích Khách]Thích Khách Mật Lệnh(nhận)** row, and reads the target from the Thích Khách Mật Lệnh in the bag: the player's name, channel, map, and tile. It moves to that channel with the game's own channel change, walks there, reads the Mật Lệnh again since the target moves, and fights only that player with Tự Đánh, never anyone else, not even back. Deaths revive or walk back to town as your Tự Đánh settings say. Once the game marks the mission done it walks back to Lục Tiểu Phụng, hands it in with his **(giao)** row, and presses **Nhận** on **Thích Khách thành công**. It goes on until today's free turns run out, then moves back to the channel it started on.
+
+Three paid options, all off by default, are saved for the account:
+
+- **Đổi mục tiêu khi không vào được map (5 TPoint)**: when the target's map can't be reached on foot (no route, a level too low, or a map the world map doesn't know), it presses **5 tpoint tạo mới mục tiêu** in the Mật Lệnh once, confirmed by a new target and exactly 5 TPoint gone.
+- **Đổi mục tiêu khi chết quá 3 lần (5 TPoint)**: the same after more than 3 deaths on one target.
+- **Dùng thêm Thích Khách Mật Lệnh**: with the free turns used, it uses a Mật Lệnh already in the bag for another turn, up to **Số mật lệnh mỗi ngày** (1 to 8) a day, counted as soon as each is used. It never buys one.
+
+A run buys at most 3 new targets. A target offline, out of reach with its option off, not found after 8 tries, or not defeated in 3 minutes ends the run as nothing to do now; a prompt it doesn't expect, a death it doesn't revive from within 30 s, or a step it can't confirm stops it, and nothing is pressed twice. Thích Khách controls the character, so it runs only while no other routine does. It has only run in fixture tests. See [Thích Khách findings](../docs/findings/assassin.md).
 
 ## Walk back after a death
 

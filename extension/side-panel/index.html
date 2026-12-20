@@ -30,6 +30,7 @@
       <button type="button" class="rstop" data-proxy="stop-mission" data-tab="mission" hidden><span class="i-stop" aria-hidden="true"></span>Nhiệm vụ</button>
       <button type="button" class="rstop" data-proxy="stop-daily" data-tab="daily" hidden><span class="i-stop" aria-hidden="true"></span>Hàng ngày</button>
       <button type="button" class="rstop" data-proxy="stop-escort" data-tab="more" hidden><span class="i-stop" aria-hidden="true"></span>Vận tiêu</button>
+      <button type="button" class="rstop" data-proxy="stop-assassin" data-tab="more" hidden><span class="i-stop" aria-hidden="true"></span>Thích Khách</button>
       <button type="button" class="rstop" data-proxy="stop-gifts" data-tab="more" hidden><span class="i-stop" aria-hidden="true"></span>Nhận quà</button>
       <button type="button" class="rstop" data-proxy="auto-upgrade" data-tab="upgrade" hidden><span class="i-stop" aria-hidden="true"></span>Nâng võ công</button>
       <button type="button" class="rstop" data-proxy="stop-travel" data-tab="combat" hidden><span class="i-stop" aria-hidden="true"></span>Chuyến đi</button>
@@ -545,6 +546,45 @@
             <p id="escort-peace-note" class="hint" hidden>Chỉ nhận tiêu cá nhân khi nhân vật đang ở Trạng thái hòa bình và còn hơn 15 phút.</p>
           </div>
           <p id="escort-status" class="status" role="status" tabindex="-1"></p>
+        </div>
+
+        <div class="block">
+          <h3 id="assassin-heading" class="group-title">Thích Khách</h3>
+          <div class="fold-row">
+            <p class="fold-note">Nhận Thích Khách ở Lục Tiểu Phụng, tìm và hạ đúng người chơi ghi trên mật lệnh rồi trả nhiệm vụ, tới hết lượt miễn phí hôm nay.
+              <button type="button" class="q" aria-expanded="false" aria-controls="assassin-note" aria-label="Giải thích Thích Khách">?</button>
+            </p>
+            <button type="button" id="start-assassin" class="btn btn-ghost btn-small">Thích Khách</button>
+            <button type="button" id="stop-assassin" class="btn btn-stop btn-small" hidden><span class="i-stop" aria-hidden="true"></span>Dừng</button>
+          </div>
+          <p id="assassin-note" class="hint" hidden>Auto MCT nhận thưởng còn chờ, tới Lục Tiểu Phụng ở Tương Dương nhận lượt miễn phí, mở Thích Khách Mật Lệnh trong túi để xem mục tiêu, đổi sang kênh của mục tiêu, đi tới chỗ mật lệnh ghi và chỉ đánh đúng người đó bằng Tự Đánh. Chết thì hồi sinh hoặc về thành theo cài đặt của tab Tự Đánh. Xong thì về Lục Tiểu Phụng trả nhiệm vụ, bấm Nhận thưởng, rồi làm lượt tiếp. Hết việc thì về lại kênh lúc đầu. Nó chỉ bay khi được miễn phí. Các lựa chọn tốn TPoint hoặc mật lệnh dưới đây đều tắt sẵn.</p>
+          <span id="assassin-lock" class="lock-note" hidden></span>
+          <div class="row">
+            <span class="row-label"><label for="assassin-reroll-map">Đổi mục tiêu khi không vào được map (5 TPoint)</label>
+              <button type="button" class="q" aria-expanded="false" aria-controls="assassin-reroll-map-note" aria-label="Giải thích đổi mục tiêu khi không vào được map">?</button>
+            </span>
+            <input id="assassin-reroll-map" class="switch" type="checkbox" role="switch" aria-describedby="assassin-reroll-map-note">
+            <p id="assassin-reroll-map-note" class="hint" hidden>Khi không đi bộ tới được bản đồ của mục tiêu, bấm "5 tpoint tạo mới mục tiêu" trong mật lệnh một lần, tốn 5 TPoint. Tối đa 3 lần mỗi lượt chạy.</p>
+          </div>
+          <div class="row">
+            <span class="row-label"><label for="assassin-reroll-deaths">Đổi mục tiêu khi chết quá 3 lần (5 TPoint)</label>
+              <button type="button" class="q" aria-expanded="false" aria-controls="assassin-reroll-deaths-note" aria-label="Giải thích đổi mục tiêu khi chết quá 3 lần">?</button>
+            </span>
+            <input id="assassin-reroll-deaths" class="switch" type="checkbox" role="switch" aria-describedby="assassin-reroll-deaths-note">
+            <p id="assassin-reroll-deaths-note" class="hint" hidden>Khi đã chết hơn 3 lần trước cùng một mục tiêu, bấm "5 tpoint tạo mới mục tiêu" một lần, tốn 5 TPoint. Tối đa 3 lần mỗi lượt chạy.</p>
+          </div>
+          <div class="row">
+            <span class="row-label"><label for="assassin-extras">Dùng thêm Thích Khách Mật Lệnh</label>
+              <button type="button" class="q" aria-expanded="false" aria-controls="assassin-extras-note" aria-label="Giải thích dùng thêm Thích Khách Mật Lệnh">?</button>
+            </span>
+            <input id="assassin-extras" class="switch" type="checkbox" role="switch" aria-describedby="assassin-extras-note">
+            <p id="assassin-extras-note" class="hint" hidden>Hết lượt miễn phí thì dùng Thích Khách Mật Lệnh đã có trong túi để làm thêm lượt, tới số đã chọn mỗi ngày. Không bao giờ mua mật lệnh.</p>
+          </div>
+          <div class="field" id="assassin-extra-count-row" hidden>
+            <label class="field-lbl" for="assassin-extra-count">Số mật lệnh mỗi ngày</label>
+            <span class="sel"><select id="assassin-extra-count" class="input"></select></span>
+          </div>
+          <p id="assassin-status" class="status" role="status" tabindex="-1"></p>
         </div>
 
         <div class="block">

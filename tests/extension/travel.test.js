@@ -293,11 +293,11 @@ test('a walk the game or server halts is told apart from bạn tự di chuyển'
   }, 'a server correction is never the player either');
 });
 
-test('an immediate refusal ends the request without starting a run', async () => {
+test('an immediate refusal ends the request without starting a run, marked blocked', async () => {
   const t = fixture((await loadPage).travelPage);
   t.travel.answer = target => t.end(false, 'unreachable', target);
   const result = t.command('start', spot());
-  assert.deepEqual(plain(result), { active: false, message: 'Game không tìm được đường đi bộ tới bản đồ đó.', arrived: false });
+  assert.deepEqual(plain(result), { active: false, message: 'Game không tìm được đường đi bộ tới bản đồ đó.', arrived: false, blocked: true });
   assert.equal(t.ticking, false);
 });
 
@@ -311,6 +311,7 @@ test('a teleport-NPC fallback is cancelled, not followed', async () => {
   const result = t.command('start', spot({ sceneId: 20217, sceneName: 'Cổ Mộ Mật Thất 1' }));
   assert.equal(result.active, false);
   assert.match(result.message, /NPC dịch chuyển.*đồng/);
+  assert.equal(result.blocked, true);
   assert.equal(t.sent('travel:cancel').length, 1);
   assert.equal(t.travel.trip, null);
 

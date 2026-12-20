@@ -1,4 +1,4 @@
-import { chainSummary, continues, dungeonEnd, escortEnd, giftEnd, missionEnd, normalizeDailySettings, trainEnd } from '../routines/daily.mjs';
+import { assassinEnd, chainSummary, continues, dungeonEnd, escortEnd, giftEnd, missionEnd, normalizeDailySettings, trainEnd } from '../routines/daily.mjs';
 import { dungeonById } from '../routines/dungeon.mjs';
 import { missionById } from '../routines/mission.mjs';
 
@@ -12,7 +12,7 @@ const POLL_MS = 500;
 // `busy()` says it still runs, `stop()` stops it, and `end()` reads how it ended, as routines/daily.mjs words it, from
 // the session's last snapshot. A new step is one more entry, before Nhận quà, which comes after every step that can
 // raise the day's Năng động, so its chests are claimed, and before the walk back to training.
-export function dailySteps({ mission, dungeon, escort, gift, training }) {
+export function dailySteps({ mission, dungeon, escort, assassin, gift, training }) {
   // Only a daily's reward level goes up.
   const missionStep = chosen => ({
     id: chosen.id, label: chosen.label,
@@ -46,6 +46,14 @@ export function dailySteps({ mission, dungeon, escort, gift, training }) {
       busy: () => escort.busy(),
       stop: () => escort.stop(),
       end: () => escortEnd(escort.snapshot()),
+    },
+    {
+      id: 'assassin', label: 'Thích Khách',
+      // With the Thích Khách choices saved in the Khác tab.
+      start: () => assassin.start(),
+      busy: () => assassin.busy(),
+      stop: () => assassin.stop(),
+      end: () => assassinEnd(assassin.snapshot()),
     },
     {
       id: 'gifts', label: 'Nhận quà',

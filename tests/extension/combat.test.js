@@ -714,6 +714,31 @@ test('a mission quarry is the only target, whatever its mobType', async () => {
   }
 });
 
+test('a Thích Khách prey is the only target, and no other player is fought back; deaths are counted', async () => {
+  const { combatPage } = await loadPage;
+  const t = fixture(combatPage);
+  t.addMonster(11, 11);
+  const other = t.addMonster(12, 12, 10, { kind: 1, name: 'Người Qua Đường' });
+  t.addMonster(14, 14, 10, { kind: 1, name: 'Kẻ Thù' });
+  const prey = { id: 14, name: 'Kẻ Thù' };
+  assert.match(t.startWith({ targetMode: 'playersOnly', range: 20, prey }).message, /Kẻ Thù/);
+  t.step();
+  assert.deepEqual(t.attempts.map(([id]) => id), [14]);
+  t.bus.emit('combat:swing', { attackerId: other.id, targetId: 3 });
+  t.step(300);
+  assert.ok(t.attempts.every(([id]) => id === 14), 'never fights back another player');
+  assert.equal(t.command('status').deaths, 0);
+  Object.assign(t.player, { hp: 0, dead: true });
+  t.step();
+  assert.equal(t.command('status').deaths, 1);
+  for (const settings of [
+    { targetMode: 'players', range: 20, prey }, { targetMode: 'playersOnly', wholeMap: true, prey },
+    { targetMode: 'playersOnly', range: 20, prey: { id: 0, name: 'x' } }, { targetMode: 'playersOnly', range: 20, prey: { id: 14 } },
+  ]) {
+    assert.match(fixture(combatPage).startWith(settings).message, /mục tiêu Thích Khách không hợp lệ/);
+  }
+});
+
 test('a Tinh Anh in reach takes over from nearer monsters and keeps every shot until it dies', async () => {
   const t = fixture((await loadPage).combatPage);
   const near = t.addMonster(11, 11);

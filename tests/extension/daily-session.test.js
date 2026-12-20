@@ -20,6 +20,7 @@ function fakes({
   missions = {}, dungeons = [], list = ['lien-tram', 'thien-quan'], gifts = { outcome: 'done', message: 'Đã nhận 2 quà: Tích lũy hôm nay, Rương Năng động 40.' },
   trained = { trained: true, message: 'Đang Tự Đánh ở Tuyệt Tình Cốc (120, 40).' },
   escorts = { outcome: 'done', message: 'Đã giao 2 chuyến vận tiêu cá nhân. Đã hết lượt vận tiêu cá nhân hôm nay.' },
+  assassins = { outcome: 'done', message: 'Đã xong 2 lượt Thích Khách. Đã hết lượt Thích Khách miễn phí hôm nay.' },
 } = {}) {
   const log = [];
   const hold = () => {
@@ -87,6 +88,18 @@ function fakes({
     },
     stop: () => log.push(['escort-stop']),
   };
+  let assassinSnap = { phase: 'off', message: '', outcome: null };
+  const assassin = {
+    snapshot: () => assassinSnap,
+    busy: () => assassinSnap.phase !== 'off',
+    async start() {
+      log.push(['assassin']);
+      assassinSnap = { phase: 'starting', message: '', outcome: null };
+      await Promise.resolve();
+      assassinSnap = { phase: 'off', ...assassins };
+    },
+    stop: () => log.push(['assassin-stop']),
+  };
   let tripping = false;
   const training = {
     tripBusy: () => tripping,
@@ -100,7 +113,7 @@ function fakes({
     stopTrip: () => log.push(['trip-stop']),
     stop: () => log.push(['training-stop']),
   };
-  return { log, mission, dungeon, escort, gift, training };
+  return { log, mission, dungeon, escort, assassin, gift, training };
 }
 
 async function chain({ on = { daily: true, weekly: true, dungeons: true, train: true }, raise = 'prize', otherBusy, storage, ...options } = {}) {
@@ -115,7 +128,7 @@ const loot = { categories: ['money'], minLevel: 0, minQuality: 0, ownSect: false
 
 test('the chain runs the missions, then the phó bản list, then claims gifts, then walks back and trains, each with its own choices', async () => {
   const { daily, log } = await chain({ on: { daily: true, weekly: true, dungeons: true, gifts: true, train: true } });
-  assert.deepEqual(daily.snapshot().steps.map(({ id }) => id), ['daily', 'weekly', 'dungeons', 'escort', 'gifts', 'train']);
+  assert.deepEqual(daily.snapshot().steps.map(({ id }) => id), ['daily', 'weekly', 'dungeons', 'escort', 'assassin', 'gifts', 'train']);
   await daily.start(loot, true, false);
   assert.deepEqual(log, [
     ['mission', 'daily', loot, 'prize'],
@@ -241,9 +254,9 @@ test('the chain does not start while another routine runs, with no step on, or w
 test('the choices are saved per account, normalized, and read back', async () => {
   const storage = memoryStorage({ dailySettings: { on: { weekly: true, nowhere: true, train: 'yes' }, raise: 'all' } });
   const { daily } = await chain({ storage });
-  assert.deepEqual(daily.snapshot().settings, { on: { daily: false, weekly: true, dungeons: false, escort: false, gifts: false, train: false }, raise: 'off' });
+  assert.deepEqual(daily.snapshot().settings, { on: { daily: false, weekly: true, dungeons: false, escort: false, assassin: false, gifts: false, train: false }, raise: 'off' });
   await daily.saveSettings({ on: { daily: true, train: true }, raise: 'top' });
-  assert.deepEqual(storage.data.dailySettings, { on: { daily: true, weekly: false, dungeons: false, escort: false, gifts: false, train: true }, raise: 'top' });
+  assert.deepEqual(storage.data.dailySettings, { on: { daily: true, weekly: false, dungeons: false, escort: false, assassin: false, gifts: false, train: true }, raise: 'top' });
   const again = await chain({ storage });
   assert.deepEqual(again.daily.snapshot().settings, storage.data.dailySettings);
 });
@@ -274,4 +287,20 @@ test('Vận tiêu runs after the phó bản and before Nhận quà; with nothing
   await stopped.daily.start(null);
   assert.deepEqual(stopped.log, [['escort']]);
   assert.equal(stopped.daily.snapshot().message, 'Vận tiêu: Chuyến tiêu thất bại.');
+});
+
+test('Thích Khách runs after Vận tiêu and before Nhận quà; with nothing to do it moves on, and a stop ends the chain', async () => {
+  const done = await chain({ on: { escort: true, assassin: true, gifts: true, train: true } });
+  await done.daily.start(null);
+  assert.deepEqual(done.log.map(([name]) => name), ['escort', 'assassin', 'gifts', 'train']);
+  assert.deepEqual(done.daily.snapshot().results.map(({ id, outcome }) => [id, outcome]), [['escort', 'done'], ['assassin', 'done'], ['gifts', 'done'], ['train', 'done']]);
+
+  const skipped = await chain({ on: { assassin: true, train: true }, assassins: { outcome: 'skipped', message: 'Đã hết lượt Thích Khách miễn phí hôm nay.' } });
+  await skipped.daily.start(null);
+  assert.deepEqual(skipped.log, [['assassin'], ['train']]);
+
+  const stopped = await chain({ on: { assassin: true, gifts: true, train: true }, assassins: { outcome: 'stopped', message: 'Nhân vật đã chết. Hãy hồi sinh rồi bắt đầu lại.' } });
+  await stopped.daily.start(null);
+  assert.deepEqual(stopped.log, [['assassin']]);
+  assert.equal(stopped.daily.snapshot().message, 'Thích Khách: Nhân vật đã chết. Hãy hồi sinh rồi bắt đầu lại.');
 });

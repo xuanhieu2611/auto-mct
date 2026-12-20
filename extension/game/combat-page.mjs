@@ -6,7 +6,7 @@ export function combatPage(command, origin, characterId, runId, settings = {}) {
   const {
     targetMode = 'monsters', loot = null, range = 20, playerRange = range, revive = false, oneShot = false, elites = true,
     jumpToPlayers = false, spare = 'none', leaseMs = 2000, map = null, runsHidden = false, townOnDeath = false,
-    wholeMap = false, bossSpacing = false, quarry = null,
+    wholeMap = false, bossSpacing = false, quarry = null, prey = null,
   } = settings ?? {};
   const key = Symbol.for('auto-mct.combat-run');
   const now = () => performance.now();
@@ -48,6 +48,11 @@ export function combatPage(command, origin, characterId, runId, settings = {}) {
     || typeof quarry.name !== 'string' || !quarry.name)) {
     return report('Cài đặt quái nhiệm vụ không hợp lệ.');
   }
+  // A prey, for Thích Khách: only that one player, by ID. No one else is fought, not even back.
+  if (prey !== null && (targetMode !== 'playersOnly' || map || wholeMap || !Number.isSafeInteger(prey?.id) || prey.id <= 0
+    || typeof prey.name !== 'string' || !prey.name)) {
+    return report('Cài đặt mục tiêu Thích Khách không hợp lệ.');
+  }
   if (typeof bossSpacing !== 'boolean') return report('Cài đặt Giữ khoảng cách với boss không hợp lệ.');
   if (bossSpacing && !map) return report('Giữ khoảng cách với boss chỉ dùng trong phó bản.');
   if (typeof oneShot !== 'boolean') return report('Cài đặt Một chiêu một quái không hợp lệ.');
@@ -57,7 +62,7 @@ export function combatPage(command, origin, characterId, runId, settings = {}) {
   if (!['none', 'guild', 'party'].includes(spare)) return report('Cài đặt chừa người chơi không hợp lệ.');
   const sparesGuild = !monstersOnly && spare === 'guild';
   const sparesParty = !monstersOnly && spare === 'party';
-  const targetLabel = quarry ? quarry.name : monstersOnly ? 'quái' : playersOnly ? 'người chơi' : 'mục tiêu';
+  const targetLabel = prey ? prey.name : quarry ? quarry.name : monstersOnly ? 'quái' : playersOnly ? 'người chơi' : 'mục tiêu';
   if (previous?.status().active) return report('Tự Đánh đang chạy trong tab này rồi.');
   const client = window.vlcm;
   const { game, scene, bus } = client ?? {};
@@ -352,6 +357,8 @@ export function combatPage(command, origin, characterId, runId, settings = {}) {
   let pausedUntil = 0;
   let pausedFor = '';
   let death = null;
+  // Deaths during the session, for a runner that counts them.
+  let deaths = 0;
   // Set when the session ends because a death took the character to another map.
   let sentToTown = false;
   const attempted = new WeakSet();
@@ -595,7 +602,8 @@ export function combatPage(command, origin, characterId, runId, settings = {}) {
   const isElite = actor => isMonster(actor) && (actor.mobType === 2 || bossNames.has(actor.name));
   const spacingBoss = actor => bossSpacing && !!actor && actor.hp > 0 && isElite(actor);
   // On a map being cleared, every other monster counts as normal, whatever its mobType.
-  const targeted = actor => quarry ? isMonster(actor) && actor.cfgId === quarry.cfgId
+  const targeted = actor => prey ? isPlayer(actor) && actor.id === prey.id
+    : quarry ? isMonster(actor) && actor.cfgId === quarry.cfgId
     : playersOnly ? isPlayer(actor)
     : isElite(actor) ? (map ? map.elites : elites)
     : map ? map.normals && isMonster(actor)
@@ -613,7 +621,7 @@ export function combatPage(command, origin, characterId, runId, settings = {}) {
     if (event?.targetId !== characterId || event.attackerId === characterId) return;
     const actor = scene.chars.get(event.attackerId);
     if (actor && isPlayer(actor)) peaceSkips.delete(actor.id);
-    if ((monstersOnly && !map) || attackable(aggressor)) return;
+    if ((monstersOnly && !map) || prey || attackable(aggressor)) return;
     if (map?.bossesLast && actor && isElite(actor)) {
       stop(`${actor.name || 'Một boss'} đã tấn công trước lượt của nó. Tự Đánh đã dừng.`);
       return;
@@ -1395,6 +1403,7 @@ export function combatPage(command, origin, characterId, runId, settings = {}) {
   // same settings, wherever the game stands the character up and whoever chose Hồi sinh.
   function handleDeath() {
     if (!death) {
+      deaths++;
       note('Nhân vật đã chết.');
       releasePickup();
       death = { requested: false, manual: false, town: false };
@@ -1752,7 +1761,7 @@ export function combatPage(command, origin, characterId, runId, settings = {}) {
   }
 
   const status = () => ({
-    active, message, casts, sentToTown, events: events.map(event => ({ ...event })),
+    active, message, casts, sentToTown, deaths, events: events.map(event => ({ ...event })),
     stats: {
       ms: (stats.endedAt ?? now()) - stats.startedAt, copper: stats.copper, exp: stats.exp,
     },
