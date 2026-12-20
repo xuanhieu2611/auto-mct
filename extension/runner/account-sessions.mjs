@@ -6,6 +6,7 @@ import { dungeonEntryPage } from '../game/dungeon-entry-page.mjs';
 import { dungeonProbe } from '../game/dungeon-probe.mjs';
 import { escortPage } from '../game/escort-page.mjs';
 import { giftPage } from '../game/gift-page.mjs';
+import { graphicsPage } from '../game/graphics-page.mjs';
 import { inspectActiveTab, inspectPinnedSkills } from '../game/inspect.mjs';
 import { leavePage } from '../game/leave-page.mjs';
 import { missionPage } from '../game/mission-page.mjs';
@@ -20,15 +21,16 @@ import { createDailySession, dailySteps } from './daily-session.mjs';
 import { createDungeonSession } from './dungeon-session.mjs';
 import { createEscortSession } from './escort-session.mjs';
 import { createGiftSession } from './gift-session.mjs';
+import { createGraphicsSession } from './graphics-session.mjs';
 import { createMissionSession } from './mission-session.mjs';
 import { createSkillSession } from './skill-session.mjs';
 import { teamOf } from './team.mjs';
 import { createTrainingSession } from './training-session.mjs';
 
 // One account's routine sessions, built on that account's `api`: Võ công, Phó bản, Nhiệm vụ, Vận tiêu, Thích Khách, Liên Đấu 3vs3
-// (only in the desktop app, whose accounts have teammates), Nhận quà, Tự Đánh with its walk back after a death, and Hàng ngày, which
-// runs the others one after another. The extension's panel builds them itself; the desktop app builds one set per account
-// in its session host, apart from any panel.
+// (only in the desktop app, whose accounts have teammates), Nhận quà, Tự Đánh with its walk back after a death, Hàng ngày, which
+// runs the others one after another, and Đồ họa nhẹ, which keeps the game's low graphics values on while switched on. The
+// extension's panel builds them itself; the desktop app builds one set per account in its session host, apart from any panel.
 export function createAccountSessions(api) {
   const skill = createSkillSession({
     inspect: includeSkills => inspectActiveTab(api, includeSkills),
@@ -56,6 +58,8 @@ export function createAccountSessions(api) {
   });
   // Nhận quà moves nothing, so it neither waits for nor holds the routines that control the character.
   const gift = createGiftSession({ gifter: createPageAdapter(api, giftPage) });
+  // Đồ họa nhẹ changes only how this game window draws, so it runs beside everything else.
+  const graphics = createGraphicsSession({ page: createPageAdapter(api, graphicsPage), storage: api.storage.local });
   const training = createTrainingSession({
     combat: createCombatAdapter(api),
     walker: createPageAdapter(api, travelPage),
@@ -68,5 +72,5 @@ export function createAccountSessions(api) {
     storage: api.storage.local,
     otherBusy: () => skill.busy() || training.busy() || dungeon.busy() || mission.busy() || escort.busy() || assassin.busy() || arena.busy(),
   });
-  return { training, dungeon, mission, skill, escort, assassin, arena, gift, daily };
+  return { training, dungeon, mission, skill, escort, assassin, arena, gift, daily, graphics };
 }

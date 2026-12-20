@@ -34,6 +34,7 @@ One name per idea, so the code, the docs, the panel, and what players say all po
 | Auto-upgrade | **Tự nâng võ công** | `auto-upgrade`, `notification-upgrades` | auto nâng skill, tự up skill |
 | Manual upgrade | **Nâng thủ công** | `native-upgrade` | nâng skill tay |
 | Hide top announcements | **Ẩn thông báo đầu màn hình** | `hideBroadcasts`, `broadcast-filter` | tắt chữ vàng, tắt thông báo chạy |
+| Low graphics: the game's own lighter settings (30 frames per second, no skill effects, other players and all names hidden, no screen shake) for this game window only, off by default, kept on across reloads and put back when switched off | **Đồ họa nhẹ** (switch in **Khác**, **Hiển thị**) | `lowGraphics`, `graphics-session`, `graphics-page` | giảm đồ họa, đồ họa thấp, chế độ máy yếu, giảm lag |
 | Activity log | **Nhật ký** | `events`, `training-log` | log |
 | Running bar | **Đang chạy** | `running-bar` | |
 | Site access (extension only) | **Quyền truy cập trang game**, button **Cho phép truy cập** | H5 access, `optional_host_permissions` | |

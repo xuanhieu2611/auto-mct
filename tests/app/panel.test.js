@@ -129,7 +129,8 @@ function fakeModules() {
         phase: 'off', available: true,
         settings: { leader: '', members: ['', ''], preferBoss: false, loot: false, sort: false, stopAtLimit: true },
       }, () => ({ busy: () => false, saveSettings() {}, start() {}, stop() {} }));
-      const sessions = { training, dungeon, mission, skill, escort, assassin, arena, gift, daily };
+      const graphics = fakeSession({ on: false, message: '' }, session => ({ busy: () => false, setOn: on => session.notify({ on }), end() {} }));
+      const sessions = { training, dungeon, mission, skill, escort, assassin, arena, gift, daily, graphics };
       created.push(sessions);
       return sessions;
     },
@@ -454,7 +455,7 @@ test('main says an account is fresh only once the panel got all its latest snaps
   update('a', 'dungeon');
   assert.equal(freshOn('b'), false);
   assert.equal(freshOn('a'), false, 'skill never came');
-  for (const session of ['training', 'dungeon', 'mission', 'skill', 'escort', 'assassin', 'arena', 'gift', 'daily']) update('a', session);
+  for (const session of ['training', 'dungeon', 'mission', 'skill', 'escort', 'assassin', 'arena', 'gift', 'daily', 'graphics']) update('a', session);
   assert.equal(freshOn('b'), false);
   assert.equal(freshOn('a'), true);
 
@@ -462,18 +463,18 @@ test('main says an account is fresh only once the panel got all its latest snaps
   link.show('b');
   update('a', 'skill');
   assert.equal(freshOn('a'), false);
-  for (const session of ['training', 'dungeon', 'mission', 'skill', 'escort', 'assassin', 'arena', 'gift', 'daily']) update('a', session);
+  for (const session of ['training', 'dungeon', 'mission', 'skill', 'escort', 'assassin', 'arena', 'gift', 'daily', 'graphics']) update('a', session);
   link.show('b');
   link.fromHost('a', { type: 'changed' });
   assert.equal(freshOn('a'), false);
   assert.ok(toPanel.every(({ type }) => type !== 'changed'), 'the notice stays in main');
 
   // A reloaded panel or a restarted host has nothing current.
-  for (const session of ['training', 'dungeon', 'mission', 'skill', 'escort', 'assassin', 'arena', 'gift', 'daily']) update('a', session);
+  for (const session of ['training', 'dungeon', 'mission', 'skill', 'escort', 'assassin', 'arena', 'gift', 'daily', 'graphics']) update('a', session);
   link.gone();
   link.ready();
   assert.equal(freshOn('a'), false);
-  for (const session of ['training', 'dungeon', 'mission', 'skill', 'escort', 'assassin', 'arena', 'gift', 'daily']) update('a', session);
+  for (const session of ['training', 'dungeon', 'mission', 'skill', 'escort', 'assassin', 'arena', 'gift', 'daily', 'graphics']) update('a', session);
   link.hostGone();
   assert.equal(freshOn('a'), false);
 });

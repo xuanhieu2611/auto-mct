@@ -105,7 +105,7 @@ function mountPanel({ api, sessions }) {
   });
   const travel = mountTravelPanel({ document, session: current.training, onChange: skill.sync });
   const showGift = mountGiftPanel({ document, session: current.gift });
-  const showDisplay = mountDisplayPanel({ document, api });
+  const showDisplay = mountDisplayPanel({ document, api, graphics: current.graphics });
   mountUi(document);
 
   const version = api.runtime?.getManifest?.().version;
@@ -126,7 +126,7 @@ function mountPanel({ api, sessions }) {
     daily.show(next.daily);
     travel.show(next.training);
     showGift(next.gift);
-    showDisplay(nextApi);
+    showDisplay(nextApi, next.graphics);
     // Every section has its new account now, so each locks against the others' actual state.
     skill.sync();
   };

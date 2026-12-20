@@ -43,7 +43,7 @@ A friend's Windows auto, [Autonhalam](findings/autonhalam.md), drives the same c
 8. **Thích Khách,** with opt-in paid rerolls and extra Thích Khách Mật Lệnh from the bag, off by default.
 9. **A coordination channel between app accounts,** so one account can read its teammates' state.
 10. **Arena 3v3,** desktop app only, since three accounts must cooperate.
-11. **A low-graphics setting,** off by default, measured before it is called a win.
+11. **A low-graphics setting,** off by default, measured before it is called a win. **Đồ họa nhẹ** is built and passes fixture tests; it leaves Độ nét hình ảnh alone because changing it saves to the server. The [measurement](development.md#low-graphics-measurement) is still to run with the user.
 12. **Saving the 10th Liên trảm kill for the toughest small monster,** an opt-in Tự Đánh switch, if a trace of the client supports it, then a live check with the user.
 
 Not yet: scheduled runs, Ăn cưới, automatic Xung Mạch, mount training, Đông Quy Vô Tận and event farming, and any login automation.

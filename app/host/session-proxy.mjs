@@ -18,6 +18,7 @@ const SESSIONS = {
   arena: { actions: ['saveSettings', 'start', 'stop'], busy: ['busy'] },
   gift: { actions: ['start', 'stop'], busy: ['busy'] },
   daily: { actions: ['saveSettings', 'start', 'stop'], busy: ['busy'] },
+  graphics: { actions: ['setOn'], busy: ['busy'] },
 };
 
 // `show({ accountId, sessions })` runs with fresh stand-ins for this showing only, once the account's every snapshot

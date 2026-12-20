@@ -190,6 +190,17 @@ It passes when, in the after run:
 
 Record both runs under [desktop app go/no-go runs](findings/official-automation.md#desktop-app-gono-go-runs) as user-run live evidence, apart from the static findings there and from fixture results.
 
+### Low graphics measurement
+
+Whether **Đồ họa nhẹ** saves anything is unmeasured; the [findings](findings/game-client.md#low-graphics) give only the expected effect. The [desktop benchmark](#desktop-benchmark) can't measure it, because its placeholder pages have no game client or settings. It needs a user-run live session in the app:
+
+1. **Set up.** Use one computer and note its OS, CPU, memory, and the app's commit. Close other apps. Keep **Keep awake** on and the window uncovered. Log in to three accounts, put each on a training spot that stays the same for every half below, and start Tự Đánh on each with the same settings.
+2. **Off.** With Đồ họa nhẹ off on every account, select account 1 so it's the visible one and the other two are hidden. Wait 2 minutes, then for 5 minutes note CPU and memory once a minute: on macOS from Activity Monitor (the app's GPU process and each game renderer, plus memory pressure), on Windows from Task Manager. The app's [metrics CSV](#desktop-app) records each game process (`<accountId> game`) and the GPU process every 30 seconds; note when each half starts and ends so its rows can be matched.
+3. **On.** Turn Đồ họa nhẹ on for all three accounts, check that its status line on each says it is on, and repeat step 2 on the same spot with account 1 still selected.
+4. **Compare.** Compare the visible account's game renderer and the GPU process with the hidden accounts' renderers, and the totals, between the two halves. Repeat the pair once in the other order (on first, then off) to see how much the numbers vary on their own.
+
+Record the result in the [findings](findings/game-client.md#low-graphics) as user-run live evidence, with the conditions above, apart from the static trace.
+
 ## Releasing
 
 A release is a GitHub Release with the extension as `auto-mct-extension-<version>.zip` and the Windows app as an unsigned `Auto-MCT-Setup-<version>.exe`. The [release workflow](../.github/workflows/release.yml) builds both on GitHub when a `v<version>` tag is pushed, so nothing is built on the Mac. Both builds mark `extension/build.mjs` as a release first, so they show the [user view](#developer-view). The release text comes from [`.github/release-notes.md`](../.github/release-notes.md): the unofficial-tool notice and install steps, followed by GitHub's generated notes. The macOS app isn't released yet; see the [roadmap](roadmap.md#sharing-with-other-people).
