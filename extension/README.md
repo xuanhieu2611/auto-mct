@@ -1,6 +1,6 @@
 # Mộng Chí Tôn Companion: developer preview
 
-The panel is in Vietnamese and has a tab per feature: **Tự Đánh**, **Phó bản**, **Nhiệm vụ**, **Hàng ngày**, **Võ công** (auto and manual upgrades), and **Khác** (**Nhận quà**, display settings, and the about box). The [vocabulary](../docs/vocabulary.md) maps each English feature name in this guide to its panel label. A source checkout also shows the developer view: controls marked with a dashed border, in English. See [developer view](../docs/development.md#developer-view).
+The panel is in Vietnamese and has a tab per feature: **Tự Đánh**, **Phó bản**, **Nhiệm vụ**, **Hàng ngày**, **Võ công** (auto and manual upgrades), and **Khác** (**Nhận quà**, **Vận tiêu**, display settings, and the about box). The [vocabulary](../docs/vocabulary.md) maps each English feature name in this guide to its panel label. A source checkout also shows the developer view: controls marked with a dashed border, in English. See [developer view](../docs/development.md#developer-view).
 
 The demo runs entirely in the side panel with a fake character. No offline game install, server, or build step is needed. The compatibility check and learned-skill preview are read-only. The separate real upgrade control uses the game's upgrade callback when exposed, or the existing client sender on H5 desktop. It checks the connection and skill state, not the build number. Manual upgrades require explicit approval. Notification auto-upgrade is a separate, off-by-default session.
 
@@ -166,18 +166,28 @@ The data and each page step were checked live on three daily rounds (2026-12-19)
 
 ## Hàng ngày
 
-**Hàng ngày** runs several routines back to back. Under **Các bước**, turn on any of **Nhiệm vụ ngày**, **Nhiệm vụ tuần**, **Phó bản**, **Nhận quà**, and **Về chỗ luyện rồi Tự Đánh**, and pick Nhiệm vụ ngày's **Tăng phần thưởng**. The choices are saved for the account. On **Bắt đầu**, each step that is on runs in that order, exactly as it runs from its own tab, which shows its progress meanwhile:
+**Hàng ngày** runs several routines back to back. Under **Các bước**, turn on any of **Nhiệm vụ ngày**, **Nhiệm vụ tuần**, **Phó bản**, **Vận tiêu**, **Nhận quà**, and **Về chỗ luyện rồi Tự Đánh**, and pick Nhiệm vụ ngày's **Tăng phần thưởng**. The choices are saved for the account. On **Bắt đầu**, each step that is on runs in that order, exactly as it runs from its own tab, which shows its progress meanwhile:
 
 - **Nhiệm vụ ngày** and **Nhiệm vụ tuần** run the mission with your **Nhặt đồ** settings.
 - **Phó bản** runs the ticked phó bản of the Phó bản tab's **Danh sách phó bản**, in its order, with that tab's **Giữ khoảng cách với boss** and **Hồi sinh tại chỗ** switches.
+- **Vận tiêu** runs the escort with the choices saved in **Khác**: personal escorts until today's turns run out, or a guild escort if the bang chủ's invitation comes within 2 minutes.
 - **Nhận quà** claims the free gifts, as its button in **Khác** does. It comes after the missions and phó bản so the Năng động chests they earn are claimed.
 - **Về chỗ luyện rồi Tự Đánh** walks back to the **chỗ luyện**, the spot where you last started Tự Đánh, saved for the account, through the same trip as the walk back after a death (a Cổ Mộ Mật Thất floor that asks still waits for your approval in Tự Đánh), and starts Tự Đánh there with your saved Tự Đánh settings. The chain ends once Tự Đánh runs, and Tự Đánh goes on by itself.
 
-A step that finishes moves on, and so does one with nothing to do now: a mission already done or the character's level outside it, no phó bản ticked or every one skipped, or a mission round still unfinished after 15 minutes. A step that stops for you, such as an unexpected prompt, a death, or a step it can't confirm, ends the chain with that step's message. While the chain runs, the other tabs are locked. **Dừng** stops the step running and starts no other. The chain has only run in fixture tests.
+A step that finishes moves on, and so does one with nothing to do now: a mission already done or the character's level outside it, no phó bản ticked or every one skipped, no escort turn, guild, or invitation, or a mission round still unfinished after 15 minutes. A step that stops for you, such as an unexpected prompt, a death, or a step it can't confirm, ends the chain with that step's message. While the chain runs, the other tabs are locked. **Dừng** stops the step running and starts no other. The chain has only run in fixture tests.
 
 ## Nhận quà
 
 **Nhận quà** in **Khác** claims the game's free daily gifts once. It opens the game's **Điểm danh** window, then **Hoạt động**'s Năng động and Phần thưởng đăng nhập và online tabs, and presses each gift button that is enabled: Tích lũy for today and each Quà tích lũy reached, báo danh and each Năng động chest reached, each weekly login gift reached, and the Hộp quà online once its countdown is over. Each gift is confirmed by the game's answer showing it claimed and its items arriving in the bag before the next. It spends nothing and confirms no dialog: another dialog on screen stops it, and so does a claim it can't confirm, which is never pressed again. The bag needs more than 1 free slot. When done it closes the windows and says how long the Hộp quà online still has to go. It moves nothing, so it can run while Tự Đánh or another routine does. It has only run in fixture tests. See [gift findings](../docs/findings/gifts.md).
+
+## Vận tiêu
+
+**Vận tiêu** in **Khác** runs the game's escort. Pick **Loại**: **Cá nhân** or **Bang hội**; for a personal escort, the **Tiêu Xa** and **Điểm đến**; the **Phần thưởng** to pick at the hand-in; and, for a personal escort, **Chỉ đi khi hòa bình**. The choices are saved for the account.
+
+- **Cá nhân:** it walks to Hàn Nã Sơn in Tương Dương (flying only when it's free), opens his escort window, picks the cart and destination, and presses **Nhận nhiệm vụ vận tiêu** once. That pays the deposit the cart shows, in đồng, which the game keeps if the escort fails or is robbed. The accept is confirmed by the trip running, one turn going, and exactly the deposit going. It leads the cart to the end NPC with the game's own route, halting whenever the cart falls behind and waiting for it at each gate, then hands in and picks the chosen reward. It goes on trip after trip until today's turns run out. With **Chỉ đi khi hòa bình**, it takes an escort only while Trạng thái hòa bình has more than 15 minutes left.
+- **Bang hội:** it waits up to 2 minutes for the bang chủ's invitation, presses **Nhận nhiệm vụ** once, follows the guild cart, and hands in once the game allows. It never starts or leads a guild escort, and never answers a prompt after the invitation.
+
+It needs a guild: a character without one is skipped. Any other dialog, a death, a failed trip, or a step it can't confirm stops it, and nothing is pressed twice. Vận tiêu controls the character, so it runs only while no other routine does. It has only run in fixture tests. See [escort findings](../docs/findings/escort.md).
 
 ## Walk back after a death
 

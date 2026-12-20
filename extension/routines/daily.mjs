@@ -28,6 +28,12 @@ export function giftEnd({ outcome, message = '' } = {}) {
   return { outcome: ['done', 'skipped'].includes(outcome) ? outcome : 'stopped', message };
 }
 
+// How Vận tiêu ended, from the session's last snapshot: done once it handed in an escort, skipped with nothing to do
+// now, such as no turns left or no invitation from the bang chủ.
+export function escortEnd({ outcome, message = '' } = {}) {
+  return { outcome: ['done', 'skipped'].includes(outcome) ? outcome : 'stopped', message };
+}
+
 // How a phó bản list of `count` ended: stopped if any of them stopped or the list didn't reach its end, done if any
 // ran, else skipped.
 export function dungeonEnd({ results = [], message = '' } = {}, count) {

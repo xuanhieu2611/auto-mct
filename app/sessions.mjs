@@ -33,7 +33,7 @@ const settingsArg = (value) => {
 };
 
 // What a panel may ask of each session, with its arguments checked. Nothing here takes script text.
-function commandsFor({ training, dungeon, mission, skill, gift, daily }, { dungeonById, missionById, RAISES }) {
+function commandsFor({ training, dungeon, mission, skill, escort, gift, daily }, { dungeonById, missionById, RAISES }) {
   const dungeonArg = (id) => {
     const chosen = dungeonById(String(id));
     if (!chosen) throw new Error(`Unknown dungeon ${id}`);
@@ -90,6 +90,12 @@ function commandsFor({ training, dungeon, mission, skill, gift, daily }, { dunge
       },
       stop: () => mission.stop(),
     },
+    escort: {
+      // The player's Vận tiêu choices. The session keeps only known choices.
+      saveSettings: settings => escort.saveSettings(settingsArg(settings)),
+      start: () => escort.start(),
+      stop: () => escort.stop(),
+    },
     gift: {
       start: () => gift.start(),
       stop: () => gift.stop(),
@@ -122,6 +128,7 @@ const BUSY = {
   dungeon: session => ({ busy: session.busy() }),
   mission: session => ({ busy: session.busy() }),
   skill: session => ({ busy: session.busy() }),
+  escort: session => ({ busy: session.busy() }),
   gift: session => ({ busy: session.busy() }),
   daily: session => ({ busy: session.busy() }),
 };
@@ -129,8 +136,8 @@ const BUSY = {
 // What the extension's panel does when it closes: stop every routine of the account and drop a quote nobody can approve.
 // An upgrade already sent finishes and is verified under its own rules. Hàng ngày stops first, so it starts no step after
 // the one that stops.
-function stopAll({ training, dungeon, mission, skill, gift, daily }) {
-  for (const stop of [daily.stop, training.stop, training.stopTrip, dungeon.stop, mission.stop, gift.stop, skill.stopAuto]) {
+function stopAll({ training, dungeon, mission, skill, escort, gift, daily }) {
+  for (const stop of [daily.stop, training.stop, training.stopTrip, dungeon.stop, mission.stop, escort.stop, gift.stop, skill.stopAuto]) {
     Promise.resolve().then(stop).catch(() => {});
   }
   const { plan, upgrading } = skill.snapshot();

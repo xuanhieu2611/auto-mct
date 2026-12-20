@@ -13,6 +13,7 @@ const SESSIONS = {
   dungeon: { actions: ['start', 'startList', 'saveList', 'stop', 'check'], busy: ['busy'] },
   mission: { actions: ['start', 'stop'], busy: ['busy'] },
   skill: { actions: ['check', 'select', 'prepare', 'approve', 'cancel', 'setAuto', 'stopAuto'], busy: ['busy'] },
+  escort: { actions: ['saveSettings', 'start', 'stop'], busy: ['busy'] },
   gift: { actions: ['start', 'stop'], busy: ['busy'] },
   daily: { actions: ['saveSettings', 'start', 'stop'], busy: ['busy'] },
 };

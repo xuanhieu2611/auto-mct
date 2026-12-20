@@ -5,6 +5,7 @@ const ABOUT = {
   daily: 'Như tab Nhiệm vụ: làm Nhiệm vụ ngày tới hết lượt hôm nay.',
   weekly: 'Như tab Nhiệm vụ: làm Nhiệm vụ tuần tới hết lượt tuần này.',
   dungeons: 'Chạy các phó bản đã chọn trong Danh sách phó bản, theo thứ tự và cài đặt của tab Phó bản.',
+  escort: 'Như Vận tiêu trong tab Khác: đi tiêu cá nhân tới hết lượt hôm nay, hoặc chờ lời mời vận tiêu bang hội 2 phút, với lựa chọn đã lưu ở đó.',
   gifts: 'Như nút Nhận quà trong tab Khác: nhận mọi quà miễn phí trong Điểm danh và Hoạt động, cả rương Năng động các bước trước vừa đạt.',
   train: 'Đi về chỗ luyện đã lưu rồi bắt đầu Tự Đánh với cài đặt của tab Tự Đánh.',
 };

@@ -29,6 +29,7 @@
       <button type="button" class="rstop" data-proxy="stop-dungeon" data-tab="dungeon" hidden><span class="i-stop" aria-hidden="true"></span>Phó bản</button>
       <button type="button" class="rstop" data-proxy="stop-mission" data-tab="mission" hidden><span class="i-stop" aria-hidden="true"></span>Nhiệm vụ</button>
       <button type="button" class="rstop" data-proxy="stop-daily" data-tab="daily" hidden><span class="i-stop" aria-hidden="true"></span>Hàng ngày</button>
+      <button type="button" class="rstop" data-proxy="stop-escort" data-tab="more" hidden><span class="i-stop" aria-hidden="true"></span>Vận tiêu</button>
       <button type="button" class="rstop" data-proxy="stop-gifts" data-tab="more" hidden><span class="i-stop" aria-hidden="true"></span>Nhận quà</button>
       <button type="button" class="rstop" data-proxy="auto-upgrade" data-tab="upgrade" hidden><span class="i-stop" aria-hidden="true"></span>Nâng võ công</button>
       <button type="button" class="rstop" data-proxy="stop-travel" data-tab="combat" hidden><span class="i-stop" aria-hidden="true"></span>Chuyến đi</button>
@@ -504,6 +505,46 @@
           </div>
           <p id="gifts-note" class="hint" hidden>Auto MCT mở Điểm danh rồi Hoạt động của game và bấm nhận từng quà đang nhận được: Tích lũy hôm nay, quà tích lũy, báo danh và rương Năng động, quà đăng nhập trong tuần, và Hộp quà online khi đã hết giờ chờ. Mỗi quà được kiểm tra đã nhận và đã vào hành trang trước khi sang quà sau. Không tốn gì và không bấm xác nhận hộp thoại nào; gặp hộp thoại khác thì dừng. Hành trang cần hơn 1 ô trống.</p>
           <p id="gifts-status" class="status" role="status" tabindex="-1"></p>
+        </div>
+
+        <div class="block">
+          <h3 id="escort-heading" class="group-title">Vận tiêu</h3>
+          <div class="fold-row">
+            <p class="fold-note">Đi tiêu cá nhân ở Hàn Nã Sơn tới hết lượt hôm nay, hoặc theo vận tiêu bang hội khi bang chủ mời.
+              <button type="button" class="q" aria-expanded="false" aria-controls="escort-note" aria-label="Giải thích vận tiêu">?</button>
+            </p>
+            <button type="button" id="start-escort" class="btn btn-ghost btn-small">Vận tiêu</button>
+            <button type="button" id="stop-escort" class="btn btn-stop btn-small" hidden><span class="i-stop" aria-hidden="true"></span>Dừng</button>
+          </div>
+          <p id="escort-note" class="hint" hidden>Cá nhân: Auto MCT tới Hàn Nã Sơn ở Tương Dương, chọn đúng Tiêu Xa và điểm đến, nộp đúng tiền bảo đảm game ghi rồi bấm Nhận nhiệm vụ vận tiêu một lần. Tiêu bị cướp hoặc thất bại thì mất tiền bảo đảm. Nó dẫn Tiêu Xa bằng tự tìm đường của game, dừng chờ khi xe tụt lại, rồi giao tiêu và chọn phần thưởng đã chọn. Bang hội: nó chờ lời mời của bang chủ tối đa 2 phút, bấm Nhận nhiệm vụ một lần, đi theo Tiêu Xa của bang rồi giao tiêu. Nó không bấm hộp thoại nào khác và chỉ bay khi được miễn phí.</p>
+          <span id="escort-lock" class="lock-note" hidden></span>
+          <div class="field">
+            <label class="field-lbl" for="escort-mode">Loại</label>
+            <span class="sel"><select id="escort-mode" class="input">
+              <option value="personal">Cá nhân</option>
+              <option value="guild">Bang hội</option>
+            </select></span>
+          </div>
+          <div class="field" data-escort-personal>
+            <label class="field-lbl" for="escort-cart">Tiêu Xa</label>
+            <span class="sel"><select id="escort-cart" class="input"></select></span>
+          </div>
+          <div class="field" data-escort-personal>
+            <label class="field-lbl" for="escort-destination">Điểm đến</label>
+            <span class="sel"><select id="escort-destination" class="input"></select></span>
+          </div>
+          <div class="field">
+            <label class="field-lbl" for="escort-reward">Phần thưởng</label>
+            <span class="sel"><select id="escort-reward" class="input"></select></span>
+          </div>
+          <div class="row" data-escort-personal>
+            <span class="row-label"><label for="escort-peace">Chỉ đi khi hòa bình</label>
+              <button type="button" class="q" aria-expanded="false" aria-controls="escort-peace-note" aria-label="Giải thích chỉ đi khi hòa bình">?</button>
+            </span>
+            <input id="escort-peace" class="switch" type="checkbox" role="switch" aria-describedby="escort-peace-note">
+            <p id="escort-peace-note" class="hint" hidden>Chỉ nhận tiêu cá nhân khi nhân vật đang ở Trạng thái hòa bình và còn hơn 15 phút.</p>
+          </div>
+          <p id="escort-status" class="status" role="status" tabindex="-1"></p>
         </div>
 
         <div class="block">

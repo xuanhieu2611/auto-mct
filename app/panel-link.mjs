@@ -12,13 +12,13 @@
 // they go through even after the panel moved on. Anything that starts, approves, or spends needs the panel to still
 // show that same rendering of that account; otherwise it is refused, never redirected.
 const ANY_TIME = new Set([
-  'training.saveSettings', 'training.stop', 'training.stopTrip', 'dungeon.stop', 'mission.stop', 'gift.stop', 'daily.saveSettings', 'daily.stop',
+  'training.saveSettings', 'training.stop', 'training.stopTrip', 'dungeon.stop', 'mission.stop', 'escort.saveSettings', 'escort.stop', 'gift.stop', 'daily.saveSettings', 'daily.stop',
   'skill.cancel', 'skill.stopAuto',
 ]);
 const anyTime = (session, action, args) => ANY_TIME.has(`${session}.${action}`) || (session === 'skill' && action === 'setAuto' && args[0] !== true);
 
 export const STALE_COMMAND = 'The panel shows another account now, so this was not sent.';
-const SESSIONS = ['training', 'dungeon', 'mission', 'skill', 'gift', 'daily'];
+const SESSIONS = ['training', 'dungeon', 'mission', 'skill', 'escort', 'gift', 'daily'];
 
 export function createPanelLink({ hasAccount, toHost, toPanel }) {
   let ready = false;
