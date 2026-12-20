@@ -16,7 +16,10 @@ function memoryStorage(initial = {}) {
 
 // Stand-ins for the sessions Hàng ngày runs, each writing what it was asked to `log`. A planned end is the snapshot a
 // run leaves; 'hold' keeps the run going until its Stop.
-function fakes({ missions = {}, dungeons = [], list = ['lien-tram', 'thien-quan'], trained = { trained: true, message: 'Đang Tự Đánh ở Tuyệt Tình Cốc (120, 40).' } } = {}) {
+function fakes({
+  missions = {}, dungeons = [], list = ['lien-tram', 'thien-quan'], gifts = { outcome: 'done', message: 'Đã nhận 2 quà: Tích lũy hôm nay, Rương Năng động 40.' },
+  trained = { trained: true, message: 'Đang Tự Đánh ở Tuyệt Tình Cốc (120, 40).' },
+} = {}) {
   const log = [];
   const hold = () => {
     let release;
@@ -59,6 +62,18 @@ function fakes({ missions = {}, dungeons = [], list = ['lien-tram', 'thien-quan'
     },
     stop: () => log.push(['dungeon-stop']),
   };
+  let giftSnap = { phase: 'off', message: '', outcome: null };
+  const gift = {
+    snapshot: () => giftSnap,
+    busy: () => giftSnap.phase !== 'off',
+    async start() {
+      log.push(['gifts']);
+      giftSnap = { phase: 'on', message: '', outcome: null };
+      await Promise.resolve();
+      giftSnap = { phase: 'off', ...gifts };
+    },
+    stop: () => log.push(['gift-stop']),
+  };
   let tripping = false;
   const training = {
     tripBusy: () => tripping,
@@ -72,7 +87,7 @@ function fakes({ missions = {}, dungeons = [], list = ['lien-tram', 'thien-quan'
     stopTrip: () => log.push(['trip-stop']),
     stop: () => log.push(['training-stop']),
   };
-  return { log, mission, dungeon, training };
+  return { log, mission, dungeon, gift, training };
 }
 
 async function chain({ on = { daily: true, weekly: true, dungeons: true, train: true }, raise = 'prize', otherBusy, storage, ...options } = {}) {
@@ -85,21 +100,22 @@ async function chain({ on = { daily: true, weekly: true, dungeons: true, train: 
 
 const loot = { categories: ['money'], minLevel: 0, minQuality: 0, ownSect: false };
 
-test('the chain runs the missions, then the phó bản list, then walks back and trains, each with its own choices', async () => {
-  const { daily, log } = await chain();
-  assert.deepEqual(daily.snapshot().steps.map(({ id }) => id), ['daily', 'weekly', 'dungeons', 'train']);
+test('the chain runs the missions, then the phó bản list, then claims gifts, then walks back and trains, each with its own choices', async () => {
+  const { daily, log } = await chain({ on: { daily: true, weekly: true, dungeons: true, gifts: true, train: true } });
+  assert.deepEqual(daily.snapshot().steps.map(({ id }) => id), ['daily', 'weekly', 'dungeons', 'gifts', 'train']);
   await daily.start(loot, true, false);
   assert.deepEqual(log, [
     ['mission', 'daily', loot, 'prize'],
     ['mission', 'weekly', loot, 'off'],
     ['dungeons', [['lien-tram', true], ['thien-quan', false]], loot, true, false],
+    ['gifts'],
     ['train'],
   ]);
   const snap = daily.snapshot();
   assert.equal(snap.phase, 'off');
   assert.equal(daily.busy(), false);
-  assert.deepEqual(snap.results.map(({ id, outcome }) => [id, outcome]), [['daily', 'done'], ['weekly', 'done'], ['dungeons', 'done'], ['train', 'done']]);
-  assert.equal(snap.message, 'Đã chạy hết Hàng ngày: 4 xong, 0 bỏ qua. Đang Tự Đánh ở Tuyệt Tình Cốc (120, 40).');
+  assert.deepEqual(snap.results.map(({ id, outcome }) => [id, outcome]), [['daily', 'done'], ['weekly', 'done'], ['dungeons', 'done'], ['gifts', 'done'], ['train', 'done']]);
+  assert.equal(snap.message, 'Đã chạy hết Hàng ngày: 5 xong, 0 bỏ qua. Đang Tự Đánh ở Tuyệt Tình Cốc (120, 40).');
 });
 
 test('steps turned off are passed over without starting', async () => {
@@ -212,9 +228,21 @@ test('the chain does not start while another routine runs, with no step on, or w
 test('the choices are saved per account, normalized, and read back', async () => {
   const storage = memoryStorage({ dailySettings: { on: { weekly: true, nowhere: true, train: 'yes' }, raise: 'all' } });
   const { daily } = await chain({ storage });
-  assert.deepEqual(daily.snapshot().settings, { on: { daily: false, weekly: true, dungeons: false, train: false }, raise: 'off' });
+  assert.deepEqual(daily.snapshot().settings, { on: { daily: false, weekly: true, dungeons: false, gifts: false, train: false }, raise: 'off' });
   await daily.saveSettings({ on: { daily: true, train: true }, raise: 'top' });
-  assert.deepEqual(storage.data.dailySettings, { on: { daily: true, weekly: false, dungeons: false, train: true }, raise: 'top' });
+  assert.deepEqual(storage.data.dailySettings, { on: { daily: true, weekly: false, dungeons: false, gifts: false, train: true }, raise: 'top' });
   const again = await chain({ storage });
   assert.deepEqual(again.daily.snapshot().settings, storage.data.dailySettings);
+});
+
+test('Nhận quà with nothing to claim moves on, and one that stops ends the chain before the walk back', async () => {
+  const empty = await chain({ on: { gifts: true, train: true }, gifts: { outcome: 'skipped', message: 'Không có quà nào để nhận lúc này.' } });
+  await empty.daily.start(null);
+  assert.deepEqual(empty.log, [['gifts'], ['train']]);
+  assert.equal(empty.daily.snapshot().results[0].outcome, 'skipped');
+
+  const stopped = await chain({ on: { gifts: true, train: true }, gifts: { outcome: 'stopped', message: 'Game đang mở một hộp thoại khác. Chưa nhận quà.' } });
+  await stopped.daily.start(null);
+  assert.deepEqual(stopped.log, [['gifts']]);
+  assert.equal(stopped.daily.snapshot().message, 'Nhận quà: Game đang mở một hộp thoại khác. Chưa nhận quà.');
 });

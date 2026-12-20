@@ -7,6 +7,7 @@ import { mountDailyPanel } from './daily-panel.mjs';
 import { mountDemoPanel } from './demo-panel.mjs';
 import { mountDisplayPanel } from './display-panel.mjs';
 import { mountDungeonPanel } from './dungeon-panel.mjs';
+import { mountGiftPanel } from './gift-panel.mjs';
 import { mountMissionPanel } from './mission-panel.mjs';
 import { mountSkillPanel } from './skill-panel.mjs';
 import { mountTravelPanel } from './travel-panel.mjs';
@@ -79,6 +80,7 @@ function mountPanel({ api, sessions }) {
     onChange: skill.sync,
   });
   const travel = mountTravelPanel({ document, session: current.training, onChange: skill.sync });
+  const showGift = mountGiftPanel({ document, session: current.gift });
   const showDisplay = mountDisplayPanel({ document, api });
   mountUi(document);
 
@@ -96,6 +98,7 @@ function mountPanel({ api, sessions }) {
     mission.show(next.mission);
     daily.show(next.daily);
     travel.show(next.training);
+    showGift(next.gift);
     showDisplay(nextApi);
     // Every section has its new account now, so each locks against the others' actual state.
     skill.sync();
@@ -131,6 +134,7 @@ if (chrome.host?.showAccounts) {
     void sessions.training.stop();
     sessions.dungeon.stop();
     sessions.mission.stop();
+    sessions.gift.stop();
     sessions.training.stopTrip();
   });
 }

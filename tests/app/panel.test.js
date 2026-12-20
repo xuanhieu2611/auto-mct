@@ -120,7 +120,8 @@ function fakeModules() {
         start: (loot, bossSpacing, revive) => session.notify({ phase: 'on', started: { loot, bossSpacing, revive } }),
         stop: () => session.notify({ phase: 'off' }),
       }));
-      const sessions = { training, dungeon, mission, skill, daily };
+      const gift = fakeSession({ phase: 'off' }, () => ({ busy: () => false, start() {}, stop() {} }));
+      const sessions = { training, dungeon, mission, skill, gift, daily };
       created.push(sessions);
       return sessions;
     },
@@ -445,7 +446,7 @@ test('main says an account is fresh only once the panel got all its latest snaps
   update('a', 'dungeon');
   assert.equal(freshOn('b'), false);
   assert.equal(freshOn('a'), false, 'skill never came');
-  for (const session of ['training', 'dungeon', 'mission', 'skill', 'daily']) update('a', session);
+  for (const session of ['training', 'dungeon', 'mission', 'skill', 'gift', 'daily']) update('a', session);
   assert.equal(freshOn('b'), false);
   assert.equal(freshOn('a'), true);
 
@@ -453,18 +454,18 @@ test('main says an account is fresh only once the panel got all its latest snaps
   link.show('b');
   update('a', 'skill');
   assert.equal(freshOn('a'), false);
-  for (const session of ['training', 'dungeon', 'mission', 'skill', 'daily']) update('a', session);
+  for (const session of ['training', 'dungeon', 'mission', 'skill', 'gift', 'daily']) update('a', session);
   link.show('b');
   link.fromHost('a', { type: 'changed' });
   assert.equal(freshOn('a'), false);
   assert.ok(toPanel.every(({ type }) => type !== 'changed'), 'the notice stays in main');
 
   // A reloaded panel or a restarted host has nothing current.
-  for (const session of ['training', 'dungeon', 'mission', 'skill', 'daily']) update('a', session);
+  for (const session of ['training', 'dungeon', 'mission', 'skill', 'gift', 'daily']) update('a', session);
   link.gone();
   link.ready();
   assert.equal(freshOn('a'), false);
-  for (const session of ['training', 'dungeon', 'mission', 'skill', 'daily']) update('a', session);
+  for (const session of ['training', 'dungeon', 'mission', 'skill', 'gift', 'daily']) update('a', session);
   link.hostGone();
   assert.equal(freshOn('a'), false);
 });

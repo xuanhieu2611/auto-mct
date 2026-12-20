@@ -21,6 +21,7 @@ One name per idea, so the code, the docs, the panel, and what players say all po
 | Mission run: Nhiệm Vụ Ngày or Nhiệm Vụ Tuần, round after round | **Nhiệm vụ** (tab) | `mission` | auto nhiệm vụ, nv ngày, nv tuần, nhiệm vụ vòng |
 | Hàng ngày, the daily chain: the steps the player turned on, run one after another; progress shows as **Bước 2/4: Phó bản** and ends with **Đã chạy hết Hàng ngày** | **Hàng ngày** (tab), **Các bước** | `daily`, `daily-session`, `dailySteps`, `dailySettings` | auto hằng ngày, làm hết việc trong ngày, treo cả ngày |
 | Hàng ngày's last step: walk back to the saved training spot and start Tự Đánh with the saved settings | **Về chỗ luyện rồi Tự Đánh**, line **Chỗ luyện**, link **Mở Tự Đánh** | `train`, `trainAtSpot`, `trainingSpot` | về bãi rồi treo |
+| Claim free gifts: open the game's Điểm danh and Hoạt động windows and press every free gift button that is enabled, once from the Khác tab or as a Hàng ngày step | **Nhận quà** (button in **Khác**, step in **Hàng ngày**) | `gift`, `gift-session`, `gift-page`, `gifts` | nhận quà, điểm danh, nhận thưởng online, nhận rương năng động |
 | Raise a daily's reward level with Thưởng Phạt Lệnh: never, on the 10th and 20th rounds until Chân Long Đồng Nhân is offered, or every round to 10 | **Tăng phần thưởng**: **Không tăng**, **Lần 10, 20: tới khi có Chân Long Đồng Nhân**, **Mọi lần: lên mức 10** | `raise`: `off`, `prize`, `top` | tăng thưởng, up thưởng, up tới khi ra Chân Long |
 | Check map (developer only) | Check map | `dungeon-probe` | |
 | Walk back after a death | **Quay lại chỗ luyện**, **Dừng chuyến đi** | `walkBack`, `townOnDeath`, `walk-back`, `return-trip` | chết tự chạy về, tự về bãi |
@@ -91,6 +92,14 @@ One name per idea, so the code, the docs, the panel, and what players say all po
 | stable | chuồng ngựa | The mounts a character keeps, up to the game's slot count. Full is **Chuồng ngựa đã đầy**. |
 | catch objective, catching | Bắt, **Đang bắt** | A Bắt objective catches wild mounts (thú cưỡi hoang) of its name around its spot; the game's cast bar reads "Đang bắt...". Players say bắt ngựa. |
 | hand in a mount | nộp thú cưỡi, **Nộp** | The game's picker at a hand-in that takes a mount, titled "Trả nhiệm vụ thú", with Nộp, Xem tin, and Hủy. Players say nộp ngựa. |
+| sign-in window | Mỗi ngày tích lũy, Điểm danh | The game's monthly sign-in calendar, opened by the HUD's Điểm danh button. |
+| sign in for today | **Tích lũy hôm nay** | The window's Tích lũy button, once a day. |
+| sign-in milestone gift | **Quà tích lũy … ngày** | One per tab (`N ngày`) under the calendar, claimable once the month's sign-ins reach N. |
+| activity window | Hoạt động | The HUD's Hoạt động window, with the tabs Năng động and Phần thưởng đăng nhập và online. |
+| daily roll call | **Báo danh Năng động** | Năng động's top Nhận button, once a day ("Mỗi ngày báo danh, nhận được Tpoint khóa!"). |
+| activity chest | **Rương Năng động …** | Năng động's four chests, each claimable once the day's Năng động reaches its need. |
+| weekly login gift | **Quà đăng nhập … ngày** | Phần thưởng đăng nhập và online's rows "Tuần này đăng nhập N ngày". Online-time tiers go into the bag by themselves. |
+| online gift box | **Hộp quà online** | The game's timed gift box on the online tab, claimable when its countdown (`… phút … giây`) reaches 0. |
 | dungeon reward | phần thưởng phó bản | The server's "Phần thưởng phó bản đã gửi vào thư" means the run is finished. |
 | round (Lưỡng Nghi) | lượt | The HUD says Lượt. |
 | teleport | dịch chuyển | |

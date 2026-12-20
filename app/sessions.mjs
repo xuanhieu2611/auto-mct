@@ -33,7 +33,7 @@ const settingsArg = (value) => {
 };
 
 // What a panel may ask of each session, with its arguments checked. Nothing here takes script text.
-function commandsFor({ training, dungeon, mission, skill, daily }, { dungeonById, missionById, RAISES }) {
+function commandsFor({ training, dungeon, mission, skill, gift, daily }, { dungeonById, missionById, RAISES }) {
   const dungeonArg = (id) => {
     const chosen = dungeonById(String(id));
     if (!chosen) throw new Error(`Unknown dungeon ${id}`);
@@ -90,6 +90,10 @@ function commandsFor({ training, dungeon, mission, skill, daily }, { dungeonById
       },
       stop: () => mission.stop(),
     },
+    gift: {
+      start: () => gift.start(),
+      stop: () => gift.stop(),
+    },
     daily: {
       // The player's steps and Tăng phần thưởng choice. The session keeps only known steps and choices.
       saveSettings: settings => daily.saveSettings(settingsArg(settings)),
@@ -118,14 +122,15 @@ const BUSY = {
   dungeon: session => ({ busy: session.busy() }),
   mission: session => ({ busy: session.busy() }),
   skill: session => ({ busy: session.busy() }),
+  gift: session => ({ busy: session.busy() }),
   daily: session => ({ busy: session.busy() }),
 };
 
 // What the extension's panel does when it closes: stop every routine of the account and drop a quote nobody can approve.
 // An upgrade already sent finishes and is verified under its own rules. Hàng ngày stops first, so it starts no step after
 // the one that stops.
-function stopAll({ training, dungeon, mission, skill, daily }) {
-  for (const stop of [daily.stop, training.stop, training.stopTrip, dungeon.stop, mission.stop, skill.stopAuto]) {
+function stopAll({ training, dungeon, mission, skill, gift, daily }) {
+  for (const stop of [daily.stop, training.stop, training.stopTrip, dungeon.stop, mission.stop, gift.stop, skill.stopAuto]) {
     Promise.resolve().then(stop).catch(() => {});
   }
   const { plan, upgrading } = skill.snapshot();

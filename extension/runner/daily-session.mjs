@@ -1,4 +1,4 @@
-import { chainSummary, continues, dungeonEnd, missionEnd, normalizeDailySettings, trainEnd } from '../routines/daily.mjs';
+import { chainSummary, continues, dungeonEnd, giftEnd, missionEnd, normalizeDailySettings, trainEnd } from '../routines/daily.mjs';
 import { dungeonById } from '../routines/dungeon.mjs';
 import { missionById } from '../routines/mission.mjs';
 
@@ -10,8 +10,9 @@ const POLL_MS = 500;
 // Hàng ngày's steps on one account's sessions, in the order they run. Each is { id, label, start, busy, stop, end }:
 // `start(run)` starts the session's own run with the chain's choices `run` ({ loot, raise, bossSpacing, revive }),
 // `busy()` says it still runs, `stop()` stops it, and `end()` reads how it ended, as routines/daily.mjs words it, from
-// the session's last snapshot. A new step is one more entry, before the walk back to training.
-export function dailySteps({ mission, dungeon, training }) {
+// the session's last snapshot. A new step is one more entry, before Nhận quà, which comes after every step that can
+// raise the day's Năng động, so its chests are claimed, and before the walk back to training.
+export function dailySteps({ mission, dungeon, gift, training }) {
   // Only a daily's reward level goes up.
   const missionStep = chosen => ({
     id: chosen.id, label: chosen.label,
@@ -37,6 +38,13 @@ export function dailySteps({ mission, dungeon, training }) {
       busy: () => dungeon.busy(),
       stop: () => dungeon.stop(),
       end: () => dungeonEnd(dungeon.snapshot(), dungeonCount),
+    },
+    {
+      id: 'gifts', label: 'Nhận quà',
+      start: () => gift.start(),
+      busy: () => gift.busy(),
+      stop: () => gift.stop(),
+      end: () => giftEnd(gift.snapshot()),
     },
     {
       id: 'train', label: 'Về chỗ luyện rồi Tự Đánh',

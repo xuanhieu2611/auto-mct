@@ -120,7 +120,11 @@ function fakeModules() {
         start: (loot, bossSpacing, revive) => session.notify({ started: { loot, bossSpacing, revive } }),
         stop: () => session.notify({ stops: session.snapshot().stops + 1 }),
       }));
-      const sessions = { training, dungeon, mission, skill, daily };
+      const gift = fakeSession({ phase: 'off', starts: 0, stops: 0 }, session => ({
+        start: () => session.notify({ starts: session.snapshot().starts + 1 }),
+        stop: () => session.notify({ stops: session.snapshot().stops + 1 }),
+      }));
+      const sessions = { training, dungeon, mission, skill, gift, daily };
       created.push(sessions);
       return sessions;
     },
@@ -212,7 +216,7 @@ test('only the account the panel shows has its updates sent, and replies go out 
   assert.deepEqual([...app.panels.values()].flat(), []);
   app.host.receive({ type: 'attach', accountId: 'a' });
   await settle();
-  assert.deepEqual(app.panels.get('a').map(({ session }) => session), ['training', 'dungeon', 'mission', 'skill', 'daily']);
+  assert.deepEqual(app.panels.get('a').map(({ session }) => session), ['training', 'dungeon', 'mission', 'skill', 'gift', 'daily']);
   assert.deepEqual(app.latest('a', 'training').busy, { busy: false, trainingBusy: false, tripBusy: false });
   app.command('a', 'training', 'start', [{}]);
   app.command('b', 'training', 'start', [{}]);
@@ -408,7 +412,7 @@ test('the real sessions build for an account and their snapshots cross a process
   app.addAccount('a');
   app.host.receive({ type: 'attach', accountId: 'a' });
   await settle();
-  for (const session of ['training', 'dungeon', 'mission', 'skill', 'daily']) assert.ok(app.latest('a', session).snapshot, session);
+  for (const session of ['training', 'dungeon', 'mission', 'skill', 'gift', 'daily']) assert.ok(app.latest('a', session).snapshot, session);
   assert.equal(app.latest('a', 'dungeon').busy.busy, false);
   const unknown = app.command('a', 'dungeon', 'start', ['nowhere', null]);
   const script = app.command('a', 'skill', 'eval', ['1']);
@@ -476,4 +480,22 @@ test('Hàng ngày is relayed with plain choices, its busy state reaches the pane
   app.host.receive({ type: 'panel-gone' });
   await settle();
   assert.equal(app.state('a', 'daily').stops, 1);
+});
+
+test('Nhận quà is relayed, its busy state reaches the panel, and losing the panel stops it', async () => {
+  const app = await setup();
+  app.addAccount('a');
+  app.host.receive({ type: 'attach', accountId: 'a' });
+  const refused = app.command('a', 'gift', 'eval', ['1']);
+  const started = app.command('a', 'gift', 'start', []);
+  await settle();
+  assert.ok(app.replyTo('a', refused)?.error);
+  assert.deepEqual(app.replyTo('a', started), { type: 'reply', id: started });
+  assert.equal(app.state('a', 'gift').starts, 1);
+  assert.deepEqual(app.latest('a', 'gift').busy, { busy: false });
+  assert.equal(app.latest('a', 'gift').snapshot.starts, 1);
+
+  app.host.receive({ type: 'panel-gone' });
+  await settle();
+  assert.equal(app.state('a', 'gift').stops, 1);
 });

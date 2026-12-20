@@ -38,4 +38,4 @@ See the [extension guide](extension/README.md) for upgrades, permissions, the [T
 
 For contributors, use Node.js 22+ and run `npm run check` and `npm test`. Neither command needs the live game or a dependency install.
 
-**Start here:** [Architecture](docs/architecture.md) · [Development](docs/development.md) · [VLCM-Offline and live client findings](docs/findings/game-client.md) · [Phó bản findings](docs/findings/pho-ban.md) · [Official automation findings](docs/findings/official-automation.md) · [Autonhalam findings](docs/findings/autonhalam.md) · [Roadmap](docs/roadmap.md)
+**Start here:** [Architecture](docs/architecture.md) · [Development](docs/development.md) · [VLCM-Offline and live client findings](docs/findings/game-client.md) · [Phó bản findings](docs/findings/pho-ban.md) · [Gift findings](docs/findings/gifts.md) · [Official automation findings](docs/findings/official-automation.md) · [Autonhalam findings](docs/findings/autonhalam.md) · [Roadmap](docs/roadmap.md)

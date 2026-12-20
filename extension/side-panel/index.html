@@ -29,6 +29,7 @@
       <button type="button" class="rstop" data-proxy="stop-dungeon" data-tab="dungeon" hidden><span class="i-stop" aria-hidden="true"></span>Phó bản</button>
       <button type="button" class="rstop" data-proxy="stop-mission" data-tab="mission" hidden><span class="i-stop" aria-hidden="true"></span>Nhiệm vụ</button>
       <button type="button" class="rstop" data-proxy="stop-daily" data-tab="daily" hidden><span class="i-stop" aria-hidden="true"></span>Hàng ngày</button>
+      <button type="button" class="rstop" data-proxy="stop-gifts" data-tab="more" hidden><span class="i-stop" aria-hidden="true"></span>Nhận quà</button>
       <button type="button" class="rstop" data-proxy="auto-upgrade" data-tab="upgrade" hidden><span class="i-stop" aria-hidden="true"></span>Nâng võ công</button>
       <button type="button" class="rstop" data-proxy="stop-travel" data-tab="combat" hidden><span class="i-stop" aria-hidden="true"></span>Chuyến đi</button>
     </div>
@@ -490,6 +491,19 @@
         <div class="sect-head">
           <h2 id="more-heading" class="cal">Khác</h2>
           <span class="seal" aria-hidden="true"><span class="seal-face han">雜</span></span>
+        </div>
+
+        <div class="block">
+          <h3 class="group-title">Quà</h3>
+          <div class="fold-row">
+            <p class="fold-note">Nhận mọi quà miễn phí đang nhận được trong Điểm danh và Hoạt động của game.
+              <button type="button" class="q" aria-expanded="false" aria-controls="gifts-note" aria-label="Giải thích nhận quà">?</button>
+            </p>
+            <button type="button" id="start-gifts" class="btn btn-ghost btn-small">Nhận quà</button>
+            <button type="button" id="stop-gifts" class="btn btn-stop btn-small" hidden><span class="i-stop" aria-hidden="true"></span>Dừng</button>
+          </div>
+          <p id="gifts-note" class="hint" hidden>Auto MCT mở Điểm danh rồi Hoạt động của game và bấm nhận từng quà đang nhận được: Tích lũy hôm nay, quà tích lũy, báo danh và rương Năng động, quà đăng nhập trong tuần, và Hộp quà online khi đã hết giờ chờ. Mỗi quà được kiểm tra đã nhận và đã vào hành trang trước khi sang quà sau. Không tốn gì và không bấm xác nhận hộp thoại nào; gặp hộp thoại khác thì dừng. Hành trang cần hơn 1 ô trống.</p>
+          <p id="gifts-status" class="status" role="status" tabindex="-1"></p>
         </div>
 
         <div class="block">
