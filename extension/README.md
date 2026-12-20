@@ -146,7 +146,7 @@ The dungeon's guide says its monsters have genders and that a male and a female 
 
 A **Thu thập** objective walks to its spot, finds the NPC there whose **Giao dịch** shop lists the item, and buys exactly the missing count at the listed price plus Tương Dương's tax, at most 20,000 đồng in all. The bag gaining the items and exactly that much đồng going confirm it. The hand-in then opens the game's **Nộp** picker; Auto MCT selects a plain copy of the item, never an upgraded or socketed one, and presses **Nộp**.
 
-It ends when the period's rounds are done. It stops, for you to finish in the game, on **Bắt** or **Mua** objectives, a hand-in that takes a mount, a death, or any step it can't confirm, which it never sends again. It buys nothing else and never uses the five-Thưởng Phạt Lệnh quick finish. Stop ends it at once; a pick or press already sent can still take effect.
+It ends when the period's rounds are done. It stops, for you to finish in the game, on **Bắt** or **Mua** objectives, a hand-in that takes a mount, a death, or any step it can't confirm, which it never sends again. A round still unfinished 15 minutes after it began, however much it progressed, ends the run too: Auto MCT halts the walk or Tự Đánh, cancels or closes the mission windows it opens, confirms nothing, and leaves the mission as it is. It buys nothing else and never uses the five-Thưởng Phạt Lệnh quick finish. Stop ends it at once; a pick or press already sent can still take effect.
 
 The data and each page step were checked live on three daily rounds (2026-12-19), including the 10th, where the items, Chân Long Đồng Nhân among them, went into the bag at hand-in. The run chaining them has fixture coverage only. See [mission findings](../docs/findings/missions.md).
 

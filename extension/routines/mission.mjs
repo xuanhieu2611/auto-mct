@@ -48,6 +48,21 @@ export const HUNT_RANGE = 30;
 // out of reach.
 export const HUNT_STALL_MS = 3 * 60_000;
 
+// Each round gets this long from when its round number first appears. Walking, kills, menu clicks, and reward
+// raises inside the round don't extend it. A round over its budget ends the run and leaves the mission as it is.
+export const ROUND_LIMIT_MS = 15 * 60_000;
+
+// The running round's budget, { round, max, since }: kept while the loop record's round stays the same, and started
+// afresh at `now` when it changes. A read without the mission keeps it.
+export const roundClock = (clock, task, now) =>
+  (!task || clock?.round === task.round ? clock : { round: task.round, max: task.max, since: now });
+
+// The message that ends a run whose round is over its budget at `now`, or null.
+export function roundOverdue(mission, clock, now) {
+  if (!clock || now - clock.since < ROUND_LIMIT_MS) return null;
+  return `Lần ${clock.round + 1}/${clock.max} ${mission.name} đã quá ${ROUND_LIMIT_MS / 60_000} phút chưa xong. Đã dừng, nhiệm vụ vẫn giữ nguyên.`;
+}
+
 const objectiveLine = (objective, count) => {
   const verb = objective.kind === FIND ? 'Tìm' : objective.kind === KILL ? 'Đánh bại' : objective.kind === COLLECT ? 'Thu thập'
     : MANUAL_KINDS.get(objective.kind) ?? 'Mục tiêu';

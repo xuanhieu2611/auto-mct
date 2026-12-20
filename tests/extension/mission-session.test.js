@@ -8,8 +8,8 @@ const elder = { id: 1724, name: 'Trưởng Lão', sceneId: 20002, sceneName: 'T�
 const assassin = { kind: 1, id: 1830, need: 20, name: 'Thích Khách Tầm Thù', sceneId: 20015, sceneName: 'Hoa Sơn', x: 100, y: 41 };
 
 // A stand-in game for the three pages: the mission page reads and changes the store, the travel page moves the
-// character, and Tự Đánh kills `perStatus` of the objective monster per status check.
-function fixture({ max = 2, round = 0, perStatus = 5, talk = null, objective = assassin } = {}) {
+// character, and Tự Đánh kills `perStatus` of the objective monster per status check, or one every `killEveryMs`.
+function fixture({ max = 2, round = 0, perStatus = 5, killEveryMs = 0, talk = null, objective = assassin } = {}) {
   const target = { origin, characterId: 42, tabId: 1, documentId: 'doc' };
   const game = { sceneId: 20002, tx: 88, ty: 72, panel: 0, items: 65, state: 0, counts: [], round, max, bonus: 0 };
   const calls = [];
@@ -27,6 +27,10 @@ function fixture({ max = 2, round = 0, perStatus = 5, talk = null, objective = a
     prepare: async () => ({ target }),
     async command(_target, _id, command, settings) {
       if (command === 'read') return { active: false, message: '', facts: facts() };
+      if (command === 'close') {
+        calls.push(['close', settings]);
+        return { active: false, message: '', closed: [] };
+      }
       if (command === 'start') {
         calls.push([settings.op, settings]);
         pending = settings;
@@ -55,17 +59,24 @@ function fixture({ max = 2, round = 0, perStatus = 5, talk = null, objective = a
       return { active: false, arrived: true, message: 'Đã tới.' };
     },
   };
+  let killedAt = 0;
   const fighter = {
     async command(_target, _id, command, settings) {
       if (command === 'start') {
         calls.push(['fight', settings]);
+        killedAt = Date.now();
         return { active: true, message: 'Đang tìm Thích Khách Tầm Thù…' };
       }
       if (command === 'stop') {
         calls.push(['fight-stop']);
         return { active: false, message: 'Đã dừng.' };
       }
-      game.counts = [Math.min(assassin.need, game.counts[0] + perStatus)];
+      let kills = perStatus;
+      if (killEveryMs) {
+        kills = Math.floor((Date.now() - killedAt) / killEveryMs);
+        killedAt += kills * killEveryMs;
+      }
+      game.counts = [Math.min(assassin.need, game.counts[0] + kills)];
       if (game.counts[0] >= assassin.need) game.state = 2;
       return { active: true, message: 'Đang đánh…' };
     },
@@ -152,6 +163,44 @@ test('a hunt with no kills for 3 minutes stops Tự Đánh and the run', async t
   assert.match(session.snapshot().message, /Không hạ thêm được Thích Khách Tầm Thù trong 3 phút/);
   assert.equal(calls.filter(([kind]) => kind === 'fight').length, 1);
   assert.equal(calls.at(-1)[0], 'fight-stop');
+});
+
+test('a round past 15 minutes ends the run, though kills kept coming, and closes panels without confirming', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout', 'Date'] });
+  // One kill a minute: 20 would take 20 minutes, and no 3-minute stall ever comes.
+  const { session, calls, game } = fixture({ killEveryMs: 60_000 });
+  void session.start(missionById('daily'), null, 'off');
+  await until(t, () => session.snapshot().phase === 'off', 2400);
+  assert.equal(session.snapshot().message, 'Lần 1/2 Nhiệm Vụ Ngày đã quá 15 phút chưa xong. Đã dừng, nhiệm vụ vẫn giữ nguyên.');
+  assert.ok(game.counts[0] >= 14 && game.counts[0] < 20, `counted ${game.counts[0]}`);
+  assert.equal(game.state, 1);
+  assert.deepEqual(calls.map(([kind]) => kind), ['walk', 'accept', 'reward', 'walk', 'fight', 'fight-stop', 'close']);
+  assert.deepEqual(calls.at(-1)[1], { taskId: 3002 });
+  assert.equal(session.busy(), false);
+});
+
+test('each round gets its own 15 minutes', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout', 'Date'] });
+  // One kill every 40 s: each round takes over 13 minutes, the two together over 26.
+  const { session, calls } = fixture({ killEveryMs: 40_000 });
+  void session.start(missionById('daily'), null, 'off');
+  await until(t, () => session.snapshot().phase === 'off', 4000);
+  assert.equal(session.snapshot().message, 'Đã trả 2 lần. Đã xong 2/2 Nhiệm Vụ Ngày hôm nay.');
+  assert.equal(calls.filter(([kind]) => kind === 'close').length, 0);
+});
+
+test('a mission page step runs to its end, then a round over its budget ends the run', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout', 'Date'] });
+  const { session, calls } = fixture({ talk: (op, game) => {
+    if (op === 'reward' && Date.now() < 16 * 60_000) return { active: true, message: 'Đang xem bảng nhiệm vụ…' };
+    if (op === 'accept') Object.assign(game, { state: 1, counts: [0], bonus: 1, panel: 3002 });
+    if (op === 'reward') game.panel = 0;
+    return { active: false, done: true, message: `${op} ok` };
+  } });
+  void session.start(missionById('daily'), null, 'off');
+  await until(t, () => session.snapshot().phase === 'off', 2400);
+  assert.match(session.snapshot().message, /^Lần 1\/2 Nhiệm Vụ Ngày đã quá 15 phút/);
+  assert.deepEqual(calls.map(([kind]) => kind), ['walk', 'accept', 'reward', 'close']);
 });
 
 test('Stop during a hunt halts Tự Đánh and ends the run', async t => {

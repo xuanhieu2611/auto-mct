@@ -1,7 +1,7 @@
 import { COMBAT_LEASE_MS } from '../game/combat-page.mjs';
 import {
   HUNT_STALL_MS, RAISES, REWARD_ITEM_ID, buySettings, huntSettings, huntTrip, nextStep, npcTrip, progressOf, progressText, rewardSettings,
-  talkSettings,
+  roundClock, roundOverdue, talkSettings,
 } from '../routines/mission.mjs';
 import { WALK_RESTARTS, WALK_RESTART_MS, walkingAgain } from '../routines/travel.mjs';
 
@@ -25,18 +25,26 @@ const HUNT_NEAR = 10;
 // Runs Nhiệm Vụ Ngày or Nhiệm Vụ Tuần round after round from one read of the game's task store at a time:
 // accept at the NPC, raise a daily's reward level when asked, hunt the objective with Tự Đánh, report to an NPC, or
 // buy the item to collect, then hand in, until the period's rounds are done or a step needs the player. Each step is confirmed from the
-// store before the next; one that isn't is never retried.
+// store before the next; one that isn't is never retried. A round that runs over ROUND_LIMIT_MS ends the run.
 // `fighter` runs the leased combat page, `walker` the leased travel page, and `missioner` the mission page.
 export function createMissionRun({ fighter, walker, missioner, onState }) {
   let session = null;
   let state = { phase: 'off', message: '', progress: '', rounds: 0 };
   const update = patch => { state = { ...state, ...patch }; onState(state); };
   const pause = ms => new Promise(resolve => setTimeout(resolve, ms));
+  // A round over its budget ends the run with that reason, whatever the step it halted reported.
   function finish(s, message) {
     if (session !== s) return;
     session = null;
     const rounds = s.rounds ? `Đã trả ${s.rounds} lần. ` : '';
-    update({ phase: 'off', message: `${rounds}${message}` });
+    update({ phase: 'off', message: `${rounds}${s.late ?? message}` });
+  }
+
+  // The round ran out of time: close what a mission step may have left open, confirming nothing, and end with `late`.
+  async function overtime(s, late) {
+    s.late = late;
+    update({ phase: 'stopping', message: 'Lần này đã quá giờ. Đang đóng bảng nhiệm vụ…' });
+    await missioner.command(s.target, '', 'close', { taskId: s.mission.taskId }).catch(() => {});
   }
 
   async function begin(adapter, s, settings) {
@@ -63,12 +71,20 @@ export function createMissionRun({ fighter, walker, missioner, onState }) {
     }
   }
 
-  // Renews a running page until it ends, `check` gives a reason to end it, or Stop is pressed.
+  // Renews a running page until it ends, `check` gives a reason to end it, Stop is pressed, or the round runs out of
+  // time. A mission page step takes seconds and may be waiting on a choice it sent, so it runs to its end, and the
+  // run checks the round after it.
   async function follow(adapter, s, result, check = async () => null) {
     for (;;) {
       if (!result.active) {
         s.page = null;
         return { result, reason: null };
+      }
+      const late = adapter === missioner ? null : roundOverdue(s.mission, s.clock, Date.now());
+      if (late) {
+        const halted = await halt(adapter, s, result);
+        await overtime(s, late);
+        return { result: halted, reason: null, stopped: true };
       }
       update({ message: result.message });
       const reason = await check();
@@ -96,7 +112,10 @@ export function createMissionRun({ fighter, walker, missioner, onState }) {
   async function read(s) {
     for (let tries = 1; !s.stopping; tries++) {
       const result = await missioner.command(s.target, '', 'read', { taskId: s.mission.taskId, itemId: REWARD_ITEM_ID });
-      if (!result.retry) return result;
+      if (!result.retry) {
+        s.clock = roundClock(s.clock, result.facts?.mission, Date.now());
+        return result;
+      }
       if (tries >= READ_TRIES) return { message: 'Bản đồ vẫn chưa tải xong sau 30 giây.' };
       update({ message: result.message });
       await pause(READ_POLL_MS);
@@ -181,6 +200,11 @@ export function createMissionRun({ fighter, walker, missioner, onState }) {
       update({ progress: progressText(mission, task) });
       const step = nextStep(mission, facts, { raise: s.raise });
       if (step.kind === 'done' || step.kind === 'stop') return finish(s, step.message);
+      const late = roundOverdue(mission, s.clock, Date.now());
+      if (late) {
+        await overtime(s, late);
+        return finish(s, late);
+      }
       const signature = JSON.stringify([step.kind, task.state, task.round, task.counts, task.bonus, facts.sceneId, facts.panel]);
       repeats = signature === last ? repeats + 1 : 0;
       last = signature;
@@ -244,6 +268,8 @@ export function createMissionRun({ fighter, walker, missioner, onState }) {
       if (session) return;
       const s = {
         id: crypto.randomUUID(), stopping: false, target: null, page: null, mission, loot, raise: RAISES.includes(raise) ? raise : 'off', rounds: 0,
+        // The running round's budget, and the message that ends a run whose round ran out of time.
+        clock: null, late: null,
       };
       session = s;
       update({ phase: 'starting', message: 'Đang kiểm tra game…', progress: '', rounds: 0 });

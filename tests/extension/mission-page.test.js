@@ -39,7 +39,7 @@ function fixture(t, { levels = [2, 5, 8, 9, 10], items = 65, answer = true, offe
   const doc = Object.assign(node(), { visibilityState: 'visible' });
   const list = node();
   const dialog = { isOpen: false, npcId: 0, next: false, listEl: list, underEl: node(), close() { dialog.isOpen = false; } };
-  const cyc = { isOpen: false, taskId: 0 };
+  const cyc = { isOpen: false, taskId: 0, close() { cyc.isOpen = false; } };
   const box = node();
   const counts = { items, clicks: [], presses: 0, bought: [], asked: [] };
   // The bag: slot 207 holds `ring`, an item instance as the client keeps it.
@@ -382,4 +382,34 @@ test('an upgraded copy is never handed in: a plain one is chosen, or the picker 
   const plain = f.finish(f.run('start', { ...accept, op: 'handin', submit: 110201 }));
   assert.equal(plain.done, true);
   assert.deepEqual(f.counts.clicks.filter(click => click.startsWith('Nộp')), ['Nộp 209']);
+});
+
+test('close, after a round ran out of time, cancels the prompt and closes the panel, shop, and dialog without confirming', t => {
+  const f = fixture(t);
+  f.finish(f.run('start', accept));
+  f.box.querySelector('.lt-c-richer').click();
+  f.bag.shop = { npcId: 1640, shopType: 3, items: [] };
+  f.dialog.isOpen = true;
+  const result = f.run('close');
+  assert.deepEqual(result.closed, ['hộp tăng phần thưởng', 'bảng nhiệm vụ', 'cửa hàng', 'hộp thoại NPC']);
+  assert.deepEqual([f.cyc.isOpen, f.bag.shop, f.dialog.isOpen, f.doc.querySelectorAll('.lt-tip').length], [false, null, false, 0]);
+  assert.deepEqual([f.counts.presses, f.counts.items, f.loop.bonus], [0, 65, 1]);
+  assert.deepEqual(f.run('close').closed, []);
+});
+
+test('close cancels a Nộp picker left open without handing in, and leaves a running step alone', t => {
+  const f = fixture(t);
+  const picker = node('', { classes: ['lt-submit', 'lt-submit-item'] });
+  picker.set('.lt-submit-title', node('Trả nhiệm vụ'));
+  picker.set('.lt-submit-ok', node('Nộp', { click: () => f.counts.clicks.push('Nộp') }));
+  picker.set('.lt-submit-cancel', node('Hủy', { click() {
+    f.counts.clicks.push('Hủy');
+    f.doc.set('.lt-submit');
+  } }));
+  f.doc.set('.lt-submit', picker);
+  assert.deepEqual(f.run('close').closed, ['hộp nộp']);
+  assert.deepEqual(f.counts.clicks, ['Hủy']);
+
+  f.run('start', accept);
+  assert.match(f.run('close').message, /đang chạy/);
 });

@@ -12,6 +12,8 @@
 //   level reaches `top` or, with a `prize`, the items offered include it (only with `raise`), checking each press
 //   spent exactly one, then close the panel.
 // Nothing is retried: a click whose result isn't confirmed ends the step as uncertain.
+// `close`, after a round ran out of time, closes what a step may have left open: the Thưởng Phạt Lệnh prompt and the
+// Nộp picker with their Hủy, this mission's reward panel, the shop, and the NPC dialog. It confirms nothing.
 export function missionPage(command, origin, characterId, runId, settings = {}) {
   const report = (message, extra = {}) => ({ active: false, message, ...extra });
   if (location.origin !== origin || !['/choi', '/choi/'].includes(location.pathname)) return report('Trang game đã thay đổi.');
@@ -21,7 +23,7 @@ export function missionPage(command, origin, characterId, runId, settings = {}) 
     if (run?.id !== runId) return report('Không còn thao tác nhiệm vụ.');
     return command === 'stop' ? run.stop() : run.poll();
   }
-  if (command !== 'read' && command !== 'start') return report('Lệnh không hợp lệ.');
+  if (!['read', 'start', 'close'].includes(command)) return report('Lệnh không hợp lệ.');
   const client = window.vlcm;
   const { game, scene, bus } = client ?? {};
   const tasks = game?.tasks;
@@ -75,8 +77,35 @@ export function missionPage(command, origin, characterId, runId, settings = {}) 
     if (game.loading || !scene.main) return report('Bản đồ đang tải…', { retry: true });
     return report('', { facts: facts() });
   }
-
   if (window[key]) return report('Một thao tác nhiệm vụ đang chạy.');
+  if (command === 'close') {
+    // The prompt and the picker sit above the panel, so they go first. Their Hủy and the client's close functions
+    // only hide the windows; none of them sends anything.
+    const closed = [];
+    for (const [selector, button, label] of [['.lt-tip', '.lt-tip-cancel', 'hộp tăng phần thưởng'], ['.lt-submit', '.lt-submit-cancel', 'hộp nộp']]) {
+      for (const box of shown(document, selector)) {
+        const cancel = box.querySelector(button);
+        if (!visible(cancel) || text(cancel) !== 'Hủy') continue;
+        cancel.click();
+        closed.push(label);
+      }
+    }
+    if (cyc?.isOpen === true && cyc.taskId === taskId && typeof cyc.close === 'function') {
+      cyc.close();
+      closed.push('bảng nhiệm vụ');
+    }
+    const shop = game.items?.store;
+    if (shop?.shop && typeof shop.closeShop === 'function') {
+      shop.closeShop();
+      closed.push('cửa hàng');
+    }
+    if (tasks.dialog.isOpen === true && typeof tasks.dialog.close === 'function') {
+      tasks.dialog.close();
+      closed.push('hộp thoại NPC');
+    }
+    return report(closed.length ? `Đã đóng ${closed.join(', ')}.` : '', { closed });
+  }
+
   const { op, name, npcId, index, raise, top, itemId, prize = null, submit = 0, count, x, y, limit, runsHidden } = settings;
   const talking = ['accept', 'handin', 'find'].includes(op);
   const buying = op === 'buy';
