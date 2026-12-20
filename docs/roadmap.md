@@ -15,7 +15,7 @@ The **Nhiệm vụ** tab runs Nhiệm Vụ Ngày and Nhiệm Vụ Tuần from th
 1. A Thu thập round run by the panel itself, to see the buy step and the Nộp picker on its own pages.
 2. A weekly round live, including its reward panel closing at the current level.
 3. A milestone hand-in with a full bag: whether the server refuses it or mails the items.
-4. Bắt and the mount hand-in, ported from Autonhalam (see [below](#daily-chain-and-new-activities)). The user doesn't want a cost check for catching (2026-12-20).
+4. A Bắt round live: the catch, the stable count, and the mount picker's Nộp, which have fixture coverage only. The user doesn't want a cost check for catching (2026-12-20).
 
 Legacy PvE training remains a reference until there is a fixture and a clear handoff rule.
 

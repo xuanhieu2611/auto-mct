@@ -24,7 +24,15 @@ function node(textContent = '', { click = () => {}, shown = true, classes = [], 
 // task:result, then the store. `levels` are the reward levels each Tăng phần thưởng press reaches. `offers` gives the
 // items offered at a level, which arrive `late` ms after the level, as their own message. `pickItem` makes the
 // hand-in open the Nộp picker for that item, as the 11th round's Yết Chi Khấu did; `ring` is what the bag holds of it.
-function fixture(t, { levels = [2, 5, 8, 9, 10], items = 65, answer = true, offers = null, late = 800, pickItem = 0, ring = null, price = 500 } = {}) {
+// `pickMount` makes it open the mount picker for that template instead, as the live client builds it: `herd` is the
+// stable, `ride` and `fight` the mounts ridden and fighting, and `nop` whether the server answers Nộp. With `allRows`
+// the picker lists every mount, not only the template's, and `bare` drops the rows' data-mount. `wild` are wild mounts
+// on the map, and `catches` says whether each catch succeeds, in order.
+function fixture(t, {
+  levels = [2, 5, 8, 9, 10], items = 65, answer = true, offers = null, late = 800, pickItem = 0, ring = null, price = 500,
+  pickMount = 0, herd = [], maxSlot = 5, ride = 0, fight = 0, nop = true, allRows = false, bare = false, rideTitle = 'Trả nhiệm vụ thú',
+  wild = [], catches = [],
+} = {}) {
   t.mock.timers.enable({ apis: ['Date', 'setTimeout'], now: 1_000_000 });
   const listeners = new Map();
   const bus = {
@@ -34,14 +42,14 @@ function fixture(t, { levels = [2, 5, 8, 9, 10], items = 65, answer = true, offe
   const elder = { id: 1724, name: 'Trưởng Lão', sceneId: 20002, sceneName: 'Tương Dương', x: 92, y: 68 };
   const info = { id: 3002, type: 3, name: 'Nhiệm Vụ Ngày', level: 20, upLevel: 150, acceptNpc: elder, endNpc: elder, objectives: [], rewards: [] };
   const task = { id: 3002, state: 0, counts: [] };
-  const loop = { id: 3002, loop: 0, max: 20, bonus: 0, active: false, pickItem, pickMount: 0 };
+  const loop = { id: 3002, loop: 0, max: 20, bonus: 0, active: false, pickItem, pickMount };
   const store = { infos: new Map([[3002, info]]), tasks: new Map([[3002, task]]), loops: new Map([[3002, loop]]), party: 1 };
   const doc = Object.assign(node(), { visibilityState: 'visible' });
   const list = node();
   const dialog = { isOpen: false, npcId: 0, next: false, listEl: list, underEl: node(), close() { dialog.isOpen = false; } };
   const cyc = { isOpen: false, taskId: 0, close() { cyc.isOpen = false; } };
   const box = node();
-  const counts = { items, clicks: [], presses: 0, bought: [], asked: [] };
+  const counts = { items, clicks: [], presses: 0, bought: [], asked: [], tried: [] };
   // The bag: slot 207 holds `ring`, an item instance as the client keeps it.
   const slots = new Map(ring ? [[207, { slot: 207, id: 110201, count: 1, quality: 1, stars: [], opts: [], gems: [], innate: 0, ascend: 0, ...ring }]] : []);
   const bag = {
@@ -90,11 +98,51 @@ function fixture(t, { levels = [2, 5, 8, 9, 10], items = 65, answer = true, offe
     box.set('.lt-submit-cancel', node('Hủy', { click: () => doc.set('.lt-submit') }));
     doc.set('.lt-submit', box);
   };
+  // The mount picker as the client builds it: one row per stable mount of the template, the first selected.
+  const ridePicker = () => {
+    const box = node('', { classes: ['lt-submit', 'lt-submit-ride'] });
+    const listed = herd.filter(held => allRows || held.horseId === pickMount);
+    const rows = listed.map((held, i) => {
+      const row = node('', { classes: i === 0 ? ['lt-ride-row', 'is-select'] : ['lt-ride-row'], dataset: bare ? {} : { mount: String(held.id) } });
+      row.set('.lt-ride-name', node(held.name));
+      row.set('.lt-ride-level', node(`${held.grade}cấp`));
+      row.click = () => {
+        for (const other of rows) other.classList.remove('is-select');
+        row.classList.add('is-select');
+      };
+      return row;
+    });
+    const close = () => doc.set('.lt-submit');
+    const ok = node('Nộp', { click() {
+      close();
+      const chosen = listed[rows.findIndex(row => row.classList.contains('is-select'))];
+      counts.clicks.push(`Nộp ${chosen.id}`);
+      if (!nop) return;
+      herd.splice(herd.indexOf(chosen), 1);
+      task.state = 0;
+      loop.loop++;
+      bus.emit('task:result', { act: 3, taskId: 3002, ok: true, npcId: 1724 });
+    } });
+    const info = node('Xem tin', { click: () => counts.clicks.push('Xem tin') });
+    const cancel = node('Hủy', { click() {
+      counts.clicks.push('Hủy');
+      close();
+    } });
+    box.set('.lt-submit-title', node(rideTitle));
+    box.set('.lt-ride-row', ...rows);
+    box.set('.lt-submit-ok', ok);
+    box.set('.lt-submit-info', info);
+    box.set('.lt-submit-cancel', cancel);
+    box.set('.lt-btn2', ok, info, cancel);
+    doc.set('.lt-submit', box);
+    return box;
+  };
   const row = (text, act) => node(text, { click() {
     counts.clicks.push(text);
     dialog.isOpen = false;
     if (!answer) return;
     if (act === 3 && pickItem) return picker();
+    if (act === 3 && pickMount) return ridePicker();
     if (act === 1) {
       task.state = 1;
       task.counts = [0];
@@ -138,7 +186,23 @@ function fixture(t, { levels = [2, 5, 8, 9, 10], items = 65, answer = true, offe
   const player = { tx: 90, ty: 70, moving: false, dead: false };
   const scene = {
     main: player, info: { id: 20002, name: 'Tương Dương' },
-    chars: new Map([[0xc0000000 + 1724, actor], [0xc0000000 + 1640, jeweler], [0xc0000000 + 1110, passerby]]),
+    chars: new Map([[0xc0000000 + 1724, actor], [0xc0000000 + 1640, jeweler], [0xc0000000 + 1110, passerby], ...wild.map(mount => [mount.id, mount])]),
+  };
+  // A catch casts "Đang bắt..." for a second, then the mount joins the stable and the objective counts it, or the cast
+  // just ends. The client's own interact walks within 3 tiles first; here the character is always close enough.
+  let nextMount = 900;
+  const capture = target => {
+    counts.tried.push(target.id);
+    doc.set('.mount-cast', node('Đang bắt...'));
+    setTimeout(() => {
+      doc.set('.mount-cast');
+      if (catches.shift() === false) return;
+      target.dead = true;
+      scene.chars.delete(target.id);
+      herd.push({ id: nextMount++, horseId: 7, name: target.name, grade: 1, quality: 1, canRelease: true });
+      task.counts = [task.counts[0] + 1];
+      if (task.counts[0] >= info.objectives[0].need) task.state = 2;
+    }, 1000);
   };
   const leave = () => node('☞ Rời khỏi');
   const trade = () => node('☞ Giao dịch', { click() {
@@ -152,7 +216,10 @@ function fixture(t, { levels = [2, 5, 8, 9, 10], items = 65, answer = true, offe
     tasks: { store, dialog }, loopTask: { cyc },
     items: { store: bag },
     siege: { taxRate: () => 0.1 },
+    mounts: { list: () => herd, maxSlot: () => maxSlot, rideId: () => ride, wild: cfgId => cfgId === 5001 },
+    mountFight: { id: () => fight },
     interact(target) {
+      if (target.kind === 3) return capture(target);
       counts.asked.push(target.cfgId);
       if (target === actor) rows();
       else list.set('.npc-func', ...(target === jeweler ? [trade(), leave()] : [leave()]));
@@ -180,7 +247,10 @@ function fixture(t, { levels = [2, 5, 8, 9, 10], items = 65, answer = true, offe
     }
     return result;
   };
-  return { run, finish, task, loop, info, dialog, cyc, counts, player, tip, box, doc, bag, slots, jeweler, passerby, showPanel, tick: ms => t.mock.timers.tick(ms) };
+  return {
+    run, finish, task, loop, info, dialog, cyc, counts, player, tip, box, doc, bag, slots, jeweler, passerby, showPanel, scene, herd, ridePicker,
+    tick: ms => t.mock.timers.tick(ms),
+  };
 }
 
 const accept = { op: 'accept', name: 'Nhiệm Vụ Ngày', npcId: 1724 };
@@ -412,4 +482,159 @@ test('close cancels a Nộp picker left open without handing in, and leaves a ru
 
   f.run('start', accept);
   assert.match(f.run('close').message, /đang chạy/);
+});
+
+// Bắt: wild mounts on the map, cfgId 5001 being wild by the client's list. A tamed mount and a monster with the same
+// name, and a wild mount of another name, are never tried.
+const mare = (id, tx, ty, extra = {}) => ({ id, kind: 3, cfgId: 5001, name: 'Ngựa Hoang', tx, ty, dead: false, ...extra });
+const horse = { kind: 8, id: 0, need: 2, name: 'Ngựa Hoang', sceneId: 20002, sceneName: 'Tương Dương', x: 92, y: 70 };
+const capture = { op: 'catch', index: 0, name: 'Ngựa Hoang', need: 2, sceneId: 20002, gap: 3200, stall: 180_000 };
+const catching = f => {
+  f.info.objectives = [horse];
+  Object.assign(f.task, { state: 1, counts: [0] });
+};
+
+test('Bắt catches the nearest wild mount of the objective’s name, one try at a time, until the count is met', t => {
+  const f = fixture(t, { wild: [
+    mare(1, 99, 70), mare(2, 92, 72), mare(3, 91, 70, { cfgId: 6001 }), mare(4, 90, 71, { name: 'Lạc Đà' }), mare(5, 90, 69, { dead: true }),
+  ] });
+  catching(f);
+  const result = f.finish(f.run('start', capture));
+  assert.equal(result.done, true);
+  assert.match(result.message, /Đã bắt đủ Ngựa Hoang \(2\/2\)/);
+  assert.deepEqual(f.counts.tried, [2, 1]);
+  assert.deepEqual(result.caught, [900, 901]);
+  assert.equal(f.task.state, 2);
+  assert.deepEqual(f.counts.clicks, []);
+});
+
+test('a failed catch tries the same mount again, no sooner than 3.2 s later, never during the cast', t => {
+  const f = fixture(t, { wild: [mare(1, 95, 70), mare(2, 99, 70)], catches: [false, false, true, true] });
+  catching(f);
+  const times = [];
+  assert.equal(f.run('start', capture).active, true);
+  times.push(Date.now());
+  // Mount 2 comes closer after the first try, but mount 1 stays the chosen one.
+  Object.assign(f.scene.chars.get(2), { tx: 91, ty: 70 });
+  for (let i = 0; i < 40 && f.counts.tried.length < 3; i++) {
+    const before = f.counts.tried.length;
+    f.tick(500);
+    f.run('status');
+    if (f.counts.tried.length > before) times.push(Date.now());
+  }
+  assert.deepEqual(f.counts.tried, [1, 1, 1]);
+  assert.ok(times.every((at, i) => i === 0 || at - times[i - 1] >= 3200), String(times));
+});
+
+test('a full stable stops Bắt before any try', t => {
+  const f = fixture(t, { wild: [mare(1, 92, 72)], herd: [{ id: 1, horseId: 3 }, { id: 2, horseId: 4 }], maxSlot: 2 });
+  catching(f);
+  const result = f.finish(f.run('start', capture));
+  assert.match(result.message, /Chuồng ngựa đã đầy \(2\/2\)/);
+  assert.deepEqual(f.counts.tried, []);
+  assert.equal(result.done, undefined);
+});
+
+test('Bắt stops after the stall time without a catch counted', t => {
+  const f = fixture(t, { wild: [mare(1, 92, 72)], catches: Array(100).fill(false) });
+  catching(f);
+  const result = f.finish(f.run('start', { ...capture, stall: 20_000 }));
+  assert.match(result.message, /Không bắt thêm được Ngựa Hoang/);
+  assert.ok(f.counts.tried.length >= 5 && f.counts.tried.length <= 7, String(f.counts.tried.length));
+});
+
+test('Bắt stops on a death', t => {
+  const f = fixture(t, { wild: [mare(1, 92, 72)] });
+  catching(f);
+  assert.equal(f.run('start', capture).active, true);
+  f.player.dead = true;
+  f.tick(500);
+  const result = f.run('status');
+  assert.match(result.message, /đã chết/);
+  assert.deepEqual(result.caught, []);
+});
+
+// The hand-in of a Bắt round: the loop's pickMount is the template (horseId) 7.
+const mountHandin = { ...accept, op: 'handin', mount: 7 };
+const roan = (id, extra = {}) => ({ id, horseId: 7, name: 'Ngựa Hoang', grade: 1, quality: 1, canRelease: true, ...extra });
+const handing = (t, options, settings = {}) => {
+  const f = fixture(t, { pickMount: 7, ...options });
+  f.task.state = 2;
+  return { f, result: f.finish(f.run('start', { ...mountHandin, ...settings })) };
+};
+
+test('a mount hand-in selects the template’s mount by its instance ID, waits for is-select, and presses Nộp once', t => {
+  // Mount 7 is an instance whose own template is 3: the row with data-mount 7 is not the one asked for.
+  const { f, result } = handing(t, { allRows: true, herd: [{ id: 7, horseId: 3, name: 'Ngựa Ô', grade: 9, canRelease: true }, roan(31)] });
+  assert.equal(result.done, true);
+  assert.match(result.message, /Đã trả Nhiệm Vụ Ngày lần 1\/20\. Đã nộp Ngựa Hoang\./);
+  assert.deepEqual(f.counts.clicks.slice(1), ['Nộp 31']);
+  assert.deepEqual(f.herd.map(held => held.id), [7]);
+});
+
+test('a mount caught this round is preferred over an older one of the same template', t => {
+  const { f, result } = handing(t, { herd: [roan(31, { grade: 20 }), roan(32)] }, { caught: [32] });
+  assert.equal(result.done, true);
+  assert.deepEqual(f.counts.clicks.slice(1), ['Nộp 32']);
+});
+
+test('the ridden mount, the fighting one, and one that can’t be released are never handed in', t => {
+  const { f, result } = handing(t, { ride: 31, fight: 33, herd: [roan(31), roan(32), roan(33), roan(34, { canRelease: false })] });
+  assert.equal(result.done, true);
+  assert.deepEqual(f.counts.clicks.slice(1), ['Nộp 32']);
+});
+
+test('more than one mount to choose from cancels the picker without Nộp', t => {
+  const { f, result } = handing(t, { herd: [roan(31), roan(32)] });
+  assert.match(result.message, /Có 2 thú cưỡi có thể nộp/);
+  assert.deepEqual(f.counts.clicks.slice(1), ['Hủy']);
+  assert.equal(f.loop.loop, 0);
+});
+
+test('no mount to hand in cancels the picker without Nộp', t => {
+  const { f, result } = handing(t, { ride: 31, herd: [roan(31)] });
+  assert.match(result.message, /Không có thú cưỡi hợp lệ/);
+  assert.deepEqual(f.counts.clicks.slice(1), ['Hủy']);
+});
+
+test('rows without data-mount are matched by exact name and level', t => {
+  const { f, result } = handing(t, { bare: true, allRows: true, herd: [{ id: 7, horseId: 3, name: 'Ngựa Ô', grade: 9 }, roan(31, { grade: 4 })] });
+  assert.equal(result.done, true);
+  assert.deepEqual(f.counts.clicks.slice(1), ['Nộp 31']);
+});
+
+test('a row without data-mount that names two mounts stops without Nộp', t => {
+  const { f, result } = handing(t, { bare: true, herd: [roan(31), roan(32)] }, { caught: [32] });
+  assert.match(result.message, /không phân biệt được/);
+  assert.deepEqual(f.counts.clicks.slice(1), ['Hủy']);
+});
+
+test('an unconfirmed Nộp ends uncertain without pressing again', t => {
+  const { f, result } = handing(t, { nop: false, herd: [roan(31)] });
+  assert.equal(result.uncertain, true);
+  assert.match(result.message, /chưa xác nhận được/);
+  assert.deepEqual(f.counts.clicks.slice(1), ['Nộp 31']);
+  assert.equal(f.doc.querySelectorAll('.lt-submit').length, 0);
+});
+
+test('a mount picker back after Nộp is closed, never pressed again', t => {
+  const f = fixture(t, { pickMount: 7, nop: false, herd: [roan(31)] });
+  f.task.state = 2;
+  assert.equal(f.run('start', mountHandin).active, true);
+  for (let i = 0; i < 4; i++) {
+    f.tick(500);
+    f.run('status');
+  }
+  assert.deepEqual(f.counts.clicks.slice(1), ['Nộp 31']);
+  f.ridePicker();
+  f.tick(500);
+  const result = f.run('status');
+  assert.equal(result.uncertain, true);
+  assert.deepEqual(f.counts.clicks.slice(1), ['Nộp 31', 'Hủy']);
+});
+
+test('a mount picker that isn’t exactly the game’s is cancelled', t => {
+  const { f, result } = handing(t, { rideTitle: 'Trả nhiệm vụ', herd: [roan(31)] });
+  assert.match(result.message, /khác thường nên đã bấm Hủy/);
+  assert.deepEqual(f.counts.clicks.slice(1), ['Hủy']);
 });

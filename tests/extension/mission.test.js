@@ -1,8 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  BUY_LIMIT, HUNT_RANGE, MISSIONS, REWARD_ITEM_ID, ROUND_LIMIT_MS, TOP_REWARD, buySettings, huntSettings, missionById, nextStep, npcTrip,
-  progressText, rewardSettings, roundClock, roundOverdue, talkSettings,
+  BUY_LIMIT, CATCH_GAP_MS, CATCH_STALL_MS, HUNT_RANGE, MISSIONS, REWARD_ITEM_ID, ROUND_LIMIT_MS, TOP_REWARD, buySettings, catchSettings,
+  huntSettings, missionById, nextStep, npcTrip, progressText, rewardSettings, roundClock, roundOverdue, talkSettings,
 } from '../../extension/routines/mission.mjs';
 
 const daily = missionById('daily');
@@ -70,15 +70,40 @@ test('the period’s last round ends the run as done', () => {
   assert.equal(nextStep(daily, facts({ mission: { state: null } })).kind, 'stop');
 });
 
-test('objectives and hand-ins Auto MCT doesn’t do are left to the player', () => {
-  for (const kind of [8, 9, 42]) {
+test('objectives Auto MCT doesn’t do are left to the player', () => {
+  for (const kind of [9, 42]) {
     const step = nextStep(daily, doing([0], { objectives: [{ ...assassin, kind, name: 'Bì Giáp' }] }));
     assert.equal(step.kind, 'stop');
     assert.match(step.message, /tự làm trong game/);
   }
-  const step = nextStep(daily, facts({ mission: { state: 2, pickMount: 7 } }));
-  assert.equal(step.kind, 'stop');
-  assert.match(step.message, /nộp thú cưỡi/);
+});
+
+// A Bắt objective as the client describes it: kind 8, a name, and the tile its link walks to. Its hand-in takes a
+// mount of template (horseId) 7.
+const horse = { kind: 8, id: 0, need: 1, name: 'Ngựa Hoang', sceneId: 20015, sceneName: 'Hoa Sơn', x: 60, y: 80 };
+const stable = (count, max = 5) => ({ stable: { count, max } });
+
+test('a Bắt objective catches at its tile while the stable has room, then hands the mount in', () => {
+  const step = nextStep(daily, { ...doing([0], { objectives: [horse], pickMount: 7 }), ...stable(2) });
+  assert.deepEqual(step, { kind: 'catch', index: 0, objective: horse });
+  assert.deepEqual(catchSettings(daily, step), {
+    op: 'catch', taskId: 3002, index: 0, name: 'Ngựa Hoang', need: 1, sceneId: 20015, gap: CATCH_GAP_MS, stall: CATCH_STALL_MS,
+  });
+  assert.equal(CATCH_GAP_MS, 3200);
+  assert.match(progressText(daily, doing([0], { objectives: [horse] }).mission), /Bắt Ngựa Hoang \(0\/1\)/);
+
+  const handin = nextStep(daily, facts({ mission: { state: 2, counts: [1], objectives: [horse], pickMount: 7 } }));
+  assert.deepEqual(handin, { kind: 'handin', npc: elder, mount: 7 });
+  assert.deepEqual(talkSettings(daily, handin, [55]), { op: 'handin', taskId: 3002, name: 'Nhiệm Vụ Ngày', npcId: 1724, index: undefined, submit: 0, mount: 7, caught: [55] });
+});
+
+test('a full or unreadable stable stops a Bắt round before catching', () => {
+  const full = nextStep(daily, { ...doing([0], { objectives: [horse] }), ...stable(5) });
+  assert.equal(full.kind, 'stop');
+  assert.match(full.message, /Chuồng ngựa đã đầy \(5\/5\)/);
+  assert.match(nextStep(daily, doing([0], { objectives: [horse] })).message, /Không đọc được chuồng/);
+  assert.equal(nextStep(daily, { ...doing([0], { objectives: [{ ...horse, name: ' ' }] }), ...stable(0) }).kind, 'stop');
+  assert.equal(nextStep(daily, { ...doing([0], { objectives: [{ ...horse, sceneId: 0 }] }), ...stable(0) }).kind, 'stop');
 });
 
 // The live daily's 11th round of 2026-12-19: one Yết Chi Khấu, sold by Lưu Tư Vũ at that tile in Tương Dương.
@@ -126,7 +151,9 @@ test('settings for the pages: free flight, only the objective monster, and exact
   assert.deepEqual(hunt.quarry, { cfgId: 1830, name: 'Thích Khách Tầm Thù' });
   assert.equal(hunt.range, HUNT_RANGE);
   assert.equal(hunt.targetMode, 'monsters');
-  assert.deepEqual(talkSettings(daily, { kind: 'accept', npc: elder }), { op: 'accept', taskId: 3002, name: 'Nhiệm Vụ Ngày', npcId: 1724, index: undefined, submit: 0 });
+  assert.deepEqual(talkSettings(daily, { kind: 'accept', npc: elder }), {
+    op: 'accept', taskId: 3002, name: 'Nhiệm Vụ Ngày', npcId: 1724, index: undefined, submit: 0, mount: 0, caught: [],
+  });
   assert.deepEqual(rewardSettings(daily, { raise: true, prize: null }), { op: 'reward', taskId: 3002, raise: true, top: 10, itemId: 1014, prize: null });
   assert.deepEqual(rewardSettings(daily, { raise: true, prize: daily.prize }).prize, { id: 1215, name: 'Chân Long Đồng Nhân' });
 });

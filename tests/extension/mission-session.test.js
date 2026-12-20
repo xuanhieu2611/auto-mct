@@ -15,11 +15,12 @@ function fixture({ max = 2, round = 0, perStatus = 5, killEveryMs = 0, talk = nu
   const calls = [];
   const facts = () => ({
     sceneId: game.sceneId, sceneName: '', tx: game.tx, ty: game.ty, level: 90, dead: false, panel: game.panel, items: game.items,
+    stable: { count: 2, max: 5 },
     mission: {
       taskId: 3002, type: 3, name: 'Nhiệm Vụ Ngày', minLevel: 20, maxLevel: 150, state: game.state, counts: [...game.counts],
       objectives: game.state === 0 ? [] : [objective], acceptNpc: elder, endNpc: elder,
       round: game.round, max: game.max, bonus: game.bonus, active: game.state !== 0,
-      pickItem: objective.kind === 3 && game.state !== 0 ? objective.id : 0, pickMount: 0,
+      pickItem: objective.kind === 3 && game.state !== 0 ? objective.id : 0, pickMount: objective.kind === 8 && game.state !== 0 ? 7 : 0,
     },
   });
   let pending = null;
@@ -36,9 +37,16 @@ function fixture({ max = 2, round = 0, perStatus = 5, killEveryMs = 0, talk = nu
         pending = settings;
         return { active: true, message: 'Đang nói chuyện…' };
       }
-      if (command === 'stop') return { active: false, message: 'Đã dừng.' };
+      if (command === 'stop') {
+        calls.push(['page-stop']);
+        return { active: false, message: 'Đã dừng.' };
+      }
       const op = pending.op;
       if (talk) return talk(op, game);
+      if (op === 'catch') {
+        Object.assign(game, { state: 2, counts: [pending.need] });
+        return { active: false, done: true, caught: [55], message: 'catch ok' };
+      }
       if (op === 'accept') Object.assign(game, { state: 1, counts: [0], bonus: 1, panel: 3002 });
       if (op === 'reward') Object.assign(game, { panel: 0, bonus: pending.raise ? 10 : game.bonus, items: game.items - (pending.raise ? 5 : 0) });
       if (op === 'buy') Object.assign(game, { state: 2, counts: [pending.count] });
@@ -221,4 +229,33 @@ test('a run needs the Tự Đánh loot setting to be readable', () => {
   assert.equal(session.busy(), false);
   assert.match(session.snapshot().message, /Nhặt đồ/);
   assert.deepEqual(calls, []);
+});
+
+// A Bắt round: one Ngựa Hoang caught around its tile, then handed in as template 7.
+const mare = { kind: 8, id: 0, need: 1, name: 'Ngựa Hoang', sceneId: 20015, sceneName: 'Hoa Sơn', x: 60, y: 80 };
+
+test('a Bắt round walks to the objective’s tile, catches there, and hands in the mount it caught', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout', 'Date'] });
+  const { session, calls } = fixture({ max: 1, objective: mare });
+  void session.start(missionById('daily'), null, 'off');
+  await until(t, () => session.snapshot().phase === 'off');
+  assert.equal(session.snapshot().message, 'Đã trả 1 lần. Đã xong 1/1 Nhiệm Vụ Ngày hôm nay.');
+  assert.deepEqual(calls.map(([kind]) => kind), ['walk', 'accept', 'reward', 'walk', 'catch', 'walk', 'handin']);
+  assert.deepEqual([calls[3][1].sceneId, calls[3][1].tx, calls[3][1].ty], [20015, 60, 80]);
+  assert.deepEqual([calls[4][1].name, calls[4][1].need, calls[4][1].sceneId], ['Ngựa Hoang', 1, 20015]);
+  assert.deepEqual([calls[6][1].mount, calls[6][1].caught], [7, [55]]);
+});
+
+test('a Bắt step still catching when the round runs out of time is halted, and panels close without confirming', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout', 'Date'] });
+  const { session, calls } = fixture({ objective: mare, talk: (op, game) => {
+    if (op === 'catch') return { active: true, message: 'Đang bắt Ngựa Hoang (0/1)…' };
+    if (op === 'accept') Object.assign(game, { state: 1, counts: [0], bonus: 1, panel: 3002 });
+    if (op === 'reward') game.panel = 0;
+    return { active: false, done: true, message: `${op} ok` };
+  } });
+  void session.start(missionById('daily'), null, 'off');
+  await until(t, () => session.snapshot().phase === 'off', 2400);
+  assert.match(session.snapshot().message, /^Lần 1\/2 Nhiệm Vụ Ngày đã quá 15 phút/);
+  assert.deepEqual(calls.map(([kind]) => kind), ['walk', 'accept', 'reward', 'walk', 'catch', 'page-stop', 'close']);
 });

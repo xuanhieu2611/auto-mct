@@ -79,6 +79,10 @@ One name per idea, so the code, the docs, the panel, and what players say all po
 | accept, hand in | nhận, trả | The NPC dialog marks them `(nhận)` and `(giao)`. |
 | collect objective, buying it | Thu thập, **Đang mua** | A Thu thập item is bought at the shop (Giao dịch) of the NPC at the objective's spot. |
 | hand in an item | nộp, **Nộp** | The game's picker at a hand-in that takes an item, titled "Trả nhiệm vụ". |
+| mount | thú cưỡi | The game's word. Players also say ngựa. |
+| stable | chuồng ngựa | The mounts a character keeps, up to the game's slot count. Full is **Chuồng ngựa đã đầy**. |
+| catch objective, catching | Bắt, **Đang bắt** | A Bắt objective catches wild mounts (thú cưỡi hoang) of its name around its spot; the game's cast bar reads "Đang bắt...". Players say bắt ngựa. |
+| hand in a mount | nộp thú cưỡi, **Nộp** | The game's picker at a hand-in that takes a mount, titled "Trả nhiệm vụ thú", with Nộp, Xem tin, and Hủy. Players say nộp ngựa. |
 | dungeon reward | phần thưởng phó bản | The server's "Phần thưởng phó bản đã gửi vào thư" means the run is finished. |
 | round (Lưỡng Nghi) | lượt | The HUD says Lượt. |
 | teleport | dịch chuyển | |
