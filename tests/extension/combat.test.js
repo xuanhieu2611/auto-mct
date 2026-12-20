@@ -200,6 +200,12 @@ function fixture(combatPage, origin = 'http://localhost:3100') {
       return invoke('start', origin, 3, 'trial', { targetMode, range, playerRange, jumpToPlayers: true });
     },
     startWith(settings) { return invoke('start', origin, 3, 'trial', settings); },
+    // The pvemore plugin's streak: game.combo's count, and its HUD bar, which the client hides once the streak's time runs out.
+    streak(count, running = true) {
+      game.combo = { count, level: 0 };
+      const bar = { classList: { contains: name => name === 'hidden' && !running } };
+      dom.querySelectorAll = selector => selector === '.pve-combo' ? [bar] : [];
+    },
     startRevive(loot) { return this.command('start', 'trial', 'monsters', loot, 20, true); },
     // Clearing a phó bản on a map of the given size, with no area limit.
     startMap(map = {}, [w, h] = [160, 120], loot = null, oneShot = false, bossSpacing = false, revive = false) {
@@ -755,6 +761,62 @@ test('a Tinh Anh in reach takes over from nearer monsters and keeps every shot u
   t.step(300);
   assert.notEqual(t.scene.target, elite);
   assert.equal(t.routes.length, 0, 'never walks to reach a Tinh Anh ahead of a normal target');
+});
+
+test('Liên trảm thứ 10 saves the 10th kill of a running streak for the toughest normal monster in reach', async () => {
+  const t = fixture((await loadPage).combatPage);
+  t.addMonster(11, 11, 10, { hp: 100 });
+  t.addMonster(12, 13, 10, { hp: 500 });
+  t.addMonster(13, 18, 10, { hp: 9000 }); // Out of every skill's reach.
+  t.addMonster(14, 12, 10, { hp: 5000, mobType: 2 });
+  // HP the client shows multiplied, as for the target bar: 50 here is 1,000.
+  t.addMonster(15, 10, 12, { hp: 50, cfgId: 7053 });
+  t.scene.mobHpK = new Map([[7053, 20]]);
+  t.streak(9);
+  assert.equal(t.startWith({ targetMode: 'monsters', range: 20, tenthKill: true }).active, true);
+  t.step();
+  assert.deepEqual(t.attempts, [[15, 1]], 'not the nearer monster, the Tinh Anh, or the one out of reach');
+  // Another monster that grows tougher doesn't pull the saved shot away while the count holds.
+  t.scene.chars.get(11).hp = 5000;
+  t.step(300);
+  assert.deepEqual(t.attempts.at(-1), [15, 3]);
+  t.streak(10);
+  t.step(300);
+  assert.equal(t.attempts.at(-1)[0], 14, 'the usual choice takes over after the 10th kill');
+});
+
+test('Liên trảm thứ 10 leaves the usual choice outside a running 9th kill, with the switch off, and on a player', async () => {
+  const { combatPage } = await loadPage;
+  for (const [count, running, tenthKill] of [[9, false, true], [8, true, true], [19, true, false]]) {
+    const t = fixture(combatPage);
+    t.addMonster(11, 11, 10, { hp: 100 });
+    t.addMonster(12, 13, 10, { hp: 500 });
+    t.streak(count, running);
+    t.startWith({ targetMode: 'monsters', range: 20, tenthKill });
+    t.step();
+    assert.deepEqual(t.attempts, [[11, 1]], `count ${count}, running ${running}, switch ${tenthKill}`);
+  }
+  const t = fixture(combatPage);
+  const rival = t.addMonster(11, 11, 10, { kind: 1, name: 'Đối Thủ' });
+  t.streak(0);
+  t.startWith({ targetMode: 'all', range: 20, tenthKill: true });
+  t.step();
+  assert.equal(t.scene.target, rival);
+  t.addMonster(12, 13, 10, { hp: 500 });
+  t.streak(9);
+  t.step(300);
+  assert.ok(t.attempts.every(([id]) => id === 11), 'a player being fought keeps every shot');
+});
+
+test('Liên trảm thứ 10 needs a boolean, monsters to fight, and a readable streak', async () => {
+  const { combatPage } = await loadPage;
+  let t = fixture(combatPage);
+  t.streak(0);
+  assert.match(t.startWith({ targetMode: 'monsters', range: 20, tenthKill: 'yes' }).message, /Liên trảm thứ 10 không hợp lệ/);
+  assert.match(t.startWith({ targetMode: 'playersOnly', range: 20, tenthKill: true }).message, /chỉ dành cho quái/);
+  t = fixture(combatPage);
+  assert.match(t.startWith({ targetMode: 'monsters', range: 20, tenthKill: true }).message, /Chưa đọc được Liên trảm/);
+  assert.equal(t.startWith({ targetMode: 'monsters', range: 20 }).active, true, 'off, the streak is never read');
 });
 
 test('one-shot farming keeps firing at a Tinh Anh in reach instead of skipping it after each shot', async () => {

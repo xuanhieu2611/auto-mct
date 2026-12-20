@@ -61,6 +61,10 @@ Enable **Một chiêu một quái** before starting if one skill usually kills a
 
 A ready shot can interrupt a patrol without waiting for the walk to finish. When the target is safely in range from the current position and the next waypoint, the trainer can queue the shot while walking and let H5 stop and fire. It does not start another walk while that cast is queued, and halts the walk if H5 tries to chase the target instead. For shots near the edge of skill range, it stops and checks range before casting. Buffs and heals still take priority. If pickup is enabled, the walk after a shot or at the end of a patrol leg goes to a wanted drop instead of the next patrol point. Shots fire exactly as on a patrol, so only the walk's destination changes. To compare training speed, use the same spot and skills with pickup off. See the [live movement pilot](../docs/findings/training-xp.md#one-shot-movement-comparison) for EXP/min and attack casts/min at one farming spot.
 
+### Liên trảm thứ 10
+
+The game's hint says the 10th kill of each Liên trảm streak can instantly kill a small monster. **Liên trảm thứ 10** (off by default, under **Cách đánh**) tries to make that kill count. Once the streak reaches 9, 19, 29, and so on, while its bar is still on screen, the next shot goes to the normal monster with the most HP left that a ready skill can hit, instead of the usual choice. That target is kept until the count moves on. Tinh Anh, bosses, and players are never chosen for it, and a player you are fighting keeps every shot. Everything else, including the 80 ms step, is unchanged. It is hidden in **Chỉ đánh người chơi**. The rule comes from a [static trace](../docs/findings/game-client.md#liên-trảm-streak) of the client: the server decides what the 10th kill does, so whether it pays off hasn't been checked live.
+
 ### How buffs and heals work
 
 Support skills cast on yourself, ahead of the next attack, and never select a target.

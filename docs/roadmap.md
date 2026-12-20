@@ -44,7 +44,7 @@ A friend's Windows auto, [Autonhalam](findings/autonhalam.md), drives the same c
 9. **A coordination channel between app accounts,** so one account can read its teammates' state.
 10. **Arena 3v3,** desktop app only, since three accounts must cooperate.
 11. **A low-graphics setting,** off by default, measured before it is called a win. **Đồ họa nhẹ** is built and passes fixture tests; it leaves Độ nét hình ảnh alone because changing it saves to the server. The [measurement](development.md#low-graphics-measurement) is still to run with the user.
-12. **Saving the 10th Liên trảm kill for the toughest small monster,** an opt-in Tự Đánh switch, if a trace of the client supports it, then a live check with the user.
+12. **Saving the 10th Liên trảm kill for the toughest small monster,** an opt-in Tự Đánh switch. **Liên trảm thứ 10** is built from a [static trace](findings/game-client.md#liên-trảm-streak) and passes fixture tests; the live check with the user is still to do.
 
 Not yet: scheduled runs, Ăn cưới, automatic Xung Mạch, mount training, Đông Quy Vô Tận and event farming, and any login automation.
 

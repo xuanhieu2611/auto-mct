@@ -10,6 +10,7 @@ export const DEFAULT_TRAINING_SETTINGS = Object.freeze({
   playerRange: 15,
   oneShot: false,
   elites: true,
+  tenthKill: false,
   jumpToPlayers: false,
   spare: 'none',
   revive: true,
@@ -31,6 +32,7 @@ export function normalizeTrainingSettings(raw) {
     playerRange: integer(settings.playerRange, 1, 100, defaults.playerRange),
     oneShot: flag(settings.oneShot, defaults.oneShot),
     elites: flag(settings.elites, defaults.elites),
+    tenthKill: flag(settings.tenthKill, defaults.tenthKill),
     jumpToPlayers: flag(settings.jumpToPlayers, defaults.jumpToPlayers),
     spare: ['none', 'guild', 'party'].includes(settings.spare) ? settings.spare : defaults.spare,
     revive: flag(settings.revive, defaults.revive),
@@ -64,6 +66,7 @@ export function trainingStartSettings(saved) {
     wholeMap: settings.wholeMap, range: settings.range, playerRange: settings.playerRange,
     revive: settings.revive, townOnDeath: settings.walkBack,
     oneShot: targetMode !== 'playersOnly' && settings.oneShot, elites: settings.elites, jumpToPlayers: settings.jumpToPlayers,
+    tenthKill: targetMode !== 'playersOnly' && settings.tenthKill,
     spare: settings.spare,
   };
 }

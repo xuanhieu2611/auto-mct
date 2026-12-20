@@ -21,6 +21,8 @@ export function mountCombatPanel({ document, api, session, clipboard, otherBusy,
   const oneShot = document.getElementById('training-one-shot');
   const elitesRow = document.getElementById('training-elites-row');
   const elites = document.getElementById('training-elites');
+  const tenthKillRow = document.getElementById('training-tenth-kill-row');
+  const tenthKill = document.getElementById('training-tenth-kill');
   const jumpRow = document.getElementById('training-jump-row');
   const jumpToPlayers = document.getElementById('training-jump');
   const spareRow = document.getElementById('training-spare-row');
@@ -52,12 +54,12 @@ export function mountCombatPanel({ document, api, session, clipboard, otherBusy,
   let detach = () => {};
   const busy = () => session.trainingBusy();
   const categories = () => lootOptions.filter(option => option.checked).map(option => option.value);
-  // Tinh Anh and one-shot farming are about monsters, which Chỉ đánh người chơi never targets.
+  // Tinh Anh, one-shot farming, and Liên trảm thứ 10 are about monsters, which Chỉ đánh người chơi never targets.
   const fightsMonsters = () => targetMode.value !== 'playersOnly';
   function readSettings() {
     return {
       targetMode: targetMode.value, wholeMap: wholeMap.checked, range: Number(range.value), playerRange: Number(playerRange.value),
-      oneShot: oneShot.checked, elites: elites.checked, jumpToPlayers: jumpToPlayers.checked, spare: spare.value,
+      oneShot: oneShot.checked, elites: elites.checked, tenthKill: tenthKill.checked, jumpToPlayers: jumpToPlayers.checked, spare: spare.value,
       revive: revive.checked, walkBack: walkBack.checked,
       loot: {
         enabled: lootToggle.checked, categories: categories(), minLevel: Number(lootLevel.value),
@@ -95,6 +97,7 @@ export function mountCombatPanel({ document, api, session, clipboard, otherBusy,
     playerRange.value = saved.playerRange;
     oneShot.checked = saved.oneShot;
     elites.checked = saved.elites;
+    tenthKill.checked = saved.tenthKill;
     jumpToPlayers.checked = saved.jumpToPlayers;
     spare.value = saved.spare;
     revive.checked = saved.revive;
@@ -123,6 +126,7 @@ export function mountCombatPanel({ document, api, session, clipboard, otherBusy,
       ['Thêm', [
         fightsMonsters() && elites.checked && ['Tinh Anh'],
         fightsMonsters() && oneShot.checked && ['Một chiêu'],
+        fightsMonsters() && tenthKill.checked && ['Liên trảm 10'],
         lootToggle.checked && ['Nhặt đồ', !categories().length],
         revive.checked && ['Hồi sinh', true],
         walkBack.checked && ['Quay lại'],
@@ -159,11 +163,11 @@ export function mountCombatPanel({ document, api, session, clipboard, otherBusy,
     lootFilters.disabled = lootFilters.hidden || locked;
     lootNote.hidden = selected.length > 0;
     revive.disabled = walkBack.disabled = lootToggle.disabled = targetMode.disabled = wholeMap.disabled = range.disabled = playerRange.disabled = locked;
-    oneShot.disabled = elites.disabled = jumpToPlayers.disabled = spare.disabled = locked;
+    oneShot.disabled = elites.disabled = tenthKill.disabled = jumpToPlayers.disabled = spare.disabled = locked;
     rangeRow.hidden = wholeMap.checked;
     playerRow.hidden = wholeMap.checked || targetMode.value !== 'players';
     jumpRow.hidden = spareRow.hidden = targetMode.value === 'monsters';
-    elitesRow.hidden = oneShotRow.hidden = !fightsMonsters();
+    elitesRow.hidden = oneShotRow.hidden = tenthKillRow.hidden = !fightsMonsters();
     playerRange.min = range.validity.valid ? range.value : 1;
     start.disabled = locked || !loaded || (lootToggle.checked && !selected.length);
     const note = targetMode.selectedOptions[0].dataset.note;
@@ -326,7 +330,7 @@ export function mountCombatPanel({ document, api, session, clipboard, otherBusy,
       range: Number(range.value), playerRange: Number(playerRange.value),
       revive: revive.checked, townOnDeath: walkBack.checked,
       oneShot: fightsMonsters() && oneShot.checked, elites: elites.checked, jumpToPlayers: jumpToPlayers.checked,
-      spare: spare.value,
+      tenthKill: fightsMonsters() && tenthKill.checked, spare: spare.value,
     });
   });
   settings.addEventListener('change', changed);

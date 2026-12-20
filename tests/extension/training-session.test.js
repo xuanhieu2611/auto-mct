@@ -252,7 +252,7 @@ test('Hàng ngày walks back to the saved spot and trains there with the saved s
   assert.deepEqual(started, {
     targetMode: 'players', loot: { categories: ['money', 'drug'], minLevel: 0, minQuality: 0, ownSect: false },
     wholeMap: false, range: 10, playerRange: 12, revive: true, townOnDeath: true,
-    oneShot: false, elites: true, jumpToPlayers: false, spare: 'none',
+    oneShot: false, elites: true, jumpToPlayers: false, tenthKill: false, spare: 'none',
   });
   assert.equal(s.snapshot().training.phase, 'on');
   await s.stop();

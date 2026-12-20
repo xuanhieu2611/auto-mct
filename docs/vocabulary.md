@@ -7,7 +7,7 @@ One name per idea, so the code, the docs, the panel, and what players say all po
 - **Players see Vietnamese.** Every label, hint, status line, log note, and error that a player can see is in Vietnamese, in both shells. Use the labels below exactly.
 - **Everything else is English:** code, identifiers, comments, docs, commits, tests' descriptions, and how we talk about the project.
 - **Developer view stays English.** Controls only a source checkout shows (see [developer view](development.md#developer-view)) are for us, so they keep English labels and raw values.
-- **Game terms stay as the game writes them,** in both languages: đồng, chân khí, EXP, Hoa Hồng, Võ Công Đơn, Thể lực, Khinh công, Tinh Anh, PK, Trạng thái hòa bình, Về thành, Hồi sinh, Xác nhận, Hủy bỏ, bang hội, tổ đội, môn phái, and map and NPC names such as Tương Dương, Truyền Tống, and Cổ Mộ Mật Thất. English docs write them in Vietnamese too, without translating.
+- **Game terms stay as the game writes them,** in both languages: đồng, chân khí, EXP, Hoa Hồng, Võ Công Đơn, Thể lực, Khinh công, Tinh Anh, Liên trảm, PK, Trạng thái hòa bình, Về thành, Hồi sinh, Xác nhận, Hủy bỏ, bang hội, tổ đội, môn phái, and map and NPC names such as Tương Dương, Truyền Tống, and Cổ Mộ Mật Thất. English docs write them in Vietnamese too, without translating.
 - When a player reports something in their own words, find it in the "Players may say" column, then use the English name with the team and the Vietnamese label in the panel.
 
 ## Features
@@ -58,6 +58,7 @@ One name per idea, so the code, the docs, the panel, and what players say all po
 | Tiles | **ô** | tiles | |
 | Elites | **Đánh Tinh Anh** | `elites` | đánh boss tên |
 | One-shot farming | **Một chiêu một quái** | `oneShot` | đánh lướt |
+| Save the 10th kill of each Liên trảm streak for the normal monster in reach with the most HP; summary **Liên trảm 10** | **Liên trảm thứ 10** | `tenthKill` | dồn chiêu thứ 10, chém thứ 10 |
 | Dungeon boss spacing | **Giữ khoảng cách với boss** | `bossSpacing` | thả diều |
 | Jump to players | **Nhảy tới người chơi** | `jumpToPlayers` | khinh công đuổi |
 | Revive in place, in Tự Đánh and Phó bản | **Hồi sinh tại chỗ** | `revive` | hồi sinh bằng hoa hồng |

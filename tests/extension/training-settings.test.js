@@ -21,7 +21,7 @@ test('saved settings round-trip', async () => {
   const { loadTrainingSettings, saveTrainingSettings } = await load;
   const storage = memoryStorage();
   const settings = {
-    targetMode: 'all', wholeMap: true, range: 35, playerRange: 50, oneShot: true, elites: false, jumpToPlayers: true, spare: 'party',
+    targetMode: 'all', wholeMap: true, range: 35, playerRange: 50, oneShot: true, elites: false, tenthKill: true, jumpToPlayers: true, spare: 'party',
     revive: false, walkBack: true,
     loot: { enabled: true, categories: ['equip', 'money'], minLevel: 40, minQuality: 3, ownSect: true },
   };
@@ -40,7 +40,7 @@ test('malformed values fall back field by field', async () => {
   const { loadTrainingSettings, DEFAULT_TRAINING_SETTINGS } = await load;
   const storage = memoryStorage({
     trainingSettings: {
-      targetMode: 'pvp', wholeMap: 'yes', range: 101, playerRange: 0, oneShot: 'yes', elites: 'no', jumpToPlayers: 1, spare: 'both',
+      targetMode: 'pvp', wholeMap: 'yes', range: 101, playerRange: 0, oneShot: 'yes', elites: 'no', tenthKill: 1, jumpToPlayers: 1, spare: 'both',
       revive: false, walkBack: 'on',
       loot: { enabled: true, categories: ['equip', 'gems'], minLevel: -1, minQuality: 1, ownSect: 1 },
     },
@@ -67,10 +67,12 @@ test('a storage failure still loads the defaults', async () => {
 test('saved settings give what Bắt đầu sends, or nothing while the panel would not start them', async () => {
   const { trainingStartSettings } = await load;
   const started = trainingStartSettings({
-    targetMode: 'playersOnly', oneShot: true, walkBack: true, revive: false,
+    targetMode: 'playersOnly', oneShot: true, tenthKill: true, walkBack: true, revive: false,
     loot: { enabled: true, categories: ['equip', 'money'], minLevel: 30, minQuality: 3, ownSect: true },
   });
   assert.equal(started.oneShot, false, 'Chỉ đánh người chơi never one-shots monsters');
+  assert.equal(started.tenthKill, false, 'nor saves a Liên trảm kill');
+  assert.equal(trainingStartSettings({ tenthKill: true }).tenthKill, true);
   assert.equal(started.townOnDeath, true);
   assert.equal(started.revive, false);
   assert.deepEqual(started.loot, { categories: ['money', 'equip'], minLevel: 30, minQuality: 3, ownSect: true });
