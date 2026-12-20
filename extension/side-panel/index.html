@@ -282,21 +282,16 @@
           <span id="dungeon-state" class="state" data-mode="off" role="status" hidden>Tắt</span>
           <span id="dungeon-lock" class="lock-note" hidden></span>
         </div>
-        <p class="sect-sub">Chọn phó bản rồi bấm Bắt đầu, ở Tương Dương hoặc trong phó bản.</p>
+        <p class="sect-sub">Chọn phó bản và thứ tự rồi bấm Bắt đầu, ở Tương Dương hoặc trong phó bản đầu tiên.</p>
         <p id="dungeon-note" class="hint" hidden>Auto MCT không mua gì và chỉ vào phó bản bằng lượt Thường, độ khó Sơ. Nó chỉ tự xác nhận “Đồng ý rời khỏi bản đồ?” ở cổng sau khi đã hết quái, và ở Thiên Quan, “Vào bản đồ này cần tốn một Hoa Hồng” ở cổng sang ải sau.</p>
 
         <div class="field">
-          <label class="field-lbl" for="dungeon-choice">Phó bản</label>
-          <span class="sel"><select id="dungeon-choice" class="input"></select></span>
-          <p id="dungeon-about" class="about"></p>
-        </div>
-
-        <div class="row">
-          <span class="row-label"><label for="dungeon-one-shot"><span>Một chiêu một quái<small>chỉ áp dụng khi dọn quái thường</small></span></label>
-            <button type="button" class="q" aria-expanded="false" aria-controls="dungeon-one-shot-note" aria-label="Giải thích một chiêu một quái trong phó bản">?</button>
+          <span class="field-head">
+            <span id="dungeon-list-label" class="field-lbl">Danh sách phó bản</span>
+            <button type="button" class="q" aria-expanded="false" aria-controls="dungeon-list-note" aria-label="Giải thích danh sách phó bản">?</button>
           </span>
-          <input id="dungeon-one-shot" class="switch" type="checkbox" role="switch" aria-describedby="dungeon-one-shot-note">
-          <p id="dungeon-one-shot-note" class="hint" hidden>Bật nếu một chiêu thường đủ hạ quái. Tự đổi mục tiêu sau mỗi chiêu, rồi có thể quay lại đánh quái còn sống. Boss và Tinh Anh vẫn nhận mọi chiêu.</p>
+          <p id="dungeon-list-note" class="hint" hidden>Chạy lần lượt các phó bản đã chọn, theo thứ tự từ trên xuống. Phó bản hết lượt, chưa đủ cấp hoặc không vào được thì bỏ qua. Nếu một phó bản phải dừng giữa chừng, danh sách dừng theo. Một chiêu một quái: bật nếu một chiêu thường đủ hạ quái của phó bản đó. Tự đổi mục tiêu sau mỗi chiêu, rồi có thể quay lại đánh quái còn sống. Boss và Tinh Anh vẫn nhận mọi chiêu.</p>
+          <ol id="dungeon-list" class="dlist" aria-labelledby="dungeon-list-label"></ol>
         </div>
 
         <div class="row">
@@ -317,8 +312,10 @@
 
         <button id="start-dungeon" class="btn btn-ink btn-hero"><span class="i-play" aria-hidden="true"></span>Bắt đầu</button>
         <button id="stop-dungeon" class="btn btn-stop btn-hero" disabled hidden><span class="i-stop" aria-hidden="true"></span>Dừng</button>
+        <p id="dungeon-queue" class="status progress"></p>
         <p id="dungeon-progress" class="status progress"></p>
         <p id="dungeon-status" class="status" role="status" tabindex="-1"></p>
+        <ul id="dungeon-results" class="capabilities" hidden></ul>
 
         <p class="linked">
           <span class="linked-key">Nhặt đồ</span>

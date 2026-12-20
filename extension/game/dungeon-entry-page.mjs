@@ -1,7 +1,9 @@
 // Runs in the game's main world. Advance only on panel polls, so closing the panel
 // cannot leave behind an action that will submit later. Use the native UI, not packet replay.
+// A phó bản this character can't enter now (level too low, no attempt left, not in the list of those it can enter,
+// or its row or attempt count unreadable) ends `skipped` with the list window closed, so a run can go on to the next.
 export function dungeonEntryPage(command, origin, characterId, runId, settings = {}) {
-  const report = (message, arrived = false) => ({ active: false, message, arrived });
+  const report = (message, arrived = false, skipped = false) => ({ active: false, message, arrived, ...(skipped && { skipped }) });
   if (location.origin !== origin || !['/choi', '/choi/'].includes(location.pathname)) return report('Trang game đã thay đổi.');
   const key = Symbol.for('auto-mct.dungeon-entry');
   if (command !== 'start') {
@@ -42,10 +44,11 @@ export function dungeonEntryPage(command, origin, characterId, runId, settings =
     && (runsHidden === true || document.visibilityState === 'visible');
   const near = () => actor?.kind === 2 && actor.cfgId === npcId && scene.chars.get(0xc0000000 + npcId) === actor
     && Math.max(Math.abs(player.tx - actor.tx), Math.abs(player.ty - actor.ty)) <= 4;
-  if (!player || !ready() || !near() || !(game.attr?.level >= level)
+  if (!player || !ready() || !near() || !Number.isSafeInteger(game.attr?.level)
     || typeof game.interact !== 'function' || !['on', 'off', 'emit'].every(method => typeof bus?.[method] === 'function')) {
     return report(`Hãy đứng yên gần Truyền Tống, tắt Tự Đánh của game và kiểm tra cấp ${level}.`);
   }
+  if (game.attr.level < level) return report(`Nhân vật chưa đủ cấp ${level} để vào ${arrivalName}.`, false, true);
   if (modal() || panels().length) return report('Hãy đóng hộp thoại và cửa sổ phó bản trước.');
 
   let menu = null;
@@ -63,11 +66,18 @@ export function dungeonEntryPage(command, origin, characterId, runId, settings =
     menu = { npcId, func: func.id, name: func.name, handled: false };
   };
   const detach = () => { if (listening) { listening = false; bus.off('npc:menu-open', onMenu); } };
-  const end = (reason, arrived) => {
+  const end = (reason, arrived, skipped) => {
     detach();
     clearTimeout(lease);
     delete window[key];
-    return report(reason, arrived);
+    return report(reason, arrived, skipped);
+  };
+  // Closes the list window with its own close button, which only hides it and sends nothing, then ends skipped.
+  const skip = reason => {
+    const close = one(panel, '.pb-close');
+    if (!button(close)) return end(`${reason} Không đóng được danh sách phó bản.`);
+    close.click();
+    return panels().length ? end(`${reason} Không đóng được danh sách phó bản.`) : end(reason, false, true);
   };
   const renew = () => {
     clearTimeout(lease);
@@ -81,8 +91,9 @@ export function dungeonEntryPage(command, origin, characterId, runId, settings =
       && text(row.querySelector('.pb-col-team')) === group);
     return rows.length === 1 ? rows[0] : null;
   }
+  const attempts = row => /^(\d+)\/(\d+)lần$/.exec(text(row?.querySelector('.pb-col-count')));
   function hasAttempt(row) {
-    const count = /^(\d+)\/(\d+)lần$/.exec(text(row?.querySelector('.pb-col-count')));
+    const count = attempts(row);
     return count && Number(count[1]) < Number(count[2]);
   }
   function poll() {
@@ -100,6 +111,9 @@ export function dungeonEntryPage(command, origin, characterId, runId, settings =
       return pending();
     }
     if (!ready() || !near() || modal()) return end('Game đã thay đổi hoặc đang có hộp thoại. Chưa bấm Vào.');
+    if (Date.now() >= deadline && phase === 'list' && one(document, '.pb-list-win') === panel) {
+      return skip(`Không thấy ${arrivalName} trong danh sách phó bản.`);
+    }
     if (Date.now() >= deadline) return end(`Không đọc được menu ${arrivalName}. Chưa bấm Vào.`);
     if (phase === 'npc') {
       if (!menu) return pending();
@@ -116,12 +130,14 @@ export function dungeonEntryPage(command, origin, characterId, runId, settings =
     if (phase === 'list') {
       const row = dungeonRow(panel);
       if (!row) return pending();
-      if (!hasAttempt(row)) return end(`Không còn lượt ${arrivalName} hoặc không đọc được số lượt.`);
+      const count = attempts(row);
+      if (!count) return skip(`Không đọc được số lượt ${arrivalName}.`);
+      if (!hasAttempt(row)) return skip(`${arrivalName} đã hết lượt (${count[1]}/${count[2]} lần).`);
       const filter = one(panel, '.pb-check');
       if (!button(filter)) return end(`Không kiểm tra được điều kiện vào ${arrivalName}.`);
       if (!filter.classList.contains('is-on')) filter.click();
       const eligible = dungeonRow(panel);
-      if (!button(eligible)) return end(`${arrivalName} không có trong danh sách có thể vào.`);
+      if (!button(eligible)) return skip(`${arrivalName} không có trong danh sách có thể vào.`);
       eligible.click();
       const difficultyButton = one(panel, '.pb-muc-btn');
       if (!button(difficultyButton) || one(panel, '.pb-muc-menu')) return end('Không kiểm tra được độ khó.');

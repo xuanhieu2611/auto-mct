@@ -17,6 +17,7 @@ One name per idea, so the code, the docs, the panel, and what players say all po
 | Tự Đánh, our custom training | **Tự Đánh** (tab) | `combat`, `training` | auto đánh, auto train, treo máy, luyện công |
 | The game's built-in Tự Đánh | **Tự Đánh của game** | `game.auto` | auto của game |
 | Phó bản run | **Phó bản** (tab) | `dungeon` | auto phó bản, đi phó bản |
+| The player's ordered list of phó bản to run in one Start, each ticked or not, with its own one-shot choice; progress shows as **Phó bản 2/3: Thiên Quan** and ends with **Đã chạy hết danh sách** | **Danh sách phó bản**, buttons **Đưa … lên**, **Đưa … xuống** | `dungeonList`, `startList`, `queue`, `results` | chạy nhiều phó bản, đi liền nhiều phó bản |
 | Mission run: Nhiệm Vụ Ngày or Nhiệm Vụ Tuần, round after round | **Nhiệm vụ** (tab) | `mission` | auto nhiệm vụ, nv ngày, nv tuần, nhiệm vụ vòng |
 | Raise a daily's reward level with Thưởng Phạt Lệnh: never, on the 10th and 20th rounds until Chân Long Đồng Nhân is offered, or every round to 10 | **Tăng phần thưởng**: **Không tăng**, **Lần 10, 20: tới khi có Chân Long Đồng Nhân**, **Mọi lần: lên mức 10** | `raise`: `off`, `prize`, `top` | tăng thưởng, up thưởng, up tới khi ra Chân Long |
 | Check map (developer only) | Check map | `dungeon-probe` | |
@@ -70,6 +71,8 @@ One name per idea, so the code, the docs, the panel, and what players say all po
 | gate | cổng | |
 | floor (Doanh Trại) | tầng | |
 | Dungeon entry phase | **Đang vào phó bản** | NPC walk and entry |
+| skip a phó bản of the list | bỏ qua, **Bỏ qua** | One with no attempt left (hết lượt), below its level, not in the game's list of those the character can enter, or unreadable. |
+| attempt (dungeon entry) | lượt | Truyền Tống's list counts them as `used/max lần`. |
 | stage (Thiên Quan) | ải | |
 | daily mission | Nhiệm Vụ Ngày, **Nhiệm vụ ngày** | The game's own name, task 3002, 20 a day. |
 | weekly mission | Nhiệm Vụ Tuần, **Nhiệm vụ tuần** | Task 3001, 200 a week. |

@@ -12,7 +12,9 @@ test('town entry is limited to the configured dungeons, mode Thường and diffi
   assert.equal(townDungeonEntry('phu-tu', 20002), null);
 });
 
-function pageFixture(t, id = 'doanh-trai') {
+// `count` is the row's attempts, `locked` leaves the row out once the list shows only what can be entered, and
+// `level` is the character's.
+function pageFixture(t, id = 'doanh-trai', { count = '0/2lần', locked = false, level = 89 } = {}) {
   const entry = townDungeonEntry(id, 20002);
   const origin = 'https://h5.mongchiton.vn';
   const node = (textContent = '', { button = false, click = () => {} } = {}) => {
@@ -31,9 +33,13 @@ function pageFixture(t, id = 'doanh-trai') {
   add(row, '.pb-col-name', { firstChild: node(entry.rowName) });
   add(row, '.pb-col-level', node(`${entry.level}cấp`));
   add(row, '.pb-col-team', node(entry.group));
-  add(row, '.pb-col-count', node('0/2lần'));
+  add(row, '.pb-col-count', node(count));
   add(panel, '.pb-row', row);
-  add(panel, '.pb-check', node('', { button: true, click: () => add(panel, '.pb-check.is-on', node()) }));
+  add(panel, '.pb-check', node('', { button: true, click: () => {
+    add(panel, '.pb-check.is-on', node());
+    if (locked) panel.queries.set('.pb-row', []);
+  } }));
+  add(panel, '.pb-close', node('', { button: true, click: () => doc.queries.delete('.pb-list-win') }));
   const mode = node('Thường');
   add(panel, '.pb-mode-value:not(.pb-muc-value)', mode);
   const difficulty = node('Khó');
@@ -57,7 +63,7 @@ function pageFixture(t, id = 'doanh-trai') {
       add(doc, '.pb-list-win', panel);
     } else listeners.get(name)?.(event);
   } };
-  const game = { self: { id: 42 }, canAct: true, attr: { level: 89 }, interact(actor) {
+  const game = { self: { id: 42 }, canAct: true, attr: { level }, interact(actor) {
     assert.equal(actor, npc);
     bus.emit('npc:menu-open', { npcId: 1656, menu: { funcs: [{ id: 16, name: 'Phó bản' }] } });
   } };
@@ -73,7 +79,10 @@ function pageFixture(t, id = 'doanh-trai') {
       else delete globalThis[key];
     }
   });
-  return { command, mode, scene, showPartyPrompt: () => add(doc, '.pb-ask', node()), submissions: () => submissions };
+  return {
+    command, mode, scene, showPartyPrompt: () => add(doc, '.pb-ask', node()), submissions: () => submissions,
+    listOpen: () => doc.queries.has('.pb-list-win'),
+  };
 }
 
 test('native list entry without a build check selects Sơ, clicks Vào once, and verifies floor 1', t => {
@@ -119,4 +128,26 @@ test('native list entry does not submit after Stop or a change to ticket mode', 
     assert.equal(command('status').active, false);
     assert.equal(submissions(), 0);
   });
+});
+
+test('a phó bản with no attempt left, locked, or unreadable is skipped with the list closed and nothing submitted', async t => {
+  for (const [name, options, message] of [
+    ['used up', { count: '2/2lần' }, 'Doanh Trại 1 đã hết lượt (2/2 lần).'],
+    ['unreadable count', { count: '2 lần' }, 'Không đọc được số lượt Doanh Trại 1.'],
+    ['locked', { locked: true }, 'Doanh Trại 1 không có trong danh sách có thể vào.'],
+  ]) await t.test(name, fixture => {
+    const { command, listOpen, submissions } = pageFixture(fixture, 'doanh-trai', options);
+    for (const step of ['start', 'status']) assert.equal(command(step).active, true);
+    assert.equal(listOpen(), true);
+    assert.deepEqual(command('status'), { active: false, arrived: false, skipped: true, message });
+    assert.equal(listOpen(), false, 'the list window is closed with its own close button');
+    assert.equal(submissions(), 0);
+  });
+});
+
+test('a character below the level is skipped before talking to Truyền Tống', t => {
+  const { command, listOpen, submissions } = pageFixture(t, 'doanh-trai', { level: 24 });
+  assert.deepEqual(command('start'), { active: false, arrived: false, skipped: true, message: 'Nhân vật chưa đủ cấp 25 để vào Doanh Trại 1.' });
+  assert.equal(listOpen(), false);
+  assert.equal(submissions(), 0);
 });

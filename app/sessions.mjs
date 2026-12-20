@@ -34,6 +34,17 @@ const settingsArg = (value) => {
 
 // What a panel may ask of each session, with its arguments checked. Nothing here takes script text.
 function commandsFor({ training, dungeon, mission, skill }, { dungeonById, missionById, RAISES }) {
+  const dungeonArg = (id) => {
+    const chosen = dungeonById(String(id));
+    if (!chosen) throw new Error(`Unknown dungeon ${id}`);
+    return chosen;
+  };
+  const dungeonRunArgs = (loot, oneShot, bossSpacing, revive) => {
+    if (loot !== null && loot !== undefined) settingsArg(loot);
+    if (oneShot !== undefined && typeof oneShot !== 'boolean') throw new Error('Invalid dungeon one-shot setting');
+    if (bossSpacing !== undefined && typeof bossSpacing !== 'boolean') throw new Error('Invalid dungeon boss spacing setting');
+    if (revive !== undefined && typeof revive !== 'boolean') throw new Error('Invalid dungeon revive setting');
+  };
   return {
     training: {
       saveSettings: settings => training.saveSettings(settingsArg(settings)),
@@ -45,13 +56,25 @@ function commandsFor({ training, dungeon, mission, skill }, { dungeonById, missi
     dungeon: {
       // A phó bản by its ID. `loot` is null with Nhặt đồ off, or undefined while it can't start.
       start(dungeonId, loot, oneShot, bossSpacing, revive) {
-        const chosen = dungeonById(String(dungeonId));
-        if (!chosen) throw new Error(`Unknown dungeon ${dungeonId}`);
-        if (loot !== null && loot !== undefined) settingsArg(loot);
-        if (oneShot !== undefined && typeof oneShot !== 'boolean') throw new Error('Invalid dungeon one-shot setting');
-        if (bossSpacing !== undefined && typeof bossSpacing !== 'boolean') throw new Error('Invalid dungeon boss spacing setting');
-        if (revive !== undefined && typeof revive !== 'boolean') throw new Error('Invalid dungeon revive setting');
+        const chosen = dungeonArg(dungeonId);
+        dungeonRunArgs(loot, oneShot, bossSpacing, revive);
         return dungeon.start(chosen, loot, oneShot, bossSpacing, revive);
+      },
+      // Several phó bản in order, each `{ id, oneShot }`, with one loot filter, spacing, and revive choice.
+      startList(entries, loot, bossSpacing, revive) {
+        if (!Array.isArray(entries)) throw new Error('Expected a dungeon list.');
+        dungeonRunArgs(loot, undefined, bossSpacing, revive);
+        const chosen = entries.map((entry) => {
+          if (!plainObject(entry)) throw new Error('Expected a dungeon list entry.');
+          dungeonRunArgs(null, entry.oneShot);
+          return { dungeon: dungeonArg(entry.id), oneShot: entry.oneShot };
+        });
+        return dungeon.startList(chosen, loot, bossSpacing, revive);
+      },
+      // The player's saved list. The session keeps only known phó bản, each once.
+      saveList(list) {
+        if (!Array.isArray(list) || !list.every(plainObject)) throw new Error('Expected a dungeon list.');
+        return dungeon.saveList(list);
       },
       stop: () => dungeon.stop(),
       check: () => dungeon.check(),

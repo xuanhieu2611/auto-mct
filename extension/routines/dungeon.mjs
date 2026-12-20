@@ -40,6 +40,24 @@ export const DUNGEONS = Object.freeze([
 
 export const dungeonById = id => DUNGEONS.find(dungeon => dungeon.id === id) ?? null;
 
+// The player's Phó bản list: every supported phó bản once, in the player's order, each ticked (`on`) or not, with
+// its own Một chiêu một quái choice. Anything missing or malformed falls back to the phó bản's defaults, and a
+// phó bản the saved list doesn't name joins the end unticked.
+export function normalizeDungeonList(raw) {
+  const list = [];
+  const seen = new Set();
+  for (const item of Array.isArray(raw) ? raw : []) {
+    const dungeon = dungeonById(item?.id);
+    if (!dungeon || seen.has(dungeon.id)) continue;
+    seen.add(dungeon.id);
+    list.push({ id: dungeon.id, on: item.on === true, oneShot: typeof item.oneShot === 'boolean' ? item.oneShot : dungeon.oneShot });
+  }
+  for (const dungeon of DUNGEONS) {
+    if (!seen.has(dungeon.id)) list.push({ id: dungeon.id, on: false, oneShot: dungeon.oneShot });
+  }
+  return list;
+}
+
 // Bosses come one at a time. If none shows up for this long, something else is going on.
 export const BOSS_WAIT_MS = 120_000;
 

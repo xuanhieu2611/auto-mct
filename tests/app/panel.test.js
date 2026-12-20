@@ -45,7 +45,7 @@ function fakeModules() {
   const created = [];
   return {
     created,
-    dungeonById: () => null,
+    dungeonById: id => (id === 'lien-tram' ? { id } : null),
     missionById: () => null,
     RAISES: [],
     createAccountSessions(api) {
@@ -91,7 +91,10 @@ function fakeModules() {
           stopTrip() {},
         };
       });
-      const dungeon = fakeSession({ phase: 'off' }, () => ({ busy: () => false, start() {}, stop() {}, check() {} }));
+      const dungeon = fakeSession({ phase: 'off', started: null }, session => ({
+        busy: () => false, start() {}, stop() {}, check() {}, saveList() {},
+        startList: (entries, loot) => session.notify({ started: { ids: entries.map(({ dungeon: { id }, oneShot }) => [id, oneShot]), loot } }),
+      }));
       const mission = fakeSession({ phase: 'off' }, () => ({ busy: () => false, start() {}, stop() {} }));
       const skill = fakeSession({ notices: 0, ended: false }, (session) => {
         let port = null;
@@ -458,4 +461,14 @@ test('main says an account is fresh only once the panel got all its latest snaps
   for (const session of ['training', 'dungeon', 'mission', 'skill']) update('a', session);
   link.hostGone();
   assert.equal(freshOn('a'), false);
+});
+
+test('the panel stand-in sends a phó bản list as IDs with each one-shot choice', async () => {
+  const app = await setup();
+  app.addAccount('a');
+  app.panelLink.show('a');
+  await until(() => app.panel.shown?.accountId === 'a');
+  const dungeon = { id: 'lien-tram', name: 'Liên Trảm' };
+  await app.panel.shown.sessions.dungeon.startList([{ dungeon, oneShot: true }], null, false, true);
+  assert.deepEqual(app.state('a', 'dungeon').started, { ids: [['lien-tram', true]], loot: null });
 });

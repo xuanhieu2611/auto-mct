@@ -146,3 +146,157 @@ test('a phó bản needs usable Nhặt đồ settings, and the map check keeps i
   assert.equal(s.snapshot().facts.sceneId, 20032);
   assert.deepEqual(calls, [['probe', 'read']]);
 });
+
+// Fake pages for a list run from Tương Dương. `entries` says what Truyền Tống's list does for each phó bản by its
+// first map: `enter`, `used` (no attempt left), `locked`, or `ask` (an unexpected prompt, which stops). Each phase
+// of a one-map phó bản ends at once with the reward notice, and the walk out arrives in Tương Dương.
+function listFixture(entries) {
+  const target = { origin, characterId: 3, tabId: 1, documentId: 'list' };
+  let sceneId = 20002;
+  const calls = [];
+  const stored = {};
+  const skips = {
+    used: name => `${name} đã hết lượt (2/2 lần).`,
+    locked: name => `${name} không có trong danh sách có thể vào.`,
+  };
+  return {
+    calls, stored,
+    storage: {
+      get: async key => (key in stored ? { [key]: structuredClone(stored[key]) } : {}),
+      set: async items => Object.assign(stored, structuredClone(items)),
+    },
+    fighter: {
+      prepare: async () => ({ target }),
+      async command(_target, _id, command, settings) {
+        if (command === 'start') calls.push(['fight', settings.map.sceneId, settings.oneShot]);
+        return command === 'start' ? { active: true, message: 'Đang đánh…', progress: {} }
+          : { active: command === 'status', message: 'Đang đánh…', progress: { rewardedMs: 5000 } };
+      },
+    },
+    walker: {
+      async command(_target, _id, command, settings) {
+        if (command !== 'start') return { active: false, message: 'Đã dừng.' };
+        if (settings.anywhere) sceneId = settings.sceneId;
+        calls.push(['walk', settings.npcName ?? settings.sceneName]);
+        return { active: false, arrived: true, message: `Đã tới ${settings.npcName ?? settings.sceneName}.` };
+      },
+    },
+    entrant: {
+      async command(_target, _id, command, entry) {
+        if (command !== 'start') return { active: false, message: 'Đã dừng.' };
+        calls.push(['enter', entry.dungeonSceneId]);
+        const what = entries[entry.dungeonSceneId];
+        if (what === 'enter') {
+          sceneId = entry.dungeonSceneId;
+          return { active: false, arrived: true, message: `Đã vào ${entry.arrivalName}.` };
+        }
+        if (skips[what]) return { active: false, arrived: false, skipped: true, message: skips[what](entry.arrivalName) };
+        return { active: false, arrived: false, message: 'Game đang hỏi xác nhận. Hãy kiểm tra trong game.' };
+      },
+    },
+    prober: {
+      prepare: async () => ({ target }),
+      async command() {
+        return { active: false, message: 'read', facts: { sceneId, at: [1, 1], monsters: [], hud: [] } };
+      },
+    },
+    leaver: { async command() { throw new Error('not reached'); } },
+    crosser: { async command() { throw new Error('not reached'); } },
+  };
+}
+
+async function listSession(entries) {
+  const { createDungeonSession } = await load;
+  const f = listFixture(entries);
+  return { ...f, session: createDungeonSession(f) };
+}
+
+async function runToEnd(t, s) {
+  for (let i = 0; i < 50 && s.busy(); i++) await ticks(t, 1);
+  assert.equal(s.busy(), false);
+}
+
+test('a list skips a phó bản with no attempt left or locked, and runs the others in order', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const { dungeonById } = await loadRoutine;
+  const { session: s, calls } = await listSession({ 20032: 'enter', 20038: 'used', 20060: 'locked', 20176: 'enter' });
+  const seen = [];
+  s.subscribe(snap => seen.push(snap));
+  const ids = ['lien-tram', 'thien-quan', 'doanh-trai', 'luong-nghi'];
+  void s.startList(ids.map((id, i) => ({ dungeon: dungeonById(id), oneShot: i === 0 })), null, false, true);
+  await settle();
+  assert.equal(s.snapshot().dungeonId, 'lien-tram');
+  await runToEnd(t, s);
+  const snap = s.snapshot();
+  assert.equal(snap.phase, 'off');
+  assert.equal(snap.message, 'Đã chạy hết danh sách: 2 xong, 2 bỏ qua.');
+  assert.deepEqual(snap.results.map(({ id, outcome }) => [id, outcome]),
+    [['lien-tram', 'done'], ['thien-quan', 'skipped'], ['doanh-trai', 'skipped'], ['luong-nghi', 'done']]);
+  assert.equal(snap.results[1].message, 'Bỏ qua Thiên Quan. Thiên Quan 1 đã hết lượt (2/2 lần).');
+  assert.equal(snap.results[2].message, 'Bỏ qua Doanh Trại. Doanh Trại 1 không có trong danh sách có thể vào.');
+  assert.deepEqual(calls.filter(([what]) => what !== 'walk'), [
+    ['enter', 20032], ['fight', 20032, true],
+    ['enter', 20038], ['enter', 20060],
+    ['enter', 20176], ['fight', 20176, false],
+  ], 'each phó bản gets its own one-shot choice, and the skipped ones are never fought');
+  assert.deepEqual(calls.filter(([what]) => what === 'walk').map(([, where]) => where),
+    ['Truyền Tống', 'Tương Dương', 'Truyền Tống', 'Truyền Tống', 'Truyền Tống', 'Tương Dương']);
+  assert.deepEqual([...new Set(seen.filter(({ phase }) => phase !== 'off').map(({ dungeonId, index }) => `${index}:${dungeonId}`))],
+    ['0:lien-tram', '1:thien-quan', '2:doanh-trai', '3:luong-nghi'], 'the snapshot names the phó bản running and its place');
+  const from = seen.findIndex(({ phase }) => phase !== 'off');
+  assert.ok(seen.slice(from, -1).every(({ phase }) => phase !== 'off'), 'the session stays busy between phó bản');
+});
+
+test('a phó bản that stops ends the list, and Stop starts nothing after the one running', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const { dungeonById } = await loadRoutine;
+  const list = ids => ids.map(id => ({ dungeon: dungeonById(id) }));
+  const asked = await listSession({ 20032: 'enter', 20038: 'ask', 20176: 'enter' });
+  void asked.session.startList(list(['lien-tram', 'thien-quan', 'luong-nghi']), null);
+  await runToEnd(t, asked.session);
+  assert.equal(asked.session.snapshot().message, 'Game đang hỏi xác nhận. Hãy kiểm tra trong game.');
+  assert.deepEqual(asked.session.snapshot().results.map(({ outcome }) => outcome), ['done', 'stopped']);
+  assert.ok(!asked.calls.some(([what, scene]) => what === 'enter' && scene === 20176), 'Lưỡng Nghi is never entered');
+
+  const stopped = await listSession({ 20032: 'enter', 20176: 'enter' });
+  void stopped.session.startList(list(['lien-tram', 'luong-nghi']), null);
+  await settle();
+  assert.equal(stopped.session.snapshot().phase, 'clear');
+  stopped.session.stop();
+  await runToEnd(t, stopped.session);
+  assert.equal(stopped.session.snapshot().message, 'Đã dừng. Chiêu đã xếp hàng có thể vẫn ra.');
+  assert.ok(!stopped.calls.some(([what, scene]) => what === 'enter' && scene === 20176), 'nothing after Stop');
+});
+
+test('the list is saved per account and restored, with unknown phó bản dropped and missing ones added unticked', async () => {
+  const { DUNGEONS, dungeonById } = await loadRoutine;
+  const first = await listSession({});
+  await settle();
+  assert.deepEqual(first.session.snapshot().list, DUNGEONS.map(({ id, oneShot }) => ({ id, on: false, oneShot })), 'nothing ticked at first');
+  const order = [
+    { id: 'luong-nghi', on: true, oneShot: false },
+    { id: 'nowhere', on: true },
+    { id: 'lien-tram', on: true, oneShot: false },
+    { id: 'luong-nghi', on: false },
+    { id: 'thien-quan', on: false, oneShot: 'yes' },
+  ];
+  await first.session.saveList(order);
+  const saved = [
+    { id: 'luong-nghi', on: true, oneShot: false },
+    { id: 'lien-tram', on: true, oneShot: false },
+    { id: 'thien-quan', on: false, oneShot: dungeonById('thien-quan').oneShot },
+    { id: 'doanh-trai', on: false, oneShot: dungeonById('doanh-trai').oneShot },
+  ];
+  assert.deepEqual(first.session.snapshot().list, saved);
+  assert.deepEqual(first.stored.dungeonList, saved);
+
+  // The same account's storage, read by a new session, as after reopening the panel or the app.
+  const { createDungeonSession } = await load;
+  const again = createDungeonSession({ ...listFixture({}), storage: first.storage });
+  await settle();
+  assert.deepEqual(again.snapshot().list, saved);
+
+  await again.startList([], null);
+  assert.equal(again.snapshot().message, 'Hãy chọn ít nhất một phó bản.');
+  assert.equal(again.busy(), false);
+});

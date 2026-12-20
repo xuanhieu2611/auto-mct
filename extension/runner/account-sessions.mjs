@@ -28,7 +28,7 @@ export function createAccountSessions(api) {
   const dungeon = createDungeonSession({
     fighter: createCombatAdapter(api), walker: createPageAdapter(api, travelPage), leaver: createPageAdapter(api, leavePage),
     prober: createPageAdapter(api, dungeonProbe), crosser: createPageAdapter(api, crossPage),
-    entrant: createPageAdapter(api, dungeonEntryPage),
+    entrant: createPageAdapter(api, dungeonEntryPage), storage: api.storage.local,
   });
   const mission = createMissionSession({
     fighter: createCombatAdapter(api), walker: createPageAdapter(api, travelPage), missioner: createPageAdapter(api, missionPage),

@@ -47,7 +47,7 @@ function fakeModules() {
   const created = [];
   return {
     created,
-    dungeonById: id => (id === 'lien-tram' ? { id } : null),
+    dungeonById: id => (['lien-tram', 'thien-quan'].includes(id) ? { id } : null),
     missionById: id => (id === 'daily' ? { id } : null),
     RAISES: ['off', 'prize', 'top'],
     createAccountSessions(api) {
@@ -87,6 +87,10 @@ function fakeModules() {
       });
       const dungeon = fakeSession({ phase: 'off', started: null }, session => ({
         start: (chosen, loot, oneShot, bossSpacing, revive) => session.notify({ started: { id: chosen.id, loot, oneShot, bossSpacing, revive } }),
+        startList: (entries, loot, bossSpacing, revive) => session.notify({
+          started: { list: entries.map(({ dungeon, oneShot }) => ({ id: dungeon.id, oneShot })), loot, bossSpacing, revive },
+        }),
+        saveList: list => session.notify({ list }),
         stop() {},
         check() {},
       }));
@@ -406,4 +410,33 @@ test('the real sessions build for an account and their snapshots cross a process
   await settle();
   assert.match(app.replyTo('a', unknown).error, /Unknown dungeon/);
   assert.match(app.replyTo('a', script).error, /Unknown command/);
+});
+
+test('a phó bản list is relayed by IDs, and an unknown ID or malformed entry refuses the whole list', async () => {
+  const app = await setup();
+  app.addAccount('a');
+  const refused = [
+    app.command('a', 'dungeon', 'startList', [[{ id: 'lien-tram' }, { id: 'nowhere' }], null]),
+    app.command('a', 'dungeon', 'startList', ['lien-tram', null]),
+    app.command('a', 'dungeon', 'startList', [['lien-tram'], null]),
+    app.command('a', 'dungeon', 'startList', [[{ id: 'lien-tram', oneShot: 'yes' }], null]),
+    app.command('a', 'dungeon', 'startList', [[{ id: 'lien-tram' }], 'loot']),
+    app.command('a', 'dungeon', 'startList', [[{ id: 'lien-tram' }], null, 'true']),
+    app.command('a', 'dungeon', 'saveList', ['lien-tram']),
+  ];
+  await settle();
+  for (const id of refused) assert.ok(app.replyTo('a', id)?.error, `command ${id} was not refused`);
+  assert.match(app.replyTo('a', refused[0]).error, /Unknown dungeon nowhere/);
+  assert.equal(app.state('a', 'dungeon').started, null, 'nothing partial is started');
+
+  const loot = { categories: ['money'] };
+  const accepted = app.command('a', 'dungeon', 'startList', [[{ id: 'thien-quan', oneShot: true }, { id: 'lien-tram' }], loot, true, false]);
+  const saved = app.command('a', 'dungeon', 'saveList', [[{ id: 'thien-quan', on: true, oneShot: true }]]);
+  await settle();
+  assert.deepEqual(app.replyTo('a', accepted), { type: 'reply', id: accepted });
+  assert.deepEqual(app.state('a', 'dungeon').started, {
+    list: [{ id: 'thien-quan', oneShot: true }, { id: 'lien-tram', oneShot: undefined }], loot, bossSpacing: true, revive: false,
+  });
+  assert.deepEqual(app.replyTo('a', saved), { type: 'reply', id: saved });
+  assert.deepEqual(app.state('a', 'dungeon').list, [{ id: 'thien-quan', on: true, oneShot: true }]);
 });

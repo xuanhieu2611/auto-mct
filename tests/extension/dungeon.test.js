@@ -4,6 +4,8 @@ const { runInNewContext } = require('node:vm');
 
 const origin = 'http://localhost:3100';
 const plain = value => JSON.parse(JSON.stringify(value));
+// What a run shows when it ends, without its list.
+const shown = ({ phase, message, progress }) => ({ phase, message, progress });
 const loadRoutine = import('../../extension/routines/dungeon.mjs');
 const loadRunner = import('../../extension/runner/dungeon-run.mjs');
 
@@ -139,7 +141,7 @@ test('runs each phase as its own session and adds up the kills', async t => {
   assert.deepEqual(f.calls.find(([w, name]) => w === 'walk' && name === 'start')[2],
     { origin, characterId: 3, anywhere: true, sceneId: 20002, sceneName: 'Tương Dương' });
   assert.ok(f.states.some(state => state.progress === 'Quái 600/1200 · Boss 0/8'));
-  assert.deepEqual(plain(f.states.at(-1)),
+  assert.deepEqual(shown(f.states.at(-1)),
     { phase: 'off', message: 'Đã xong Liên Trảm. Đã tới Tương Dương.', progress: 'Quái 1200/1200 · Boss 8/8' });
 });
 
@@ -215,7 +217,7 @@ test('kills shown and judged follow the latest HUD reading across phases', async
   assert.ok(f.states.some(state => state.message === 'Fighting…' && state.progress === 'Quái 1200/1200 · Boss 7/8'),
     'a moment without the HUD keeps the last reading');
   assert.deepEqual(named(f.calls, 'fight'), ['start', 'status', 'status', 'stop', 'start', 'status', 'status', 'status', 'stop']);
-  assert.deepEqual(plain(f.states.at(-1)),
+  assert.deepEqual(shown(f.states.at(-1)),
     { phase: 'off', message: 'Đã xong Liên Trảm. Đã ở Tương Dương rồi.', progress: 'Quái 1200/1200 · Boss 8/8' });
 });
 
@@ -270,7 +272,7 @@ test('a map left before the end, or a boss that never comes, stops inside withou
   const leaving = createDungeonRun(left).start(dungeon);
   await drive(t, leaving);
   await leaving;
-  assert.deepEqual(plain(left.states.at(-1)), { phase: 'off', message: 'Game hoặc bản đồ đã thay đổi.', progress: 'Quái 300/1200 · Boss 0/8' });
+  assert.deepEqual(shown(left.states.at(-1)), { phase: 'off', message: 'Game hoặc bản đồ đã thay đổi.', progress: 'Quái 300/1200 · Boss 0/8' });
   assert.deepEqual(named(left.calls, 'walk'), []);
 
   const waiting = runFixture({ sessions: [
@@ -351,7 +353,7 @@ test('Stop ends the running phase and starts nothing after it', async t => {
   await running;
   assert.deepEqual(named(f.calls, 'fight').slice(-1), ['stop']);
   assert.equal(named(f.calls, 'fight').filter(name => name === 'start').length, 1);
-  assert.deepEqual(plain(f.states.at(-1)), { phase: 'off', message: 'Đã dừng. Chiêu đã xếp hàng có thể vẫn ra.', progress: 'Quái 40/1200 · Boss 0/8' });
+  assert.deepEqual(shown(f.states.at(-1)), { phase: 'off', message: 'Đã dừng. Chiêu đã xếp hàng có thể vẫn ra.', progress: 'Quái 40/1200 · Boss 0/8' });
 });
 
 const rounds = (stage, round) => ({ killed: null, total: null, stage, round, rounds: 5 });
@@ -423,7 +425,7 @@ test('Lưỡng Nghi runs through the rounds, the boss, and the leave prompt', as
   assert.ok(f.states.some(state => state.progress === 'Lượt 3/5 · Quái 30 · Boss 0/1'));
   assert.ok(f.states.some(state => state.message === 'Đang đánh boss…'), 'no count to fall short of');
   assert.deepEqual(f.calls.find(([w, name]) => w === 'leave' && name === 'start')[2].bossNames, ['Chủ Lưỡng Nghi']);
-  assert.deepEqual(plain(f.states.at(-1)), {
+  assert.deepEqual(shown(f.states.at(-1)), {
     phase: 'off', message: 'Đã xong Lưỡng Nghi. Đã qua cổng ra Tương Dương.', progress: 'Lượt 5/5 xong · Quái 75 · Boss 1/1',
   });
 });
@@ -715,7 +717,7 @@ test('Doanh Trại runs from the current floor, through each opened gate, and ou
   assert.ok(f.states.some(state => state.phase === 'gate' && state.message === 'Đang chờ Doanh Trại 20 tải xong…'));
   assert.ok(f.states.some(state => state.progress === 'Tầng 19/20 · Đã hạ 4/30' && state.message === 'Fighting…'),
     'a moment without the HUD keeps the last reading');
-  assert.deepEqual(plain(f.states.at(-1)),
+  assert.deepEqual(shown(f.states.at(-1)),
     { phase: 'off', message: 'Đã xong Doanh Trại. Đã ở Tương Dương rồi.', progress: 'Tầng 20/20 · Đã hạ 40/40' });
 });
 
