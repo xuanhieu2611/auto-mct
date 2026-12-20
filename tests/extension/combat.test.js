@@ -3224,6 +3224,27 @@ test('whole map chases a player anywhere on the map, past every range, and never
   assert.equal(t.attempts.length, 1, 'never targets a monster');
 });
 
+test('Ưu tiên đánh Boss takes a boss (mobType 3) before a nearer player, on the whole map only', async () => {
+  const t = fixture((await loadPage).combatPage);
+  Object.assign(t.scene.grid, { w: 160, h: 160 });
+  t.addMonster(11, 11, 10, { kind: 1, name: 'Đối Thủ' });
+  t.addMonster(12, 12, 10, { name: 'Quái Thường' });
+  const boss = t.addMonster(13, 16, 10, { name: 'Boss Đấu Trường', mobType: 3 });
+  assert.equal(t.startWith({ targetMode: 'playersOnly', wholeMap: true, bossFirst: true }).active, true);
+  t.step();
+  assert.equal(t.scene.target, boss);
+  boss.dead = true;
+  t.step(300);
+  t.step(300);
+  assert.equal(t.scene.target?.id, 11, 'then the player; a normal monster is never a target');
+  for (const settings of [
+    { targetMode: 'all', wholeMap: true, bossFirst: true }, { targetMode: 'playersOnly', range: 20, bossFirst: true },
+    { targetMode: 'playersOnly', wholeMap: true, bossFirst: 'yes' },
+  ]) {
+    assert.match(fixture((await loadPage).combatPage).startWith(settings).message, /Ưu tiên đánh Boss không hợp lệ/);
+  }
+});
+
 test('whole map sweeps the map for players with nobody in sight', async () => {
   const t = fixture((await loadPage).combatPage);
   // A 32×16 map has two waypoints, (8, 8) and (24, 8). The character starts 2 tiles from the first.

@@ -15,6 +15,7 @@ const SESSIONS = {
   skill: { actions: ['check', 'select', 'prepare', 'approve', 'cancel', 'setAuto', 'stopAuto'], busy: ['busy'] },
   escort: { actions: ['saveSettings', 'start', 'stop'], busy: ['busy'] },
   assassin: { actions: ['saveSettings', 'start', 'stop'], busy: ['busy'] },
+  arena: { actions: ['saveSettings', 'start', 'stop'], busy: ['busy'] },
   gift: { actions: ['start', 'stop'], busy: ['busy'] },
   daily: { actions: ['saveSettings', 'start', 'stop'], busy: ['busy'] },
 };

@@ -1,0 +1,394 @@
+import { COMBAT_LEASE_MS } from '../game/combat-page.mjs';
+import {
+  AFTER, DONE, HOURS_TEXT, MATCH, MIN_LEVEL, STOPPED, WAITING, arenaFight, arenaOpen, arenaRole, arenaSummary, formStep, gone,
+  joinStep, limitReached, mates, normalizeArenaSettings, phaseRound, readyPhase, settingsProblem, teamNames, teamPhase,
+} from '../routines/arena.mjs';
+
+// Where the player's Liên Đấu 3vs3 choices are saved, in the account's own `storage.local`.
+const SETTINGS_KEY = 'arenaSettings';
+const PAGE_LEASE_MS = 2000;
+// How long things may take, overridable by tests:
+// - poll: between page and fight renewals; look: between reads while waiting for the queue, the match, or its end.
+// - mates: for the teammates to start; join: for the members to come into the team, and for a member to be invited;
+//   agree: for a member to see the leader's registration; next: for a member to hear of the leader's next round.
+// - queue: from registering to the match; quiet: a queue gone this long without a match (the icon goes a little
+//   before the arena map loads); match: one match; leave: from the match's end to being back home.
+// - startRetry and startTries: a page asking for another try, like Tự Đánh while the arena map loads.
+const TIMING = Object.freeze({
+  poll: 300, look: 1000, mates: 2 * 60_000, join: 2 * 60_000, agree: 2 * 60_000, next: 5 * 60_000,
+  queue: 6 * 60_000, quiet: 30_000, match: 20 * 60_000, leave: 3 * 60_000, startRetry: 300, startTries: 20,
+});
+// Tự Đánh may end on its own inside a match this many times and be started again.
+const FIGHT_RESTARTS = 5;
+// A step of forming the team that leaves it exactly as it was this many times in a row isn't working.
+const SAME_STEP_LIMIT = 2;
+
+// One account's Liên Đấu 3vs3, apart from any panel. It owns the player's saved choices and the run. The three accounts
+// of a team each run it, and coordinate through `team`, the app's channel (teamOf(api)): the leader forms the game's
+// team, kicks anyone else, and presses Bắt đầu; the members accept its invite and agree to its registration; each
+// fights its matches with Tự Đánh and then reads its Túi Liên Đấu. A run ends when the arena's hours end, with Dừng khi
+// đủ chân khí at the day's chân khí limit, or when a teammate ends. Each page step is confirmed before the next; none is
+// retried. The snapshot's `outcome` says how the last run ended, for Hàng ngày: `done` after a match, `skipped` with
+// nothing to do now (the arena closed, the limit reached), else `stopped`. `available` is false in the extension,
+// which has no teammates, and the panel then hides the control.
+// `arena` runs the arena page and `fighter` the combat page; `clock` tells the time for the arena's hours. A run
+// controls the character.
+export function createArenaSession({ arena, fighter, storage, team, timing = {}, clock = () => Date.now() }) {
+  const T = { ...TIMING, ...timing };
+  const listeners = new Set();
+  let snap = {
+    phase: 'off', message: '', outcome: null, matches: 0, role: null, available: team.available === true,
+    settings: normalizeArenaSettings(null),
+  };
+  const notify = patch => {
+    snap = { ...snap, ...patch };
+    for (const listener of listeners) listener(snap);
+  };
+  let saved = false;
+  void Promise.resolve().then(() => storage.get(SETTINGS_KEY)).then(({ [SETTINGS_KEY]: settings }) => {
+    if (!saved) notify({ settings: normalizeArenaSettings(settings) });
+  }, () => {});
+  let session = null;
+  const busy = () => session !== null;
+  const pause = ms => new Promise(resolve => setTimeout(resolve, ms));
+  const publish = (patch) => {
+    try {
+      team.publish(patch);
+    } catch {
+      // The channel refuses only malformed values; our own are short.
+    }
+  };
+
+  function finish(s, message, outcome = 'stopped') {
+    if (session !== s) return;
+    session = null;
+    if (s.self) publish({ phase: outcome === 'stopped' ? STOPPED : DONE });
+    notify({ phase: 'off', message, outcome });
+  }
+
+  async function begin(adapter, s, settings) {
+    for (let tries = 1; ; tries++) {
+      if (s.stopping) return { active: false, message: 'Đã dừng.' };
+      const result = await adapter.command(s.target, s.id, 'start', settings);
+      if (result.active) s.page = adapter;
+      if (!result.retry || result.active || tries >= T.startTries) return result;
+      await pause(T.startRetry);
+    }
+  }
+
+  // Stops a running page and returns its final status. A page the game can't reach stops on its own once its lease
+  // runs out, so that is waited for.
+  async function halt(adapter, s, last) {
+    try {
+      return await adapter.command(s.target, s.id, 'stop');
+    } catch {
+      notify({ message: 'Không liên lạc được với game. Đang chờ nó dừng…' });
+      await pause(adapter === fighter ? COMBAT_LEASE_MS : PAGE_LEASE_MS);
+      return { ...last, active: false };
+    } finally {
+      s.page = null;
+    }
+  }
+
+  // Renews a running page until it ends, `check(result)` gives a reason to end it, or Stop is pressed.
+  async function follow(adapter, s, result, check = async () => null) {
+    for (;;) {
+      if (!result.active) {
+        s.page = null;
+        return { result, reason: null };
+      }
+      notify({ message: result.message });
+      const reason = await check(result);
+      if (reason) return { result: await halt(adapter, s, result), reason };
+      await pause(T.poll);
+      if (s.stopping) return { result: await halt(adapter, s, result), reason: null, stopped: true };
+      result = await adapter.command(s.target, s.id, 'status');
+    }
+  }
+
+  // One arena page step to its end. A step that waits on teammate `watch`, such as for its invite, ends early if that
+  // teammate ends or leaves, with `mate` set to its state.
+  async function pageStep(s, settings, watch = null) {
+    const started = await begin(arena, s, settings);
+    if (!started.active) return started;
+    const { result, reason, stopped } = await follow(arena, s, started, async () => (watch && gone(team.read(watch)) ? 'mate' : null));
+    if (reason === 'mate') return { ...result, done: false, mate: { name: watch, state: team.read(watch) } };
+    return stopped ? { ...result, stopped: true } : result;
+  }
+
+  const look = async s => (await arena.command(s.target, '', 'read', {}).catch(() => ({}))).facts ?? null;
+
+  async function read(s) {
+    for (let tries = 1; !s.stopping; tries++) {
+      const result = await arena.command(s.target, '', 'read', {});
+      if (result.facts) return result.facts;
+      if (!result.retry || tries >= T.startTries) return null;
+      await pause(T.startRetry);
+    }
+    return null;
+  }
+
+  // How a teammate that ended or left ends this run, or null while it still runs.
+  function mateEnd(s, name, state) {
+    if (!state) return { end: [`Không thấy ${name} chạy Liên Đấu 3vs3 trong ứng dụng.`] };
+    if (state.phase === STOPPED) return { end: [`${name} đã dừng Liên Đấu 3vs3.`] };
+    if (state.phase === DONE) return { end: [`${name} đã xong Liên Đấu 3vs3.`, s.matches ? 'done' : 'skipped'] };
+    return null;
+  }
+
+  // How a page step that didn't finish ends the run.
+  const failed = (s, result) => (result.mate ? mateEnd(s, result.mate.name, result.mate.state)
+    : { end: [s.stopping || result.stopped ? 'Đã dừng.' : result.message] });
+
+  // Waits until `test(state)` holds for teammate `name`, or it ends or leaves. Returns null to go on, else { end }.
+  // `first` allows a teammate not seen yet (still starting) until the time runs out.
+  async function waitMate(s, name, test, timeoutMs, waiting, { first = false } = {}) {
+    notify({ message: waiting });
+    const { state, timedOut, stopped } = await team.wait(name, now => (first ? !!now && !gone(now) : gone(now) || test(now)),
+      { timeoutMs, signal: s.abort.signal });
+    if (stopped || s.stopping) return { end: ['Đã dừng.'] };
+    const ended = mateEnd(s, name, state);
+    if (ended) return ended;
+    if (timedOut) return { end: [first ? `${name} chưa bắt đầu Liên Đấu 3vs3.` : `${name} chưa sẵn sàng.`] };
+    return null;
+  }
+
+  // The team window's word on the team.
+  async function roster(s) {
+    const result = await pageStep(s, { op: 'roster' });
+    return result.done ? { roster: result.roster } : failed(s, result);
+  }
+
+  // The leader: a team of exactly the three, led by it.
+  async function form(s) {
+    const invited = [];
+    let since = null;
+    let last = '';
+    let repeats = 0;
+    for (;;) {
+      if (s.stopping) return { end: ['Đã dừng.'] };
+      const read = await roster(s);
+      if (read.end) return read;
+      const step = formStep(s.settings, s.self, read.roster, invited);
+      if (step.kind === 'ready') return null;
+      if (step.kind === 'stop') return { end: [step.message] };
+      if (step.kind === 'wait') {
+        since ??= Date.now();
+        const left = step.missing.find(name => gone(team.read(name)));
+        if (left) return { end: [`${left} không còn chạy Liên Đấu 3vs3.`] };
+        if (Date.now() - since >= T.join) return { end: [`${step.missing.join(', ')} chưa vào nhóm.`] };
+        notify({ phase: 'form', message: `Đang chờ ${step.missing.join(', ')} vào nhóm…` });
+        await pause(T.look);
+        continue;
+      }
+      const signature = JSON.stringify([step, read.roster]);
+      repeats = signature === last ? repeats + 1 : 0;
+      last = signature;
+      if (repeats >= SAME_STEP_LIMIT) return { end: ['Bước vừa rồi không làm thay đổi nhóm. Đã dừng.'] };
+      notify({ phase: 'form' });
+      const result = await pageStep(s, { op: step.kind, ...(step.name ? { name: step.name } : {}) });
+      if (!result.done) return failed(s, result);
+      if (step.kind === 'invite') invited.push(step.name);
+    }
+  }
+
+  // A member: in the leader's team.
+  async function join(s) {
+    for (let tries = 0; tries < 2; tries++) {
+      if (s.stopping) return { end: ['Đã dừng.'] };
+      const read = await roster(s);
+      if (read.end) return read;
+      const step = joinStep(s.settings, s.self, read.roster);
+      if (step.kind === 'joined') return null;
+      if (step.kind === 'stop' || tries) return { end: [step.message ?? 'Chưa vào được nhóm của đội trưởng.'] };
+      notify({ phase: 'join' });
+      const result = await pageStep(s, { op: 'join', leader: s.settings.leader, waitMs: T.join }, s.settings.leader);
+      if (!result.done) return failed(s, result);
+    }
+    return null;
+  }
+
+  // From the registration to the end of the match, and back home.
+  async function match(s) {
+    publish({ phase: MATCH });
+    notify({ phase: 'queue', message: 'Đang chờ ghép trận…' });
+    const queuedAt = Date.now();
+    let quietSince = null;
+    for (;;) {
+      if (s.stopping) return { end: ['Đã dừng.'] };
+      const facts = await look(s);
+      if (facts?.arena && !facts.loading) break;
+      if (facts) {
+        const waiting = facts.queued || facts.confirm || facts.arena;
+        quietSince = waiting ? null : quietSince ?? Date.now();
+        if (quietSince !== null && Date.now() - quietSince >= T.quiet) {
+          return { end: ['Hàng chờ Liên Đấu 3vs3 đã kết thúc mà không vào trận.'] };
+        }
+      }
+      if (Date.now() - queuedAt >= T.queue) return { end: [`Chờ ${T.queue / 60_000} phút chưa vào trận.`] };
+      await pause(T.look);
+    }
+    const began = Date.now();
+    for (let restarts = 0; ; restarts++) {
+      notify({ phase: 'fight', message: 'Đang đấu…' });
+      const started = await begin(fighter, s, arenaFight(s.settings));
+      if (s.stopping) return { end: ['Đã dừng.'] };
+      let over = false;
+      if (started.active) {
+        let readAt = 0;
+        const { reason, stopped } = await follow(fighter, s, started, async () => {
+          if (Date.now() - began >= T.match) return 'slow';
+          if (Date.now() - readAt < T.look) return null;
+          readAt = Date.now();
+          const facts = await look(s);
+          return facts && !facts.arena ? 'over' : null;
+        });
+        if (stopped) return { end: ['Đã dừng. Chiêu đã xếp hàng có thể vẫn ra.'] };
+        if (reason === 'slow') return { end: [`Trận Liên Đấu 3vs3 quá ${T.match / 60_000} phút.`] };
+        over = reason === 'over';
+      }
+      if (!over) {
+        const facts = await look(s);
+        over = !!facts && !facts.arena;
+        if (!over && restarts >= FIGHT_RESTARTS) return { end: [started.message || 'Tự Đánh không chạy được trong trận.'] };
+        if (!over) await pause(T.look);
+      }
+      if (over) break;
+    }
+    notify({ phase: 'leave', message: 'Trận đã xong. Đang chờ game đưa về…' });
+    const endedAt = Date.now();
+    for (;;) {
+      if (s.stopping) return { end: ['Đã dừng.'] };
+      const facts = await look(s);
+      if (facts && !facts.arena && !facts.loading) return null;
+      if (Date.now() - endedAt >= T.leave) return { end: ['Trận đã xong nhưng nhân vật chưa rời đấu trường. Hãy kiểm tra trong game.'] };
+      await pause(T.look);
+    }
+  }
+
+  // The Túi Liên Đấu: today's limit, and the items and sort the player chose. Returns { end } or { limit }.
+  async function bag(s) {
+    const { loot, sort, stopAtLimit } = s.settings;
+    if (!loot && !sort && !stopAtLimit) return { limit: false };
+    publish({ phase: AFTER });
+    notify({ phase: 'bag', message: 'Đang mở Túi Liên Đấu…' });
+    const result = await pageStep(s, { op: 'bag', loot, sort });
+    if (!result.done) return failed(s, result);
+    notify({ message: result.message });
+    return { limit: stopAtLimit && limitReached(result.bag) };
+  }
+
+  const atLimit = s => [`${s.matches ? `${arenaSummary(s.matches)} ` : ''}Đã nhận đủ chân khí Liên Đấu 3vs3 hôm nay.`, s.matches ? 'done' : 'skipped'];
+  const closed = s => [`${s.matches ? `${arenaSummary(s.matches)} ` : ''}Liên Đấu 3vs3 chỉ mở ${HOURS_TEXT}.`, s.matches ? 'done' : 'skipped'];
+
+  async function run(s) {
+    const facts = await read(s);
+    if (s.stopping) return ['Đã dừng.'];
+    if (!facts) return ['Chưa đọc được nhân vật. Hãy vào game rồi thử lại.'];
+    const problem = settingsProblem(s.settings);
+    if (problem) return [problem];
+    const role = arenaRole(s.settings, facts.name);
+    if (!role) return [`Nhân vật ${facts.name} không phải đội trưởng hay thành viên đã điền.`];
+    notify({ role });
+    if (facts.level < MIN_LEVEL) return [`Liên Đấu 3vs3 cần cấp ${MIN_LEVEL}.`, 'skipped'];
+    if (facts.arena) return ['Nhân vật đang trong trận Liên Đấu 3vs3. Hãy chờ trận xong.'];
+    if (!arenaOpen(clock())) return closed(s);
+    s.self = facts.name;
+    publish({ name: facts.name, server: facts.server, map: facts.sceneName, party: null, phase: WAITING });
+    const bagged = await bag(s);
+    if (bagged.end) return bagged.end;
+    if (bagged.limit) return atLimit(s);
+    publish({ phase: WAITING });
+    for (const name of mates(s.settings, s.self)) {
+      const waited = await waitMate(s, name, () => true, T.mates, `Đang chờ ${name} bắt đầu Liên Đấu 3vs3…`, { first: true });
+      if (waited) return waited.end;
+    }
+    const { leader, members } = s.settings;
+    let round = 0;
+    for (;;) {
+      if (s.stopping) return ['Đã dừng.'];
+      if (!arenaOpen(clock())) return closed(s);
+      if (role === 'leader') {
+        round++;
+        const formed = await form(s);
+        if (formed) return formed.end;
+        publish({ phase: teamPhase(round) });
+        for (const name of members) {
+          const waited = await waitMate(s, name, now => now.phase === readyPhase(round), T.agree, `Đang chờ ${name} sẵn sàng…`);
+          if (waited) return waited.end;
+        }
+        notify({ phase: 'register', message: 'Đang báo danh…' });
+        const result = await pageStep(s, { op: 'register' });
+        if (!result.done) return failed(s, result).end;
+      } else {
+        const joined = await join(s);
+        if (joined) return joined.end;
+        const waited = await waitMate(s, leader, now => phaseRound(now.phase, 'team') > round, T.next, `Đang chờ ${leader} báo danh…`);
+        if (waited) return waited.end;
+        round = phaseRound(team.read(leader)?.phase, 'team') ?? round + 1;
+        publish({ phase: readyPhase(round) });
+        notify({ phase: 'agree' });
+        const result = await pageStep(s, { op: 'agree', leader, names: teamNames(s.settings), waitMs: T.agree }, leader);
+        if (!result.done) return failed(s, result).end;
+      }
+      const played = await match(s);
+      if (played) return played.end;
+      s.matches++;
+      notify({ matches: s.matches });
+      const after = await bag(s);
+      if (after.end) return after.end;
+      if (after.limit) return atLimit(s);
+      publish({ phase: AFTER });
+    }
+  }
+
+  return {
+    snapshot: () => snap,
+    // Returns a function that detaches the listener. Detaching never stops anything.
+    subscribe(listener) {
+      listeners.add(listener);
+      return () => listeners.delete(listener);
+    },
+    busy,
+    // Whether this shell has teammates: only the desktop app does.
+    available: snap.available,
+    // Keeps the player's choices, normalized, and saves them.
+    saveSettings(settings) {
+      saved = true;
+      notify({ settings: normalizeArenaSettings(settings) });
+      return storage.set({ [SETTINGS_KEY]: snap.settings });
+    },
+    // Runs with the saved choices.
+    async start() {
+      if (busy()) return;
+      if (!snap.available) {
+        notify({ message: 'Liên Đấu 3vs3 chỉ chạy trong ứng dụng Auto MCT.', outcome: 'skipped' });
+        return;
+      }
+      const s = {
+        id: crypto.randomUUID(), stopping: false, abort: new AbortController(), target: null, page: null,
+        settings: snap.settings, self: null, matches: 0,
+      };
+      session = s;
+      notify({ phase: 'starting', message: 'Đang kiểm tra game…', outcome: null, matches: 0, role: null });
+      try {
+        const { target, message } = await arena.prepare();
+        if (s.stopping) return finish(s, 'Đã hủy.');
+        if (!target) return finish(s, message);
+        s.target = target;
+        finish(s, ...await run(s));
+      } catch {
+        if (s.page && s.target) await s.page.command(s.target, s.id, 'stop').catch(() => {});
+        finish(s, 'Tab game đã thay đổi. Đã dừng.');
+      }
+    },
+    // Stops the step running. A choice already sent can still go through.
+    stop() {
+      const s = session;
+      if (!s || s.stopping) return;
+      s.stopping = true;
+      s.abort.abort();
+      notify({ phase: 'stopping', message: 'Đang dừng…' });
+    },
+  };
+}

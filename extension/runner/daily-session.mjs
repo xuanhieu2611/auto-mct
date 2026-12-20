@@ -1,4 +1,4 @@
-import { assassinEnd, chainSummary, continues, dungeonEnd, escortEnd, giftEnd, missionEnd, normalizeDailySettings, trainEnd } from '../routines/daily.mjs';
+import { arenaEnd, assassinEnd, chainSummary, continues, dungeonEnd, escortEnd, giftEnd, missionEnd, normalizeDailySettings, trainEnd } from '../routines/daily.mjs';
 import { dungeonById } from '../routines/dungeon.mjs';
 import { missionById } from '../routines/mission.mjs';
 
@@ -12,7 +12,7 @@ const POLL_MS = 500;
 // `busy()` says it still runs, `stop()` stops it, and `end()` reads how it ended, as routines/daily.mjs words it, from
 // the session's last snapshot. A new step is one more entry, before Nhận quà, which comes after every step that can
 // raise the day's Năng động, so its chests are claimed, and before the walk back to training.
-export function dailySteps({ mission, dungeon, escort, assassin, gift, training }) {
+export function dailySteps({ mission, dungeon, escort, assassin, arena, gift, training }) {
   // Only a daily's reward level goes up.
   const missionStep = chosen => ({
     id: chosen.id, label: chosen.label,
@@ -55,6 +55,15 @@ export function dailySteps({ mission, dungeon, escort, assassin, gift, training 
       stop: () => assassin.stop(),
       end: () => assassinEnd(assassin.snapshot()),
     },
+    // Liên Đấu 3vs3 needs teammates, which only the desktop app has.
+    ...(arena?.available ? [{
+      id: 'arena', label: 'Liên Đấu 3vs3',
+      // With the Liên Đấu 3vs3 choices saved in the Khác tab.
+      start: () => arena.start(),
+      busy: () => arena.busy(),
+      stop: () => arena.stop(),
+      end: () => arenaEnd(arena.snapshot()),
+    }] : []),
     {
       id: 'gifts', label: 'Nhận quà',
       start: () => gift.start(),

@@ -31,6 +31,7 @@
       <button type="button" class="rstop" data-proxy="stop-daily" data-tab="daily" hidden><span class="i-stop" aria-hidden="true"></span>Hàng ngày</button>
       <button type="button" class="rstop" data-proxy="stop-escort" data-tab="more" hidden><span class="i-stop" aria-hidden="true"></span>Vận tiêu</button>
       <button type="button" class="rstop" data-proxy="stop-assassin" data-tab="more" hidden><span class="i-stop" aria-hidden="true"></span>Thích Khách</button>
+      <button type="button" class="rstop" data-proxy="stop-arena" data-tab="more" hidden><span class="i-stop" aria-hidden="true"></span>Liên Đấu 3vs3</button>
       <button type="button" class="rstop" data-proxy="stop-gifts" data-tab="more" hidden><span class="i-stop" aria-hidden="true"></span>Nhận quà</button>
       <button type="button" class="rstop" data-proxy="auto-upgrade" data-tab="upgrade" hidden><span class="i-stop" aria-hidden="true"></span>Nâng võ công</button>
       <button type="button" class="rstop" data-proxy="stop-travel" data-tab="combat" hidden><span class="i-stop" aria-hidden="true"></span>Chuyến đi</button>
@@ -585,6 +586,57 @@
             <span class="sel"><select id="assassin-extra-count" class="input"></select></span>
           </div>
           <p id="assassin-status" class="status" role="status" tabindex="-1"></p>
+        </div>
+
+        <div class="block" id="arena-block" hidden>
+          <h3 id="arena-heading" class="group-title">Liên Đấu 3vs3</h3>
+          <div class="fold-row">
+            <p class="fold-note">Ba tài khoản trong ứng dụng cùng đánh Liên Đấu 3vs3: đội trưởng lập nhóm và báo danh, hai thành viên vào nhóm và đồng ý, rồi cả ba tự đánh từng trận.
+              <button type="button" class="q" aria-expanded="false" aria-controls="arena-note" aria-label="Giải thích Liên Đấu 3vs3">?</button>
+            </p>
+            <button type="button" id="start-arena" class="btn btn-ghost btn-small">Liên Đấu 3vs3</button>
+            <button type="button" id="stop-arena" class="btn btn-stop btn-small" hidden><span class="i-stop" aria-hidden="true"></span>Dừng</button>
+          </div>
+          <p id="arena-note" class="hint" hidden>Điền cùng ba tên nhân vật ở cả ba tài khoản rồi bấm bắt đầu ở cả ba. Mỗi tài khoản tự biết vai của mình theo tên nhân vật. Đội trưởng bấm Tạo nhóm nếu chưa có nhóm, mời người khác ra khỏi nhóm, mời hai thành viên, rồi bấm Bắt đầu trong Liên Đấu 3vs3. Thành viên bấm Đồng ý một lần với lời mời vào nhóm của đội trưởng và một lần với lời báo danh của đội trưởng. Trong trận, mỗi tài khoản đánh đối thủ bằng Tự Đánh trên cả bản đồ và chờ game tự hồi sinh. Sau trận, có thể lấy vật phẩm Túi Liên Đấu vào hành lý và sắp xếp hành lý. Chỉ chạy trong giờ mở: 01:00-02:00, 09:00-12:00, 14:00-17:00 và 22:30-23:30. Đang ở nhóm của người khác thì Auto MCT không tự rời nhóm.</p>
+          <span id="arena-lock" class="lock-note" hidden></span>
+          <div class="field">
+            <label class="field-lbl" for="arena-leader">Đội trưởng</label>
+            <input id="arena-leader" class="input" type="text" maxlength="40" autocomplete="off" spellcheck="false">
+          </div>
+          <div class="field">
+            <label class="field-lbl" for="arena-member-1">Thành viên 1</label>
+            <input id="arena-member-1" class="input" type="text" maxlength="40" autocomplete="off" spellcheck="false">
+          </div>
+          <div class="field">
+            <label class="field-lbl" for="arena-member-2">Thành viên 2</label>
+            <input id="arena-member-2" class="input" type="text" maxlength="40" autocomplete="off" spellcheck="false">
+          </div>
+          <div class="row">
+            <span class="row-label"><label for="arena-prefer-boss">Ưu tiên đánh Boss</label>
+              <button type="button" class="q" aria-expanded="false" aria-controls="arena-prefer-boss-note" aria-label="Giải thích ưu tiên đánh Boss">?</button>
+            </span>
+            <input id="arena-prefer-boss" class="switch" type="checkbox" role="switch" aria-describedby="arena-prefer-boss-note">
+            <p id="arena-prefer-boss-note" class="hint" hidden>Trong trận, đánh boss của đối thủ trước rồi mới tới người chơi. Tắt thì chỉ đánh người chơi.</p>
+          </div>
+          <div class="row">
+            <span class="row-label"><label for="arena-loot">Lấy vật phẩm Túi Liên Đấu</label>
+              <button type="button" class="q" aria-expanded="false" aria-controls="arena-loot-note" aria-label="Giải thích lấy vật phẩm Túi Liên Đấu">?</button>
+            </span>
+            <input id="arena-loot" class="switch" type="checkbox" role="switch" aria-describedby="arena-loot-note">
+            <p id="arena-loot-note" class="hint" hidden>Sau mỗi trận, mở Túi Liên Đấu, bấm Chọn nhanh và đưa từng vật phẩm vào hành lý. Hành lý đầy thì để phần còn lại trong túi.</p>
+          </div>
+          <div class="row">
+            <span class="row-label"><label for="arena-sort">Sắp xếp hành lý</label></span>
+            <input id="arena-sort" class="switch" type="checkbox" role="switch">
+          </div>
+          <div class="row">
+            <span class="row-label"><label for="arena-stop-at-limit">Dừng khi đủ chân khí hôm nay</label>
+              <button type="button" class="q" aria-expanded="false" aria-controls="arena-stop-at-limit-note" aria-label="Giải thích dừng khi đủ chân khí hôm nay">?</button>
+            </span>
+            <input id="arena-stop-at-limit" class="switch" type="checkbox" role="switch" checked aria-describedby="arena-stop-at-limit-note">
+            <p id="arena-stop-at-limit-note" class="hint" hidden>Dừng khi Túi Liên Đấu báo đã đạt giới hạn chân khí hôm nay. Tắt thì đánh tới hết giờ mở.</p>
+          </div>
+          <p id="arena-status" class="status" role="status" tabindex="-1"></p>
         </div>
 
         <div class="block">

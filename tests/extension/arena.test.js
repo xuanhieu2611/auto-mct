@@ -1,0 +1,671 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { createRequire } from 'node:module';
+import { createTeam } from '../../app/team.mjs';
+import { arenaPage } from '../../extension/game/arena-page.mjs';
+import {
+  arenaFight, arenaOpen, arenaRole, formStep, joinStep, limitReached, normalizeArenaSettings, phaseRound, plainName, settingsProblem,
+} from '../../extension/routines/arena.mjs';
+import { createArenaSession } from '../../extension/runner/arena-session.mjs';
+import { dailySteps } from '../../extension/runner/daily-session.mjs';
+import { NO_TEAM } from '../../extension/runner/team.mjs';
+import { mountArenaPanel } from '../../extension/side-panel/arena-panel.mjs';
+
+const { createDocument } = createRequire(import.meta.url)('../fake-dom.js');
+const origin = 'https://h5.mongchiton.vn';
+const LEADER = 'Lão Đại';
+const MEMBERS = ['Nhị Đệ', 'Tam Muội'];
+const CHOICES = { leader: LEADER, members: MEMBERS };
+// 10:00 in Vietnam, inside the arena's hours.
+const OPEN = Date.UTC(2026, 11, 20, 3, 0);
+
+test('the choices are normalized, and each account finds its role by its character name', () => {
+  const settings = normalizeArenaSettings({ leader: ' [12] Lão Đại ', members: ['Nhị Đệ', 7], loot: 'yes', stopAtLimit: false });
+  assert.deepEqual(settings, { leader: LEADER, members: ['Nhị Đệ', ''], preferBoss: false, loot: false, sort: false, stopAtLimit: false });
+  assert.equal(normalizeArenaSettings(null).stopAtLimit, true);
+  assert.match(settingsProblem(settings), /điền tên/);
+  assert.match(settingsProblem(normalizeArenaSettings({ leader: LEADER, members: [LEADER, 'B'] })), /khác nhau/);
+  const full = normalizeArenaSettings(CHOICES);
+  assert.equal(settingsProblem(full), '');
+  assert.equal(arenaRole(full, LEADER), 'leader');
+  assert.equal(arenaRole(full, 'Tam Muội'), 'member');
+  assert.equal(arenaRole(full, 'Người Khác'), null);
+  assert.equal(plainName('[3] Nhị Đệ'), 'Nhị Đệ');
+});
+
+test('the arena is open only in its hours, Vietnam time', () => {
+  const at = (hour, minute) => Date.UTC(2026, 11, 20, hour - 7, minute);
+  assert.equal(arenaOpen(at(9, 0)), true);
+  assert.equal(arenaOpen(at(11, 59)), true);
+  assert.equal(arenaOpen(at(12, 0)), false);
+  assert.equal(arenaOpen(at(22, 45)), true);
+  assert.equal(arenaOpen(at(8, 30)), false);
+});
+
+test('the leader creates the team, kicks an outsider, invites each member once, and stops in someone else\'s team', () => {
+  const settings = normalizeArenaSettings(CHOICES);
+  const roster = (leader, members) => ({ inTeam: true, leader, members });
+  assert.deepEqual(formStep(settings, LEADER, { inTeam: false, leader: null, members: [] }), { kind: 'create' });
+  assert.deepEqual(formStep(settings, LEADER, roster(LEADER, [LEADER, 'Kẻ Lạ', 'Nhị Đệ'])), { kind: 'kick', name: 'Kẻ Lạ' });
+  assert.deepEqual(formStep(settings, LEADER, roster(LEADER, [LEADER])), { kind: 'invite', name: 'Nhị Đệ' });
+  assert.deepEqual(formStep(settings, LEADER, roster(LEADER, [LEADER]), ['Nhị Đệ']), { kind: 'invite', name: 'Tam Muội' });
+  assert.deepEqual(formStep(settings, LEADER, roster(LEADER, [LEADER]), MEMBERS), { kind: 'wait', missing: MEMBERS });
+  assert.deepEqual(formStep(settings, LEADER, roster(LEADER, [LEADER, ...MEMBERS])), { kind: 'ready' });
+  assert.equal(formStep(settings, LEADER, roster('Kẻ Lạ', ['Kẻ Lạ', LEADER])).kind, 'stop');
+  assert.deepEqual(joinStep(settings, 'Nhị Đệ', { inTeam: false, members: [] }), { kind: 'join' });
+  assert.deepEqual(joinStep(settings, 'Nhị Đệ', roster(LEADER, [LEADER, 'Nhị Đệ'])), { kind: 'joined' });
+  assert.equal(joinStep(settings, 'Nhị Đệ', roster('Kẻ Lạ', ['Kẻ Lạ', 'Nhị Đệ'])).kind, 'stop');
+  assert.equal(phaseRound('team:3', 'team'), 3);
+  assert.equal(phaseRound('ready:3', 'team'), null);
+  assert.equal(limitReached({ left: 0, max: 10_000 }), true);
+  assert.equal(limitReached({ left: 1, max: 10_000 }), false);
+  assert.equal(limitReached(null), false);
+});
+
+// ---- Three accounts in one session host --------------------------------------------------------------------------
+
+// The game as three accounts see it, at the level of the arena page's steps: the team, the invites, the registration,
+// the queue and the match, and each account's Túi Liên Đấu, which loses `perMatch` chân khí of today's limit a match.
+function arenaWorld({ outsider = true, limit = 10_000, perMatch = 5_000, items = 2 } = {}) {
+  const w = {
+    team: outsider ? { leader: LEADER, members: [LEADER, 'Kẻ Lạ'] } : null,
+    invited: new Set(), agreed: new Set(), registered: false, queued: false, arena: false, ticks: 0, matches: 0,
+    bags: {}, ops: [], fights: [],
+  };
+  for (const name of [LEADER, ...MEMBERS]) w.bags[name] = { left: limit, max: limit, items };
+  const inTeam = name => !!w.team?.members.includes(name);
+  const endMatch = () => {
+    w.arena = false;
+    w.matches++;
+    for (const bag of Object.values(w.bags)) bag.left = Math.max(0, bag.left - perMatch);
+    w.onMatchEnd?.();
+  };
+  w.account = (name) => {
+    let step = null;
+    const done = (message, extra = {}) => {
+      step = null;
+      return { active: false, message, done: true, ...extra };
+    };
+    const fail = (message) => {
+      step = null;
+      return { active: false, message };
+    };
+    function poll() {
+      const { op, settings, began } = step;
+      const late = Date.now() - began >= (settings.waitMs ?? 2000);
+      switch (op) {
+        case 'roster':
+          return done('', { roster: inTeam(name) ? { inTeam: true, leader: w.team.leader, members: [...w.team.members] } : { inTeam: false, leader: null, members: [] } });
+        case 'create':
+          w.team = { leader: name, members: [name] };
+          return done('Đã tạo nhóm.');
+        case 'invite':
+          w.invited.add(settings.name);
+          return done(`Đã mời ${settings.name} vào nhóm.`);
+        case 'kick':
+          w.team.members = w.team.members.filter(each => each !== settings.name);
+          return done(`Đã mời ${settings.name} ra khỏi nhóm.`);
+        case 'join':
+          if (w.invited.has(name)) {
+            w.team.members.push(name);
+            return done('Đã vào nhóm.');
+          }
+          return late ? fail(`Chưa thấy lời mời vào nhóm của ${settings.leader}.`) : { active: true, message: 'Đang chờ lời mời…' };
+        case 'register':
+          // Bắt đầu is pressed once, on the step's first poll.
+          if (!step.sent) w.registered = true;
+          step.sent = true;
+          if (w.queued || w.arena) return done('Đã báo danh Liên Đấu 3vs3.');
+          return late ? fail('Đã bấm Bắt đầu nhưng game chưa xếp hàng.') : { active: true, message: 'Đang chờ…' };
+        case 'agree':
+          if (w.registered) {
+            w.agreed.add(name);
+            if (w.agreed.size === 2) w.queued = true;
+          }
+          if (w.queued || w.arena) return done('Đã đồng ý báo danh Liên Đấu 3vs3.');
+          return late ? fail('Chưa thấy lời báo danh.') : { active: true, message: 'Đang chờ…' };
+        case 'bag': {
+          const bag = w.bags[name];
+          const taken = settings.loot ? bag.items : 0;
+          bag.items -= taken;
+          return done(`Chân khí hôm nay còn ${bag.left}/${bag.max}.`, { bag: { left: bag.left, max: bag.max }, taken, kept: bag.items });
+        }
+        default:
+          return fail('?');
+      }
+    }
+    const facts = () => {
+      // The queue finds a match at once, and everyone is taken to the arena.
+      if (w.queued) Object.assign(w, { queued: false, registered: false, arena: true, ticks: 0, agreed: new Set(), invited: new Set() });
+      return {
+        name, server: 'ws://s1', level: 60, sceneId: w.arena ? 20222 : 20002, sceneName: w.arena ? 'Đấu trường' : 'Tương Dương',
+        loading: false, dead: false, arena: w.arena, queued: w.queued, confirm: false, result: false, inTeam: inTeam(name),
+      };
+    };
+    return {
+      arena: {
+        prepare: async () => ({ target: { name } }),
+        async command(_target, _runId, command, settings) {
+          if (command === 'read') return { active: false, message: '', facts: facts() };
+          if (command === 'stop') {
+            step = null;
+            return { active: false, message: 'Đã dừng.' };
+          }
+          if (command === 'start') {
+            w.ops.push([name, settings.op, settings.name].filter(Boolean));
+            step = { op: settings.op, settings, began: Date.now() };
+          }
+          return step ? poll() : { active: false, message: 'Không còn thao tác.' };
+        },
+      },
+      // Tự Đánh in the match: a few renewals, then the match ends and everyone goes home.
+      fighter: {
+        async command(_target, _runId, command, settings) {
+          if (command === 'start') {
+            w.fights.push([name, settings]);
+            return { active: w.arena, message: 'Đang đánh…' };
+          }
+          if (command === 'status' && w.arena && ++w.ticks >= 9) endMatch();
+          return { active: command === 'status' && w.arena, message: w.arena ? 'Đang đánh…' : 'Đã rời bản đồ.' };
+        },
+      },
+    };
+  };
+  return w;
+}
+
+const TIMING = {
+  poll: 2, look: 2, mates: 600, join: 1500, agree: 1500, next: 3000, queue: 3000, quiet: 500, match: 3000, leave: 1000,
+  startRetry: 2, startTries: 5,
+};
+function memoryStorage(data = {}) {
+  return {
+    data,
+    get: async key => ({ [key]: data[key] }),
+    set: async (items) => { Object.assign(data, items); },
+  };
+}
+// One account's session on the world and the team channel, with the team's names and `choices` saved.
+async function accountSession(world, channel, id, name, choices = {}) {
+  const { arena, fighter } = world.account(name);
+  const storage = memoryStorage({ arenaSettings: { ...CHOICES, ...choices } });
+  const session = createArenaSession({ arena, fighter, storage, team: channel.join(id), timing: TIMING, clock: () => OPEN });
+  await new Promise(resolve => setImmediate(resolve));
+  return session;
+}
+
+test('three accounts form the team, kick an outsider, queue, fight, loot, and stop at the daily limit', async () => {
+  const world = arenaWorld();
+  const channel = createTeam();
+  const choices = { loot: true, preferBoss: true };
+  const leader = await accountSession(world, channel, 'a', LEADER, choices);
+  const second = await accountSession(world, channel, 'b', MEMBERS[0], choices);
+  const third = await accountSession(world, channel, 'c', MEMBERS[1], choices);
+  await Promise.all([leader.start(), second.start(), third.start()]);
+
+  for (const session of [leader, second, third]) {
+    const snap = session.snapshot();
+    assert.equal(snap.outcome, 'done', snap.message);
+    assert.equal(snap.matches, 2);
+    assert.equal(snap.message, 'Đã đấu 2 trận Liên Đấu 3vs3. Đã nhận đủ chân khí Liên Đấu 3vs3 hôm nay.');
+  }
+  assert.equal(leader.snapshot().role, 'leader');
+  assert.equal(second.snapshot().role, 'member');
+  assert.equal(world.matches, 2);
+  assert.deepEqual(world.team, { leader: LEADER, members: [LEADER, ...MEMBERS] });
+  const ops = (who, op) => world.ops.filter(([name, kind]) => name === who && kind === op);
+  assert.deepEqual(ops(LEADER, 'kick'), [[LEADER, 'kick', 'Kẻ Lạ']]);
+  assert.deepEqual(ops(LEADER, 'invite'), [[LEADER, 'invite', 'Nhị Đệ'], [LEADER, 'invite', 'Tam Muội']]);
+  assert.equal(ops(LEADER, 'create').length, 0);
+  assert.equal(ops(LEADER, 'register').length, 2);
+  for (const member of MEMBERS) {
+    assert.equal(ops(member, 'join').length, 1, member);
+    assert.equal(ops(member, 'agree').length, 2, member);
+    assert.equal(ops(member, 'register').length + ops(member, 'invite').length + ops(member, 'kick').length, 0, member);
+  }
+  // Each looted its Túi Liên Đấu after every match, and fought with Tự Đánh on the whole arena map.
+  for (const name of [LEADER, ...MEMBERS]) {
+    assert.equal(world.bags[name].items, 0);
+    assert.equal(ops(name, 'bag').length, 3, name);
+  }
+  assert.deepEqual(world.fights.map(([name]) => name).sort(), [LEADER, LEADER, ...MEMBERS, ...MEMBERS].sort());
+  assert.deepEqual(world.fights[0][1], arenaFight(normalizeArenaSettings({ ...CHOICES, ...choices })));
+  assert.equal(world.fights[0][1].bossFirst, true);
+  assert.equal(world.fights[0][1].spare, 'party');
+  assert.equal(world.fights[0][1].wholeMap, true);
+  // Each published that it ended, so none waits for another.
+  assert.equal(channel.join('d').read(LEADER)?.phase, 'done');
+});
+
+test('with no team yet the leader creates one; the day\'s limit already reached ends before forming', async () => {
+  const world = arenaWorld({ outsider: false, limit: 5_000 });
+  const channel = createTeam();
+  const sessions = [];
+  for (const [id, name] of [['a', LEADER], ['b', MEMBERS[0]], ['c', MEMBERS[1]]]) sessions.push(await accountSession(world, channel, id, name));
+  await Promise.all(sessions.map(session => session.start()));
+  assert.equal(sessions[0].snapshot().outcome, 'done', sessions[0].snapshot().message);
+  assert.equal(world.ops.filter(([, op]) => op === 'create').length, 1);
+  assert.equal(world.matches, 1);
+
+  // Now every Túi Liên Đấu says the day's limit is reached: nothing more is formed or registered.
+  const before = world.ops.length;
+  await Promise.all(sessions.map(session => session.start()));
+  for (const session of sessions) {
+    assert.equal(session.snapshot().outcome, 'skipped');
+    assert.equal(session.snapshot().message, 'Đã nhận đủ chân khí Liên Đấu 3vs3 hôm nay.');
+  }
+  assert.deepEqual(world.ops.slice(before).map(([, op]) => op), ['bag', 'bag', 'bag']);
+});
+
+test('a member that never starts stops the leader, which invites and registers nothing', async () => {
+  const world = arenaWorld();
+  const channel = createTeam();
+  const leader = await accountSession(world, channel, 'a', LEADER);
+  const second = await accountSession(world, channel, 'b', MEMBERS[0]);
+  await Promise.all([leader.start(), second.start()]);
+  for (const session of [leader, second]) {
+    assert.equal(session.snapshot().outcome, 'stopped');
+    assert.equal(session.snapshot().message, 'Không thấy Tam Muội chạy Liên Đấu 3vs3 trong ứng dụng.');
+  }
+  assert.deepEqual(world.ops.map(([, op]) => op), ['bag', 'bag']);
+  assert.equal(world.matches, 0);
+});
+
+test('a member stopped after a match ends its teammates\' runs without registering again', async () => {
+  const world = arenaWorld({ limit: 1_000_000 });
+  const channel = createTeam();
+  const leader = await accountSession(world, channel, 'a', LEADER);
+  const second = await accountSession(world, channel, 'b', MEMBERS[0]);
+  const third = await accountSession(world, channel, 'c', MEMBERS[1]);
+  world.onMatchEnd = () => second.stop();
+  await Promise.all([leader.start(), second.start(), third.start()]);
+  assert.equal(second.snapshot().outcome, 'stopped');
+  assert.equal(leader.snapshot().outcome, 'stopped');
+  assert.equal(leader.snapshot().message, 'Nhị Đệ đã dừng Liên Đấu 3vs3.');
+  assert.equal(third.snapshot().outcome, 'stopped');
+  assert.match(third.snapshot().message, /^(Nhị Đệ|Lão Đại) đã dừng Liên Đấu 3vs3\.$/);
+  assert.equal(world.matches, 1);
+  assert.equal(world.ops.filter(([, op]) => op === 'register').length, 1);
+});
+
+test('outside the arena\'s hours, a run ends as nothing to do now', async () => {
+  const world = arenaWorld();
+  const { arena, fighter } = world.account(LEADER);
+  const session = createArenaSession({
+    arena, fighter, storage: memoryStorage({ arenaSettings: CHOICES }), team: createTeam().join('a'), timing: TIMING,
+    clock: () => Date.UTC(2026, 11, 20, 6, 0),
+  });
+  await new Promise(resolve => setImmediate(resolve));
+  await session.start();
+  assert.equal(session.snapshot().outcome, 'skipped');
+  assert.match(session.snapshot().message, /chỉ mở 01:00-02:00/);
+  assert.deepEqual(world.ops, []);
+});
+
+// ---- The extension has no teammates --------------------------------------------------------------------------------
+
+test('the extension has no Liên Đấu 3vs3: the session is unavailable, the chain has no step, and the panel hides it', async () => {
+  const world = arenaWorld();
+  const { arena, fighter } = world.account(LEADER);
+  const session = createArenaSession({ arena, fighter, storage: memoryStorage(), team: NO_TEAM });
+  assert.equal(session.available, false);
+  assert.equal(session.snapshot().available, false);
+  await session.start();
+  assert.equal(session.busy(), false);
+  assert.equal(session.snapshot().outcome, 'skipped');
+  assert.deepEqual(world.ops, []);
+
+  const idle = { busy: () => false, snapshot: () => ({}), start() {}, stop() {} };
+  const ids = sessions => dailySteps({ mission: idle, dungeon: idle, escort: idle, assassin: idle, gift: idle, training: idle, ...sessions }).map(step => step.id);
+  assert.equal(ids({ arena: session }).includes('arena'), false);
+  const appSession = createArenaSession({ arena, fighter, storage: memoryStorage(), team: createTeam().join('a') });
+  assert.deepEqual(ids({ arena: appSession }).slice(-3), ['arena', 'gifts', 'train']);
+
+  const panel = (shown) => {
+    const document = createDocument();
+    mountArenaPanel({ document, session: shown, otherBusy: () => false, holder: () => null, onChange() {} });
+    return document.getElementById('arena-block');
+  };
+  assert.equal(panel(session).hidden, true);
+  assert.equal(panel(appSession).hidden, false);
+});
+
+test('the panel saves the names and switches as typed', async () => {
+  const document = createDocument();
+  const storage = memoryStorage();
+  const world = arenaWorld();
+  const { arena, fighter } = world.account(LEADER);
+  const session = createArenaSession({ arena, fighter, storage, team: createTeam().join('a') });
+  mountArenaPanel({ document, session, otherBusy: () => false, holder: () => null, onChange() {} });
+  document.getElementById('arena-leader').value = LEADER;
+  document.getElementById('arena-member-1').value = 'Nhị Đệ';
+  document.getElementById('arena-member-2').value = 'Tam Muội';
+  document.getElementById('arena-loot').checked = true;
+  document.getElementById('arena-loot').dispatchEvent({ type: 'change' });
+  await new Promise(resolve => setImmediate(resolve));
+  assert.deepEqual(storage.data.arenaSettings, {
+    leader: LEADER, members: MEMBERS, preferBoss: false, loot: true, sort: false, stopAtLimit: true,
+  });
+});
+
+// ---- The arena page against a tiny game DOM ------------------------------------------------------------------------
+
+// Elements with classes, attributes, children, and visibility that follows their parents, and a selector matcher for
+// compound class and tag selectors, :not(.class), attributes, descendants, and lists.
+function matches(node, selector) {
+  return selector.split(',').some((whole) => {
+    const parts = whole.trim().split(/\s+/);
+    const one = (n, part) => {
+      const tag = /^[a-z]+/.exec(part)?.[0];
+      if (tag && n.tagName !== tag.toUpperCase()) return false;
+      const bare = part.replace(/:not\(\.([\w-]+)\)/g, (_, name) => (n.classList.contains(name) ? '\u0000' : ''));
+      if (bare.includes('\u0000')) return false;
+      for (const [, name] of bare.matchAll(/\.([\w-]+)/g)) if (!n.classList.contains(name)) return false;
+      for (const [, name, value] of bare.matchAll(/\[([\w-]+)="([^"]*)"\]/g)) if (n.attrs[name] !== value) return false;
+      return true;
+    };
+    if (!one(node, parts.at(-1))) return false;
+    let at = parts.length - 2;
+    for (let n = node.parent; n && at >= 0; n = n.parent) if (one(n, parts[at])) at--;
+    return at < 0;
+  });
+}
+function el(tag, { text = '', classes = [], parent = null, attrs = {}, dataset = {}, onClick = null } = {}) {
+  const set = new Set(classes);
+  const node = {
+    tagName: tag.toUpperCase(), textContent: text, shown: true, disabled: false, parent, attrs, dataset, children: [], clicks: 0, onClick, value: '',
+    classList: { contains: name => set.has(name), toggle: (name, on) => (on ? set.add(name) : set.delete(name)), add: name => set.add(name) },
+    getClientRects() {
+      for (let n = node; n; n = n.parent) if (!n.shown) return [];
+      return [1];
+    },
+    click() {
+      node.clicks++;
+      node.onClick?.(node);
+    },
+    querySelectorAll(selector) {
+      const found = [];
+      const walk = n => n.children.forEach(child => { if (matches(child, selector)) found.push(child); walk(child); });
+      walk(node);
+      return found;
+    },
+    querySelector: selector => node.querySelectorAll(selector)[0] ?? null,
+  };
+  parent?.children.push(node);
+  return node;
+}
+
+// The game behind the arena page, as `Nhị Đệ` (ID 42) in Tương Dương.
+function pageFixture(t, { self = 'Nhị Đệ' } = {}) {
+  const root = el('body');
+  const html = el('html');
+  const listeners = new Map();
+  const emits = [];
+  const bus = {
+    on: (name, listener) => { if (!listeners.has(name)) listeners.set(name, new Set()); listeners.get(name).add(listener); },
+    off: (name, listener) => listeners.get(name)?.delete(listener),
+    emit(name, event) {
+      emits.push(name);
+      for (const listener of listeners.get(name) ?? []) listener(event);
+      handlers[name]?.(event);
+    },
+  };
+  const handlers = {};
+  const team = { has: false, open: false, sorts: 0 };
+  const game = {
+    self: { id: 42 }, loading: false, attr: { level: 60 },
+    teamPanel: {
+      open: () => { team.open = true; handlers.teamOpen?.(); bus.emit('team:state', {}); },
+      close: () => { team.open = false; handlers.teamClose?.(); },
+      isOpen: () => team.open,
+    },
+    pk: { hasTeam: () => team.has },
+    items: { store: { sort: () => { team.sorts++; } } },
+  };
+  const scene = { info: { id: 20002, name: 'Tương Dương' }, main: { name: self, tx: 80, ty: 110, dead: false } };
+  const doc = Object.assign(root, { documentElement: html, visibilityState: 'visible' });
+  const globals = {
+    window: { vlcm: { game, scene, bus, socket: { open: true } } }, location: { origin, pathname: '/choi/' },
+    document: doc, getComputedStyle: () => ({ visibility: 'visible' }),
+  };
+  const previous = Object.fromEntries(Object.keys(globals).map(key => [key, Object.getOwnPropertyDescriptor(globalThis, key)]));
+  for (const [key, value] of Object.entries(globals)) Object.defineProperty(globalThis, key, { value, configurable: true });
+  const realNow = Date.now;
+  let clock = realNow();
+  Date.now = () => clock;
+  const command = (name, settings, runId = 'fixture') => arenaPage(name, origin, 42, runId, settings);
+  t.after(() => {
+    command('stop');
+    Date.now = realNow;
+    for (const [key, descriptor] of Object.entries(previous)) {
+      if (descriptor) Object.defineProperty(globalThis, key, descriptor);
+      else delete globalThis[key];
+    }
+  });
+  // The game's alert, as its team invite and Thêm use it: lines, an optional input, and buttons.
+  const alert = (lines, labels, { input = false, onAnswer = () => {} } = {}) => {
+    const box = el('div', { classes: ['vl-alert', 'tm-alert'], parent: root });
+    const textBox = el('div', { classes: ['vl-alert-text', 'tm-alert-text'], parent: box });
+    for (const line of lines) el('div', { text: line, classes: ['vl-alert-line', 'tm-alert-line'], parent: textBox });
+    const field = input ? el('input', { classes: ['tm-input'], parent: el('div', { classes: ['tm-field'], parent: box }) }) : null;
+    const row = el('div', { classes: ['vl-alert-buttons'], parent: box });
+    const buttons = labels.map((label, index) => el('button', { text: label, classes: ['vl-alert-btn'], parent: row, onClick: () => {
+      box.shown = false;
+      onAnswer(index, field?.value);
+    } }));
+    return { box, buttons, field };
+  };
+  return {
+    root, html, game, scene, team, handlers, emits, command, alert,
+    advance: ms => { clock += ms; },
+  };
+}
+
+async function settle(fixture, runId = 'fixture', limit = 100) {
+  for (let at = 0; at < limit; at++) {
+    fixture.advance(300);
+    const result = fixture.command('status', undefined, runId);
+    if (!result.active) return result;
+  }
+  throw new Error('The step never ended.');
+}
+
+test('a member accepts exactly its leader\'s team invite once, and joins', async t => {
+  const fixture = pageFixture(t);
+  let accepted = 0;
+  const tip = el('button', { classes: ['tm-tip'], parent: fixture.root, dataset: { vlTitle: `${LEADER}: mời bạn vào nhóm` }, onClick: () => {
+    tip.shown = false;
+    fixture.invite = fixture.alert([`Tên: ${LEADER}`, 'Cấp: 70', 'mời bạn vào nhóm', 'Đồng ý chứ?'], ['Đồng ý', 'Từ chối'], {
+      onAnswer: (index) => { if (index === 0) { accepted++; fixture.team.has = true; } },
+    });
+  } });
+  el('button', { classes: ['tm-tip'], parent: fixture.root, dataset: { vlTitle: 'Kẻ Lạ: mời bạn vào nhóm' } });
+  const started = fixture.command('start', { op: 'join', leader: LEADER, waitMs: 5000 });
+  const result = started.active ? await settle(fixture) : started;
+  assert.equal(result.done, true, result.message);
+  assert.equal(accepted, 1);
+  assert.equal(fixture.invite.buttons[0].clicks, 1);
+  assert.equal(fixture.invite.buttons[1].clicks, 0);
+});
+
+test('an invite prompt that differs from the leader\'s is never pressed', async t => {
+  const fixture = pageFixture(t);
+  const tip = el('button', { classes: ['tm-tip'], parent: fixture.root, dataset: { vlTitle: `${LEADER}: mời bạn vào nhóm` }, onClick: () => {
+    tip.shown = false;
+    fixture.invite = fixture.alert([`Tên: ${LEADER}`, 'Cấp: 70', 'mời bạn vào nhóm', 'Tặng 100 vàng?'], ['Đồng ý', 'Từ chối']);
+  } });
+  const started = fixture.command('start', { op: 'join', leader: LEADER, waitMs: 5000 });
+  const result = started.active ? await settle(fixture) : started;
+  assert.equal(result.done, undefined);
+  assert.equal(result.uncertain, true);
+  assert.equal(fixture.invite.buttons[0].clicks, 0);
+});
+
+test('with no invite in time, join ends without pressing anything', async t => {
+  const fixture = pageFixture(t);
+  const started = fixture.command('start', { op: 'join', leader: LEADER, waitMs: 1000 });
+  const ended = started.active ? await settle(fixture) : started;
+  assert.equal(ended.done, undefined);
+  assert.match(ended.message, /Chưa thấy lời mời/);
+});
+
+// The registration prompt the game shows a member after the leader presses Bắt đầu.
+function confirmWindow(fixture, { leader = LEADER, names = [LEADER, ...MEMBERS] } = {}) {
+  const win = el('div', { classes: ['ar-win', 'ar-win-second-btn', 'ar-confirm'], parent: fixture.root });
+  el('button', { classes: ['ar-close'], parent: win, attrs: { 'aria-label': 'Đóng' } });
+  const body = el('div', { classes: ['ar-body'], parent: win });
+  el('div', { text: 'Đội trưởng：', classes: ['ar-label'], parent: body });
+  el('div', { text: leader, classes: ['ar-label', 'ar-green'], parent: body });
+  const agree = el('button', { text: 'Đồng ý', classes: ['ar-btn'], parent: body, onClick: () => {
+    win.shown = false;
+    el('button', { classes: ['ar-jing'], parent: fixture.root });
+  } });
+  const refuse = el('button', { text: 'Từ chối', classes: ['ar-btn'], parent: body });
+  const list = el('div', { classes: ['ar-cf-list'], parent: el('div', { classes: ['ar-cf-side'], parent: win }) });
+  for (const name of names) el('span', { text: name, classes: ['ar-cf-c1'], parent: el('div', { classes: ['ar-cf-row'], parent: list }) });
+  return { win, agree, refuse };
+}
+
+test('a member agrees once to exactly its leader\'s registration for the three, confirmed by the queue', async t => {
+  const fixture = pageFixture(t);
+  const { agree, refuse } = confirmWindow(fixture);
+  const settings = { op: 'agree', leader: LEADER, names: [LEADER, ...MEMBERS], waitMs: 5000 };
+  const started = fixture.command('start', settings);
+  const result = started.active ? await settle(fixture) : started;
+  assert.equal(result.done, true, result.message);
+  assert.equal(agree.clicks, 1);
+  assert.equal(refuse.clicks, 0);
+});
+
+for (const [label, prompt] of [['another leader', { leader: 'Kẻ Lạ' }], ['other players', { names: [LEADER, 'Nhị Đệ', 'Kẻ Lạ'] }]]) {
+  test(`a registration from ${label} is never agreed to`, async t => {
+    const fixture = pageFixture(t);
+    const { agree } = confirmWindow(fixture, prompt);
+    const started = fixture.command('start', { op: 'agree', leader: LEADER, names: [LEADER, ...MEMBERS], waitMs: 5000 });
+    assert.equal(started.active, false);
+    assert.equal(started.uncertain, true);
+    assert.equal(agree.clicks, 0);
+  });
+}
+
+// The team window's Nhóm page, with `members` (the first leads) and its buttons.
+function teamWindow(fixture, members, { self = LEADER } = {}) {
+  const win = el('div', { classes: ['tm-win', 'tm-team-win'], parent: fixture.root });
+  win.shown = false;
+  fixture.handlers.teamOpen = () => { win.shown = true; };
+  fixture.handlers.teamClose = () => { win.shown = false; };
+  const page = el('div', { classes: ['tm-page', 'tm-page-my'], parent: win });
+  const cells = el('div', { classes: ['tm-cells'], parent: page });
+  let selected = null;
+  const draw = () => {
+    cells.children = [];
+    members.forEach((name, index) => {
+      const cell = el('div', { classes: ['tm-cell', ...(name === selected ? ['is-selected'] : [])], parent: cells, onClick: () => { selected = name; draw(); } });
+      el('span', { text: name, classes: ['tm-cell-name'], parent: cell });
+      if (index === 0) el('span', { text: 'ĐTrưởng', classes: ['tm-cell-leader'], parent: cell });
+    });
+  };
+  draw();
+  const row = el('div', { classes: ['tm-my-buttons'], parent: page });
+  const create = el('button', { text: 'Tạo nhóm', classes: ['tm-btn'], parent: row });
+  create.shown = members.length === 0;
+  const add = el('button', { text: 'Thêm', classes: ['tm-btn'], parent: row });
+  const kick = el('button', { text: 'Xin rời nhóm', classes: ['tm-btn'], parent: row, onClick: () => {
+    members.splice(members.indexOf(selected), 1);
+    selected = null;
+    draw();
+  } });
+  void self;
+  return { win, add, kick, members };
+}
+
+test('the leader reads its team, and removes an outsider with one press of Xin rời nhóm', async t => {
+  const fixture = pageFixture(t, { self: LEADER });
+  const team = teamWindow(fixture, [LEADER, 'Kẻ Lạ', 'Nhị Đệ']);
+  let result = fixture.command('start', { op: 'roster' }, 'r');
+  result = result.active ? await settle(fixture, 'r') : result;
+  assert.deepEqual(result.roster, { inTeam: true, leader: LEADER, members: [LEADER, 'Kẻ Lạ', 'Nhị Đệ'] });
+  assert.equal(team.win.shown, false, 'the window it opened is closed again');
+
+  result = fixture.command('start', { op: 'kick', name: 'Kẻ Lạ' }, 'k');
+  result = result.active ? await settle(fixture, 'k') : result;
+  assert.equal(result.done, true, result.message);
+  assert.equal(team.kick.clicks, 1);
+  assert.deepEqual(team.members, [LEADER, 'Nhị Đệ']);
+});
+
+test('the leader invites by name through the game\'s own Thêm box, pressing Mời once', async t => {
+  const fixture = pageFixture(t, { self: LEADER });
+  const team = teamWindow(fixture, [LEADER]);
+  const invited = [];
+  team.add.onClick = () => {
+    fixture.box = fixture.alert(['Nhập tên người chơi muốn mời'], ['Mời', 'Hủy'], { input: true, onAnswer: (index, value) => { if (index === 0) invited.push(value); } });
+  };
+  const started = fixture.command('start', { op: 'invite', name: 'Nhị Đệ' });
+  const result = started.active ? await settle(fixture) : started;
+  assert.equal(result.done, true, result.message);
+  assert.deepEqual(invited, ['Nhị Đệ']);
+  assert.equal(fixture.box.buttons[0].clicks, 1);
+});
+
+test('the leader presses Bắt đầu once in Liên Đấu 3vs3, confirmed by the queue', async t => {
+  const fixture = pageFixture(t, { self: LEADER });
+  const win = el('div', { classes: ['ar-win', 'ar-win-panel-btn', 'ar-conquer'], parent: fixture.root });
+  win.shown = false;
+  fixture.handlers['arena:open'] = () => { win.shown = true; };
+  el('button', { text: 'Liên Đấu 3vs3', classes: ['ar-tab', 'is-active'], parent: win });
+  el('button', { text: 'Hoa Sơn Luận Kiếm', classes: ['ar-tab'], parent: win });
+  const close = el('button', { classes: ['ar-close'], parent: win, onClick: () => { win.shown = false; } });
+  const start = el('button', { text: 'Bắt đầu', classes: ['ar-btn', 'ar-cq-foot'], parent: win, onClick: () => {
+    el('button', { classes: ['ar-jing'], parent: fixture.root });
+  } });
+  const started = fixture.command('start', { op: 'register' });
+  const result = started.active ? await settle(fixture) : started;
+  assert.equal(result.done, true, result.message);
+  assert.equal(start.clicks, 1);
+  assert.equal(close.clicks, 1);
+  assert.deepEqual(fixture.emits.filter(name => name === 'arena:open'), ['arena:open']);
+});
+
+test('the Túi Liên Đấu is read for today\'s limit, its items taken one by one through Chọn nhanh, and the bag sorted', async t => {
+  const fixture = pageFixture(t);
+  const win = el('div', { classes: ['ar-win', 'ar-win-panel-btn', 'ar-bag'], parent: fixture.root });
+  win.shown = false;
+  const limit = el('div', { classes: ['ar-label', 'ar-bag-limit'], parent: win });
+  fixture.handlers['arena:bag-open'] = () => {
+    win.shown = true;
+    el('div', { text: 'Hôm nay còn nhận được 4.000 / 10.000 chân khí', classes: ['ar-green'], parent: limit });
+  };
+  const grid = el('div', { classes: ['ar-bag-slots'], parent: win });
+  for (let n = 0; n < 3; n++) {
+    const slot = el('div', { classes: ['ar-bag-slot'], parent: grid, onClick: (node) => {
+      if (fixture.html.classList.contains('ar-mode-kuafu')) node.children[0].classList.add('it-noicon');
+    } });
+    el('span', { classes: ['it-icon', ...(n === 2 ? ['it-noicon'] : [])], parent: slot });
+  }
+  const batch = el('button', { text: 'Chọn nhanh', classes: ['ar-btn'], parent: win, onClick: () => fixture.html.classList.add('ar-mode-kuafu') });
+  el('button', { text: 'Nhận lợi ích', classes: ['ar-btn'], parent: win });
+  const close = el('button', { classes: ['ar-close'], parent: win, onClick: () => { win.shown = false; } });
+  // The batch mode marks the game's UI root, a descendant of the document here.
+  fixture.root.children.push(fixture.html);
+  const started = fixture.command('start', { op: 'bag', loot: true, sort: true });
+  const result = started.active ? await settle(fixture) : started;
+  assert.equal(result.done, true, result.message);
+  assert.deepEqual(result.bag, { left: 4000, max: 10_000 });
+  assert.equal(result.taken, 2);
+  assert.equal(batch.clicks, 1);
+  assert.equal(close.clicks, 1);
+  assert.equal(fixture.team.sorts, 1);
+  assert.equal(limitReached(result.bag), false);
+});
+
+test('a limit line saying the day is done reads as reached', async t => {
+  const fixture = pageFixture(t);
+  const win = el('div', { classes: ['ar-win', 'ar-bag'], parent: fixture.root });
+  const limit = el('div', { classes: ['ar-bag-limit'], parent: win });
+  el('div', { text: 'Đã đạt giới hạn chân khí hôm nay (0 / 10.000)', classes: ['ar-red'], parent: limit });
+  const started = fixture.command('start', { op: 'bag', loot: false, sort: false });
+  const result = started.active ? await settle(fixture) : started;
+  assert.deepEqual(result.bag, { left: 0, max: 10_000 });
+  assert.equal(limitReached(result.bag), true);
+});

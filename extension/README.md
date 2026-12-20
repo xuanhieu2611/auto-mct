@@ -1,6 +1,6 @@
 # Mộng Chí Tôn Companion: developer preview
 
-The panel is in Vietnamese and has a tab per feature: **Tự Đánh**, **Phó bản**, **Nhiệm vụ**, **Hàng ngày**, **Võ công** (auto and manual upgrades), and **Khác** (**Nhận quà**, **Vận tiêu**, **Thích Khách**, display settings, and the about box). The [vocabulary](../docs/vocabulary.md) maps each English feature name in this guide to its panel label. A source checkout also shows the developer view: controls marked with a dashed border, in English. See [developer view](../docs/development.md#developer-view).
+The panel is in Vietnamese and has a tab per feature: **Tự Đánh**, **Phó bản**, **Nhiệm vụ**, **Hàng ngày**, **Võ công** (auto and manual upgrades), and **Khác** (**Nhận quà**, **Vận tiêu**, **Thích Khách**, **Liên Đấu 3vs3** in the desktop app, display settings, and the about box). The [vocabulary](../docs/vocabulary.md) maps each English feature name in this guide to its panel label. A source checkout also shows the developer view: controls marked with a dashed border, in English. See [developer view](../docs/development.md#developer-view).
 
 The demo runs entirely in the side panel with a fake character. No offline game install, server, or build step is needed. The compatibility check and learned-skill preview are read-only. The separate real upgrade control uses the game's upgrade callback when exposed, or the existing client sender on H5 desktop. It checks the connection and skill state, not the build number. Manual upgrades require explicit approval. Notification auto-upgrade is a separate, off-by-default session.
 
@@ -166,16 +166,17 @@ The data and each page step were checked live on three daily rounds (2026-12-19)
 
 ## Hàng ngày
 
-**Hàng ngày** runs several routines back to back. Under **Các bước**, turn on any of **Nhiệm vụ ngày**, **Nhiệm vụ tuần**, **Phó bản**, **Vận tiêu**, **Thích Khách**, **Nhận quà**, and **Về chỗ luyện rồi Tự Đánh**, and pick Nhiệm vụ ngày's **Tăng phần thưởng**. The choices are saved for the account. On **Bắt đầu**, each step that is on runs in that order, exactly as it runs from its own tab, which shows its progress meanwhile:
+**Hàng ngày** runs several routines back to back. Under **Các bước**, turn on any of **Nhiệm vụ ngày**, **Nhiệm vụ tuần**, **Phó bản**, **Vận tiêu**, **Thích Khách**, **Liên Đấu 3vs3** (desktop app only), **Nhận quà**, and **Về chỗ luyện rồi Tự Đánh**, and pick Nhiệm vụ ngày's **Tăng phần thưởng**. The choices are saved for the account. On **Bắt đầu**, each step that is on runs in that order, exactly as it runs from its own tab, which shows its progress meanwhile:
 
 - **Nhiệm vụ ngày** and **Nhiệm vụ tuần** run the mission with your **Nhặt đồ** settings.
 - **Phó bản** runs the ticked phó bản of the Phó bản tab's **Danh sách phó bản**, in its order, with that tab's **Giữ khoảng cách với boss** and **Hồi sinh tại chỗ** switches.
 - **Vận tiêu** runs the escort with the choices saved in **Khác**: personal escorts until today's turns run out, or a guild escort if the bang chủ's invitation comes within 2 minutes.
 - **Thích Khách** runs Thích Khách with the choices saved in **Khác**, turn after turn until today's free turns, and any extras you allowed, run out.
+- **Liên Đấu 3vs3**, in the desktop app, plays the arena with the names and switches saved in **Khác**, until the hours end or, with **Dừng khi đủ chân khí hôm nay**, today's chân khí limit. The two other accounts of the team must run it too, from their own Khác tab or chain.
 - **Nhận quà** claims the free gifts, as its button in **Khác** does. It comes after the missions and phó bản so the Năng động chests they earn are claimed.
 - **Về chỗ luyện rồi Tự Đánh** walks back to the **chỗ luyện**, the spot where you last started Tự Đánh, saved for the account, through the same trip as the walk back after a death (a Cổ Mộ Mật Thất floor that asks still waits for your approval in Tự Đánh), and starts Tự Đánh there with your saved Tự Đánh settings. The chain ends once Tự Đánh runs, and Tự Đánh goes on by itself.
 
-A step that finishes moves on, and so does one with nothing to do now: a mission already done or the character's level outside it, no phó bản ticked or every one skipped, no escort turn, guild, or invitation, no Thích Khách turn or a target offline or out of reach, or a mission round still unfinished after 15 minutes. A step that stops for you, such as an unexpected prompt, a death, or a step it can't confirm, ends the chain with that step's message. While the chain runs, the other tabs are locked. **Dừng** stops the step running and starts no other. The chain has only run in fixture tests.
+A step that finishes moves on, and so does one with nothing to do now: a mission already done or the character's level outside it, no phó bản ticked or every one skipped, no escort turn, guild, or invitation, no Thích Khách turn or a target offline or out of reach, the arena closed or today's chân khí limit reached, or a mission round still unfinished after 15 minutes. A step that stops for you, such as an unexpected prompt, a death, or a step it can't confirm, ends the chain with that step's message. While the chain runs, the other tabs are locked. **Dừng** stops the step running and starts no other. The chain has only run in fixture tests.
 
 ## Nhận quà
 
@@ -201,6 +202,19 @@ Three paid options, all off by default, are saved for the account:
 - **Dùng thêm Thích Khách Mật Lệnh**: with the free turns used, it uses a Mật Lệnh already in the bag for another turn, up to **Số mật lệnh mỗi ngày** (1 to 8) a day, counted as soon as each is used. It never buys one.
 
 A run buys at most 3 new targets. A target offline, out of reach with its option off, not found after 8 tries, or not defeated in 3 minutes ends the run as nothing to do now; a prompt it doesn't expect, a death it doesn't revive from within 30 s, or a step it can't confirm stops it, and nothing is pressed twice. Thích Khách controls the character, so it runs only while no other routine does. It has only run in fixture tests. See [Thích Khách findings](../docs/findings/assassin.md).
+
+## Liên Đấu 3vs3
+
+**Liên Đấu 3vs3** in **Khác** plays the game's cross-server 3v3 arena with three of your accounts in the desktop app. The extension runs one account, so it doesn't show it. On each of the three accounts, fill in the same **Đội trưởng**, **Thành viên 1**, and **Thành viên 2** (character names) and press **Liên Đấu 3vs3**; each finds its role by its character's name. The choices are saved for the account.
+
+- Each opens its Túi Liên Đấu for today's limit, then waits up to 2 minutes for the other two to start.
+- The leader presses **Tạo nhóm** if it has no team, removes anyone else in its team with **Xin rời nhóm**, and invites each member once by name through **Thêm**. A member presses **Đồng ý** once on the leader's team invite. A character already in someone else's team stops: leave it yourself first.
+- With exactly the three in the team, the leader presses **Bắt đầu** in Liên Đấu 3vs3 and each member presses **Đồng ý** once on the leader's registration. Your **Bắt cặp** boxes stay as you set them.
+- In a match, each fights enemy players with Tự Đánh on the whole map, sparing the team, and lets the game revive it. With **Ưu tiên đánh Boss**, a boss comes before players. Nobody presses the exit; the game sends everyone back.
+- After each match, with **Lấy vật phẩm Túi Liên Đấu**, it moves the Túi Liên Đấu's items into the bag with the game's **Chọn nhanh** (a full bag leaves the rest), and with **Sắp xếp hành lý** it sorts the bag. It never presses **Nhận lợi ích**.
+- It plays match after match until the hours end (01:00-02:00, 09:00-12:00, 14:00-17:00, 22:30-23:30, Vietnam time) or, with **Dừng khi đủ chân khí hôm nay** (on by default), today's chân khí limit. When one account ends or stops, so do the other two. The team is left as it is.
+
+A prompt it doesn't expect, a teammate that never starts, a queue that ends without a match, or a step it can't confirm stops it, and nothing is pressed twice. It controls the character, so it runs only while no other routine of that account does. It has only run in fixture tests. See [Liên Đấu 3vs3 findings](../docs/findings/arena.md).
 
 ## Walk back after a death
 

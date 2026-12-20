@@ -1,3 +1,4 @@
+import { arenaPage } from '../game/arena-page.mjs';
 import { assassinPage } from '../game/assassin-page.mjs';
 import { createCombatAdapter } from '../game/combat-adapter.mjs';
 import { crossPage } from '../game/cross-page.mjs';
@@ -13,6 +14,7 @@ import { createPageAdapter } from '../game/page-adapter.mjs';
 import { teleportPage } from '../game/teleport-page.mjs';
 import { travelPage } from '../game/travel-page.mjs';
 import { watchSkillNotices } from '../game/watch-skill-notices.mjs';
+import { createArenaSession } from './arena-session.mjs';
 import { createAssassinSession } from './assassin-session.mjs';
 import { createDailySession, dailySteps } from './daily-session.mjs';
 import { createDungeonSession } from './dungeon-session.mjs';
@@ -20,10 +22,12 @@ import { createEscortSession } from './escort-session.mjs';
 import { createGiftSession } from './gift-session.mjs';
 import { createMissionSession } from './mission-session.mjs';
 import { createSkillSession } from './skill-session.mjs';
+import { teamOf } from './team.mjs';
 import { createTrainingSession } from './training-session.mjs';
 
-// One account's routine sessions, built on that account's `api`: Võ công, Phó bản, Nhiệm vụ, Vận tiêu, Thích Khách, Nhận quà, Tự Đánh with
-// its walk back after a death, and Hàng ngày, which runs the others one after another. The extension's panel builds them itself; the desktop app builds one set per account
+// One account's routine sessions, built on that account's `api`: Võ công, Phó bản, Nhiệm vụ, Vận tiêu, Thích Khách, Liên Đấu 3vs3
+// (only in the desktop app, whose accounts have teammates), Nhận quà, Tự Đánh with its walk back after a death, and Hàng ngày, which
+// runs the others one after another. The extension's panel builds them itself; the desktop app builds one set per account
 // in its session host, apart from any panel.
 export function createAccountSessions(api) {
   const skill = createSkillSession({
@@ -47,6 +51,9 @@ export function createAccountSessions(api) {
     walker: createPageAdapter(api, travelPage), fighter: createCombatAdapter(api), assassin: createPageAdapter(api, assassinPage),
     storage: api.storage.local,
   });
+  const arena = createArenaSession({
+    arena: createPageAdapter(api, arenaPage), fighter: createCombatAdapter(api), storage: api.storage.local, team: teamOf(api),
+  });
   // Nhận quà moves nothing, so it neither waits for nor holds the routines that control the character.
   const gift = createGiftSession({ gifter: createPageAdapter(api, giftPage) });
   const training = createTrainingSession({
@@ -54,12 +61,12 @@ export function createAccountSessions(api) {
     walker: createPageAdapter(api, travelPage),
     teleport: createPageAdapter(api, teleportPage),
     storage: api.storage.local,
-    otherBusy: () => skill.busy() || dungeon.busy() || mission.busy() || escort.busy() || assassin.busy(),
+    otherBusy: () => skill.busy() || dungeon.busy() || mission.busy() || escort.busy() || assassin.busy() || arena.busy(),
   });
   const daily = createDailySession({
-    steps: dailySteps({ mission, dungeon, escort, assassin, gift, training }),
+    steps: dailySteps({ mission, dungeon, escort, assassin, arena, gift, training }),
     storage: api.storage.local,
-    otherBusy: () => skill.busy() || training.busy() || dungeon.busy() || mission.busy() || escort.busy() || assassin.busy(),
+    otherBusy: () => skill.busy() || training.busy() || dungeon.busy() || mission.busy() || escort.busy() || assassin.busy() || arena.busy(),
   });
-  return { training, dungeon, mission, skill, escort, assassin, gift, daily };
+  return { training, dungeon, mission, skill, escort, assassin, arena, gift, daily };
 }

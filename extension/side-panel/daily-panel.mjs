@@ -7,6 +7,7 @@ const ABOUT = {
   dungeons: 'Chạy các phó bản đã chọn trong Danh sách phó bản, theo thứ tự và cài đặt của tab Phó bản.',
   escort: 'Như Vận tiêu trong tab Khác: đi tiêu cá nhân tới hết lượt hôm nay, hoặc chờ lời mời vận tiêu bang hội 2 phút, với lựa chọn đã lưu ở đó.',
   assassin: 'Như Thích Khách trong tab Khác: nhận và làm Thích Khách tới hết lượt miễn phí hôm nay, với lựa chọn đã lưu ở đó.',
+  arena: 'Như Liên Đấu 3vs3 trong tab Khác: cùng hai tài khoản kia lập nhóm và đánh tới hết giờ mở hoặc đủ chân khí hôm nay, với lựa chọn đã lưu ở đó. Hai tài khoản kia cũng phải chạy Liên Đấu 3vs3.',
   gifts: 'Như nút Nhận quà trong tab Khác: nhận mọi quà miễn phí trong Điểm danh và Hoạt động, cả rương Năng động các bước trước vừa đạt.',
   train: 'Đi về chỗ luyện đã lưu rồi bắt đầu Tự Đánh với cài đặt của tab Tự Đánh.',
 };

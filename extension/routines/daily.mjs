@@ -40,6 +40,12 @@ export function assassinEnd({ outcome, message = '' } = {}) {
   return { outcome: ['done', 'skipped'].includes(outcome) ? outcome : 'stopped', message };
 }
 
+// How Liên Đấu 3vs3 ended, from the session's last snapshot: done after a match, skipped with nothing to do now, such
+// as the arena closed or today's chân khí limit already reached.
+export function arenaEnd({ outcome, message = '' } = {}) {
+  return { outcome: ['done', 'skipped'].includes(outcome) ? outcome : 'stopped', message };
+}
+
 // How a phó bản list of `count` ended: stopped if any of them stopped or the list didn't reach its end, done if any
 // ran, else skipped.
 export function dungeonEnd({ results = [], message = '' } = {}, count) {

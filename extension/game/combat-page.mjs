@@ -6,7 +6,7 @@ export function combatPage(command, origin, characterId, runId, settings = {}) {
   const {
     targetMode = 'monsters', loot = null, range = 20, playerRange = range, revive = false, oneShot = false, elites = true,
     jumpToPlayers = false, spare = 'none', leaseMs = 2000, map = null, runsHidden = false, townOnDeath = false,
-    wholeMap = false, bossSpacing = false, quarry = null, prey = null,
+    wholeMap = false, bossSpacing = false, quarry = null, prey = null, bossFirst = false,
   } = settings ?? {};
   const key = Symbol.for('auto-mct.combat-run');
   const now = () => performance.now();
@@ -52,6 +52,10 @@ export function combatPage(command, origin, characterId, runId, settings = {}) {
   if (prey !== null && (targetMode !== 'playersOnly' || map || wholeMap || !Number.isSafeInteger(prey?.id) || prey.id <= 0
     || typeof prey.name !== 'string' || !prey.name)) {
     return report('Cài đặt mục tiêu Thích Khách không hợp lệ.');
+  }
+  // Boss first, for Liên Đấu 3vs3: on the whole map, players and also bosses (mobType 3), a boss before any player.
+  if (typeof bossFirst !== 'boolean' || (bossFirst && (targetMode !== 'playersOnly' || !wholeMap || prey))) {
+    return report('Cài đặt Ưu tiên đánh Boss không hợp lệ.');
   }
   if (typeof bossSpacing !== 'boolean') return report('Cài đặt Giữ khoảng cách với boss không hợp lệ.');
   if (bossSpacing && !map) return report('Giữ khoảng cách với boss chỉ dùng trong phó bản.');
@@ -602,8 +606,10 @@ export function combatPage(command, origin, characterId, runId, settings = {}) {
   const isElite = actor => isMonster(actor) && (actor.mobType === 2 || bossNames.has(actor.name));
   const spacingBoss = actor => bossSpacing && !!actor && actor.hp > 0 && isElite(actor);
   // On a map being cleared, every other monster counts as normal, whatever its mobType.
+  const isBoss = actor => isMonster(actor) && actor.mobType === 3;
   const targeted = actor => prey ? isPlayer(actor) && actor.id === prey.id
     : quarry ? isMonster(actor) && actor.cfgId === quarry.cfgId
+    : bossFirst && isBoss(actor) ? true
     : playersOnly ? isPlayer(actor)
     : isElite(actor) ? (map ? map.elites : elites)
     : map ? map.normals && isMonster(actor)
@@ -758,6 +764,18 @@ export function combatPage(command, origin, characterId, runId, settings = {}) {
     const outside = !inArea(player.tx, player.ty);
     const canChase = actor => !looting() && (hunted(actor) || (!outside && (!oneShot || !isMonster(actor))));
     const current = valid(target) && reachable(target) ? target : null;
+    // Boss first: keep a boss being fought, else take the nearest one before any player.
+    if (bossFirst) {
+      if (current && isBoss(current)) return current;
+      let boss = null;
+      let closestBoss = Infinity;
+      for (const actor of scene.list) {
+        if (!isBoss(actor) || !valid(actor) || !reachable(actor) || !canChase(actor)) continue;
+        const d = distance(player.tx, player.ty, actor);
+        if (d < closestBoss) { boss = actor; closestBoss = d; }
+      }
+      if (boss) return boss;
+    }
     // Players first: any player within the player range outranks every monster, Tinh Anh included.
     // Keep the current one, then take the nearest a ready attack can hit, then the nearest to approach.
     if (playersFirst) {
