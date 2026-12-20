@@ -656,6 +656,23 @@ test('Tinh Anh are monsters by default, and turning them off skips them in both 
   assert.match(t.command('start', 'other', 'monsters', undefined, 20, false, undefined, false, 'yes').message, /Tinh Anh/);
 });
 
+test('a mission quarry is the only target, whatever its mobType', async () => {
+  const { combatPage } = await loadPage;
+  const t = fixture(combatPage);
+  t.addMonster(11, 11, 10, { cfgId: 1840 });
+  t.addMonster(12, 12, 10, { cfgId: 1830, mobType: 2 });
+  const quarry = { cfgId: 1830, name: 'Thích Khách Tầm Thù' };
+  assert.match(t.startWith({ targetMode: 'monsters', range: 20, quarry }).message, /Thích Khách Tầm Thù/);
+  t.step();
+  assert.deepEqual(t.attempts.map(([id]) => id), [12]);
+  for (const settings of [
+    { targetMode: 'all', range: 20, quarry }, { targetMode: 'monsters', wholeMap: true, quarry },
+    { targetMode: 'monsters', range: 20, quarry: { cfgId: 0, name: 'x' } }, { targetMode: 'monsters', range: 20, quarry: { cfgId: 1830 } },
+  ]) {
+    assert.match(fixture(combatPage).startWith(settings).message, /quái nhiệm vụ không hợp lệ/);
+  }
+});
+
 test('a Tinh Anh in reach takes over from nearer monsters and keeps every shot until it dies', async () => {
   const t = fixture((await loadPage).combatPage);
   const near = t.addMonster(11, 11);

@@ -6,7 +6,7 @@ export function combatPage(command, origin, characterId, runId, settings = {}) {
   const {
     targetMode = 'monsters', loot = null, range = 20, playerRange = range, revive = false, oneShot = false, elites = true,
     jumpToPlayers = false, spare = 'none', leaseMs = 2000, map = null, runsHidden = false, townOnDeath = false,
-    wholeMap = false, bossSpacing = false,
+    wholeMap = false, bossSpacing = false, quarry = null,
   } = settings ?? {};
   const key = Symbol.for('auto-mct.combat-run');
   const now = () => performance.now();
@@ -43,6 +43,11 @@ export function combatPage(command, origin, characterId, runId, settings = {}) {
   if (playersFirst && !anywhere && (!Number.isSafeInteger(playerRange) || playerRange < range || playerRange > 100)) {
     return report('Hãy chọn phạm vi người chơi từ phạm vi luyện đến 100 ô.');
   }
+  // A quarry, for a mission: only monsters of that one kind, whatever their mobType.
+  if (quarry !== null && (targetMode !== 'monsters' || map || wholeMap || !Number.isSafeInteger(quarry?.cfgId) || quarry.cfgId <= 0
+    || typeof quarry.name !== 'string' || !quarry.name)) {
+    return report('Cài đặt quái nhiệm vụ không hợp lệ.');
+  }
   if (typeof bossSpacing !== 'boolean') return report('Cài đặt Giữ khoảng cách với boss không hợp lệ.');
   if (bossSpacing && !map) return report('Giữ khoảng cách với boss chỉ dùng trong phó bản.');
   if (typeof oneShot !== 'boolean') return report('Cài đặt Một chiêu một quái không hợp lệ.');
@@ -52,7 +57,7 @@ export function combatPage(command, origin, characterId, runId, settings = {}) {
   if (!['none', 'guild', 'party'].includes(spare)) return report('Cài đặt chừa người chơi không hợp lệ.');
   const sparesGuild = !monstersOnly && spare === 'guild';
   const sparesParty = !monstersOnly && spare === 'party';
-  const targetLabel = monstersOnly ? 'quái' : playersOnly ? 'người chơi' : 'mục tiêu';
+  const targetLabel = quarry ? quarry.name : monstersOnly ? 'quái' : playersOnly ? 'người chơi' : 'mục tiêu';
   if (previous?.status().active) return report('Tự Đánh đang chạy trong tab này rồi.');
   const client = window.vlcm;
   const { game, scene, bus } = client ?? {};
@@ -590,7 +595,8 @@ export function combatPage(command, origin, characterId, runId, settings = {}) {
   const isElite = actor => isMonster(actor) && (actor.mobType === 2 || bossNames.has(actor.name));
   const spacingBoss = actor => bossSpacing && !!actor && actor.hp > 0 && isElite(actor);
   // On a map being cleared, every other monster counts as normal, whatever its mobType.
-  const targeted = actor => playersOnly ? isPlayer(actor)
+  const targeted = actor => quarry ? isMonster(actor) && actor.cfgId === quarry.cfgId
+    : playersOnly ? isPlayer(actor)
     : isElite(actor) ? (map ? map.elites : elites)
     : map ? map.normals && isMonster(actor)
     : !monstersOnly || (isMonster(actor) && actor.mobType === 0);

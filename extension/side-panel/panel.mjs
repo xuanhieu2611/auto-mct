@@ -4,6 +4,7 @@ import { mountCombatPanel } from './combat-panel.mjs';
 import { mountDemoPanel } from './demo-panel.mjs';
 import { mountDisplayPanel } from './display-panel.mjs';
 import { mountDungeonPanel } from './dungeon-panel.mjs';
+import { mountMissionPanel } from './mission-panel.mjs';
 import { mountSkillPanel } from './skill-panel.mjs';
 import { mountTravelPanel } from './travel-panel.mjs';
 import { mountUi } from './ui.mjs';
@@ -19,30 +20,39 @@ function mountPanel({ api, sessions }) {
   mountDemoPanel(document, navigator.clipboard);
   // The section heading of another running routine, or null, so a locked section can name it.
   function runningElsewhere(self) {
-    const id = [['training', 'training-heading'], ['dungeon', 'dungeon-heading']]
+    const id = [['training', 'training-heading'], ['dungeon', 'dungeon-heading'], ['mission', 'mission-heading']]
       .find(([name]) => name !== self && current[name].busy())?.[1];
     return id ? document.getElementById(id) : null;
   }
-  // Training, phó bản, trips, and manual upgrades all control the character, so only one runs at a time.
+  // Training, phó bản, missions, trips, and manual upgrades all control the character, so only one runs at a time.
   let training;
   let dungeon;
+  let mission;
   const skill = mountSkillPanel({
     document, session: current.skill,
-    trainingBusy: () => current.training.busy() || current.dungeon.busy(),
-    onControlsChanged: () => { training?.sync(); dungeon?.sync(); },
+    trainingBusy: () => current.training.busy() || current.dungeon.busy() || current.mission.busy(),
+    onControlsChanged: () => { training?.sync(); dungeon?.sync(); mission?.sync(); },
   });
   training = mountCombatPanel({
     document, api, session: current.training, clipboard: navigator.clipboard,
-    otherBusy: () => current.skill.busy() || current.dungeon.busy(),
+    otherBusy: () => current.skill.busy() || current.dungeon.busy() || current.mission.busy(),
     onChange: skill.sync,
-    onLootChanged: () => dungeon?.sync(),
+    onLootChanged: () => { dungeon?.sync(); mission?.sync(); },
   });
   dungeon = mountDungeonPanel({
     document, session: current.dungeon,
     loot: training.loot,
     lootLabel: training.lootLabel,
-    otherBusy: () => current.skill.busy() || current.training.busy(),
+    otherBusy: () => current.skill.busy() || current.training.busy() || current.mission.busy(),
     holder: () => runningElsewhere('dungeon'),
+    onChange: skill.sync,
+  });
+  mission = mountMissionPanel({
+    document, session: current.mission,
+    loot: training.loot,
+    lootLabel: training.lootLabel,
+    otherBusy: () => current.skill.busy() || current.training.busy() || current.dungeon.busy(),
+    holder: () => runningElsewhere('mission'),
     onChange: skill.sync,
   });
   const travel = mountTravelPanel({ document, session: current.training, onChange: skill.sync });
@@ -60,6 +70,7 @@ function mountPanel({ api, sessions }) {
     skill.show(next.skill);
     training.show(next.training, nextApi);
     dungeon.show(next.dungeon);
+    mission.show(next.mission);
     travel.show(next.training);
     showDisplay(nextApi);
     // Every section has its new account now, so each locks against the others' actual state.
@@ -93,6 +104,7 @@ if (chrome.host?.showAccounts) {
     sessions.skill.stopAuto();
     void sessions.training.stop();
     sessions.dungeon.stop();
+    sessions.mission.stop();
     sessions.training.stopTrip();
   });
 }

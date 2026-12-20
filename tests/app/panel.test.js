@@ -46,6 +46,8 @@ function fakeModules() {
   return {
     created,
     dungeonById: () => null,
+    missionById: () => null,
+    RAISES: [],
     createAccountSessions(api) {
       const training = fakeSession({ settings: null, phase: 'off', ticks: 0, events: [], quote: { cost: 100 }, approvals: 0 }, (session) => {
         let run = null;
@@ -90,6 +92,7 @@ function fakeModules() {
         };
       });
       const dungeon = fakeSession({ phase: 'off' }, () => ({ busy: () => false, start() {}, stop() {}, check() {} }));
+      const mission = fakeSession({ phase: 'off' }, () => ({ busy: () => false, start() {}, stop() {} }));
       const skill = fakeSession({ notices: 0, ended: false }, (session) => {
         let port = null;
         return {
@@ -108,7 +111,7 @@ function fakeModules() {
           check() {}, select() {}, prepare() {}, approve() {}, cancel() {},
         };
       });
-      const sessions = { training, dungeon, skill };
+      const sessions = { training, dungeon, mission, skill };
       created.push(sessions);
       return sessions;
     },
@@ -433,7 +436,7 @@ test('main says an account is fresh only once the panel got all its latest snaps
   update('a', 'dungeon');
   assert.equal(freshOn('b'), false);
   assert.equal(freshOn('a'), false, 'skill never came');
-  for (const session of ['training', 'dungeon', 'skill']) update('a', session);
+  for (const session of ['training', 'dungeon', 'mission', 'skill']) update('a', session);
   assert.equal(freshOn('b'), false);
   assert.equal(freshOn('a'), true);
 
@@ -441,18 +444,18 @@ test('main says an account is fresh only once the panel got all its latest snaps
   link.show('b');
   update('a', 'skill');
   assert.equal(freshOn('a'), false);
-  for (const session of ['training', 'dungeon', 'skill']) update('a', session);
+  for (const session of ['training', 'dungeon', 'mission', 'skill']) update('a', session);
   link.show('b');
   link.fromHost('a', { type: 'changed' });
   assert.equal(freshOn('a'), false);
   assert.ok(toPanel.every(({ type }) => type !== 'changed'), 'the notice stays in main');
 
   // A reloaded panel or a restarted host has nothing current.
-  for (const session of ['training', 'dungeon', 'skill']) update('a', session);
+  for (const session of ['training', 'dungeon', 'mission', 'skill']) update('a', session);
   link.gone();
   link.ready();
   assert.equal(freshOn('a'), false);
-  for (const session of ['training', 'dungeon', 'skill']) update('a', session);
+  for (const session of ['training', 'dungeon', 'mission', 'skill']) update('a', session);
   link.hostGone();
   assert.equal(freshOn('a'), false);
 });

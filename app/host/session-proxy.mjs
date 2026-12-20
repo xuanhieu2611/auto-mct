@@ -11,6 +11,7 @@
 const SESSIONS = {
   training: { actions: ['saveSettings', 'start', 'stop', 'approveTrip', 'stopTrip'], busy: ['busy', 'trainingBusy', 'tripBusy'] },
   dungeon: { actions: ['start', 'stop', 'check'], busy: ['busy'] },
+  mission: { actions: ['start', 'stop'], busy: ['busy'] },
   skill: { actions: ['check', 'select', 'prepare', 'approve', 'cancel', 'setAuto', 'stopAuto'], busy: ['busy'] },
 };
 
@@ -52,8 +53,9 @@ export function connectPanel(bridge, { loading, show }) {
       for (const action of actions) proxy[action] = (...args) => command(accountId, view, name, action, args);
       sessions[name] = proxy;
     }
-    // The host looks a phó bản up by its ID.
+    // The host looks a phó bản and a mission up by their IDs.
     sessions.dungeon.start = (dungeon, loot, oneShot, bossSpacing) => command(accountId, view, 'dungeon', 'start', [dungeon?.id, loot, oneShot, bossSpacing]);
+    sessions.mission.start = (mission, loot, raise) => command(accountId, view, 'mission', 'start', [mission?.id, loot, raise]);
     return { accountId, states, sessions, shown: false };
   }
 

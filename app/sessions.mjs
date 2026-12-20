@@ -18,11 +18,12 @@ import { createChromeApi } from './host/chrome-api.mjs';
 // The shared code the host runs, from the extension's folder, which a packaged app keeps outside its archive.
 export async function loadSessionModules(extensionRoot) {
   const load = path => import(pathToFileURL(join(extensionRoot, path)).href);
-  const [{ createAccountSessions }, { dungeonById }] = await Promise.all([
+  const [{ createAccountSessions }, { dungeonById }, { missionById, RAISES }] = await Promise.all([
     load('runner/account-sessions.mjs'),
     load('routines/dungeon.mjs'),
+    load('routines/mission.mjs'),
   ]);
-  return { createAccountSessions, dungeonById };
+  return { createAccountSessions, dungeonById, missionById, RAISES };
 }
 
 const plainObject = value => value !== null && typeof value === 'object' && !Array.isArray(value);
@@ -32,7 +33,7 @@ const settingsArg = (value) => {
 };
 
 // What a panel may ask of each session, with its arguments checked. Nothing here takes script text.
-function commandsFor({ training, dungeon, skill }, dungeonById) {
+function commandsFor({ training, dungeon, mission, skill }, { dungeonById, missionById, RAISES }) {
   return {
     training: {
       saveSettings: settings => training.saveSettings(settingsArg(settings)),
@@ -54,6 +55,17 @@ function commandsFor({ training, dungeon, skill }, dungeonById) {
       stop: () => dungeon.stop(),
       check: () => dungeon.check(),
     },
+    mission: {
+      // A mission by its ID. `loot` is null with Nhặt đồ off, or undefined while it can't start.
+      start(missionId, loot, raise) {
+        const chosen = missionById(String(missionId));
+        if (!chosen) throw new Error(`Unknown mission ${missionId}`);
+        if (loot !== null && loot !== undefined) settingsArg(loot);
+        if (!RAISES.includes(raise)) throw new Error('Invalid mission reward setting');
+        return mission.start(chosen, loot, raise);
+      },
+      stop: () => mission.stop(),
+    },
     skill: {
       check: includeSkills => skill.check(includeSkills === true),
       select: id => skill.select(String(id)),
@@ -70,13 +82,14 @@ function commandsFor({ training, dungeon, skill }, dungeonById) {
 const BUSY = {
   training: session => ({ busy: session.busy(), trainingBusy: session.trainingBusy(), tripBusy: session.tripBusy() }),
   dungeon: session => ({ busy: session.busy() }),
+  mission: session => ({ busy: session.busy() }),
   skill: session => ({ busy: session.busy() }),
 };
 
 // What the extension's panel does when it closes: stop every routine of the account and drop a quote nobody can approve.
 // An upgrade already sent finishes and is verified under its own rules.
-function stopAll({ training, dungeon, skill }) {
-  for (const stop of [training.stop, training.stopTrip, dungeon.stop, skill.stopAuto]) {
+function stopAll({ training, dungeon, mission, skill }) {
+  for (const stop of [training.stop, training.stopTrip, dungeon.stop, mission.stop, skill.stopAuto]) {
     Promise.resolve().then(stop).catch(() => {});
   }
   const { plan, upgrading } = skill.snapshot();
@@ -137,7 +150,7 @@ export function createSessionHost({ modules, post, version = '' }) {
     const detach = Object.keys(BUSY).map(name => sessions[name].subscribe(() => update(accountId, name, sessions[name])));
     accounts.set(accountId, {
       sessions,
-      commands: commandsFor(sessions, modules.dungeonById),
+      commands: commandsFor(sessions, modules),
       port: event => onPort(event),
       detach,
       // The panel has nothing of an account it hasn't shown.

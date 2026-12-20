@@ -48,6 +48,8 @@ function fakeModules() {
   return {
     created,
     dungeonById: id => (id === 'lien-tram' ? { id } : null),
+    missionById: id => (id === 'daily' ? { id } : null),
+    RAISES: ['off', 'prize', 'top'],
     createAccountSessions(api) {
       const training = fakeSession({ phase: 'off', ticks: 0, message: '' }, (session) => {
         let run = null;
@@ -88,6 +90,10 @@ function fakeModules() {
         stop() {},
         check() {},
       }));
+      const mission = fakeSession({ phase: 'off', started: null }, session => ({
+        start: (chosen, loot, raise) => session.notify({ started: { id: chosen.id, loot, raise } }),
+        stop() {},
+      }));
       const skill = fakeSession({ notices: [], plan: null, upgrading: false, ended: null }, (session) => {
         let port = null;
         return {
@@ -105,7 +111,7 @@ function fakeModules() {
           check() {}, select() {}, prepare() {}, approve() {}, cancel() {},
         };
       });
-      const sessions = { training, dungeon, skill };
+      const sessions = { training, dungeon, mission, skill };
       created.push(sessions);
       return sessions;
     },
@@ -197,7 +203,7 @@ test('only the account the panel shows has its updates sent, and replies go out 
   assert.deepEqual([...app.panels.values()].flat(), []);
   app.host.receive({ type: 'attach', accountId: 'a' });
   await settle();
-  assert.deepEqual(app.panels.get('a').map(({ session }) => session), ['training', 'dungeon', 'skill']);
+  assert.deepEqual(app.panels.get('a').map(({ session }) => session), ['training', 'dungeon', 'mission', 'skill']);
   assert.deepEqual(app.latest('a', 'training').busy, { busy: false, trainingBusy: false, tripBusy: false });
   app.command('a', 'training', 'start', [{}]);
   app.command('b', 'training', 'start', [{}]);
@@ -355,12 +361,19 @@ test('commands are a fixed list of actions with plain arguments, never script te
     app.command('a', 'dungeon', 'start', ['nowhere', null]),
     app.command('a', 'dungeon', 'start', ['lien-tram', null, 'false']),
     app.command('a', 'dungeon', 'start', ['lien-tram', null, true, 'true']),
+    app.command('a', 'mission', 'start', ['monthly', null, false]),
+    app.command('a', 'mission', 'start', ['daily', 'loot', false]),
+    app.command('a', 'mission', 'start', ['daily', null, 'true']),
+    app.command('a', 'mission', 'start', ['daily', null, true]),
   ];
   const accepted = app.command('a', 'dungeon', 'start', ['lien-tram', null, false, true]);
+  const mission = app.command('a', 'mission', 'start', ['daily', null, 'prize']);
   await settle();
   for (const id of refused) assert.ok(app.replyTo('a', id)?.error, `command ${id} was not refused`);
   assert.deepEqual(app.replyTo('a', accepted), { type: 'reply', id: accepted });
   assert.deepEqual(app.state('a', 'dungeon').started, { id: 'lien-tram', loot: null, oneShot: false, bossSpacing: true });
+  assert.deepEqual(app.replyTo('a', mission), { type: 'reply', id: mission });
+  assert.deepEqual(app.state('a', 'mission').started, { id: 'daily', loot: null, raise: 'prize' });
   // An unknown account or a removed one gets nothing.
   app.command('zzz', 'training', 'stop');
 });
@@ -385,7 +398,7 @@ test('the real sessions build for an account and their snapshots cross a process
   app.addAccount('a');
   app.host.receive({ type: 'attach', accountId: 'a' });
   await settle();
-  for (const session of ['training', 'dungeon', 'skill']) assert.ok(app.latest('a', session).snapshot, session);
+  for (const session of ['training', 'dungeon', 'mission', 'skill']) assert.ok(app.latest('a', session).snapshot, session);
   assert.equal(app.latest('a', 'dungeon').busy.busy, false);
   const unknown = app.command('a', 'dungeon', 'start', ['nowhere', null]);
   const script = app.command('a', 'skill', 'eval', ['1']);

@@ -1,0 +1,264 @@
+import { COMBAT_LEASE_MS } from '../game/combat-page.mjs';
+import {
+  HUNT_STALL_MS, RAISES, REWARD_ITEM_ID, buySettings, huntSettings, huntTrip, nextStep, npcTrip, progressOf, progressText, rewardSettings,
+  talkSettings,
+} from '../routines/mission.mjs';
+import { WALK_RESTARTS, WALK_RESTART_MS, walkingAgain } from '../routines/travel.mjs';
+
+// The previous step's last walk or cast can still be finishing when the next one starts.
+const START_TRIES = 20;
+const START_RETRY_MS = 300;
+const PAGE_LEASE_MS = 2000;
+const POLL_MS = 500;
+const READ_TRIES = 61;
+const READ_POLL_MS = 500;
+// While hunting, the mission's counts are read this often.
+const HUNT_READ_MS = 2000;
+// A step that leaves the mission exactly as it was this many times in a row isn't working.
+const SAME_STEP_LIMIT = 3;
+// With every objective met, the server marks the round ready within moments. This many reads is enough.
+const WAIT_READS = 10;
+const WAIT_MS = 1000;
+// A hunt starts where the objective is, unless the character is already this close on that map.
+const HUNT_NEAR = 10;
+
+// Runs Nhiệm Vụ Ngày or Nhiệm Vụ Tuần round after round from one read of the game's task store at a time:
+// accept at the NPC, raise a daily's reward level when asked, hunt the objective with Tự Đánh, report to an NPC, or
+// buy the item to collect, then hand in, until the period's rounds are done or a step needs the player. Each step is confirmed from the
+// store before the next; one that isn't is never retried.
+// `fighter` runs the leased combat page, `walker` the leased travel page, and `missioner` the mission page.
+export function createMissionRun({ fighter, walker, missioner, onState }) {
+  let session = null;
+  let state = { phase: 'off', message: '', progress: '', rounds: 0 };
+  const update = patch => { state = { ...state, ...patch }; onState(state); };
+  const pause = ms => new Promise(resolve => setTimeout(resolve, ms));
+  function finish(s, message) {
+    if (session !== s) return;
+    session = null;
+    const rounds = s.rounds ? `Đã trả ${s.rounds} lần. ` : '';
+    update({ phase: 'off', message: `${rounds}${message}` });
+  }
+
+  async function begin(adapter, s, settings) {
+    for (let tries = 1; ; tries++) {
+      if (s.stopping) return { active: false, message: 'Đã dừng.' };
+      const result = await adapter.command(s.target, s.id, 'start', settings);
+      if (result.active) s.page = adapter;
+      if (!result.retry || result.active || s.stopping || tries >= START_TRIES) return result;
+      await pause(START_RETRY_MS);
+    }
+  }
+
+  // Stops the running page and returns its final status. If the game can't be reached, the page
+  // stops on its own once the lease runs out, so wait for that before saying so.
+  async function halt(adapter, s, last) {
+    try {
+      return await adapter.command(s.target, s.id, 'stop');
+    } catch {
+      update({ message: 'Không liên lạc được với game. Đang chờ nó dừng…' });
+      await pause(adapter === fighter ? COMBAT_LEASE_MS : PAGE_LEASE_MS);
+      return { ...last, active: false };
+    } finally {
+      s.page = null;
+    }
+  }
+
+  // Renews a running page until it ends, `check` gives a reason to end it, or Stop is pressed.
+  async function follow(adapter, s, result, check = async () => null) {
+    for (;;) {
+      if (!result.active) {
+        s.page = null;
+        return { result, reason: null };
+      }
+      update({ message: result.message });
+      const reason = await check();
+      if (reason) return { result: await halt(adapter, s, result), reason };
+      await pause(POLL_MS);
+      if (s.stopping) return { result: await halt(adapter, s, result), reason: null, stopped: true };
+      result = await adapter.command(s.target, s.id, 'status');
+    }
+  }
+
+  // Runs a walk to its end. A walk the game or server halts is walked again.
+  async function trip(s, settings) {
+    for (let restarts = 0; ; restarts++) {
+      const started = await begin(walker, s, settings);
+      if (!started.active) return { result: started };
+      const ended = await follow(walker, s, started);
+      if (ended.stopped || !ended.result.halted || restarts >= WALK_RESTARTS) return ended;
+      update({ message: walkingAgain(ended.result.message) });
+      await pause(WALK_RESTART_MS);
+      if (s.stopping) return { result: ended.result, stopped: true };
+    }
+  }
+
+  // One read of the mission and the character, waiting out a map that is loading.
+  async function read(s) {
+    for (let tries = 1; !s.stopping; tries++) {
+      const result = await missioner.command(s.target, '', 'read', { taskId: s.mission.taskId, itemId: REWARD_ITEM_ID });
+      if (!result.retry) return result;
+      if (tries >= READ_TRIES) return { message: 'Bản đồ vẫn chưa tải xong sau 30 giây.' };
+      update({ message: result.message });
+      await pause(READ_POLL_MS);
+    }
+    return { message: 'Đã dừng.' };
+  }
+
+  // One mission page step to its end: { done } once confirmed, else its message.
+  async function pageStep(s, settings) {
+    const started = await begin(missioner, s, settings);
+    if (!started.active) return started;
+    const { result, stopped } = await follow(missioner, s, started);
+    return stopped ? { ...result, stopped: true } : result;
+  }
+
+  async function hunt(s, step, facts) {
+    const { objective, index } = step;
+    const here = facts.mission;
+    const close = facts.sceneId === objective.sceneId
+      && Math.max(Math.abs(facts.tx - objective.x), Math.abs(facts.ty - objective.y)) <= HUNT_NEAR;
+    if (!close) {
+      update({ phase: 'walk', message: `Đang tới ${objective.sceneName}…` });
+      const walk = await trip(s, huntTrip(s.target, objective));
+      if (walk.stopped) return { message: 'Đã dừng. Nhân vật đứng lại ở ô hiện tại.' };
+      if (s.stopping) return { message: 'Đã dừng.' };
+      if (!walk.result.arrived) return { message: walk.result.message };
+    }
+    update({ phase: 'hunt', message: `Đang tìm ${objective.name}…` });
+    const started = await begin(fighter, s, huntSettings(objective, s.loot));
+    if (!started.active) return { message: s.stopping ? 'Đã dừng.' : started.message };
+    let gained = progressOf(here);
+    let gainedAt = Date.now();
+    let readAt = Date.now();
+    let met = false;
+    let failed = null;
+    const { result, reason, stopped } = await follow(fighter, s, started, async () => {
+      if (Date.now() - readAt < HUNT_READ_MS) return null;
+      readAt = Date.now();
+      const now = await read(s);
+      const task = now.facts?.mission;
+      if (!task) {
+        failed = now.message || 'Không đọc được nhiệm vụ.';
+        return 'failed';
+      }
+      update({ progress: progressText(s.mission, task) });
+      if (task.state !== 1 || (task.counts[index] ?? 0) >= objective.need) {
+        met = true;
+        return 'met';
+      }
+      if (progressOf(task) > gained) {
+        gained = progressOf(task);
+        gainedAt = Date.now();
+      }
+      return Date.now() - gainedAt >= HUNT_STALL_MS ? 'stalled' : null;
+    });
+    if (stopped) return { message: 'Đã dừng. Chiêu đã xếp hàng có thể vẫn ra.' };
+    if (met) return { done: true };
+    if (reason === 'failed') return { message: failed };
+    if (reason === 'stalled') {
+      return { message: `Không hạ thêm được ${objective.name} trong ${HUNT_STALL_MS / 60000} phút. Có thể người khác đang đánh hết, hoặc quái ở ngoài tầm.` };
+    }
+    // Tự Đánh ended on its own, for example after a death or a map change. The next read decides.
+    return { done: true, note: result.message };
+  }
+
+  async function run(s) {
+    const { mission } = s;
+    const { target, message } = await missioner.prepare();
+    if (s.stopping) return finish(s, 'Đã hủy.');
+    if (!target) return finish(s, message);
+    s.target = target;
+    let last = '';
+    let repeats = 0;
+    // Why the last hunt's Tự Đánh ended on its own, if it did.
+    let note = '';
+    for (;;) {
+      if (s.stopping) return finish(s, 'Đã dừng.');
+      const { facts, message: unread } = await read(s);
+      if (s.stopping) return finish(s, 'Đã dừng.');
+      if (!facts) return finish(s, unread);
+      const task = facts.mission;
+      update({ progress: progressText(mission, task) });
+      const step = nextStep(mission, facts, { raise: s.raise });
+      if (step.kind === 'done' || step.kind === 'stop') return finish(s, step.message);
+      const signature = JSON.stringify([step.kind, task.state, task.round, task.counts, task.bonus, facts.sceneId, facts.panel]);
+      repeats = signature === last ? repeats + 1 : 0;
+      last = signature;
+      const limit = step.kind === 'wait' ? WAIT_READS : step.kind === 'hunt' ? SAME_STEP_LIMIT : 1;
+      if (repeats >= limit) {
+        return finish(s, step.kind === 'wait' ? 'Đã đủ mục tiêu nhưng game chưa cho trả nhiệm vụ.'
+          : `${note ? `${note} ` : ''}Bước vừa rồi không làm thay đổi nhiệm vụ. Đã dừng.`);
+      }
+
+      if (step.kind === 'wait') {
+        update({ message: step.message });
+        await pause(WAIT_MS);
+        continue;
+      }
+      if (step.kind === 'reward') {
+        update({ phase: 'reward', message: 'Đang xem bảng nhiệm vụ…' });
+        const result = await pageStep(s, rewardSettings(mission, step));
+        if (!result.done) return finish(s, result.message);
+        continue;
+      }
+      if (step.kind === 'buy') {
+        const { objective } = step;
+        update({ phase: 'walk', message: `Đang tới chỗ bán ${objective.name}…` });
+        const walk = await trip(s, huntTrip(target, objective));
+        if (walk.stopped) return finish(s, 'Đã dừng. Nhân vật đứng lại ở ô hiện tại.');
+        if (s.stopping) return finish(s, 'Đã dừng.');
+        if (!walk.result.arrived) return finish(s, walk.result.message);
+        update({ phase: 'buy', message: `Đang tìm người bán ${objective.name}…` });
+        const result = await pageStep(s, buySettings(mission, step));
+        if (!result.done) return finish(s, result.message);
+        continue;
+      }
+      if (step.kind === 'hunt') {
+        const result = await hunt(s, step, facts);
+        if (!result.done) return finish(s, result.message);
+        note = result.note ?? '';
+        continue;
+      }
+      // Accept, hand in, or report: walk up to the NPC, then pick the mission in its dialog.
+      const { npc } = step;
+      update({ phase: 'walk', message: `Đang tới ${npc.name}…` });
+      const walk = await trip(s, npcTrip(target, npc));
+      if (walk.stopped) return finish(s, 'Đã dừng. Nhân vật đứng lại ở ô hiện tại.');
+      if (s.stopping) return finish(s, 'Đã dừng.');
+      if (!walk.result.arrived) return finish(s, walk.result.message);
+      update({ phase: 'talk', message: `Đang nói chuyện với ${npc.name}…` });
+      const result = await pageStep(s, talkSettings(mission, step));
+      if (!result.done) return finish(s, result.message);
+      if (step.kind === 'handin') {
+        s.rounds++;
+        update({ rounds: s.rounds });
+      }
+    }
+  }
+
+  return {
+    getState: () => state,
+    // `loot` is the Tự Đánh pickup filter, or null. `raise`, one of RAISES, says when a daily's reward level goes
+    // up with Thưởng Phạt Lệnh.
+    async start(mission, { loot = null, raise = 'off' } = {}) {
+      if (session) return;
+      const s = {
+        id: crypto.randomUUID(), stopping: false, target: null, page: null, mission, loot, raise: RAISES.includes(raise) ? raise : 'off', rounds: 0,
+      };
+      session = s;
+      update({ phase: 'starting', message: 'Đang kiểm tra game…', progress: '', rounds: 0 });
+      try {
+        await run(s);
+      } catch {
+        if (s.page) await s.page.command(s.target, s.id, 'stop').catch(() => {});
+        finish(s, 'Tab game đã thay đổi. Đã dừng.');
+      }
+    },
+    stop() {
+      const s = session;
+      if (!s || s.stopping) return;
+      s.stopping = true;
+      update({ phase: 'stopping', message: 'Đang dừng…' });
+    },
+  };
+}
