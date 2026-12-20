@@ -202,10 +202,10 @@ function fixture(combatPage, origin = 'http://localhost:3100') {
     startWith(settings) { return invoke('start', origin, 3, 'trial', settings); },
     startRevive(loot) { return this.command('start', 'trial', 'monsters', loot, 20, true); },
     // Clearing a phó bản on a map of the given size, with no area limit.
-    startMap(map = {}, [w, h] = [160, 120], loot = null, oneShot = false, bossSpacing = false) {
+    startMap(map = {}, [w, h] = [160, 120], loot = null, oneShot = false, bossSpacing = false, revive = false) {
       Object.assign(scene.grid, { w, h });
       return invoke('start', origin, 3, 'trial', {
-        targetMode: 'monsters', loot, oneShot, bossSpacing,
+        targetMode: 'monsters', loot, oneShot, bossSpacing, revive,
         map: { sceneId: 1, name: 'Khu Liên Trảm', bossNames: ['Quan Liên Trảm'], normals: true, elites: false, idle: 'sweep', ...map },
       });
     },
@@ -214,8 +214,9 @@ function fixture(combatPage, origin = 'http://localhost:3100') {
       const elements = lines.map(([text, shown = true]) => ({ textContent: text, getClientRects: () => shown ? [{}] : [] }));
       dom.querySelectorAll = selector => selector === '.pb-hud-line' ? elements : [];
     },
-    // Returns the Hồi sinh click count; its `town` method counts Về thành clicks.
-    revivePrompt({ disabled = false, special = false, hidden = false, town = 'Về thành', townDisabled = false, onClick = () => {} } = {}) {
+    // Returns the Hồi sinh click count; its `town` method counts Về thành clicks. `dungeon` shows the
+    // phó bản's own panel, where `special` is its no-revive variant.
+    revivePrompt({ disabled = false, special = false, hidden = false, town = 'Về thành', townDisabled = false, dungeon = false, onClick = () => {} } = {}) {
       let clicks = 0;
       let townClicks = 0;
       const rects = () => hidden ? [] : [{}];
@@ -223,8 +224,9 @@ function fixture(combatPage, origin = 'http://localhost:3100') {
         click() { clicks++; onClick(); } };
       const townButton = { disabled: townDisabled, textContent: town, classList: { contains: () => false }, getClientRects: rects,
         click() { townClicks++; } };
-      const prompt = { getClientRects: rects, matches: () => !special,
-        querySelector: selector => selector.includes('pk-rv-town') ? townButton : button };
+      const prompt = { getClientRects: rects, matches: selector => selector.startsWith(dungeon ? '.pb-revive' : '.pk-revive') && !special,
+        querySelector: selector => selector.includes(dungeon ? 'pb-revive-town' : 'pk-rv-town') ? townButton
+          : selector.includes(dungeon ? 'pb-revive-here' : 'pk-rv-here') ? button : null };
       dom.querySelectorAll = selector => selector === '.pk-revive, .pb-revive' ? [prompt] : [];
       return Object.assign(() => clicks, { town: () => townClicks });
     },
@@ -387,6 +389,45 @@ test('auto-revive leaves disabled or special prompts to the player, and waits ou
     t.addMonster(11, 11);
     t.step();
     assert.deepEqual(t.attempts, [[11, 1]]);
+  }
+});
+
+test('a phó bản run presses the phó bản Hồi sinh once per death only when asked, and clears on after', async () => {
+  const { combatPage } = await loadPage;
+  const t = fixture(combatPage);
+  t.addMonster(11, 13);
+  assert.equal(t.startMap({}, undefined, null, false, false, true).active, true);
+  t.step();
+  assert.deepEqual(t.attempts, [[11, 1]]);
+  const clicks = t.revivePrompt({ dungeon: true });
+  Object.assign(t.player, { hp: 0, dead: true });
+  t.step();
+  t.step();
+  assert.equal(clicks(), 1);
+  assert.equal(clicks.town(), 0);
+  assert.match(t.command('status').message, /Đang hồi sinh bằng Hoa Hồng/);
+  Object.assign(t.player, { hp: 100, dead: false });
+  t.step();
+  assert.equal(t.command('status').active, true);
+  assert.equal(t.attempts.at(-1)[0], 11, 'clears on from where the game stood the character up');
+  Object.assign(t.player, { hp: 0, dead: true });
+  t.step();
+  assert.equal(clicks(), 2, 'a later death gets its own attempt');
+
+  for (const [start, options, message] of [
+    [t => t.startMap(), { dungeon: true }, /^Nhân vật đã chết\. Hãy hồi sinh tại đây/],
+    [t => t.startMap({}, undefined, null, false, false, true), { dungeon: true, disabled: true }, /^Không còn Hoa Hồng\. Hãy hồi sinh tại đây/],
+    [t => t.startMap({}, undefined, null, false, false, true), { dungeon: true, special: true }, /không hỗ trợ tự hồi sinh bằng Hoa Hồng/],
+    [t => t.startRevive(), { dungeon: true }, /không hỗ trợ tự hồi sinh bằng Hoa Hồng/],
+  ]) {
+    const other = fixture(combatPage);
+    const unclicked = other.revivePrompt(options);
+    assert.equal(start(other).active, true);
+    Object.assign(other.player, { hp: 0, dead: true });
+    other.step();
+    other.step();
+    assert.match(other.command('status').message, message);
+    assert.deepEqual([unclicked(), unclicked.town()], [0, 0]);
   }
 });
 

@@ -44,13 +44,14 @@ function commandsFor({ training, dungeon, mission, skill }, { dungeonById, missi
     },
     dungeon: {
       // A phó bản by its ID. `loot` is null with Nhặt đồ off, or undefined while it can't start.
-      start(dungeonId, loot, oneShot, bossSpacing) {
+      start(dungeonId, loot, oneShot, bossSpacing, revive) {
         const chosen = dungeonById(String(dungeonId));
         if (!chosen) throw new Error(`Unknown dungeon ${dungeonId}`);
         if (loot !== null && loot !== undefined) settingsArg(loot);
         if (oneShot !== undefined && typeof oneShot !== 'boolean') throw new Error('Invalid dungeon one-shot setting');
         if (bossSpacing !== undefined && typeof bossSpacing !== 'boolean') throw new Error('Invalid dungeon boss spacing setting');
-        return dungeon.start(chosen, loot, oneShot, bossSpacing);
+        if (revive !== undefined && typeof revive !== 'boolean') throw new Error('Invalid dungeon revive setting');
+        return dungeon.start(chosen, loot, oneShot, bossSpacing, revive);
       },
       stop: () => dungeon.stop(),
       check: () => dungeon.check(),
