@@ -132,7 +132,11 @@ test('a Tìm objective walks to that NPC and reports there', () => {
 test('levels, deaths, and a store that doesn’t match stop the run', () => {
   assert.match(nextStep(daily, facts({ level: 10 })).message, /cần cấp 20/);
   assert.match(nextStep(daily, facts({ level: 151 })).message, /cấp 150 trở xuống/);
+  // A level outside the mission is one Hàng ngày passes over; a death needs the player.
+  assert.equal(nextStep(daily, facts({ level: 10 })).skip, true);
+  assert.equal(nextStep(daily, facts({ level: 151 })).skip, true);
   assert.match(nextStep(daily, facts({ dead: true })).message, /hồi sinh/);
+  assert.equal(nextStep(daily, facts({ dead: true })).skip, undefined);
   assert.equal(nextStep(daily, facts({ mission: { type: 5 } })).kind, 'stop');
   assert.equal(nextStep(daily, { mission: null }).kind, 'stop');
   assert.equal(nextStep(daily, doing([0], { objectives: [{ ...assassin, sceneId: 0 }] })).kind, 'stop');

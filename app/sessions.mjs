@@ -33,7 +33,7 @@ const settingsArg = (value) => {
 };
 
 // What a panel may ask of each session, with its arguments checked. Nothing here takes script text.
-function commandsFor({ training, dungeon, mission, skill }, { dungeonById, missionById, RAISES }) {
+function commandsFor({ training, dungeon, mission, skill, daily }, { dungeonById, missionById, RAISES }) {
   const dungeonArg = (id) => {
     const chosen = dungeonById(String(id));
     if (!chosen) throw new Error(`Unknown dungeon ${id}`);
@@ -90,6 +90,16 @@ function commandsFor({ training, dungeon, mission, skill }, { dungeonById, missi
       },
       stop: () => mission.stop(),
     },
+    daily: {
+      // The player's steps and Tăng phần thưởng choice. The session keeps only known steps and choices.
+      saveSettings: settings => daily.saveSettings(settingsArg(settings)),
+      // `loot` is null with Nhặt đồ off, or undefined while it can't start; the rest are the Phó bản tab's switches.
+      start(loot, bossSpacing, revive) {
+        dungeonRunArgs(loot, undefined, bossSpacing, revive);
+        return daily.start(loot, bossSpacing, revive);
+      },
+      stop: () => daily.stop(),
+    },
     skill: {
       check: includeSkills => skill.check(includeSkills === true),
       select: id => skill.select(String(id)),
@@ -108,12 +118,14 @@ const BUSY = {
   dungeon: session => ({ busy: session.busy() }),
   mission: session => ({ busy: session.busy() }),
   skill: session => ({ busy: session.busy() }),
+  daily: session => ({ busy: session.busy() }),
 };
 
 // What the extension's panel does when it closes: stop every routine of the account and drop a quote nobody can approve.
-// An upgrade already sent finishes and is verified under its own rules.
-function stopAll({ training, dungeon, mission, skill }) {
-  for (const stop of [training.stop, training.stopTrip, dungeon.stop, mission.stop, skill.stopAuto]) {
+// An upgrade already sent finishes and is verified under its own rules. Hàng ngày stops first, so it starts no step after
+// the one that stops.
+function stopAll({ training, dungeon, mission, skill, daily }) {
+  for (const stop of [daily.stop, training.stop, training.stopTrip, dungeon.stop, mission.stop, skill.stopAuto]) {
     Promise.resolve().then(stop).catch(() => {});
   }
   const { plan, upgrading } = skill.snapshot();

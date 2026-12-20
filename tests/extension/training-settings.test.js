@@ -63,3 +63,19 @@ test('a storage failure still loads the defaults', async () => {
   const storage = { async get() { throw new Error('unavailable'); } };
   assert.deepEqual(await loadTrainingSettings(storage), DEFAULT_TRAINING_SETTINGS);
 });
+
+test('saved settings give what Bắt đầu sends, or nothing while the panel would not start them', async () => {
+  const { trainingStartSettings } = await load;
+  const started = trainingStartSettings({
+    targetMode: 'playersOnly', oneShot: true, walkBack: true, revive: false,
+    loot: { enabled: true, categories: ['equip', 'money'], minLevel: 30, minQuality: 3, ownSect: true },
+  });
+  assert.equal(started.oneShot, false, 'Chỉ đánh người chơi never one-shots monsters');
+  assert.equal(started.townOnDeath, true);
+  assert.equal(started.revive, false);
+  assert.deepEqual(started.loot, { categories: ['money', 'equip'], minLevel: 30, minQuality: 3, ownSect: true });
+  assert.equal(trainingStartSettings({ loot: { enabled: false } }).loot, null);
+  assert.equal(trainingStartSettings({ loot: { enabled: true, categories: [] } }), null);
+  assert.equal(trainingStartSettings({ targetMode: 'players', range: 30, playerRange: 20 }), null);
+  assert.ok(trainingStartSettings({ targetMode: 'players', range: 30, playerRange: 20, wholeMap: true }));
+});

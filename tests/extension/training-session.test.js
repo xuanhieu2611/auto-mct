@@ -217,3 +217,61 @@ test('another routine controlling the character keeps the walk back from startin
   assert.deepEqual(trip.calls, []);
   assert.equal(s.snapshot().training.message, 'Nhân vật đã chết và về thành. Chưa về được chỗ luyện. Một chức năng khác đang chạy.');
 });
+
+test('starting Tự Đánh saves its spot for the account, and a new session reads it back', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const storage = memoryStorage();
+  const { session: s } = await session({ storage });
+  await settle();
+  assert.equal(s.snapshot().spot, null);
+  await s.start({ ...settings, townOnDeath: false });
+  const saved = { origin, characterId: 3, ...trainingSpot };
+  assert.deepEqual(s.snapshot().spot, saved);
+  await settle();
+  assert.deepEqual(storage.data.trainingSpot, saved);
+  await s.stop();
+  const { session: again } = await session({ storage });
+  await settle();
+  assert.deepEqual(again.snapshot().spot, saved);
+});
+
+test('Hàng ngày walks back to the saved spot and trains there with the saved settings', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const spot = { origin, characterId: 3, ...trainingSpot };
+  const storage = memoryStorage({
+    trainingSpot: spot,
+    trainingSettings: { targetMode: 'players', range: 10, playerRange: 12, walkBack: true, loot: { enabled: true, categories: ['money', 'drug'], minLevel: 40 } },
+  });
+  const { session: s, combat, trip } = await session({ storage });
+  await settle();
+  const result = await s.trainAtSpot();
+  assert.deepEqual(result, { trained: true, message: 'Đang Tự Đánh ở Tuyệt Tình Cốc (120, 40).' });
+  assert.deepEqual(trip.calls.map(([name]) => name), ['start']);
+  assert.deepEqual(trip.calls[0][1], { ...spot, vipFlight: true });
+  const [[, started]] = combat.calls.filter(([name]) => name === 'start');
+  assert.deepEqual(started, {
+    targetMode: 'players', loot: { categories: ['money', 'drug'], minLevel: 0, minQuality: 0, ownSect: false },
+    wholeMap: false, range: 10, playerRange: 12, revive: true, townOnDeath: true,
+    oneShot: false, elites: true, jumpToPlayers: false, spare: 'none',
+  });
+  assert.equal(s.snapshot().training.phase, 'on');
+  await s.stop();
+});
+
+test('with no saved spot, or a trip that is stopped, Hàng ngày does not train', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const { session: none, trip: noTrip } = await session();
+  await settle();
+  assert.deepEqual(await none.trainAtSpot(), { trained: false, message: 'Chưa có chỗ luyện. Hãy bắt đầu Tự Đánh ở chỗ luyện một lần.' });
+  assert.deepEqual(noTrip.calls, []);
+
+  const floor = { origin, characterId: 3, sceneId: 20219, sceneName: 'Cổ Mộ Mật Thất 3', tx: 40, ty: 50 };
+  const { session: s, combat } = await session({ storage: memoryStorage({ trainingSpot: floor }), trip: tripFixture({ here: 20002 }) });
+  await settle();
+  const walking = s.trainAtSpot();
+  await settle();
+  assert.equal(s.snapshot().trip.phase, 'approval');
+  s.stopTrip();
+  assert.deepEqual(await walking, { trained: false, message: 'Chưa về được chỗ luyện. Đã hủy. Chưa gửi gì.' });
+  assert.deepEqual(combat.calls, []);
+});

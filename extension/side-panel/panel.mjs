@@ -1,6 +1,9 @@
+import { dungeonById } from '../routines/dungeon.mjs';
+import { spotLabel } from '../routines/travel.mjs';
 import { createAccountSessions } from '../runner/account-sessions.mjs';
 import { mountAccessPanel } from './access-panel.mjs';
 import { mountCombatPanel } from './combat-panel.mjs';
+import { mountDailyPanel } from './daily-panel.mjs';
 import { mountDemoPanel } from './demo-panel.mjs';
 import { mountDisplayPanel } from './display-panel.mjs';
 import { mountDungeonPanel } from './dungeon-panel.mjs';
@@ -20,30 +23,33 @@ function mountPanel({ api, sessions }) {
   mountDemoPanel(document, navigator.clipboard);
   // The section heading of another running routine, or null, so a locked section can name it.
   function runningElsewhere(self) {
-    const id = [['training', 'training-heading'], ['dungeon', 'dungeon-heading'], ['mission', 'mission-heading']]
+    // Hàng ngày runs the others, so it holds them while it runs.
+    const id = [['daily', 'daily-heading'], ['training', 'training-heading'], ['dungeon', 'dungeon-heading'], ['mission', 'mission-heading']]
       .find(([name]) => name !== self && current[name].busy())?.[1];
     return id ? document.getElementById(id) : null;
   }
-  // Training, phó bản, missions, trips, and manual upgrades all control the character, so only one runs at a time.
+  // Training, phó bản, missions, Hàng ngày, trips, and manual upgrades all control the character, so only one runs at
+  // a time. Hàng ngày counts as running while any of its steps does.
   let training;
   let dungeon;
   let mission;
+  let daily;
   const skill = mountSkillPanel({
     document, session: current.skill,
-    trainingBusy: () => current.training.busy() || current.dungeon.busy() || current.mission.busy(),
-    onControlsChanged: () => { training?.sync(); dungeon?.sync(); mission?.sync(); },
+    trainingBusy: () => current.training.busy() || current.dungeon.busy() || current.mission.busy() || current.daily.busy(),
+    onControlsChanged: () => { training?.sync(); dungeon?.sync(); mission?.sync(); daily?.sync(); },
   });
   training = mountCombatPanel({
     document, api, session: current.training, clipboard: navigator.clipboard,
-    otherBusy: () => current.skill.busy() || current.dungeon.busy() || current.mission.busy(),
+    otherBusy: () => current.skill.busy() || current.dungeon.busy() || current.mission.busy() || current.daily.busy(),
     onChange: skill.sync,
-    onLootChanged: () => { dungeon?.sync(); mission?.sync(); },
+    onLootChanged: () => { dungeon?.sync(); mission?.sync(); daily?.sync(); },
   });
   dungeon = mountDungeonPanel({
     document, session: current.dungeon,
     loot: training.loot,
     lootLabel: training.lootLabel,
-    otherBusy: () => current.skill.busy() || current.training.busy() || current.mission.busy(),
+    otherBusy: () => current.skill.busy() || current.training.busy() || current.mission.busy() || current.daily.busy(),
     holder: () => runningElsewhere('dungeon'),
     onChange: skill.sync,
   });
@@ -51,8 +57,25 @@ function mountPanel({ api, sessions }) {
     document, session: current.mission,
     loot: training.loot,
     lootLabel: training.lootLabel,
-    otherBusy: () => current.skill.busy() || current.training.busy() || current.dungeon.busy(),
+    otherBusy: () => current.skill.busy() || current.training.busy() || current.dungeon.busy() || current.daily.busy(),
     holder: () => runningElsewhere('mission'),
+    onChange: skill.sync,
+  });
+  daily = mountDailyPanel({
+    document, session: current.daily,
+    loot: training.loot,
+    lootLabel: training.lootLabel,
+    dungeonSettings: dungeon.settings,
+    dungeonLabel: () => {
+      const names = (current.dungeon.snapshot()?.list ?? []).filter(entry => entry.on).map(entry => dungeonById(entry.id)?.name ?? entry.id);
+      return names.length ? names.join(', ') : 'Chưa chọn';
+    },
+    spotLabel: () => {
+      const spot = current.training.snapshot()?.spot;
+      return spot ? spotLabel(spot) : 'Chưa có. Bắt đầu Tự Đánh ở chỗ luyện một lần.';
+    },
+    otherBusy: () => current.skill.busy() || current.training.busy() || current.dungeon.busy() || current.mission.busy(),
+    holder: () => runningElsewhere('daily'),
     onChange: skill.sync,
   });
   const travel = mountTravelPanel({ document, session: current.training, onChange: skill.sync });
@@ -71,6 +94,7 @@ function mountPanel({ api, sessions }) {
     training.show(next.training, nextApi);
     dungeon.show(next.dungeon);
     mission.show(next.mission);
+    daily.show(next.daily);
     travel.show(next.training);
     showDisplay(nextApi);
     // Every section has its new account now, so each locks against the others' actual state.
@@ -101,6 +125,8 @@ if (chrome.host?.showAccounts) {
   const sessions = createAccountSessions(chrome);
   mountPanel({ api: chrome, sessions });
   window.addEventListener('pagehide', () => {
+    // Hàng ngày first, so it starts no step after the one that stops.
+    sessions.daily.stop();
     sessions.skill.stopAuto();
     void sessions.training.stop();
     sessions.dungeon.stop();

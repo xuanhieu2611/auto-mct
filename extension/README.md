@@ -1,6 +1,6 @@
 # Mộng Chí Tôn Companion: developer preview
 
-The panel is in Vietnamese and has a tab per feature: **Tự Đánh**, **Phó bản**, **Nhiệm vụ**, **Võ công** (auto and manual upgrades), and **Khác** (display settings and the about box). The [vocabulary](../docs/vocabulary.md) maps each English feature name in this guide to its panel label. A source checkout also shows the developer view: controls marked with a dashed border, in English. See [developer view](../docs/development.md#developer-view).
+The panel is in Vietnamese and has a tab per feature: **Tự Đánh**, **Phó bản**, **Nhiệm vụ**, **Hàng ngày**, **Võ công** (auto and manual upgrades), and **Khác** (display settings and the about box). The [vocabulary](../docs/vocabulary.md) maps each English feature name in this guide to its panel label. A source checkout also shows the developer view: controls marked with a dashed border, in English. See [developer view](../docs/development.md#developer-view).
 
 The demo runs entirely in the side panel with a fake character. No offline game install, server, or build step is needed. The compatibility check and learned-skill preview are read-only. The separate real upgrade control uses the game's upgrade callback when exposed, or the existing client sender on H5 desktop. It checks the connection and skill state, not the build number. Manual upgrades require explicit approval. Notification auto-upgrade is a separate, off-by-default session.
 
@@ -163,6 +163,16 @@ A **Bắt** objective walks to its spot and catches wild mounts of the objective
 It ends when the period's rounds are done. It stops, for you to finish in the game, on **Mua** objectives, a death, or any step it can't confirm, which it never sends again. A round still unfinished 15 minutes after it began, however much it progressed, ends the run too: Auto MCT halts the walk or Tự Đánh, cancels or closes the mission windows it opens, confirms nothing, and leaves the mission as it is. It buys nothing else and never uses the five-Thưởng Phạt Lệnh quick finish. Stop ends it at once; a pick or press already sent can still take effect.
 
 The data and each page step were checked live on three daily rounds (2026-12-19), including the 10th, where the items, Chân Long Đồng Nhân among them, went into the bag at hand-in. The run chaining them has fixture coverage only. See [mission findings](../docs/findings/missions.md).
+
+## Hàng ngày
+
+**Hàng ngày** runs several routines back to back. Under **Các bước**, turn on any of **Nhiệm vụ ngày**, **Nhiệm vụ tuần**, **Phó bản**, and **Về chỗ luyện rồi Tự Đánh**, and pick Nhiệm vụ ngày's **Tăng phần thưởng**. The choices are saved for the account. On **Bắt đầu**, each step that is on runs in that order, exactly as it runs from its own tab, which shows its progress meanwhile:
+
+- **Nhiệm vụ ngày** and **Nhiệm vụ tuần** run the mission with your **Nhặt đồ** settings.
+- **Phó bản** runs the ticked phó bản of the Phó bản tab's **Danh sách phó bản**, in its order, with that tab's **Giữ khoảng cách với boss** and **Hồi sinh tại chỗ** switches.
+- **Về chỗ luyện rồi Tự Đánh** walks back to the **chỗ luyện**, the spot where you last started Tự Đánh, saved for the account, through the same trip as the walk back after a death (a Cổ Mộ Mật Thất floor that asks still waits for your approval in Tự Đánh), and starts Tự Đánh there with your saved Tự Đánh settings. The chain ends once Tự Đánh runs, and Tự Đánh goes on by itself.
+
+A step that finishes moves on, and so does one with nothing to do now: a mission already done or the character's level outside it, no phó bản ticked or every one skipped, or a mission round still unfinished after 15 minutes. A step that stops for you, such as an unexpected prompt, a death, or a step it can't confirm, ends the chain with that step's message. While the chain runs, the other tabs are locked. **Dừng** stops the step running and starts no other. The chain has only run in fixture tests.
 
 ## Walk back after a death
 

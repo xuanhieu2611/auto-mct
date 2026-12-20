@@ -115,7 +115,12 @@ function fakeModules() {
           check() {}, select() {}, prepare() {}, approve() {}, cancel() {},
         };
       });
-      const sessions = { training, dungeon, mission, skill };
+      const daily = fakeSession({ phase: 'off', started: null, settings: null, stops: 0 }, session => ({
+        saveSettings: settings => session.notify({ settings }),
+        start: (loot, bossSpacing, revive) => session.notify({ started: { loot, bossSpacing, revive } }),
+        stop: () => session.notify({ stops: session.snapshot().stops + 1 }),
+      }));
+      const sessions = { training, dungeon, mission, skill, daily };
       created.push(sessions);
       return sessions;
     },
@@ -207,7 +212,7 @@ test('only the account the panel shows has its updates sent, and replies go out 
   assert.deepEqual([...app.panels.values()].flat(), []);
   app.host.receive({ type: 'attach', accountId: 'a' });
   await settle();
-  assert.deepEqual(app.panels.get('a').map(({ session }) => session), ['training', 'dungeon', 'mission', 'skill']);
+  assert.deepEqual(app.panels.get('a').map(({ session }) => session), ['training', 'dungeon', 'mission', 'skill', 'daily']);
   assert.deepEqual(app.latest('a', 'training').busy, { busy: false, trainingBusy: false, tripBusy: false });
   app.command('a', 'training', 'start', [{}]);
   app.command('b', 'training', 'start', [{}]);
@@ -403,7 +408,7 @@ test('the real sessions build for an account and their snapshots cross a process
   app.addAccount('a');
   app.host.receive({ type: 'attach', accountId: 'a' });
   await settle();
-  for (const session of ['training', 'dungeon', 'mission', 'skill']) assert.ok(app.latest('a', session).snapshot, session);
+  for (const session of ['training', 'dungeon', 'mission', 'skill', 'daily']) assert.ok(app.latest('a', session).snapshot, session);
   assert.equal(app.latest('a', 'dungeon').busy.busy, false);
   const unknown = app.command('a', 'dungeon', 'start', ['nowhere', null]);
   const script = app.command('a', 'skill', 'eval', ['1']);
@@ -439,4 +444,36 @@ test('a phó bản list is relayed by IDs, and an unknown ID or malformed entry 
   });
   assert.deepEqual(app.replyTo('a', saved), { type: 'reply', id: saved });
   assert.deepEqual(app.state('a', 'dungeon').list, [{ id: 'thien-quan', on: true, oneShot: true }]);
+});
+
+test('Hàng ngày is relayed with plain choices, its busy state reaches the panel, and losing the panel stops it first', async () => {
+  const app = await setup();
+  app.addAccount('a');
+  app.host.receive({ type: 'attach', accountId: 'a' });
+  const refused = [
+    app.command('a', 'daily', 'start', ['loot']),
+    app.command('a', 'daily', 'start', [null, 'true']),
+    app.command('a', 'daily', 'start', [null, false, 'false']),
+    app.command('a', 'daily', 'saveSettings', ['daily']),
+    app.command('a', 'daily', 'eval', ['1']),
+  ];
+  await settle();
+  for (const id of refused) assert.ok(app.replyTo('a', id)?.error, `command ${id} was not refused`);
+  assert.equal(app.state('a', 'daily').started, null);
+
+  const loot = { categories: ['money'] };
+  const settings = { on: { daily: true, train: true }, raise: 'top' };
+  const saved = app.command('a', 'daily', 'saveSettings', [settings]);
+  const started = app.command('a', 'daily', 'start', [loot, true, false]);
+  await settle();
+  assert.deepEqual(app.replyTo('a', saved), { type: 'reply', id: saved });
+  assert.deepEqual(app.replyTo('a', started), { type: 'reply', id: started });
+  assert.deepEqual(app.state('a', 'daily').settings, settings);
+  assert.deepEqual(app.state('a', 'daily').started, { loot, bossSpacing: true, revive: false });
+  assert.deepEqual(app.latest('a', 'daily').busy, { busy: false });
+  assert.deepEqual(app.latest('a', 'daily').snapshot.started, { loot, bossSpacing: true, revive: false });
+
+  app.host.receive({ type: 'panel-gone' });
+  await settle();
+  assert.equal(app.state('a', 'daily').stops, 1);
 });

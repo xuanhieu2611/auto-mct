@@ -10,13 +10,14 @@ import { createPageAdapter } from '../game/page-adapter.mjs';
 import { teleportPage } from '../game/teleport-page.mjs';
 import { travelPage } from '../game/travel-page.mjs';
 import { watchSkillNotices } from '../game/watch-skill-notices.mjs';
+import { createDailySession, dailySteps } from './daily-session.mjs';
 import { createDungeonSession } from './dungeon-session.mjs';
 import { createMissionSession } from './mission-session.mjs';
 import { createSkillSession } from './skill-session.mjs';
 import { createTrainingSession } from './training-session.mjs';
 
-// One account's routine sessions, built on that account's `api`: Võ công, Phó bản, Nhiệm vụ, and Tự Đánh with its
-// walk back after a death. The extension's panel builds them itself; the desktop app builds one set per account
+// One account's routine sessions, built on that account's `api`: Võ công, Phó bản, Nhiệm vụ, Tự Đánh with its
+// walk back after a death, and Hàng ngày, which runs the others one after another. The extension's panel builds them itself; the desktop app builds one set per account
 // in its session host, apart from any panel.
 export function createAccountSessions(api) {
   const skill = createSkillSession({
@@ -40,5 +41,10 @@ export function createAccountSessions(api) {
     storage: api.storage.local,
     otherBusy: () => skill.busy() || dungeon.busy() || mission.busy(),
   });
-  return { training, dungeon, mission, skill };
+  const daily = createDailySession({
+    steps: dailySteps({ mission, dungeon, training }),
+    storage: api.storage.local,
+    otherBusy: () => skill.busy() || training.busy() || dungeon.busy() || mission.busy(),
+  });
+  return { training, dungeon, mission, skill, daily };
 }

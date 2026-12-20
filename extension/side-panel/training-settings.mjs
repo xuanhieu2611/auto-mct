@@ -47,6 +47,27 @@ export function normalizeTrainingSettings(raw) {
   };
 }
 
+// What Tự Đánh's Bắt đầu sends for these saved settings, as Hàng ngày starts it, or null while the panel wouldn't let
+// them start: Nhặt đồ with no item type, or a player range below the training range.
+export function trainingStartSettings(saved) {
+  const settings = normalizeTrainingSettings(saved);
+  const { loot, targetMode } = settings;
+  if (loot.enabled && !loot.categories.length) return null;
+  if (!settings.wholeMap && targetMode === 'players' && settings.playerRange < settings.range) return null;
+  // The equipment filter applies only while Trang bị is picked up.
+  const equip = loot.categories.includes('equip');
+  return {
+    targetMode,
+    loot: loot.enabled ? {
+      categories: loot.categories, minLevel: equip ? loot.minLevel : 0, minQuality: equip ? loot.minQuality : 0, ownSect: equip && loot.ownSect,
+    } : null,
+    wholeMap: settings.wholeMap, range: settings.range, playerRange: settings.playerRange,
+    revive: settings.revive, townOnDeath: settings.walkBack,
+    oneShot: targetMode !== 'playersOnly' && settings.oneShot, elites: settings.elites, jumpToPlayers: settings.jumpToPlayers,
+    spare: settings.spare,
+  };
+}
+
 export async function loadTrainingSettings(storage) {
   try {
     const { [KEY]: saved } = await storage.get(KEY);

@@ -1,0 +1,165 @@
+import { chainSummary, continues, dungeonEnd, missionEnd, normalizeDailySettings, trainEnd } from '../routines/daily.mjs';
+import { dungeonById } from '../routines/dungeon.mjs';
+import { missionById } from '../routines/mission.mjs';
+
+// Where the player's Hàng ngày choices are saved, in the account's own `storage.local`.
+const SETTINGS_KEY = 'dailySettings';
+// While a step runs, its session is asked this often whether it still does.
+const POLL_MS = 500;
+
+// Hàng ngày's steps on one account's sessions, in the order they run. Each is { id, label, start, busy, stop, end }:
+// `start(run)` starts the session's own run with the chain's choices `run` ({ loot, raise, bossSpacing, revive }),
+// `busy()` says it still runs, `stop()` stops it, and `end()` reads how it ended, as routines/daily.mjs words it, from
+// the session's last snapshot. A new step is one more entry, before the walk back to training.
+export function dailySteps({ mission, dungeon, training }) {
+  // Only a daily's reward level goes up.
+  const missionStep = chosen => ({
+    id: chosen.id, label: chosen.label,
+    start: run => mission.start(chosen, run.loot, chosen.raises ? run.raise : 'off'),
+    busy: () => mission.busy(),
+    stop: () => mission.stop(),
+    end: () => missionEnd(mission.snapshot()),
+  });
+  // How many phó bản the list run started with, and what the walk back to training said.
+  let dungeonCount = 0;
+  let trained = null;
+  return [
+    missionStep(missionById('daily')),
+    missionStep(missionById('weekly')),
+    {
+      id: 'dungeons', label: 'Phó bản',
+      // The ticked phó bản of the Phó bản tab's saved list, in its order. With none, the step is skipped.
+      start(run) {
+        const entries = dungeon.snapshot().list.filter(entry => entry.on).map(({ id, oneShot }) => ({ dungeon: dungeonById(id), oneShot }));
+        dungeonCount = entries.length;
+        if (entries.length) return dungeon.startList(entries, run.loot, run.bossSpacing, run.revive);
+      },
+      busy: () => dungeon.busy(),
+      stop: () => dungeon.stop(),
+      end: () => dungeonEnd(dungeon.snapshot(), dungeonCount),
+    },
+    {
+      id: 'train', label: 'Về chỗ luyện rồi Tự Đánh',
+      // Ends once Tự Đánh runs at the saved spot, which then goes on by itself.
+      async start() {
+        trained = null;
+        trained = await training.trainAtSpot();
+      },
+      busy: () => training.tripBusy(),
+      stop() {
+        training.stopTrip();
+        void training.stop();
+      },
+      end: () => trainEnd(trained),
+    },
+  ];
+}
+
+// One account's Hàng ngày, apart from any panel. It owns the player's saved choices and the chain run: which steps it
+// runs, the one running, and how each before it ended. A panel renders `snapshot()` and hears of changes through
+// `subscribe`; with none attached, the chain goes on all the same.
+// `steps` are dailySteps' entries; `otherBusy` says another routine controls the character; `storage` keeps the choices.
+export function createDailySession({ steps, storage, otherBusy = () => false }) {
+  const ids = steps.map(step => step.id);
+  const listeners = new Set();
+  let snap;
+  const notify = patch => {
+    snap = { ...snap, ...patch };
+    for (const listener of listeners) listener(snap);
+  };
+  // `queue` is the IDs of the steps this run takes, `index` the one running, and `results` how each one before it
+  // ended: { id, outcome, message }.
+  snap = {
+    phase: 'off', message: '', steps: steps.map(({ id, label }) => ({ id, label })), settings: normalizeDailySettings(null, ids),
+    queue: [], index: 0, stepId: null, results: [],
+  };
+  let session = null;
+  const busy = () => session !== null;
+  const pause = ms => new Promise(resolve => setTimeout(resolve, ms));
+  // The saved choices arrive once read. Choices saved before then win.
+  let saved = false;
+  void Promise.resolve().then(() => storage.get(SETTINGS_KEY)).then(({ [SETTINGS_KEY]: settings }) => {
+    if (!saved) notify({ settings: normalizeDailySettings(settings, ids) });
+  }, () => {});
+
+  function finish(s, message) {
+    if (session !== s) return;
+    session = null;
+    notify({ phase: 'off', stepId: null, message });
+  }
+
+  // One step from its start until its session no longer runs, and how it ended.
+  async function runStep(step, run) {
+    try {
+      await step.start(run);
+      while (step.busy()) await pause(POLL_MS);
+      return step.end();
+    } catch {
+      return { outcome: 'stopped', message: 'Tab game đã thay đổi. Đã dừng.' };
+    }
+  }
+
+  // Each step in turn, each from where the one before left the character. One that stops ends the chain, and Stop
+  // starts nothing after the one running.
+  async function runChain(s, queue, run) {
+    const results = [];
+    for (const [index, step] of queue.entries()) {
+      if (s.stopping) return finish(s, 'Đã dừng Hàng ngày.');
+      s.step = step;
+      notify({ index, stepId: step.id, message: `Đang chạy ${step.label}…` });
+      const ended = await runStep(step, run);
+      s.step = null;
+      results.push({ id: step.id, ...ended });
+      notify({ results: [...results] });
+      if (s.stopping || !continues(ended)) return finish(s, `${step.label}: ${ended.message}`);
+    }
+    finish(s, chainSummary(results));
+  }
+
+  return {
+    snapshot: () => snap,
+    // Returns a function that detaches the listener. Detaching never stops anything.
+    subscribe(listener) {
+      listeners.add(listener);
+      return () => listeners.delete(listener);
+    },
+    // A chain counts as running, and controls the character, from Start until its last step ends.
+    busy,
+    // Keeps the player's choices, normalized, for the next panel to attach and saves them.
+    saveSettings(settings) {
+      saved = true;
+      notify({ settings: normalizeDailySettings(settings, ids) });
+      return storage.set({ [SETTINGS_KEY]: snap.settings });
+    },
+    // `loot` is the Tự Đánh pickup filter, null with Nhặt đồ off, or undefined while it can't start. `bossSpacing` and
+    // `revive` are the Phó bản tab's switches.
+    start(loot, bossSpacing = false, revive = true) {
+      if (busy()) return;
+      if (otherBusy()) {
+        notify({ message: 'Một chức năng khác đang chạy. Hãy dừng nó trước.' });
+        return;
+      }
+      const queue = steps.filter(step => snap.settings.on[step.id]);
+      if (!queue.length) {
+        notify({ message: 'Hãy bật ít nhất một bước.' });
+        return;
+      }
+      if (loot === undefined) {
+        notify({ message: 'Kiểm tra cài đặt Nhặt đồ trong Tự Đánh trước.' });
+        return;
+      }
+      const s = { stopping: false, step: null };
+      session = s;
+      notify({ phase: 'on', message: 'Đang bắt đầu…', queue: queue.map(step => step.id), index: 0, stepId: null, results: [] });
+      return runChain(s, queue, { loot, raise: snap.settings.raise, bossSpacing, revive });
+    },
+    // Stops the running step and starts no other. An action that step already sent can still take effect.
+    stop() {
+      const s = session;
+      if (!s || s.stopping) return;
+      s.stopping = true;
+      notify({ phase: 'stopping', message: 'Đang dừng…' });
+      s.step?.stop();
+    },
+  };
+}

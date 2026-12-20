@@ -27,18 +27,20 @@ const HUNT_NEAR = 10;
 // the item to collect, or catch the mount, then hand in, until the period's rounds are done or a step needs the
 // player. Each step is confirmed from the store before the next; one that isn't is never retried. A round that runs
 // over ROUND_LIMIT_MS ends the run.
+// The state's `outcome` says how the last run ended, for Hàng ngày: `done` with the period's rounds done, `skipped`
+// when the character can't do the mission now or a round ran out of time, else `stopped`. It is null while running.
 // `fighter` runs the leased combat page, `walker` the leased travel page, and `missioner` the mission page.
 export function createMissionRun({ fighter, walker, missioner, onState }) {
   let session = null;
-  let state = { phase: 'off', message: '', progress: '', rounds: 0 };
+  let state = { phase: 'off', message: '', progress: '', rounds: 0, outcome: null };
   const update = patch => { state = { ...state, ...patch }; onState(state); };
   const pause = ms => new Promise(resolve => setTimeout(resolve, ms));
   // A round over its budget ends the run with that reason, whatever the step it halted reported.
-  function finish(s, message) {
+  function finish(s, message, outcome = 'stopped') {
     if (session !== s) return;
     session = null;
     const rounds = s.rounds ? `Đã trả ${s.rounds} lần. ` : '';
-    update({ phase: 'off', message: `${rounds}${s.late ?? message}` });
+    update({ phase: 'off', message: `${rounds}${s.late ?? message}`, outcome: s.late ? 'skipped' : outcome });
   }
 
   // The round ran out of time: close what a mission step may have left open, confirming nothing, and end with `late`.
@@ -206,7 +208,8 @@ export function createMissionRun({ fighter, walker, missioner, onState }) {
       const task = facts.mission;
       update({ progress: progressText(mission, task) });
       const step = nextStep(mission, facts, { raise: s.raise });
-      if (step.kind === 'done' || step.kind === 'stop') return finish(s, step.message);
+      if (step.kind === 'done') return finish(s, step.message, 'done');
+      if (step.kind === 'stop') return finish(s, step.message, step.skip ? 'skipped' : 'stopped');
       const late = roundOverdue(mission, s.clock, Date.now());
       if (late) {
         await overtime(s, late);
@@ -293,7 +296,7 @@ export function createMissionRun({ fighter, walker, missioner, onState }) {
         caught: null,
       };
       session = s;
-      update({ phase: 'starting', message: 'Đang kiểm tra game…', progress: '', rounds: 0 });
+      update({ phase: 'starting', message: 'Đang kiểm tra game…', progress: '', rounds: 0, outcome: null });
       try {
         await run(s);
       } catch {

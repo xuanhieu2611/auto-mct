@@ -114,7 +114,13 @@ function fakeModules() {
           check() {}, select() {}, prepare() {}, approve() {}, cancel() {},
         };
       });
-      const sessions = { training, dungeon, mission, skill };
+      const daily = fakeSession({ phase: 'off', started: null }, session => ({
+        busy: () => session.snapshot().phase !== 'off',
+        saveSettings() {},
+        start: (loot, bossSpacing, revive) => session.notify({ phase: 'on', started: { loot, bossSpacing, revive } }),
+        stop: () => session.notify({ phase: 'off' }),
+      }));
+      const sessions = { training, dungeon, mission, skill, daily };
       created.push(sessions);
       return sessions;
     },
@@ -439,7 +445,7 @@ test('main says an account is fresh only once the panel got all its latest snaps
   update('a', 'dungeon');
   assert.equal(freshOn('b'), false);
   assert.equal(freshOn('a'), false, 'skill never came');
-  for (const session of ['training', 'dungeon', 'mission', 'skill']) update('a', session);
+  for (const session of ['training', 'dungeon', 'mission', 'skill', 'daily']) update('a', session);
   assert.equal(freshOn('b'), false);
   assert.equal(freshOn('a'), true);
 
@@ -447,18 +453,18 @@ test('main says an account is fresh only once the panel got all its latest snaps
   link.show('b');
   update('a', 'skill');
   assert.equal(freshOn('a'), false);
-  for (const session of ['training', 'dungeon', 'mission', 'skill']) update('a', session);
+  for (const session of ['training', 'dungeon', 'mission', 'skill', 'daily']) update('a', session);
   link.show('b');
   link.fromHost('a', { type: 'changed' });
   assert.equal(freshOn('a'), false);
   assert.ok(toPanel.every(({ type }) => type !== 'changed'), 'the notice stays in main');
 
   // A reloaded panel or a restarted host has nothing current.
-  for (const session of ['training', 'dungeon', 'mission', 'skill']) update('a', session);
+  for (const session of ['training', 'dungeon', 'mission', 'skill', 'daily']) update('a', session);
   link.gone();
   link.ready();
   assert.equal(freshOn('a'), false);
-  for (const session of ['training', 'dungeon', 'mission', 'skill']) update('a', session);
+  for (const session of ['training', 'dungeon', 'mission', 'skill', 'daily']) update('a', session);
   link.hostGone();
   assert.equal(freshOn('a'), false);
 });
@@ -471,4 +477,23 @@ test('the panel stand-in sends a phó bản list as IDs with each one-shot choic
   const dungeon = { id: 'lien-tram', name: 'Liên Trảm' };
   await app.panel.shown.sessions.dungeon.startList([{ dungeon, oneShot: true }], null, false, true);
   assert.deepEqual(app.state('a', 'dungeon').started, { ids: [['lien-tram', true]], loot: null });
+});
+
+test('the panel stand-in starts Hàng ngày, shows it busy, and its Stop still goes through after the panel moves on', async () => {
+  const app = await setup();
+  app.addAccount('a');
+  app.addAccount('b');
+  app.panelLink.show('a');
+  await until(() => app.panel.shown?.accountId === 'a');
+  const { daily } = app.panel.shown.sessions;
+  const loot = { categories: ['money'] };
+  await daily.start(loot, false, true);
+  assert.deepEqual(app.state('a', 'daily').started, { loot, bossSpacing: false, revive: true });
+  await until(() => daily.busy());
+
+  app.panelLink.show('b');
+  await until(() => app.panel.shown?.accountId === 'b');
+  await daily.stop();
+  assert.equal(app.state('a', 'daily').phase, 'off');
+  await assert.rejects(daily.start(loot, false, true), /another account/);
 });

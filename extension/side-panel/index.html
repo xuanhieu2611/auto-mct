@@ -28,6 +28,7 @@
       <button type="button" class="rstop" data-proxy="stop-training" data-tab="combat" hidden><span class="i-stop" aria-hidden="true"></span>Tự Đánh</button>
       <button type="button" class="rstop" data-proxy="stop-dungeon" data-tab="dungeon" hidden><span class="i-stop" aria-hidden="true"></span>Phó bản</button>
       <button type="button" class="rstop" data-proxy="stop-mission" data-tab="mission" hidden><span class="i-stop" aria-hidden="true"></span>Nhiệm vụ</button>
+      <button type="button" class="rstop" data-proxy="stop-daily" data-tab="daily" hidden><span class="i-stop" aria-hidden="true"></span>Hàng ngày</button>
       <button type="button" class="rstop" data-proxy="auto-upgrade" data-tab="upgrade" hidden><span class="i-stop" aria-hidden="true"></span>Nâng võ công</button>
       <button type="button" class="rstop" data-proxy="stop-travel" data-tab="combat" hidden><span class="i-stop" aria-hidden="true"></span>Chuyến đi</button>
     </div>
@@ -36,6 +37,7 @@
         <button type="button" role="tab" id="tab-combat" aria-controls="combat" aria-selected="true">Tự Đánh</button>
         <button type="button" role="tab" id="tab-dungeon" aria-controls="dungeon" aria-selected="false" tabindex="-1">Phó bản</button>
         <button type="button" role="tab" id="tab-mission" aria-controls="mission" aria-selected="false" tabindex="-1">Nhiệm vụ</button>
+        <button type="button" role="tab" id="tab-daily" aria-controls="daily" aria-selected="false" tabindex="-1">Hàng ngày</button>
         <button type="button" role="tab" id="tab-upgrade" aria-controls="upgrade" aria-selected="false" tabindex="-1">Võ công</button>
         <button type="button" role="tab" id="tab-more" aria-controls="more" aria-selected="false" tabindex="-1">Khác</button>
       </div>
@@ -367,6 +369,56 @@
           <span class="linked-key">Nhặt đồ</span>
           <span id="mission-loot" class="linked-value"></span>
           <button type="button" class="link" data-goto="combat" data-focus="training-loot">Đổi trong Tự Đánh</button>
+        </p>
+      </section>
+
+      <section class="sect" id="daily" role="tabpanel" aria-labelledby="tab-daily" hidden>
+        <span class="watermark han" aria-hidden="true">日</span>
+        <div class="sect-head">
+          <h2 id="daily-heading" class="cal">Hàng ngày</h2>
+          <span class="seal" aria-hidden="true"><span class="seal-face han">日</span></span>
+          <button type="button" class="q" aria-expanded="false" aria-controls="daily-note" aria-label="Giải thích hàng ngày">?</button>
+          <span id="daily-state" class="state" data-mode="off" role="status" hidden>Tắt</span>
+          <span id="daily-lock" class="lock-note" hidden></span>
+        </div>
+        <p class="sect-sub">Bật các bước rồi bấm Bắt đầu. Auto MCT chạy lần lượt từng bước đã bật, từ trên xuống.</p>
+        <p id="daily-note" class="hint" hidden>Mỗi bước chạy như ở tab của nó, với cài đặt của tab đó. Bước nào xong, hết lượt, hoặc không làm được lúc này thì bỏ qua và sang bước sau. Một lần Nhiệm vụ quá 15 phút cũng sang bước sau. Bước nào phải dừng để chờ bạn, như gặp hộp thoại lạ hoặc nhân vật chết, thì cả chuỗi dừng theo. Dừng sẽ dừng bước đang chạy.</p>
+
+        <div class="field">
+          <span id="daily-steps-label" class="field-lbl">Các bước</span>
+          <ol id="daily-steps" class="dlist" aria-labelledby="daily-steps-label"></ol>
+        </div>
+
+        <div class="field">
+          <label class="field-lbl" for="daily-raise">Tăng phần thưởng</label>
+          <span class="sel"><select id="daily-raise" class="input" aria-describedby="daily-raise-about">
+            <option value="off">Không tăng</option>
+            <option value="prize">Lần 10, 20: tới khi có Chân Long Đồng Nhân</option>
+            <option value="top">Mọi lần: lên mức 10</option>
+          </select></span>
+          <p id="daily-raise-about" class="about"></p>
+        </div>
+
+        <button id="start-daily" class="btn btn-ink btn-hero"><span class="i-play" aria-hidden="true"></span>Bắt đầu</button>
+        <button id="stop-daily" class="btn btn-stop btn-hero" disabled hidden><span class="i-stop" aria-hidden="true"></span>Dừng</button>
+        <p id="daily-progress" class="status progress"></p>
+        <p id="daily-status" class="status" role="status" tabindex="-1"></p>
+        <ul id="daily-results" class="capabilities" hidden></ul>
+
+        <p class="linked">
+          <span class="linked-key">Nhặt đồ</span>
+          <span id="daily-loot" class="linked-value"></span>
+          <button type="button" class="link" data-goto="combat" data-focus="training-loot">Đổi trong Tự Đánh</button>
+        </p>
+        <p class="linked">
+          <span class="linked-key">Phó bản</span>
+          <span id="daily-dungeons" class="linked-value"></span>
+          <button type="button" class="link" data-goto="dungeon" data-focus="dungeon-list-label">Đổi trong Phó bản</button>
+        </p>
+        <p class="linked">
+          <span class="linked-key">Chỗ luyện</span>
+          <span id="daily-spot" class="linked-value"></span>
+          <button type="button" class="link" data-goto="combat" data-focus="start-training">Mở Tự Đánh</button>
         </p>
       </section>
 

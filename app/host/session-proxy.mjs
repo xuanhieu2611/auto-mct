@@ -13,6 +13,7 @@ const SESSIONS = {
   dungeon: { actions: ['start', 'startList', 'saveList', 'stop', 'check'], busy: ['busy'] },
   mission: { actions: ['start', 'stop'], busy: ['busy'] },
   skill: { actions: ['check', 'select', 'prepare', 'approve', 'cancel', 'setAuto', 'stopAuto'], busy: ['busy'] },
+  daily: { actions: ['saveSettings', 'start', 'stop'], busy: ['busy'] },
 };
 
 // `show({ accountId, sessions })` runs with fresh stand-ins for this showing only, once the account's every snapshot

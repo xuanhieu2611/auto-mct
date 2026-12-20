@@ -100,7 +100,8 @@ export function progressText(mission, task) {
 const npcValid = npc => Number.isSafeInteger(npc?.id) && npc.id > 0 && Number.isSafeInteger(npc.sceneId) && npc.sceneId > 0;
 
 // The next step of a run from one read of the game, as { kind, ... }:
-// - done or stop, with a message: the run ends.
+// - done or stop, with a message: the run ends. A stop with `skip` is one the character can't do now (the game doesn't
+//   offer the mission, or the character's level is outside it), which Hàng ngày passes over like a used-up phó bản.
 // - reward: the reward panel for this mission is open; raise its level as `raise` (one of RAISES) says, up to 10 or
 //   until `prize` is offered, then close it.
 // - accept, handin, or find: walk to `npc` and pick this mission in its dialog. A hand-in with `submit` hands in
@@ -124,9 +125,11 @@ export function nextStep(mission, facts, { raise = 'off' } = {}) {
   if (facts.panel) return { kind: 'stop', message: 'Bảng nhiệm vụ của game đang mở cho nhiệm vụ khác. Hãy đóng nó trước.' };
   if (task.state === ACCEPTABLE || task.state === null) {
     if (task.round >= task.max) return { kind: 'done', message: `Đã xong ${task.max}/${task.max} ${mission.name} ${mission.period}.` };
-    if (task.state === null) return { kind: 'stop', message: `Game chưa cho nhận ${mission.name}.` };
-    if (facts.level < task.minLevel) return { kind: 'stop', message: `${mission.name} cần cấp ${task.minLevel}.` };
-    if (task.maxLevel > 0 && facts.level > task.maxLevel) return { kind: 'stop', message: `${mission.name} chỉ dành cho cấp ${task.maxLevel} trở xuống.` };
+    if (task.state === null) return { kind: 'stop', skip: true, message: `Game chưa cho nhận ${mission.name}.` };
+    if (facts.level < task.minLevel) return { kind: 'stop', skip: true, message: `${mission.name} cần cấp ${task.minLevel}.` };
+    if (task.maxLevel > 0 && facts.level > task.maxLevel) {
+      return { kind: 'stop', skip: true, message: `${mission.name} chỉ dành cho cấp ${task.maxLevel} trở xuống.` };
+    }
     if (!npcValid(task.acceptNpc)) return { kind: 'stop', message: `Không biết NPC nhận ${mission.name}.` };
     return { kind: 'accept', npc: task.acceptNpc };
   }

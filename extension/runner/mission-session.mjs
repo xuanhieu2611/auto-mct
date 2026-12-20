@@ -13,7 +13,7 @@ export function createMissionSession({ fighter, walker, missioner }) {
   };
   const runner = createMissionRun({
     fighter, walker, missioner,
-    onState: ({ phase, message, progress, rounds }) => notify({ phase, message, progress, rounds }),
+    onState: ({ phase, message, progress, rounds, outcome }) => notify({ phase, message, progress, rounds, outcome }),
   });
   snap = { ...runner.getState(), missionId: null, raise: null };
   const busy = () => runner.getState().phase !== 'off';

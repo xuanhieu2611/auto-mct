@@ -215,5 +215,7 @@ export function mountDungeonPanel({ document, session, loot, lootLabel, otherBus
     render(session.snapshot());
   }
   show(session);
-  return { sync, show };
+  // The list-wide switches, which Hàng ngày runs the list with.
+  const settings = () => ({ bossSpacing: bossSpacing.checked, revive: revive.checked });
+  return { sync, show, settings };
 }

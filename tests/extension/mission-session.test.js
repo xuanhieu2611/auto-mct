@@ -106,6 +106,7 @@ test('a daily goes round after round: accept, raise to 10, hunt only the objecti
   void session.start(missionById('daily'), null, 'top');
   await until(t, () => session.snapshot().phase === 'off');
   assert.equal(session.snapshot().message, 'Đã trả 2 lần. Đã xong 2/2 Nhiệm Vụ Ngày hôm nay.');
+  assert.equal(session.snapshot().outcome, 'done', 'Hàng ngày moves on');
   assert.equal(game.round, 2);
   assert.deepEqual(calls.map(([kind]) => kind), ['walk', 'accept', 'reward', 'walk', 'fight', 'fight-stop', 'walk', 'handin', 'walk', 'accept', 'reward', 'walk', 'fight', 'fight-stop', 'walk', 'handin']);
   const [, reward] = calls.find(([kind]) => kind === 'reward');
@@ -160,6 +161,7 @@ test('a pick the game doesn’t confirm stops the run and is not tried again', a
   void session.start(missionById('daily'), null, 'off');
   await until(t, () => session.snapshot().phase === 'off');
   assert.match(session.snapshot().message, /chưa xác nhận được/);
+  assert.equal(session.snapshot().outcome, 'stopped', 'Hàng ngày stops');
   assert.equal(calls.filter(([kind]) => kind === 'accept').length, 1);
 });
 
@@ -180,6 +182,7 @@ test('a round past 15 minutes ends the run, though kills kept coming, and closes
   void session.start(missionById('daily'), null, 'off');
   await until(t, () => session.snapshot().phase === 'off', 2400);
   assert.equal(session.snapshot().message, 'Lần 1/2 Nhiệm Vụ Ngày đã quá 15 phút chưa xong. Đã dừng, nhiệm vụ vẫn giữ nguyên.');
+  assert.equal(session.snapshot().outcome, 'skipped', 'Hàng ngày moves on');
   assert.ok(game.counts[0] >= 14 && game.counts[0] < 20, `counted ${game.counts[0]}`);
   assert.equal(game.state, 1);
   assert.deepEqual(calls.map(([kind]) => kind), ['walk', 'accept', 'reward', 'walk', 'fight', 'fight-stop', 'close']);
@@ -219,6 +222,7 @@ test('Stop during a hunt halts Tự Đánh and ends the run', async t => {
   session.stop();
   await until(t, () => session.snapshot().phase === 'off');
   assert.match(session.snapshot().message, /Đã dừng/);
+  assert.equal(session.snapshot().outcome, 'stopped');
   assert.equal(calls.at(-1)[0], 'fight-stop');
   assert.equal(session.busy(), false);
 });

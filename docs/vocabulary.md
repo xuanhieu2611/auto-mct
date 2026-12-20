@@ -19,6 +19,8 @@ One name per idea, so the code, the docs, the panel, and what players say all po
 | Phó bản run | **Phó bản** (tab) | `dungeon` | auto phó bản, đi phó bản |
 | The player's ordered list of phó bản to run in one Start, each ticked or not, with its own one-shot choice; progress shows as **Phó bản 2/3: Thiên Quan** and ends with **Đã chạy hết danh sách** | **Danh sách phó bản**, buttons **Đưa … lên**, **Đưa … xuống** | `dungeonList`, `startList`, `queue`, `results` | chạy nhiều phó bản, đi liền nhiều phó bản |
 | Mission run: Nhiệm Vụ Ngày or Nhiệm Vụ Tuần, round after round | **Nhiệm vụ** (tab) | `mission` | auto nhiệm vụ, nv ngày, nv tuần, nhiệm vụ vòng |
+| Hàng ngày, the daily chain: the steps the player turned on, run one after another; progress shows as **Bước 2/4: Phó bản** and ends with **Đã chạy hết Hàng ngày** | **Hàng ngày** (tab), **Các bước** | `daily`, `daily-session`, `dailySteps`, `dailySettings` | auto hằng ngày, làm hết việc trong ngày, treo cả ngày |
+| Hàng ngày's last step: walk back to the saved training spot and start Tự Đánh with the saved settings | **Về chỗ luyện rồi Tự Đánh**, line **Chỗ luyện**, link **Mở Tự Đánh** | `train`, `trainAtSpot`, `trainingSpot` | về bãi rồi treo |
 | Raise a daily's reward level with Thưởng Phạt Lệnh: never, on the 10th and 20th rounds until Chân Long Đồng Nhân is offered, or every round to 10 | **Tăng phần thưởng**: **Không tăng**, **Lần 10, 20: tới khi có Chân Long Đồng Nhân**, **Mọi lần: lên mức 10** | `raise`: `off`, `prize`, `top` | tăng thưởng, up thưởng, up tới khi ra Chân Long |
 | Check map (developer only) | Check map | `dungeon-probe` | |
 | Walk back after a death | **Quay lại chỗ luyện**, **Dừng chuyến đi** | `walkBack`, `townOnDeath`, `walk-back`, `return-trip` | chết tự chạy về, tự về bãi |
@@ -54,7 +56,7 @@ One name per idea, so the code, the docs, the panel, and what players say all po
 | Loot | **Nhặt đồ** | `loot` | auto nhặt |
 | Loot categories | Đồng, Trang bị, Nhiệm vụ, Thuốc, Nguyên liệu, Khác | `money`, `equip`, `task`, `drug`, `material`, `other` | |
 | Equipment filter | **Lọc trang bị**: Cấp tối thiểu, Phẩm chất, Cùng môn phái hoặc không giới hạn | `minLevel`, `minQuality`, `ownSect` | |
-| Training spot | **chỗ luyện** | `anchor`, `home` | bãi |
+| Training spot, saved where the player last started Tự Đánh | **chỗ luyện** | `anchor`, `home`, `spot`, `trainingSpot` | bãi |
 | Session metrics | **Thời gian**, **Đồng**, **EXP**, rate **/giờ** | `stats` | |
 
 ## Words for things
@@ -73,6 +75,7 @@ One name per idea, so the code, the docs, the panel, and what players say all po
 | Mê Cung's gates | **cổng 1**, **cổng 2** | Each floor's two gates besides the one to Tương Dương. The game labels neither, so cổng 1 is the left one. One leads up; the run learns which. |
 | Mê Cung's secret room | Mê Cung Thần Bí | The game's name. A gate can lead there; its own gate leads back to a floor. |
 | Dungeon entry phase | **Đang vào phó bản** | NPC walk and entry |
+| step (Hàng ngày) | bước | One routine of the chain, such as Nhiệm vụ ngày or Phó bản. It ends done (xong), skipped (bỏ qua), or stopped, and only a stop ends the chain. |
 | skip a phó bản of the list | bỏ qua, **Bỏ qua** | One with no attempt left (hết lượt), below its level, not in the game's list of those the character can enter, or unreadable. |
 | attempt (dungeon entry) | lượt | Truyền Tống's list counts them as `used/max lần`. |
 | stage (Thiên Quan) | ải | |
