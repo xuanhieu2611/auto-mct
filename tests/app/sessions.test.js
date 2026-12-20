@@ -45,8 +45,10 @@ function fakeSession(initial, methods = {}) {
 // sessions in the order they were opened, so tests can read an account's progress whether or not it is shown.
 function fakeModules() {
   const created = [];
+  const apis = [];
   return {
     created,
+    apis,
     dungeonById: id => (['lien-tram', 'thien-quan'].includes(id) ? { id } : null),
     missionById: id => (id === 'daily' ? { id } : null),
     RAISES: ['off', 'prize', 'top'],
@@ -136,6 +138,7 @@ function fakeModules() {
       }));
       const sessions = { training, dungeon, mission, skill, escort, assassin, gift, daily };
       created.push(sessions);
+      apis.push(api);
       return sessions;
     },
   };
@@ -192,6 +195,7 @@ async function setup(modules = fakeModules()) {
     panels.set(accountId, []);
     host.receive({ type: 'open', accountId, tabId: nextTabId++ });
     views.sessions = modules.created?.at(-1);
+    views.api = modules.apis?.at(-1);
     opened.push({ host, accountId });
     return views;
   }
@@ -326,6 +330,32 @@ test('removing an account stops only its work', async () => {
   await until(() => ticks(app, 'b') >= bBefore + 10);
   assert.equal(app.state('b', 'training').phase, 'on');
   assert.equal(app.panels.get('a').length, sentToA);
+});
+
+test('accounts read each other\'s published state, and removing one leaves it unavailable without stopping the other', async () => {
+  const app = await setup();
+  const a = app.addAccount('a');
+  const b = app.addAccount('b');
+  const { teamOf } = await import('../../extension/runner/team.mjs');
+  const teamA = teamOf(a.api);
+  const teamB = teamOf(b.api);
+  assert.equal(teamA.available, true);
+  teamA.publish({ name: 'Lan', server: 'S1', map: 'Tương Dương', party: 7, phase: 'leading' });
+  teamB.publish({ name: 'Minh', server: 'S1', map: 'Tương Dương', party: 7, phase: 'joined' });
+  assert.equal(teamA.read('Minh').phase, 'joined');
+  assert.equal(teamB.read('Lan').phase, 'leading');
+  // The panel shows b, and its commands still go to the account they name.
+  app.host.receive({ type: 'attach', accountId: 'b' });
+  app.command('a', 'training', 'start', [{}]);
+  app.command('b', 'training', 'start', [{}]);
+  await until(() => ticks(app, 'a') >= 2 && ticks(app, 'b') >= 2);
+  const gone = teamB.wait('Lan', state => state === null, { timeoutMs: 5000 });
+  app.removeAccount('a');
+  assert.deepEqual(await gone, { state: null });
+  assert.equal(teamB.read('Lan'), null);
+  const bBefore = ticks(app, 'b');
+  await until(() => ticks(app, 'b') >= bBefore + 10);
+  assert.equal(app.state('b', 'training').phase, 'on');
 });
 
 test('losing the panel stops every account\'s routines, and nothing starts again', async () => {

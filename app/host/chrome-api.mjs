@@ -11,7 +11,8 @@
 // - onPort(listener): calls listener({ type: 'message', portId, message }) or ({ type: 'disconnect', portId, error }).
 // - storageGet(area, keys): resolves the stored items for keys, an array of strings, or every item for null.
 // - storageSet(area, items): stores items.
-// The panel's bridge for an account has only version and storage: the game calls and ports belong to the session host.
+// - team: in the session host only, this account's member of the coordination channel (app/team.mjs).
+// The panel's bridge for an account has only version and storage: the game calls, ports, and team belong to the session host.
 
 // As main's relay reports a port no page took. Shared with app/ports.mjs, which a panel can't load.
 const NO_RECEIVER = 'Could not establish connection. Receiving end does not exist.';
@@ -68,8 +69,9 @@ export function createChromeApi(bridge) {
   return {
     runtime,
     // Not part of Chrome. The app turns off timer throttling, so a hidden game view keeps full speed,
-    // and the shared code lets routines start or go on there.
-    host: { hiddenPagesRunFullSpeed: true },
+    // and the shared code lets routines start or go on there. `team` lets an account's routines read and wait for
+    // its teammates' state; shared code reaches it through teamOf(api) in extension/runner/team.mjs.
+    host: { hiddenPagesRunFullSpeed: true, ...(bridge.team ? { team: bridge.team } : {}) },
     tabs: {
       async query() {
         return [{ id: bridge.tabId, url: await bridge.url(), active: true }];

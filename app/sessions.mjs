@@ -10,10 +10,12 @@
 //   sent only for the account the panel shows, { type: 'changed' }, sent once when an account the panel showed changes
 //   out of its sight, or { type: 'reply', id, error }, sent for any account.
 // Each account has its own Chrome stand-in, port IDs, and sessions, so nothing waits on another account. Which
-// account the panel shows changes only what is sent, never what runs.
+// account the panel shows changes only what is sent, never what runs. Accounts that work together, such as an Arena
+// 3v3 team, read and wait for each other's published state through app/team.mjs, as `api.host.team`.
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { createChromeApi } from './host/chrome-api.mjs';
+import { createTeam } from './team.mjs';
 
 // The shared code the host runs, from the extension's folder, which a packaged app keeps outside its archive.
 export async function loadSessionModules(extensionRoot) {
@@ -153,6 +155,7 @@ function stopAll({ training, dungeon, mission, skill, escort, assassin, gift, da
 
 export function createSessionHost({ modules, post, version = '' }) {
   const accounts = new Map();
+  const team = createTeam();
   // The account the panel shows, or null. Only its sessions' updates go out, so hidden accounts cost main nothing.
   let shown = null;
   // Calls to main waiting for a reply, by a call ID unique across accounts.
@@ -188,6 +191,7 @@ export function createSessionHost({ modules, post, version = '' }) {
   function open(accountId, tabId) {
     if (accounts.has(accountId)) return;
     let onPort = () => {};
+    const member = team.join(accountId);
     const bridge = {
       tabId,
       version,
@@ -200,6 +204,7 @@ export function createSessionHost({ modules, post, version = '' }) {
       onPort: (listener) => { onPort = listener; },
       storageGet: (area, keys) => call(accountId, 'storageGet', area, keys),
       storageSet: (area, items) => call(accountId, 'storageSet', area, items),
+      team: member,
     };
     const sessions = modules.createAccountSessions(createChromeApi(bridge));
     const detach = Object.keys(BUSY).map(name => sessions[name].subscribe(() => update(accountId, name, sessions[name])));
@@ -207,6 +212,7 @@ export function createSessionHost({ modules, post, version = '' }) {
       sessions,
       commands: commandsFor(sessions, modules),
       port: event => onPort(event),
+      member,
       detach,
       // The panel has nothing of an account it hasn't shown.
       stale: true,
@@ -260,11 +266,13 @@ export function createSessionHost({ modules, post, version = '' }) {
           shown = null;
           for (const { sessions } of accounts.values()) stopAll(sessions);
           return;
-        // The account was removed. Its game view is already gone, so its routines end with their page.
+        // The account was removed. Its game view is already gone, so its routines end with their page, and its
+        // teammates read it as unavailable.
         case 'close':
           if (!entry) return;
           accounts.delete(message.accountId);
           if (shown === message.accountId) shown = null;
+          entry.member.leave();
           for (const off of entry.detach) off();
           stopAll(entry.sessions);
           return;
