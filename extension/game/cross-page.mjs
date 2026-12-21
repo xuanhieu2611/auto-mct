@@ -6,7 +6,7 @@
 // A Mê Cung gate (`maze`) can lead up, back, or to the secret room, so it waits for any map load after the one the
 // runner saw (`fromSeq`, the client's load count) and reports `arrived`; the runner reads where. It answers no
 // prompt there, and stops if the character dies. A gate that did nothing, or a walk that ended off the gate, is
-// reported `stuck`, so the runner may walk to it once more.
+// reported `stuck`, so the runner may try the other normal gate or retry the single secret-room return gate.
 export function crossPage(command, origin, characterId, runId, settings = {}) {
   const key = Symbol.for('auto-mct.cross-run');
   const now = () => performance.now();

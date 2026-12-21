@@ -338,9 +338,9 @@ export function learnMazeGate(memory, floor) {
 }
 
 // The gate to take from a floor: the one known to go up, else the preferred one, else the other, never a bad one.
-export function mazeChoice(memory, floor) {
+export function mazeChoice(memory, floor, available = [1, 2]) {
   const bad = memory.bad[floor] ?? [];
-  return [memory.known[floor], memory.prefer, 3 - memory.prefer].find(gate => (gate === 1 || gate === 2) && !bad.includes(gate)) ?? null;
+  return [memory.known[floor], memory.prefer, 3 - memory.prefer].find(gate => available.includes(gate) && !bad.includes(gate)) ?? null;
 }
 
 // Open gates from the map check, each `{ tx, ty, target, targetName, open }`.
@@ -350,7 +350,7 @@ const toTown = gate => gate.target === TUONG_DUONG.sceneId;
 // The next step from where the character stands, given the map check's `gates`: `{ gate, number }` for a floor's
 // gate 1 or 2, `{ gate, exit: true }` for floor 16's way out, `{ gate, secret: true }` for the secret room's way
 // back, or `{ stop }` with the reason. The game labels no gate by number, so gate 1 is the left one, by x then y.
-export function mazeStep(memory, room, gates) {
+export function mazeStep(memory, room, gates, tried = []) {
   const open = openGates(gates);
   if (room.secret) {
     const back = open.filter(gate => !toTown(gate) && mazeFloorOf(gate.targetName));
@@ -362,10 +362,13 @@ export function mazeStep(memory, room, gates) {
     const out = open.filter(toTown);
     return out.length === 1 ? { gate: out[0], exit: true } : { stop: `Không thấy cổng ra ${TUONG_DUONG.sceneName} ở ${here}. Đã dừng.` };
   }
-  const pair = open.filter(gate => !toTown(gate)).sort((a, b) => a.tx - b.tx || a.ty - b.ty);
-  if (pair.length !== 2) return { stop: `${here} cần đúng 2 cổng đang mở, nhưng đọc được ${pair.length}. Đã dừng.` };
-  const number = mazeChoice(memory, room.floor);
-  if (!number) return { stop: `Cả hai cổng của ${here} đều dẫn lùi. Đã dừng.` };
+  // Number both gates before filtering closed ones, so the right gate never becomes gate 1.
+  const pair = (gates ?? []).filter(gate => !toTown(gate)).sort((a, b) => a.tx - b.tx || a.ty - b.ty);
+  if (pair.length !== 2) return { stop: `${here} cần đúng 2 cổng ngoài cổng về thành, nhưng đọc được ${pair.length}. Đã dừng.` };
+  if (!mazeChoice(memory, room.floor)) return { stop: `Cả hai cổng của ${here} đều dẫn lùi. Đã dừng.` };
+  const available = [1, 2].filter(number => pair[number - 1].open === true && !tried.includes(number));
+  const number = mazeChoice(memory, room.floor, available);
+  if (!number) return { stop: `${here} không còn cổng khác để thử. Đã dừng.` };
   return { gate: pair[number - 1], number };
 }
 
@@ -384,8 +387,10 @@ export const mazeCrossSettings = (facts, gate) => ({
   sceneId: facts.sceneId, mapName: facts.sceneName, gate: { tx: gate.tx, ty: gate.ty }, maze: true, fromSeq: facts.loadSeq,
 });
 
-// Floor 16's way out. Reaching floor 16 is the whole of Mê Cung, so the leave page confirms its prompt there
-// without a clear check (`reached`), as the user approved on 2026-12-20.
+// Floor 16's reward NPC approach tile from the Flash reference. H5 verifies the NPC before interacting.
+export const MAZE_REWARD_SPOT = Object.freeze({ tx: 84, ty: 64 });
+
+// After claiming the reward, confirm floor 16's leave prompt without a combat clear check (`reached`).
 export const mazeLeaveSettings = (dungeon, facts, gate) => ({
   sceneId: facts.sceneId, mapName: facts.sceneName, gate: { tx: gate.tx, ty: gate.ty },
   exitSceneId: dungeon.exit.sceneId, exitName: dungeon.exit.sceneName, reached: true,

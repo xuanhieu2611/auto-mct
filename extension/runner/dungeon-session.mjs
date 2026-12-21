@@ -12,7 +12,7 @@ const OLD_LIST_KEY = 'dungeonList';
 // which phó bản is running and the settings it started with, and the developer map check with its facts. A panel
 // renders `snapshot()` and hears of changes through `subscribe`; with none attached, the run goes on all the same.
 // `prober` reads the map and handles ordered preflight; the other adapters are dungeon-run.mjs's. `storage` keeps the queue.
-export function createDungeonSession({ fighter, walker, leaver, prober, crosser, entrant, storage }) {
+export function createDungeonSession({ fighter, walker, leaver, prober, crosser, entrant, mazeReward, storage }) {
   const listeners = new Set();
   let snap;
   const notify = patch => {
@@ -21,7 +21,7 @@ export function createDungeonSession({ fighter, walker, leaver, prober, crosser,
   };
   // The phó bản running, or the last one that ran, comes from the run's list.
   const runner = createDungeonRun({
-    fighter, walker, leaver, prober, crosser, entrant,
+    fighter, walker, leaver, prober, crosser, entrant, mazeReward,
     onState: ({ phase, message, progress, queue, index, pass, count, results }) => notify({
       phase, message, progress, queue, index, pass, count, results, dungeonId: queue[index]?.id ?? null, oneShot: queue[index]?.oneShot ?? null,
     }),
