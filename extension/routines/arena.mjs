@@ -117,10 +117,11 @@ export function joinStep(settings, self, roster) {
 }
 
 // Tự Đánh in a match: the whole arena map, enemy players only (and, with Ưu tiên đánh Boss, the enemy boss first),
-// teammates spared, no loot, and no revive of ours: the arena revives on its own.
-export const arenaFight = settings => ({
+// teammates spared, no loot, and no revive of ours: the arena revives on its own. It jumps as the player's Tự Đánh
+// switch Nhảy liên tục khi PK says.
+export const arenaFight = (settings, { jumpToPlayers }) => ({
   targetMode: 'playersOnly', wholeMap: true, bossFirst: settings.preferBoss, loot: null, revive: false, townOnDeath: false,
-  oneShot: false, elites: true, jumpToPlayers: false, spare: 'party',
+  oneShot: false, elites: true, jumpToPlayers, spare: 'party',
 });
 
 // The match's objectives, in tiles and milliseconds. An enemy this near is fought before any objective; a Thần Phù is

@@ -310,10 +310,11 @@ function memoryStorage(data = {}) {
     set: async (items) => { Object.assign(data, items); },
   };
 }
-// One account's session on the world and the team channel, with the team's names and `choices` saved.
-async function accountSession(world, channel, id, name, choices = {}, timing = {}) {
+// One account's session on the world and the team channel, with the team's names and `choices` saved, and its Tự Đánh
+// settings `training` if given.
+async function accountSession(world, channel, id, name, choices = {}, timing = {}, training) {
   const { arena, fighter } = world.account(name);
-  const storage = memoryStorage({ arenaSettings: { ...CHOICES, ...choices } });
+  const storage = memoryStorage({ arenaSettings: { ...CHOICES, ...choices }, ...(training ? { trainingSettings: training } : {}) });
   const session = createArenaSession({ arena, fighter, storage, team: channel.join(id), timing: { ...TIMING, ...timing }, clock: () => OPEN });
   await new Promise(resolve => setImmediate(resolve));
   return session;
@@ -364,12 +365,29 @@ test('three accounts form the team, kick an outsider, queue, fight, loot, and st
     assert.equal(ops(name, 'bag').length, 3, name);
   }
   assert.deepEqual(world.fights.map(([name]) => name).sort(), [LEADER, LEADER, ...MEMBERS, ...MEMBERS].sort());
-  assert.deepEqual(world.fights[0][1], arenaFight(normalizeArenaSettings({ ...CHOICES, ...choices })));
+  assert.deepEqual(world.fights[0][1], arenaFight(normalizeArenaSettings({ ...CHOICES, ...choices }), { jumpToPlayers: false }));
+  assert.equal(world.fights[0][1].jumpToPlayers, false);
   assert.equal(world.fights[0][1].bossFirst, true);
   assert.equal(world.fights[0][1].spare, 'party');
   assert.equal(world.fights[0][1].wholeMap, true);
   // Each published that it ended, so none waits for another.
   assert.equal(channel.join('d').read(LEADER)?.phase, 'done');
+});
+
+test('fights in a match jump as each account\'s saved Tự Đánh switch Nhảy liên tục khi PK says', async () => {
+  const world = arenaWorld({ limit: 5_000 });
+  const channel = createTeam();
+  const sessions = [
+    await accountSession(world, channel, 'a', LEADER, {}, {}, { jumpToPlayers: true }),
+    await accountSession(world, channel, 'b', MEMBERS[0], {}, {}, { jumpToPlayers: false }),
+    await accountSession(world, channel, 'c', MEMBERS[1]),
+  ];
+  await Promise.all(sessions.map(session => session.start()));
+  for (const session of sessions) assert.equal(session.snapshot().outcome, 'done', session.snapshot().message);
+  const jumps = name => [...new Set(world.fights.filter(([who]) => who === name).map(([, settings]) => settings.jumpToPlayers))];
+  assert.deepEqual(jumps(LEADER), [true]);
+  assert.deepEqual(jumps(MEMBERS[0]), [false]);
+  assert.deepEqual(jumps(MEMBERS[1]), [false], 'never saved');
 });
 
 test('with no team yet the leader creates one; the day\'s limit already reached ends before forming', async () => {

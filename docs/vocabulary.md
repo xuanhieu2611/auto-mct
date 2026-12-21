@@ -68,7 +68,7 @@ One name per idea, so the code, the docs, the panel, and what players say all po
 | One-shot farming | **Một chiêu một quái** | `oneShot` | đánh lướt |
 | Save the 10th kill of each Liên trảm streak for the normal monster in reach with the most HP; summary **Liên trảm 10** | **Liên trảm thứ 10** | `tenthKill` | dồn chiêu thứ 10, chém thứ 10 |
 | Dungeon boss spacing | **Giữ khoảng cách với boss** | `bossSpacing` | thả diều |
-| Keep jumping in fights with players | **Nhảy liên tục khi PK** | `jumpToPlayers` | khinh công đuổi, nhảy né |
+| Keep jumping in fights with players; also applies to Liên Đấu 3vs3 and Thích Khách | **Nhảy liên tục khi PK** | `jumpToPlayers` | khinh công đuổi, nhảy né |
 | Revive in place, in Tự Đánh and Phó bản | **Hồi sinh tại chỗ** | `revive` | hồi sinh bằng hoa hồng |
 | Loot | **Nhặt đồ** | `loot` | auto nhặt |
 | Loot categories | Đồng, Trang bị, Nhiệm vụ, Thuốc, Nguyên liệu, Khác | `money`, `equip`, `task`, `drug`, `material`, `other` | |

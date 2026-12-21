@@ -299,7 +299,10 @@ test('a new target needs its own choice and stops at the run limit; an unknown o
   assert.match(mapProblem({ name: 'A', map: 'Nơi Lạ', sceneId: null }, 60), /Không tìm thấy bản đồ Nơi Lạ/);
   assert.match(mapProblem({ name: 'A', map: 'Hoa Sơn', sceneId: 20005, levelLimit: 80 }, 60), /Hoa Sơn cần cấp 80/);
   assert.equal(mapProblem({ name: 'A', map: 'Hoa Sơn', sceneId: 20005, levelLimit: 30 }, 60), '');
-  assert.deepEqual(preySettings({ target: 700, name: 'Kẻ Thù' }, { revive: true, townOnDeath: false }).prey, { id: 700, name: 'Kẻ Thù' });
+  const prey = preySettings({ target: 700, name: 'Kẻ Thù' }, { revive: true, townOnDeath: false, jumpToPlayers: true });
+  assert.deepEqual(prey.prey, { id: 700, name: 'Kẻ Thù' });
+  assert.equal(prey.jumpToPlayers, true);
+  assert.equal(preySettings({ target: 700, name: 'Kẻ Thù' }, { revive: true, townOnDeath: false, jumpToPlayers: false }).jumpToPlayers, false);
 });
 
 test('accepting presses the (nhận) row once, confirmed by task:result and a turn taken', async t => {
@@ -515,10 +518,25 @@ test('Thích Khách takes a free turn, moves to the target\'s channel, defeats t
   assert.deepEqual(fighter.fights[0].prey, { id: 700, name: 'Kẻ Thù' });
   assert.equal(fighter.fights[0].targetMode, 'playersOnly');
   assert.equal(fighter.fights[0].revive, true, 'Tự Đánh\'s own revive setting');
+  assert.equal(fighter.fights[0].jumpToPlayers, false, 'Tự Đánh\'s jump switch, never saved');
   assert.deepEqual(fixture.emits.filter(([name]) => name === 'channel:change').map(([, event]) => event.id), [2, 1]);
   assert.equal(fixture.game.channel.id, 1);
   assert.equal(fixture.claimBtn.clicks, 1);
   assert.equal(fixture.refresh.clicks, 0);
+});
+
+test('with Tự Đánh\'s Nhảy liên tục khi PK saved on, the Thích Khách fight jumps too', async t => {
+  const fixture = gameFixture(t, { state: { limit: 1 }, order: { name: 'Kẻ Thù', channel: 1, map: 'Hoa Sơn', x: 40, y: 50, online: true } });
+  const { storage, walker, fighter } = helpers(fixture);
+  storage.data.trainingSettings = { jumpToPlayers: true };
+  const session = createAssassinSession({ walker, fighter, assassin: fixture.assassin, channeler: fixture.channeler, storage });
+  const timer = setInterval(() => fixture.advance(300), 20);
+  t.after(() => clearInterval(timer));
+  await session.start();
+  assert.equal(session.snapshot().outcome, 'done', session.snapshot().message);
+  assert.equal(fighter.fights.length, 1);
+  assert.equal(fighter.fights[0].jumpToPlayers, true);
+  assert.equal(fighter.fights[0].revive, true, 'Tự Đánh\'s own revive setting, defaulted');
 });
 
 test('with Đổi mục tiêu khi không vào được map off, an unreachable map ends skipped without spending', async t => {
