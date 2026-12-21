@@ -48,7 +48,7 @@ test('Liên Trảm clears 1200 monsters, then 8 bosses, then walks out to Tươn
 
 // Fake page adapters. Each combat session answers its start, then its statuses in order, then its stop.
 // `scenes` are the map checks' scene IDs, or their whole facts, in order; the last one repeats.
-function runFixture({ sessions = [], walks = [], walkStatuses = [], leaves = [], leaveStatuses = [], scenes = [20032], crosses = [], crossStatuses = [] } = {}) {
+function runFixture({ sessions = [], walks = [], walkStatuses = [], leaves = [], leaveStatuses = [], scenes = [20032], crosses = [], crossStatuses = [], reward = { active: false, claimed: true, message: 'Đã nhận phần thưởng tầng 16.' } } = {}) {
   const calls = [];
   const states = [];
   const target = { origin, characterId: 3, tabId: 1, documentId: 'd' };
@@ -102,7 +102,11 @@ function runFixture({ sessions = [], walks = [], walkStatuses = [], leaves = [],
       return { active: false, arrived: false, message: 'Stopped.' };
     },
   };
-  return { fighter, walker, leaver, prober, crosser, calls, states, onState: state => states.push(structuredClone(state)) };
+  const mazeReward = { async command(_target, _id, name, settings) {
+    calls.push(['reward', name, settings]);
+    return reward;
+  } };
+  return { fighter, walker, leaver, prober, crosser, mazeReward, calls, states, onState: state => states.push(structuredClone(state)) };
 }
 const settle = () => new Promise(resolve => setImmediate(resolve));
 async function drive(t, running, check = () => false) {
@@ -1038,8 +1042,8 @@ test('Mê Cung learns which gate goes up from where each one leads', async () =>
   const gates = mazeFloor(4, 1).gates;
   assert.deepEqual(mazeStep(mazeMemory(), { floor: 4 }, gates).gate, gates[2], 'gate 1 is the left one');
   assert.deepEqual(mazeStep({ ...mazeMemory(), prefer: 2 }, { floor: 4 }, gates), { gate: gates[1], number: 2 });
-  assert.deepEqual(mazeStep(mazeMemory(), { floor: 4 }, [gates[0], { ...gates[1], open: false }, gates[2]]),
-    { stop: 'Mê Cung 4 cần đúng 2 cổng đang mở, nhưng đọc được 1. Đã dừng.' });
+  assert.deepEqual(mazeStep(mazeMemory(), { floor: 4 }, [gates[0], gates[1], { ...gates[2], open: false }]),
+    { gate: gates[1], number: 2 }, 'a closed left gate does not change the number of the right gate');
   assert.deepEqual(mazeStep(mazeMemory(), { floor: 16 }, mazeFloor(16, 1).gates), { gate: gates[0], exit: true });
   assert.deepEqual(mazeStep(mazeMemory(), { secret: true }, secretRoom(1).gates), { gate: secretRoom(1).gates[0], secret: true });
   assert.deepEqual(mazeStep(mazeMemory(), { secret: true }, [gates[0]]),
@@ -1095,7 +1099,7 @@ test('Mê Cung leaves the secret room by its gate back to a floor, and judges th
   assert.ok(f.states.some(state => state.message === 'Cổng 1 của Mê Cung 9 dẫn lên. Đang đi cổng 1 của Mê Cung 10…'));
 });
 
-test('Mê Cung walks out from floor 16 and hands the leave prompt to the leave page once', async t => {
+test('Mê Cung claims the floor 16 reward before walking out and confirming leave once', async t => {
   t.mock.timers.enable({ apis: ['setTimeout'] });
   const { dungeonById } = await loadRoutine;
   const { createDungeonRun } = await loadRunner;
@@ -1107,14 +1111,31 @@ test('Mê Cung walks out from floor 16 and hands the leave prompt to the leave p
   const running = createDungeonRun(f).start(dungeonById('me-cung'));
   await drive(t, running);
   await running;
-  assert.deepEqual(walkedTo(f.calls), [[20190, 40, 26], [20191, 78, 80]]);
+  assert.deepEqual(walkedTo(f.calls), [[20190, 40, 26], [20191, 84, 64], [20191, 78, 80]]);
+  assert.deepEqual(f.calls.filter(([who, command]) => command === 'start').map(([who]) => who),
+    ['walk', 'cross', 'walk', 'reward', 'walk', 'leave']);
+  assert.deepEqual(f.calls.find(([who]) => who === 'reward')[2], { loadSeq: 2 });
   assert.deepEqual(named(f.calls, 'leave'), ['start', 'status']);
   assert.deepEqual(f.calls.find(([w, name]) => w === 'leave' && name === 'start')[2],
     { sceneId: 20191, mapName: 'Mê Cung 16', gate: { tx: 78, ty: 80 }, exitSceneId: 20002, exitName: 'Tương Dương', reached: true });
   assert.deepEqual(shown(f.states.at(-1)), { phase: 'off', message: 'Đã xong Mê Cung. Đã qua cổng ra Tương Dương.', progress: 'Tầng 16/16' });
 });
 
-test('Mê Cung walks to a gate that did nothing once more, stops on a prompt at once, and stops on death', async t => {
+test('Mê Cung stays on floor 16 when the reward cannot be verified', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const { dungeonById } = await loadRoutine;
+  const { createDungeonRun } = await loadRunner;
+  const f = runFixture({ scenes: [mazeFloor(16, 1)], reward: { active: false, claimed: false, message: 'Reward not verified.' } });
+  const running = createDungeonRun(f).start(dungeonById('me-cung'));
+  await drive(t, running);
+  await running;
+  assert.deepEqual(walkedTo(f.calls), [[20191, 84, 64]]);
+  assert.deepEqual(named(f.calls, 'reward'), ['start']);
+  assert.deepEqual(named(f.calls, 'leave'), []);
+  assert.equal(f.states.at(-1).message, 'Reward not verified.');
+});
+
+test('Mê Cung switches gates if nothing loads, stops on a prompt at once, and stops on death', async t => {
   t.mock.timers.enable({ apis: ['setTimeout'] });
   const { dungeonById } = await loadRoutine;
   const { createDungeonRun } = await loadRunner;
@@ -1124,10 +1145,16 @@ test('Mê Cung walks to a gate that did nothing once more, stops on a prompt at 
   const giving = createDungeonRun(stuck).start(dungeon);
   await drive(t, giving);
   await giving;
-  assert.deepEqual(named(stuck.calls, 'walk'), ['start', 'start'], 'the first walk and one more');
+  assert.deepEqual(walkedTo(stuck.calls), [[20178, 40, 26], [20178, 116, 28]]);
   assert.deepEqual(named(stuck.calls, 'cross'), ['start', 'start']);
-  assert.ok(stuck.states.some(state => state.message === `${idle.message} Đi lại một lần. Đang đi cổng 1 của Mê Cung 3…`));
-  assert.equal(stuck.states.at(-1).message, idle.message);
+  assert.ok(stuck.states.some(state => state.message === `${idle.message} Thử cổng còn lại. Đang đi cổng 2 của Mê Cung 3…`));
+  assert.equal(stuck.states.at(-1).message, `${idle.message} Mê Cung 3 không còn cổng khác để thử. Đã dừng.`);
+
+  const advanced = runFixture({ scenes: [mazeFloor(3, 1), mazeFloor(3, 1), mazeFloor(4, 2), { sceneName: 'Tương Dương' }], crosses: [idle] });
+  const advancing = createDungeonRun(advanced).start(dungeon);
+  await drive(t, advancing);
+  await advancing;
+  assert.ok(advanced.states.some(state => state.message === 'Cổng 2 của Mê Cung 3 dẫn lên. Đang đi cổng 2 của Mê Cung 4…'));
 
   const asked = runFixture({
     scenes: [mazeFloor(3, 1)],

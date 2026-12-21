@@ -8,7 +8,7 @@ const ABOUT = {
   'thien-quan': 'Từ Tương Dương, tự tới Truyền Tống và vào Thiên Quan độ khó Sơ (lượt Thường). Nếu đã ở trong, dọn tiếp từ ải hiện tại. Ở cổng mỗi ải, Auto MCT bấm Xác nhận một lần để dùng 1 Hoa Hồng, rồi đánh tiếp khi ải sau tải xong.',
   'doanh-trai': 'Từ Tương Dương, tự tới Truyền Tống và vào Doanh Trại độ khó Sơ (lượt Thường). Nếu đã ở trong, dọn tiếp từ tầng hiện tại.',
   'luong-nghi': 'Từ Tương Dương, đội trưởng có thể tự mở lượt Thường độ khó Sơ. Tổ đội tự xác nhận trong game. Dọn 5 lượt Thủ Vệ, đánh Chủ Lưỡng Nghi, rồi ra cổng.',
-  'me-cung': 'Từ Tương Dương, tự vào Mê Cung độ khó Sơ (lượt Thường). Nếu đã ở trong, đi tiếp từ tầng hiện tại. Không đánh quái: mỗi tầng thử một trong hai cổng và nhớ cổng nào dẫn lên. Tới tầng 16 thì ra cổng về Tương Dương. Chết thì dừng.',
+  'me-cung': 'Từ Tương Dương, tự vào Mê Cung độ khó Sơ (lượt Thường). Nếu đã ở trong, đi tiếp từ tầng hiện tại. Không đánh quái: mỗi tầng thử một trong hai cổng và nhớ cổng nào dẫn lên. Cổng không chuyển bản đồ thì thử cổng còn lại. Tới tầng 16 thì nhận phần thưởng từ NPC rồi về Tương Dương. Chết thì dừng.',
   'van-thu': 'Chỉ vào lượt Thường độ khó Sơ nếu không tốn phí, không cần tổ đội. Đi tới (54, 54) rồi quét đánh mọi quái. Ra cổng khi có báo thưởng, bảng báo đã hạ hết quái, hoặc 4 phút không thấy quái sống.',
 };
 

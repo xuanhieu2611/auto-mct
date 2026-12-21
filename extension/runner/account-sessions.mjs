@@ -5,6 +5,7 @@ import { channelPage } from '../game/channel-page.mjs';
 import { createCombatAdapter } from '../game/combat-adapter.mjs';
 import { crossPage } from '../game/cross-page.mjs';
 import { dungeonEntryPage } from '../game/dungeon-entry-page.mjs';
+import { mazeRewardPage } from '../game/maze-reward-page.mjs';
 import { dungeonProbe } from '../game/dungeon-probe.mjs';
 import { escortPage } from '../game/escort-page.mjs';
 import { giftPage } from '../game/gift-page.mjs';
@@ -44,7 +45,7 @@ export function createAccountSessions(api) {
   const dungeon = createDungeonSession({
     fighter: createCombatAdapter(api), walker: createPageAdapter(api, travelPage), leaver: createPageAdapter(api, leavePage),
     prober: createPageAdapter(api, dungeonProbe), crosser: createPageAdapter(api, crossPage),
-    entrant: createPageAdapter(api, dungeonEntryPage), storage: api.storage.local,
+    entrant: createPageAdapter(api, dungeonEntryPage), mazeReward: createPageAdapter(api, mazeRewardPage), storage: api.storage.local,
   });
   const mission = createMissionSession({
     fighter: createCombatAdapter(api), walker: createPageAdapter(api, travelPage), missioner: createPageAdapter(api, missionPage),
