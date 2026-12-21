@@ -16,6 +16,16 @@
 //   and press Đồng ý once, confirmed by the prompt closing into the queue or the match.
 // - bag: open the Túi Liên Đấu, read today's chân khí limit, with `loot` take every item into the bag through the
 //   game's Chọn nhanh, each confirmed by its slot emptying, with `sort` sort the bag, and close it.
+// Inside a match only, each through the client's own click or button:
+// - capture: click flag `id` (not ours) once, the way the player does (game.onNpcClick), so the client walks up and
+//   casts. Done on the game's "Chiếm cờ thành công" or the flag turning our color; failed on any other refusal notice,
+//   the cast bar ending without success, death, or 30 s.
+// - charm: click Thần Phù `id` once the same way. Done when it leaves the scene, picked by anyone; failed on death or
+//   after 25 s.
+// - walk: start the client's route to tile `tx`, `ty` once. Done within 3 tiles or when the route ends; failed if the
+//   route can't start or after 30 s. Stopping halts the walk.
+// - exit: press the result window's only button, exactly "Thoát thi đấu", once, confirmed by leaving the arena or the
+//   window closing. Any other window or label is skipped without a press.
 // Any other dialog stops a step. Nothing is retried: a press whose result isn't confirmed ends the step as uncertain.
 export function arenaPage(command, origin, characterId, runId, settings = {}) {
   const report = (message, extra = {}) => ({ active: false, message, ...extra });
@@ -100,11 +110,15 @@ export function arenaPage(command, origin, characterId, runId, settings = {}) {
   }
   if (window[key]) return report('Một thao tác Liên Đấu 3vs3 đang chạy.');
 
-  const { op, name, leader, names, loot, sort, waitMs = 0, runsHidden } = settings ?? {};
+  const { op, name, leader, names, loot, sort, id, tx, ty, waitMs = 0, runsHidden } = settings ?? {};
   const named = value => typeof value === 'string' && plain(value) === value && value.length > 0;
-  if (!['roster', 'create', 'invite', 'kick', 'join', 'register', 'agree', 'bag'].includes(op)
+  const tile = value => Number.isSafeInteger(value) && value >= 0;
+  const MATCH_OPS = ['capture', 'charm', 'walk', 'exit'];
+  if (!['roster', 'create', 'invite', 'kick', 'join', 'register', 'agree', 'bag', ...MATCH_OPS].includes(op)
     || (['invite', 'kick'].includes(op) && !named(name)) || (['join', 'agree'].includes(op) && !named(leader))
     || (op === 'agree' && !(Array.isArray(names) && names.length === 3 && names.every(named)))
+    || (['capture', 'charm'].includes(op) && !(Number.isSafeInteger(id) && id > 0))
+    || (op === 'walk' && !(tile(tx) && tile(ty)))
     || !(Number.isSafeInteger(waitMs) && waitMs >= 0)) {
     return report('Yêu cầu Liên Đấu 3vs3 không hợp lệ.');
   }
@@ -124,6 +138,7 @@ export function arenaPage(command, origin, characterId, runId, settings = {}) {
   let phase = 'start';
   if (prompted()) return report('Game đang mở một hộp thoại khác. Hãy đóng nó trước.');
   if (['roster', 'create', 'invite', 'kick', 'join', 'register'].includes(op) && inArena()) return report('Đang trong trận Liên Đấu 3vs3.');
+  if (MATCH_OPS.includes(op) && !inArena()) return report('Không ở trong trận Liên Đấu 3vs3.');
 
   let deadline;
   let message;
@@ -135,16 +150,31 @@ export function arenaPage(command, origin, characterId, runId, settings = {}) {
   let teamNews = 0;
   const onTeam = () => { teamNews++; };
   let opened = false;
+  // The game's word on a capture: its success line, or any refusal (type 1) while the step runs.
+  let captured = false;
+  let refusal = null;
+  const onNotice = event => {
+    const said = String(event?.text ?? '').normalize('NFC').trim();
+    if (said === 'Chiếm cờ thành công') captured = true;
+    else if (event?.type === 1 && refusal === null) refusal = said;
+  };
   const end = (reason, extra = {}) => {
     bus.off('team:state', onTeam);
+    bus.off('notice', onNotice);
     clearTimeout(lease);
     if (opened && panel.isOpen()) panel.close();
     if (window[key]?.id === runId) delete window[key];
     return report(reason, extra);
   };
+  // A walk that is stopped, lapses, or times out halts where it is.
+  const halt = () => {
+    if (op !== 'walk' || phase !== 'going' || !(player()?.moving || game.route)) return;
+    try { game.haltHere(); }
+    catch { /* The step ends either way. */ }
+  };
   const renew = () => {
     clearTimeout(lease);
-    lease = setTimeout(() => end('Đã dừng.'), 2000);
+    lease = setTimeout(() => { halt(); end('Đã dừng.'); }, 2000);
   };
 
   // The team window's Nhóm page: who is in the team, who leads it, and its buttons.
@@ -445,6 +475,100 @@ export function arenaPage(command, origin, characterId, runId, settings = {}) {
     return pending();
   }
 
+  // Capture and charm: one click on the object, as the player's own (the client walks up within reach and sends it).
+  const sideOf = actor => SIDES[actor?.nameStyle?.color] ?? null;
+  const ours = flag => sideOf(player()) !== null && sideOf(flag) === sideOf(player());
+  const isObject = actor => !!actor && actor.kind === 2 && actor.frameMonster === true && actor.id < 0xc0000000;
+  const click = actor => {
+    try {
+      game.onNpcClick(actor);
+      return true;
+    } catch {
+      return false;
+    }
+  };
+  // The cast bar hides on its own timer, around when the server's result comes, so its end waits briefly for that word.
+  const CAST_GRACE_MS = 2000;
+  let castSeen = false;
+  let castEnded = null;
+  function capture() {
+    const flag = scene.chars.get(id);
+    if (phase === 'start') {
+      if (!click(flag)) return end('Không bấm được cờ.', { failed: true });
+      phase = 'going';
+      after(30_000);
+      message = 'Đang chiếm cờ…';
+      return pending();
+    }
+    if (captured || (flag && ours(flag))) return end('Đã chiếm cờ.', { done: true });
+    if (refusal !== null) return end(refusal || 'Game không cho chiếm cờ.', { failed: true });
+    if (player().dead) return end('Nhân vật đã ngã khi đang chiếm cờ.', { failed: true });
+    if (!flag) return end('Cờ không còn trên bản đồ.', { failed: true });
+    if (shown(document, '.ar-cast').length) {
+      castSeen = true;
+      castEnded = null;
+    } else if (castSeen) {
+      castEnded ??= Date.now();
+      if (Date.now() - castEnded >= CAST_GRACE_MS) return end('Chiếm cờ bị gián đoạn.', { failed: true });
+    }
+    return late() ? end('Chưa chiếm được cờ sau 30 giây.', { failed: true }) : pending();
+  }
+  function charm() {
+    if (phase === 'start') {
+      if (!click(scene.chars.get(id))) return end('Không bấm được Thần Phù.', { failed: true });
+      phase = 'going';
+      after(25_000);
+      message = 'Đang nhặt Thần Phù…';
+      return pending();
+    }
+    if (!scene.chars.has(id)) return end('Thần Phù đã được nhặt.', { done: true });
+    if (player().dead) return end('Nhân vật đã ngã khi đang nhặt Thần Phù.', { failed: true });
+    return late() ? end('Chưa nhặt được Thần Phù sau 25 giây.', { failed: true }) : pending();
+  }
+
+  // Walk: the client's own route to the tile, started once.
+  const near = () => Math.max(Math.abs(player().tx - tx), Math.abs(player().ty - ty)) <= 3;
+  function walk() {
+    if (phase === 'start') {
+      if (near()) return end('Đã tới chỗ boss.', { done: true });
+      let route = null;
+      try {
+        route = game.findRoute(tx, ty);
+        const tiles = Object.prototype.toString.call(route) === '[object Int16Array]' && route.length >= 2 && route.length % 2 === 0;
+        if (tiles) game.startRoute(route);
+      } catch { /* Reported below. */ }
+      if (!route || game.route !== route) return end('Không tìm được đường tới chỗ boss.', { failed: true });
+      phase = 'going';
+      after(30_000);
+      message = 'Đang tới chỗ boss…';
+      return pending();
+    }
+    if (near()) return end('Đã tới chỗ boss.', { done: true });
+    if (!player().moving && !game.route) return end('Đã đi hết đường tới chỗ boss.', { done: true });
+    if (!late()) return pending();
+    halt();
+    return end('Chưa tới chỗ boss sau 30 giây.', { failed: true });
+  }
+
+  // Exit: the result window's only button, exactly Thoát thi đấu, once.
+  const results = () => shown(document, '.ar-win.ar-result');
+  function exit() {
+    if (phase === 'start') {
+      const wins = results();
+      const exits = wins.length === 1 ? shown(wins[0], '.ar-btn.ar-rs-exit') : [];
+      if (exits.length !== 1 || text(exits[0]) !== 'Thoát thi đấu' || exits[0].disabled) {
+        return end('Không thấy đúng nút Thoát thi đấu. Auto MCT không bấm; đang chờ game đưa về.', { done: false, skip: true });
+      }
+      phase = 'sent';
+      after(20_000);
+      message = 'Đã bấm Thoát thi đấu. Đang chờ game đưa về…';
+      exits[0].click();
+      return pending();
+    }
+    if (!inArena() || !results().length) return end('Đã thoát thi đấu.', { done: true });
+    return late() ? end('Đã bấm Thoát thi đấu nhưng chưa thấy rời trận. Hãy kiểm tra trong game.', { uncertain: true }) : pending();
+  }
+
   function poll() {
     renew();
     if (!tied()) return end('Kết nối hoặc nhân vật đã thay đổi.');
@@ -456,6 +580,10 @@ export function arenaPage(command, origin, characterId, runId, settings = {}) {
     if (op === 'join') return join();
     if (op === 'register') return register();
     if (op === 'agree') return agree();
+    if (op === 'capture') return capture();
+    if (op === 'charm') return charm();
+    if (op === 'walk') return walk();
+    if (op === 'exit') return exit();
     return bag();
   }
 
@@ -468,15 +596,36 @@ export function arenaPage(command, origin, characterId, runId, settings = {}) {
   } else if (op === 'register') {
     after(5000);
     message = 'Đang mở Liên Đấu 3vs3…';
+  } else if (op === 'capture' || op === 'charm') {
+    const target = scene.chars?.get?.(id);
+    if (typeof game.onNpcClick !== 'function') return report('Phiên bản game này không cho bấm vật trong trận.');
+    if (op === 'capture' && !(isObject(target) && OWNERS[target.nameStyle?.color])) return report('Không thấy cờ này trên bản đồ.');
+    if (op === 'capture' && ours(target)) return report('Cờ này đã là của đội mình.');
+    if (op === 'charm' && !(isObject(target) && target.nameStyle?.color === CHARM)) return report('Không thấy Thần Phù này trên bản đồ.');
+    message = op === 'capture' ? 'Đang chiếm cờ…' : 'Đang nhặt Thần Phù…';
+  } else if (op === 'walk') {
+    if (typeof game.findRoute !== 'function' || typeof game.startRoute !== 'function' || typeof game.haltHere !== 'function') {
+      return report('Phiên bản game này không cho tự đi.');
+    }
+    message = 'Đang tới chỗ boss…';
+  } else if (op === 'exit') {
+    message = 'Đang tìm nút Thoát thi đấu…';
   } else {
     if (inArena()) return report('Túi Liên Đấu chỉ lấy được sau trận.');
     if (sort && typeof game.items?.store?.sort !== 'function') return report('Phiên bản game này không cho sắp xếp hành lý.');
     after(8000);
     message = 'Đang mở Túi Liên Đấu…';
   }
-  window[key] = { id: runId, poll, stop: () => end(phase === 'sent' ? 'Đã dừng. Lựa chọn đã gửi có thể vẫn diễn ra.' : 'Đã dừng.') };
+  window[key] = {
+    id: runId, poll,
+    stop: () => {
+      halt();
+      return end(phase === 'sent' ? 'Đã dừng. Lựa chọn đã gửi có thể vẫn diễn ra.' : 'Đã dừng.');
+    },
+  };
   renew();
   bus.on('team:state', onTeam);
+  if (op === 'capture') bus.on('notice', onNotice);
   try {
     if (['roster', 'create', 'invite', 'kick'].includes(op)) openTeam();
     if (op === 'register') bus.emit('arena:open');

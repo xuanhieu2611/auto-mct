@@ -469,7 +469,7 @@ function pageFixture(t, { self = 'Nhị Đệ' } = {}) {
     html.classList.add('vl-arena');
   };
   return {
-    root, html, game, scene, team, handlers, emits, command, alert, actor, enterArena,
+    root, html, game, scene, bus, team, handlers, emits, command, alert, actor, enterArena,
     advance: ms => { clock += ms; },
   };
 }
@@ -739,4 +739,164 @@ test('outside the arena the read has no match', async t => {
   const { facts } = fixture.command('read', { names: [LEADER] });
   assert.equal(facts.arena, false);
   assert.equal('match' in facts, false);
+});
+
+// A Vân Đài match as yellow, with one flag of each owner and a Thần Phù.
+function matchFixture(t) {
+  const fixture = pageFixture(t);
+  fixture.enterArena(20215, '#ffff00');
+  const flags = {
+    ours: arenaObject(fixture, 501, 'Cờ Đông', '#ffff00', 70, 100),
+    blue: arenaObject(fixture, 502, 'Cờ Tây', '#1e90ff', 90, 120),
+  };
+  const charm = arenaObject(fixture, 601, 'Thần Phù', '#ffffff', 82, 112);
+  const clicks = [];
+  fixture.game.onNpcClick = actor => { clicks.push(actor.id); fixture.handlers.npcClick?.(actor); };
+  const cast = el('div', { classes: ['ar-cast'], parent: fixture.root });
+  cast.shown = false;
+  return { fixture, flags, charm, clicks, cast };
+}
+
+test('a capture clicks the flag once and is confirmed by the game\'s success notice', async t => {
+  const { fixture, clicks, cast } = matchFixture(t);
+  const started = fixture.command('start', { op: 'capture', id: 502 });
+  assert.equal(started.active, true);
+  assert.equal(started.message, 'Đang chiếm cờ…');
+  assert.deepEqual(clicks, [502]);
+  cast.shown = true;
+  fixture.advance(300);
+  assert.equal(fixture.command('status').active, true);
+  cast.shown = false;
+  fixture.bus.emit('notice', { type: 0, text: 'Chiếm cờ thành công' });
+  const result = await settle(fixture);
+  assert.equal(result.done, true, result.message);
+  assert.deepEqual(clicks, [502]);
+});
+
+test('a capture fails on the server\'s refusal notice, with its text', async t => {
+  const { fixture, clicks } = matchFixture(t);
+  fixture.command('start', { op: 'capture', id: 502 });
+  fixture.bus.emit('notice', { type: 1, text: 'Cờ đang bị chiếm' });
+  const result = await settle(fixture);
+  assert.equal(result.failed, true);
+  assert.equal(result.done, undefined);
+  assert.equal(result.message, 'Cờ đang bị chiếm');
+  assert.deepEqual(clicks, [502]);
+});
+
+test('a capture also ends when the flag turns our color, and fails when the cast bar ends without success', async t => {
+  const { fixture, flags, cast } = matchFixture(t);
+  fixture.command('start', { op: 'capture', id: 502 }, 'a');
+  flags.blue.nameStyle = { color: '#ffff00' };
+  assert.equal((await settle(fixture, 'a')).done, true);
+
+  arenaObject(fixture, 503, 'Cờ Giữa', '#ff0000', 85, 105);
+  fixture.command('start', { op: 'capture', id: 503 }, 'b');
+  cast.shown = true;
+  fixture.advance(300);
+  fixture.command('status', undefined, 'b');
+  cast.shown = false;
+  const result = await settle(fixture, 'b');
+  assert.equal(result.failed, true);
+  assert.match(result.message, /gián đoạn/);
+});
+
+test('a capture of a flag that is already ours is refused without a click', async t => {
+  const { fixture, clicks } = matchFixture(t);
+  const result = fixture.command('start', { op: 'capture', id: 501 });
+  assert.equal(result.active, false);
+  assert.equal(result.done, undefined);
+  assert.deepEqual(clicks, []);
+  assert.equal(fixture.command('status').active, false, 'no step is left running');
+});
+
+test('a Thần Phù is clicked once and picked when its actor leaves the scene', async t => {
+  const { fixture, clicks } = matchFixture(t);
+  const started = fixture.command('start', { op: 'charm', id: 601 });
+  assert.equal(started.message, 'Đang nhặt Thần Phù…');
+  fixture.advance(300);
+  assert.equal(fixture.command('status').active, true);
+  fixture.scene.chars.delete(601);
+  const result = await settle(fixture);
+  assert.equal(result.done, true, result.message);
+  assert.deepEqual(clicks, [601]);
+});
+
+test('a walk starts the client\'s route once and ends on arrival; a stopped walk halts', async t => {
+  const { fixture } = matchFixture(t);
+  const { game, scene } = fixture;
+  const routes = [];
+  let halts = 0;
+  game.findRoute = (x, y) => Int16Array.from([scene.main.tx, scene.main.ty, x, y]);
+  game.startRoute = route => { routes.push(route); game.route = route; scene.main.moving = true; };
+  game.haltHere = () => { halts++; game.route = null; scene.main.moving = false; };
+  game.route = null;
+  const started = fixture.command('start', { op: 'walk', tx: 60, ty: 30 }, 'w');
+  assert.equal(started.active, true);
+  assert.equal(started.message, 'Đang tới chỗ boss…');
+  assert.equal(routes.length, 1);
+  fixture.advance(300);
+  assert.equal(fixture.command('status', undefined, 'w').active, true);
+  Object.assign(scene.main, { tx: 62, ty: 31 });
+  const result = await settle(fixture, 'w');
+  assert.equal(result.done, true, result.message);
+  assert.equal(routes.length, 1);
+  assert.equal(halts, 0);
+
+  Object.assign(scene.main, { tx: 80, ty: 110, moving: false });
+  game.route = null;
+  fixture.command('start', { op: 'walk', tx: 60, ty: 30 }, 'x');
+  fixture.command('stop', undefined, 'x');
+  assert.equal(halts, 1);
+});
+
+// The match's result window with its exit button, labeled `label`; pressing it leaves the arena.
+function resultWindow(fixture, label = 'Thoát thi đấu') {
+  const win = el('div', { classes: ['ar-win', 'ar-result'], parent: fixture.root });
+  const exit = el('button', { text: label, classes: ['ar-btn', 'ar-rs-exit'], parent: win, onClick: () => {
+    win.shown = false;
+    fixture.scene.info = { id: 20002, name: 'Tương Dương' };
+    fixture.html.classList.toggle('vl-arena', false);
+  } });
+  return { win, exit };
+}
+
+test('the result\'s exit is pressed once and confirmed by leaving the arena', async t => {
+  const { fixture } = matchFixture(t);
+  const { exit } = resultWindow(fixture);
+  const started = fixture.command('start', { op: 'exit' });
+  assert.equal(started.message, 'Đã bấm Thoát thi đấu. Đang chờ game đưa về…');
+  const result = await settle(fixture);
+  assert.equal(result.done, true, result.message);
+  assert.equal(exit.clicks, 1);
+});
+
+test('an exit button with other text is not pressed', async t => {
+  const { fixture } = matchFixture(t);
+  const { exit } = resultWindow(fixture, 'Nhận thưởng');
+  const result = fixture.command('start', { op: 'exit' });
+  assert.equal(result.active, false);
+  assert.equal(result.done, false);
+  assert.equal(result.skip, true);
+  assert.equal(exit.clicks, 0);
+});
+
+test('outside the arena every match step is refused', async t => {
+  const fixture = pageFixture(t);
+  const clicks = [];
+  fixture.game.onNpcClick = actor => clicks.push(actor.id);
+  fixture.game.findRoute = () => Int16Array.from([80, 110, 60, 30]);
+  fixture.game.startRoute = () => assert.fail('no walk outside the arena');
+  fixture.game.haltHere = () => {};
+  arenaObject(fixture, 502, 'Cờ Tây', '#1e90ff', 90, 120);
+  arenaObject(fixture, 601, 'Thần Phù', '#ffffff', 82, 112);
+  const { exit } = resultWindow(fixture);
+  for (const settings of [{ op: 'capture', id: 502 }, { op: 'charm', id: 601 }, { op: 'walk', tx: 60, ty: 30 }, { op: 'exit' }]) {
+    const result = fixture.command('start', settings);
+    assert.equal(result.active, false, settings.op);
+    assert.equal(result.done, undefined, settings.op);
+    assert.match(result.message, /Không ở trong trận/, settings.op);
+  }
+  assert.deepEqual(clicks, []);
+  assert.equal(exit.clicks, 0);
 });
