@@ -45,6 +45,23 @@ Static trace of live build `0df63b6751ac` (2026-12-20) and VLCM-Offline `c1f3828
 - **What Liên trảm thứ 10 does.** With the switch on, when `game.combo.count % 10 === 9` and `.pve-combo` isn't `hidden`, Tự Đánh's next target is the `mobType` 0 monster with the most HP left (after the multiplier) that a ready attack can hit. The target is kept while the count holds, so shots aren't spread if the rule doesn't apply. It doesn't take over from a player being fought, and Tinh Anh and bosses are never chosen. Otherwise targeting and the 80 ms step are unchanged. Fixture-tested only.
 - **Live check still to do, with the user.** In a field with normal monsters of different HP, run Tự Đánh with the switch on and watch for the 10th kill: whether one hit finishes the chosen monster, whether a mutated or Tinh Anh monster can be finished too, how long the streak bar lasts, and whether the count resets after the bar runs out.
 
+## Single-target skill definitions
+
+Static trace of public H5 build `0df63b6751ac`: the skill-definition reader in `main.js` (near line 5727) reads `maxTargets` as an unsigned byte. The hotbar's approach calculation (near line 5285) uses `maxTargets <= 1` and a false area flag for the single-target case. Tự Đánh's `singleTarget` option uses that limit and requires a targeted attack (`mode === 1`); it skips unreadable limits and leaves self-buffs and heals eligible. The selection is fixture-tested, not verified in a live fight.
+
+## Training supplies
+
+Static, H5 build `0df63b6751ac`. The broken-gear check in `main.js` near line 22205 scans `game.items.store.slots` for body slots 1 to 14, equipment kind 2, and instance durability `durMax > 0` and `dur <= 0`. `store.countOf(id)` counts bag copies, excluding equipped slots (`chunk-P753QPJK.js`). The item tooltip uses kind 3 for potions (`chunk-2LPEZEIB.js` and `chunk-PFBPCIGE.js`).
+
+The shop's repair action emits `equip:repair-open { npcId }` (`main.js` near line 7661). `game.equip.repair` opens `.eq-repair`, initially shows `0`, and updates `.eq-rp-special-price` when its store emits `repairInfo`. In Tương Dương it displays base price plus tax as separate numbers, using dot grouping and `floor(base * taxBasisPoints / 10000)` (`chunk-SPZ2MKEX.js`, `chunk-AOAZT7EL.js`). `.eq-rp-btn-special` submits one special repair and the client's panel closes on the store's `repairDone` event (`main.js` near lines 52030-52109 and 52367-52374). The adapter also requires the expected balance and durability updates. Fixture coverage only; no live supply action was run.
+
+## Channel and world boss lists
+
+Static trace of public H5 build `0df63b6751ac`. No live account was used.
+
+- **Channels:** `hud:button { name: 'line' }` requests the native list on desktop. The list handler reads `{ id, name, count }` rows and renders `.ch-menu-item` buttons in reply order, including the disabled current and full channels, after a server heading (`main.js` near lines 72628-72780). A second HUD action while the picker is open hides it without requesting again. The adapter reads IDs from recognized labels and returns no list if it cannot read them all; the labels sent by the live server still need checking. Channel changes use `channel:change { id }`; confirmation requires `game.channel.id` and a loaded map.
+- **World bosses:** `daily:open { panel: 'boss' }` selects Thông tin BOSS in Hoạt động (`chunk-MUM67Z4B.js`). The activity plugin emits `activity:data { kind: 'boss', data }` after decoding the reply (`main.js` near line 19872 and `chunk-PZ2RIQ5K.js`). The adapter copies the first reply and timestamps it on receipt. The window's `.dl-close` button is labelled Đóng and only closes the window (`chunk-5BAYGANZ.js`).
+
 ## What we actually verified
 
 | Evidence | Result | Limit |

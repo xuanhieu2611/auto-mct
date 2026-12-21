@@ -45,7 +45,10 @@ export function leavePage(command, origin, characterId, runId, settings = {}) {
   const notAtGate = `Không ở cổng của ${mapName}. Không rời.`;
   const atGate = () => scene.main === player && tile(player.tx) && tile(player.ty)
     && Math.max(Math.abs(player.tx - gate.tx), Math.abs(player.ty - gate.ty)) <= 3;
-  if (!atGate()) return report(notAtGate);
+  const ordered = sceneId === 20175;
+  const correctGate = () => !ordered || (exitSceneId === 20002 && Array.isArray(scene.info?.trans)
+    && scene.info.trans.some(entry => entry?.target === exitSceneId && entry.x === gate.tx && entry.y === gate.ty));
+  if (!atGate() || !correctGate()) return report(notAtGate);
 
   const isVisible = el => el.getClientRects().length > 0 && getComputedStyle(el).visibility === 'visible';
   const squash = text => String(text ?? '').normalize('NFC').replace(/\s+/g, '');
@@ -66,6 +69,7 @@ export function leavePage(command, origin, characterId, runId, settings = {}) {
   const reward = window[Symbol.for('auto-mct.dungeon-reward')];
   const rewarded = () => reward?.runId === runId && reward.sceneId === sceneId && scene.info?.id === sceneId;
   function cleared() {
+    if (ordered) return rewarded();
     if (reached || rewarded()) return true;
     if (rounds) {
       const wave = hudMatch(/BOSS:\s*(\d+)\/(\d+)/);
@@ -151,7 +155,7 @@ export function leavePage(command, origin, characterId, runId, settings = {}) {
     }
     // The prompt can arrive after the player moved or the client updated its dungeon state.
     if (game.loading) return stop('Bản đồ bắt đầu tải trước khi xác nhận rời. Không xác nhận.');
-    if (!atGate()) return stop(notAtGate);
+    if (!atGate() || !correctGate()) return stop(notAtGate);
     if (!cleared()) return stop(notCleared());
     confirmedAt = at;
     message = `Đang ra ${exitName}…`;

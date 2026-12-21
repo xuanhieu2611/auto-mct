@@ -17,12 +17,12 @@ function memoryStorage(initial = {}) {
 
 // A fake combat page that gains `copper` đồng per status check and reports a death sending the character
 // to town on status check `dieAt`.
-function combatFixture(name, { copper = 100, dieAt = 0, spot = trainingSpot } = {}) {
+function combatFixture(name, { copper = 100, dieAt = 0, spot = trainingSpot, live = () => undefined } = {}) {
   const calls = [];
   const target = { origin, characterId: 3, tabId: 1, documentId: name };
   let checks = 0;
   const reply = (patch = {}) => ({
-    active: true, message: `${name} ${checks}`, casts: checks,
+    active: true, message: `${name} ${checks}`, casts: checks, liveInRange: live(),
     events: Array.from({ length: checks }, (_, i) => ({ at: i, text: `${name} note ${i + 1}`, count: 1 })),
     stats: { ms: checks * 500, copper: checks * copper, exp: checks / 10 }, ...patch,
   });
@@ -65,9 +65,9 @@ function tripFixture({ here = trainingSpot.sceneId } = {}) {
   };
 }
 
-async function session({ combat = combatFixture('A'), trip = tripFixture(), storage = memoryStorage(), otherBusy } = {}) {
+async function session({ combat = combatFixture('A'), trip = tripFixture(), storage = memoryStorage(), otherBusy, supplier, boss, channeler } = {}) {
   const { createTrainingSession } = await load;
-  return { combat, trip, storage, session: createTrainingSession({ combat, walker: trip.walker, teleport: trip.teleport, storage, otherBusy }) };
+  return { combat, trip, storage, session: createTrainingSession({ combat, walker: trip.walker, teleport: trip.teleport, storage, otherBusy, supplier, boss, channeler }) };
 }
 
 const settle = async () => { for (let i = 0; i < 20; i++) await new Promise(resolve => setImmediate(resolve)); };
@@ -253,8 +253,247 @@ test('Hàng ngày walks back to the saved spot and trains there with the saved s
     targetMode: 'players', loot: { categories: ['money', 'drug'], minLevel: 0, minQuality: 0, ownSect: false },
     wholeMap: false, range: 10, playerRange: 12, revive: true, townOnDeath: true,
     oneShot: false, elites: true, jumpToPlayers: false, tenthKill: false, spare: 'none',
+    repair: false, potions: { enabled: false, items: [], cap: 100_000 },
+    spotRotation: false, spots: [], bossHunt: { enabled: false, names: [] },
   });
   assert.equal(s.snapshot().training.phase, 'on');
+  await s.stop();
+});
+
+test('rotation waits for 30 continuous seconds, travels free and makes the new spot the walk-back home', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout', 'Date'] });
+  const first = { origin, characterId: 3, ...trainingSpot };
+  const second = { ...first, sceneId: 20006, sceneName: 'Bãi khác', tx: 50 };
+  let live = 1;
+  const { session: s, combat, trip, storage } = await session({ combat: combatFixture('A', { live: () => live, dieAt: 85 }) });
+  const original = { ...settings, spotRotation: true, spots: [first, second] };
+  await s.start(original);
+  await checks(t, 20);
+  live = 2;
+  await checks(t, 1);
+  live = 1;
+  await checks(t, 60);
+  assert.deepEqual(trip.calls, [], 'a repopulated spot reset the timer');
+  await checks(t, 1);
+  assert.deepEqual(trip.calls, [['start', { ...second, vipFlight: true }]]);
+  assert.deepEqual(combat.calls.filter(([name]) => name !== 'status'), [['start', original], ['stop', undefined], ['start', original]]);
+  assert.equal(s.snapshot().outing.kind, 'spot');
+  assert.equal(s.snapshot().training.phase, 'on');
+  assert.deepEqual(s.snapshot().spot, second);
+  assert.deepEqual(storage.data.trainingSpot, second);
+  live = 2;
+  await checks(t, 85);
+  assert.deepEqual(trip.calls.at(-1), ['start', { ...second, vipFlight: true }]);
+  assert.equal(trip.calls.filter(([name]) => name === 'start').length, 2);
+  assert.equal(s.snapshot().training.phase, 'on');
+  await s.stop();
+});
+
+test('adding a spot reads the current tile without starting a trip', async () => {
+  const { session: s, trip } = await session();
+  assert.deepEqual(await s.readCurrentSpot(), {
+    spot: { origin, characterId: 3, sceneId: trainingSpot.sceneId, sceneName: '', tx: 1, ty: 1 }, message: '',
+  });
+  assert.deepEqual(trip.calls, [['here', undefined]]);
+});
+
+function supplies(facts, outcome) {
+  const calls = [];
+  return {
+    calls,
+    async command(target, _id, name, given) {
+      assert.equal(target.documentId, 'A', 'supply calls stay pinned to the combat document');
+      calls.push([name, given]);
+      return name === 'read' ? { done: true, ...facts } : outcome;
+    },
+  };
+}
+
+test('repair pauses combat, travels for free, repairs, returns and resumes without walk-back enabled', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const supplier = supplies({ broken: [{ slot: 1 }] }, { done: true, message: 'Đã sửa đồ (100 đồng).' });
+  const { session: s, combat, trip } = await session({ supplier });
+  const original = { ...settings, repair: true, townOnDeath: false };
+  const seen = [];
+  s.subscribe(({ outing }) => { if (outing) seen.push(outing); });
+  await s.start(original);
+  await checks(t, 19);
+  assert.deepEqual(supplier.calls, []);
+  await checks(t, 1);
+  assert.deepEqual(supplier.calls, [['read', { names: [] }], ['start', { op: 'repair', cap: 500_000 }]]);
+  assert.deepEqual(trip.calls, [
+    ['start', { origin, characterId: 3, sceneId: 20002, sceneName: 'Tương Dương', npcId: 1638, vipFlight: true }],
+    ['start', { origin, characterId: 3, ...trainingSpot, vipFlight: true }],
+  ]);
+  assert.deepEqual(combat.calls.filter(([name]) => name !== 'status'), [['start', original], ['stop', undefined], ['start', original]]);
+  assert.ok(seen.some(({ active, message }) => active && message === 'Đang đi sửa đồ…'));
+  assert.deepEqual(s.snapshot().outing, { kind: 'repair', active: false, message: 'Đã sửa đồ (100 đồng).' });
+  assert.equal(s.snapshot().training.phase, 'on');
+  await s.stop();
+});
+
+test('an unconfirmed buy stops training and is never retried', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const items = [{ name: 'Ninh Hoàn', count: 10 }];
+  const supplier = supplies({ counts: { 'Ninh Hoàn': 0 } }, { done: false, uncertain: true, message: 'Chưa xác nhận được kết quả.' });
+  const { session: s, trip, combat } = await session({ supplier });
+  await s.start({ ...settings, potions: { enabled: true, items, cap: 120_000 } });
+  await checks(t, 40);
+  assert.deepEqual(supplier.calls, [['read', { names: ['Ninh Hoàn'] }], ['start', { op: 'buy', items, cap: 120_000 }]]);
+  assert.equal(trip.calls.length, 1);
+  assert.equal(trip.calls[0][1].npcId, 1639);
+  assert.equal(combat.calls.filter(([name]) => name === 'start').length, 1);
+  assert.equal(s.snapshot().training.message, 'Chưa xác nhận được kết quả.');
+  assert.equal(s.busy(), false);
+});
+
+test('Stop cancels an active outing walk without opening the shop or restarting combat', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const supplier = supplies({ broken: [{ slot: 1 }] });
+  const trip = tripFixture();
+  trip.walker.command = async (target, _id, name) => {
+    assert.equal(target.documentId, 'A');
+    trip.calls.push(name);
+    return { active: name !== 'stop' };
+  };
+  const { session: s, combat } = await session({ supplier, trip });
+  await s.start({ ...settings, repair: true });
+  await checks(t, 20);
+  assert.equal(s.snapshot().training.phase, 'off');
+  assert.equal(s.trainingBusy(), true, 'the outing still owns the character');
+  await s.stop();
+  await settle();
+  assert.deepEqual(trip.calls, ['start', 'stop']);
+  assert.deepEqual(supplier.calls, [['read', { names: [] }]]);
+  assert.equal(combat.calls.filter(([name]) => name === 'start').length, 1);
+  assert.equal(s.snapshot().training.message, 'Đã dừng chuyến phụ.');
+  assert.equal(s.busy(), false);
+});
+
+test('another routine or a dungeon blocks a supply outing', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  let other = false;
+  const spot = { ...trainingSpot, sceneId: 20175, sceneName: 'Phu Tử Trận' };
+  const supplier = supplies({ broken: [{ slot: 1 }], sceneId: 20175 });
+  const { session: s, trip } = await session({ supplier, combat: combatFixture('A', { spot }), otherBusy: () => other });
+  await s.start({ ...settings, repair: true });
+  other = true;
+  await checks(t, 20);
+  assert.deepEqual(supplier.calls, []);
+  other = false;
+  await checks(t, 20);
+  assert.deepEqual(supplier.calls, [['read', { names: [] }]]);
+  assert.deepEqual(trip.calls, []);
+  assert.equal(s.snapshot().training.phase, 'on');
+  await s.stop();
+});
+
+test('boss refresh is idle-only and caches the last list for the next session', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const storage = memoryStorage();
+  let other = true;
+  let reads = 0;
+  const boss = {
+    async prepare() { return { target: { origin, characterId: 3, documentId: 'A' } }; },
+    async command(_, _id, op) {
+      assert.equal(op, 'start');
+      reads++;
+      return { done: true, rows: [{ name: 'Boss thử', level: 40, map: 'Hoa Sơn' }], message: 'Đã đọc danh sách boss.' };
+    },
+  };
+  const { session: s } = await session({ boss, storage, otherBusy: () => other });
+  await s.refreshBosses();
+  assert.equal(reads, 0);
+  other = false;
+  await s.start(settings);
+  await s.refreshBosses();
+  assert.equal(reads, 0);
+  await s.stop();
+  await s.refreshBosses();
+  await settle();
+  assert.equal(reads, 1);
+  assert.equal(s.busy(), false);
+  assert.equal(s.snapshot().bossMessage, 'Đã đọc danh sách boss.');
+  const { session: reloaded } = await session({ storage });
+  await settle();
+  assert.deepEqual(reloaded.snapshot().bosses, [{ name: 'Boss thử', level: 40, map: 'Hoa Sơn' }]);
+});
+
+test('a two-channel boss outing skips a crowd, kills and loots, and resumes at home', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout', 'Date'] });
+  const row = { id: 5, name: 'Boss thử', map: 'Hoa Sơn', level: 40, sceneId: 20008, x: 10, y: 20, percent: 100 };
+  const quarry = { id: 99, cfgId: 55, name: row.name };
+  const trip = tripFixture();
+  const visits = [];
+  let current = 2;
+  let sceneId = trainingSpot.sceneId;
+  let fought = false;
+  const walk = trip.walker.command;
+  trip.walker.command = async (...args) => {
+    sceneId = args[3].sceneId;
+    visits.push(['walk', current, sceneId]);
+    return walk(...args);
+  };
+  const boss = {
+    async command(target, _, op, args) {
+      assert.equal(target.documentId, 'A');
+      if (op === 'inspect') return { done: true, current, sceneId, characterName: 'Ta',
+        ...(args && { players: current === 2 ? 5 : 0, quarry: fought ? null : quarry }) };
+      assert.equal(op, 'start');
+      return { done: true, readAt: Date.now(), next: '13:00', secs: fought ? 600 : 0,
+        rows: [{ ...row, ...(fought && { percent: 0, killer: 'Ta', killerId: 3 }) }] };
+    },
+  };
+  const channeler = {
+    async command(_, _id, op, args) {
+      assert.equal(op, 'start');
+      if (args.op === 'list') return { done: true, channels: [1, 2], current };
+      current = args.channel;
+      visits.push(['channel', current]);
+      return { done: true, current };
+    },
+  };
+  const combat = combatFixture('A');
+  const command = combat.command;
+  let fightId;
+  let lootChecks = 0;
+  combat.command = async (target, id, op, args) => {
+    if (op === 'start' && args.quarry) {
+      fightId = id;
+      visits.push(['fight', current]);
+      assert.deepEqual(args.quarry, quarry);
+      assert.deepEqual(args.loot, { categories: ['money'] });
+      assert.equal(args.revive, false);
+      return { active: true };
+    }
+    if (id !== fightId) return command(target, id, op, args);
+    if (op === 'stop') {
+      visits.push(['stopped fight', current]);
+      return { active: false };
+    }
+    fought = true;
+    lootChecks++;
+    return { active: true, quarryDead: true, looting: lootChecks <= 2, lootIdleMs: (lootChecks - 1) * 500 };
+  };
+  const { session: s, storage } = await session({ combat, trip, boss, channeler });
+  const seen = [];
+  s.subscribe(({ outing }) => { if (outing) seen.push(outing.message); });
+  const original = { ...settings, revive: false, bossHunt: { enabled: true, names: [row.name] }, bossLoot: { categories: ['money'] } };
+  await s.start(original);
+  await settle();
+  assert.ok(seen.includes('Boss thế giới: Boss thử ở Hoa Sơn (kênh 2). Bỏ qua: có ít nhất 5 người chơi ở gần.'));
+  await checks(t, 3);
+  assert.equal(s.snapshot().outing.active, true, 'keep looting before the quiet period');
+  await checks(t, 1);
+  assert.deepEqual(visits, [['walk', 2, row.sceneId], ['channel', 1], ['walk', 1, row.sceneId], ['fight', 1],
+    ['stopped fight', 1], ['channel', 2], ['walk', 2, trainingSpot.sceneId]]);
+  assert.ok(trip.calls.every(([, args]) => args.vipFlight === true));
+  assert.deepEqual(combat.calls.filter(([op]) => op === 'start').map(([, args]) => args), [original, original]);
+  assert.equal(s.snapshot().training.phase, 'on');
+  assert.match(s.snapshot().outing.message, /hạ 1 boss/);
+  assert.deepEqual(storage.data.trainingBossCatalog, [{ name: row.name, level: row.level, map: row.map }]);
+  await checks(t, 20);
+  assert.equal(visits.length, 7, 'does not repeat the same round');
   await s.stop();
 });
 

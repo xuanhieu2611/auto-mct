@@ -50,6 +50,8 @@ function commandsFor({ training, dungeon, mission, skill, escort, assassin, aren
   return {
     training: {
       saveSettings: settings => training.saveSettings(settingsArg(settings)),
+      readCurrentSpot: () => training.readCurrentSpot(),
+      refreshBosses: () => training.refreshBosses(),
       start: settings => training.start(settingsArg(settings)),
       stop: () => training.stop(),
       approveTrip: () => training.approveTrip(),
@@ -235,17 +237,18 @@ export function createSessionHost({ modules, post, version = '' }) {
   }
 
   async function command(accountId, entry, { id, session, action, args }) {
-    let error;
+    let error, value;
     try {
       const run = Object.hasOwn(entry.commands, session) && Object.hasOwn(entry.commands[session], action)
         ? entry.commands[session][action] : null;
       if (!run) throw new Error(`Unknown command ${session}.${action}`);
-      await run(...(Array.isArray(args) ? args : []));
+      const result = await run(...(Array.isArray(args) ? args : []));
+      if (session === 'training' && action === 'readCurrentSpot') value = result;
     } catch (failure) {
       error = String(failure?.message ?? failure);
     }
     // A closed account has no panel to answer.
-    if (accounts.get(accountId) === entry) toPanel(accountId, { type: 'reply', id, ...(error ? { error } : {}) });
+    if (accounts.get(accountId) === entry) toPanel(accountId, { type: 'reply', id, ...(error ? { error } : value !== undefined ? { value } : {}) });
   }
 
   return {

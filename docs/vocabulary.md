@@ -76,9 +76,9 @@ One name per idea, so the code, the docs, the panel, and what players say all po
 | Training spot, saved where the player last started Tự Đánh | **chỗ luyện** | `anchor`, `home`, `spot`, `trainingSpot` | bãi |
 | Repair outing switch | **Sửa đồ** | `repair` | tự sửa đồ |
 | Potion outing switch, potion list with a target count per potion, and spending cap in đồng per trip | **Mua thuốc**: **Thuốc**, **Số lượng**, **Tối đa mỗi chuyến** | `potions`: `enabled`, `items` (`name`, `count`), `cap` | mua thuốc, giới hạn tiền thuốc |
-| World boss outing switch and boss checklist | **Săn Boss thế giới**, **Boss** | `bossHunt`: `enabled`, `names` | chọn boss |
+| World boss outing switch and boss checklist | **Săn Boss thế giới**, **Boss**, **Làm mới** | `bossHunt`: `enabled`, `names` | chọn boss |
 | Sóc Báu outing switch | **Săn Sóc Báu** | `socBau` | săn sóc |
-| Spot rotation switch, add-current-spot button, and saved spot list | **Đổi chỗ luyện**, **Thêm chỗ này**, **Các chỗ luyện** | `spotRotation`, `spots` | thêm bãi, danh sách bãi |
+| Spot rotation switch, add-current-spot button, and saved spot list | **Đổi chỗ luyện**, **Thêm chỗ này**, **Các chỗ luyện**, **Bỏ** (remove a spot) | `spotRotation`, `spots` | thêm bãi, danh sách bãi |
 | Current training outing status, not a switch | **Chuyến phụ** (e.g. **Đang đi sửa đồ…**) | `outing` | đang đi sửa đồ |
 | Session metrics | **Thời gian**, **Đồng**, **EXP**, rate **/giờ** | `stats` | |
 
@@ -93,6 +93,9 @@ One name per idea, so the code, the docs, the panel, and what players say all po
 | skill (to upgrade) | võ công | The game's skill window is Võ công. |
 | cast, shot | chiêu | "Mỗi chiêu", "bắn chiêu". |
 | map | bản đồ | |
+| channel | kênh | The game's channel picker lists the server's channels. |
+| World boss information | Thông tin BOSS | The game's tab within Hoạt động. |
+| World boss outing progress | **Boss thế giới: … ở … (kênh n)** | Shows the current boss, map, and channel. |
 | gate | cổng | |
 | floor (Doanh Trại, Mê Cung) | tầng | |
 | Mê Cung's gates | **cổng 1**, **cổng 2** | Each floor's two gates besides the one to Tương Dương. The game labels neither, so cổng 1 is the left one. One leads up; the run learns which. |
@@ -123,7 +126,9 @@ One name per idea, so the code, the docs, the panel, and what players say all po
 | weekly login gift | **Quà đăng nhập … ngày** | Phần thưởng đăng nhập và online's rows "Tuần này đăng nhập N ngày". Online-time tiers go into the bag by themselves. |
 | online gift box | **Hộp quà online** | The game's timed gift box on the online tab, claimable when its countdown (`… phút … giây`) reaches 0. |
 | dungeon reward | phần thưởng phó bản | The server's "Phần thưởng phó bản đã gửi vào thư" means the run is finished. |
-| round (Lưỡng Nghi) | lượt | The HUD says Lượt. |
+| round (Lưỡng Nghi, Phu Tử Trận) | lượt | The HUD says Lượt. |
+| Ordered dungeon hint and target progress | **gợi ý lượt này**, **Đang đánh: … (2/5)** | Phu Tử Trận gives one target order per wave. |
+| Ordered dungeon equipment blocker | **Hãy cất thú chiến, tắt ám khí và cung trước khi vào Phu Tử Trận.** | Stop if the fighting mount or either weapon cannot be confirmed off. |
 | teleport | dịch chuyển | |
 | free VIP teleport | dịch chuyển miễn phí | World-map travel with an active Võ Lâm Lệnh. |
 | game tab | tab game | |

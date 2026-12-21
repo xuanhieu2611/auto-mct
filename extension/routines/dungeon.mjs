@@ -27,6 +27,10 @@ export const DUNGEONS = Object.freeze([
   }),
   Object.freeze({ id: 'thien-quan', name: 'Thiên Quan', level: 20, floors: thienQuanFloors, oneShot: false, paidGates: true, exit: TUONG_DUONG }),
   Object.freeze({ id: 'doanh-trai', name: 'Doanh Trại', level: 25, floors: campFloors, oneShot: false, exit: TUONG_DUONG }),
+  Object.freeze({
+    id: 'phu-tu', name: 'Phu Tử Trận', mapName: 'Phu Tử Trận', sceneId: 20175, level: 30,
+    ordered: true, oneShot: false, exit: TUONG_DUONG,
+  }),
   // A party dungeon in 5 rounds of Thủ Vệ Lưỡng Nghi, each starting once the last is cleared, with
   // Chủ Lưỡng Nghi standing near the middle the whole time. The HUD shows `Lượt: n/5` and no kill
   // count, and turns to `BOSS: 5/5` once the last round is cleared. Only then is the boss fought: the
@@ -76,6 +80,37 @@ export function phaseSettings(dungeon, phase, loot = null, oneShot = dungeon.one
       ...(clearing && dungeon.bossesLast && { bossesLast: true }),
     },
   };
+}
+
+export const ORDER_HINT_WAIT_MS = 60_000;
+export const ORDER_EQUIPMENT_MESSAGE = 'Hãy cất thú chiến, tắt ám khí và cung trước khi vào Phu Tử Trận.';
+const noOrder = 'Không đọc được gợi ý lượt mới trong 60 giây. Đã dừng trong Phu Tử Trận.';
+
+export function parseOrderHint(hint) {
+  if (typeof hint !== 'string') return [];
+  const text = hint.normalize('NFC').toLowerCase()
+    .replace(/<[^>]*>|&(?:#\w+|\w+);/g, ' ')
+    .replace(/\([^()]*\)|\[[^\[\]]*\]|\{[^{}]*\}|【[^【】]*】/g, ' ')
+    .replace(/gợi\s*ý\s*lượt\s*này/g, ' ').trim();
+  return /^(?:null|undefined)$/.test(text) ? [] : text.match(/[\p{L}\p{N}][\p{L}\p{M}\p{N}]*/gu) ?? [];
+}
+
+// A completed order is not a cleared dungeon. Keep the notice watcher running while the next hint
+// is missing or still shows the completed order, including when waiting for the final reward.
+export function orderedWaveStep(hint, previous, waitedMs, status = null) {
+  if (rewarded(status?.progress)) return { kind: settling(status.progress) && status.active ? 'wait' : 'exit' };
+  if (status && !status.active) return { kind: 'stop', message: status.message };
+  const order = parseOrderHint(hint);
+  if (status && !status.orderDone) {
+    return !order.length && waitedMs >= ORDER_HINT_WAIT_MS ? { kind: 'stop', message: noOrder } : { kind: 'fight' };
+  }
+  if (order.length && order.join(' ') !== previous?.join(' ')) return { kind: 'start', order };
+  return waitedMs >= ORDER_HINT_WAIT_MS ? { kind: 'stop', message: noOrder } : { kind: 'wait' };
+}
+
+export function orderedSettings(dungeon, order, loot, bossSpacing, revive) {
+  const settings = phaseSettings({ ...dungeon, bossNames: ['Khôi Khôi'] }, 'clear', loot, false, bossSpacing, revive);
+  return { ...settings, singleTarget: true, map: { ...settings.map, elites: true, order } };
 }
 
 // Kills so far: earlier sessions plus the running one, the latest dungeon HUD reading, and whether

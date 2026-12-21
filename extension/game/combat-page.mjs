@@ -4,9 +4,9 @@ export const COMBAT_LEASE_MS = 75_000;
 // Runs in the existing game's main world. Keep this function self-contained for Chrome scripting.
 export function combatPage(command, origin, characterId, runId, settings = {}) {
   const {
-    targetMode = 'monsters', loot = null, range = 20, playerRange = range, revive = false, oneShot = false, elites = true,
+    targetMode = 'monsters', loot = null, range = 20, playerRange = range, revive = false, oneShot: requestedOneShot = false, elites = true,
     jumpToPlayers = false, spare = 'none', leaseMs = 2000, map = null, runsHidden = false, townOnDeath = false,
-    wholeMap = false, bossSpacing = false, quarry = null, prey = null, bossFirst = false, tenthKill = false,
+    wholeMap = false, bossSpacing = false, quarry = null, prey = null, bossFirst = false, tenthKill = false, singleTarget = false,
   } = settings ?? {};
   const key = Symbol.for('auto-mct.combat-run');
   const now = () => performance.now();
@@ -20,17 +20,28 @@ export function combatPage(command, origin, characterId, runId, settings = {}) {
     return previous.status();
   }
   if (!['monsters', 'all', 'players', 'playersOnly'].includes(targetMode)) return report('Hãy chọn mục tiêu.');
+  const normalizeName = name => name.normalize('NFC').toLowerCase()
+    .replace(/\([^()]*\)|\[[^\[\]]*\]|\{[^{}]*\}|【[^【】]*】/g, ' ').replace(/\s+/g, ' ').trim();
   // Map clearing (a phó bản): the whole map is the area for targets and drops, and each phase fights
   // normal monsters or bosses. A map given its next gate reports whether the server has opened it.
+  if (typeof singleTarget !== 'boolean') return report('Cài đặt dọn bản đồ không hợp lệ.');
   if (map !== null && (targetMode !== 'monsters' || jumpToPlayers
     || !Number.isSafeInteger(map?.sceneId) || typeof map.name !== 'string' || !map.name
     || typeof map.normals !== 'boolean' || typeof map.elites !== 'boolean' || !(map.normals || map.elites)
     || !['sweep', 'rally'].includes(map.idle) || !Array.isArray(map.bossNames)
     || !map.bossNames.every(name => typeof name === 'string' && name)
     || (map.bossesLast !== undefined && (typeof map.bossesLast !== 'boolean' || map.elites))
+    || (map.order !== undefined && (!Array.isArray(map.order)
+      || !Array.from(map.order).every(name => typeof name === 'string' && /[\p{L}\p{N}]/u.test(normalizeName(name)))))
     || (map.gate !== undefined && !(Number.isSafeInteger(map.gate?.tx) && map.gate.tx >= 0 && Number.isSafeInteger(map.gate.ty) && map.gate.ty >= 0)))) {
     return report('Cài đặt dọn bản đồ không hợp lệ.');
   }
+  // Unicode word boundaries keep "khôi" from matching "Khôibạch". Escape names before use in regexes.
+  const order = map?.order?.map(name => new RegExp(
+    `(?:^|[^\\p{L}\\p{M}\\p{N}_])${normalizeName(name).replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?![\\p{L}\\p{M}\\p{N}_])`, 'u'));
+  let orderIndex = 0;
+  let orderTarget = null;
+  const orderDone = () => orderIndex === order?.length;
   // Whole map: Tự Đánh with the current map as its area, like map clearing, in any target mode.
   if (typeof wholeMap !== 'boolean' || (map && wholeMap)) return report('Cài đặt Toàn bản đồ không hợp lệ.');
   const anywhere = !!map || wholeMap;
@@ -45,7 +56,7 @@ export function combatPage(command, origin, characterId, runId, settings = {}) {
   }
   // A quarry, for a mission: only monsters of that one kind, whatever their mobType.
   if (quarry !== null && (targetMode !== 'monsters' || map || wholeMap || !Number.isSafeInteger(quarry?.cfgId) || quarry.cfgId <= 0
-    || typeof quarry.name !== 'string' || !quarry.name)) {
+    || typeof quarry.name !== 'string' || !quarry.name || (quarry.id !== undefined && (!Number.isSafeInteger(quarry.id) || quarry.id <= 0)))) {
     return report('Cài đặt quái nhiệm vụ không hợp lệ.');
   }
   // A prey, for Thích Khách: only that one player, by ID. No one else is fought, not even back.
@@ -59,7 +70,9 @@ export function combatPage(command, origin, characterId, runId, settings = {}) {
   }
   if (typeof bossSpacing !== 'boolean') return report('Cài đặt Giữ khoảng cách với boss không hợp lệ.');
   if (bossSpacing && !map) return report('Giữ khoảng cách với boss chỉ dùng trong phó bản.');
-  if (typeof oneShot !== 'boolean') return report('Cài đặt Một chiêu một quái không hợp lệ.');
+  if (typeof requestedOneShot !== 'boolean') return report('Cài đặt Một chiêu một quái không hợp lệ.');
+  // An ordered fight stays on one monster until it dies, even if one-shot farming was requested.
+  const oneShot = requestedOneShot && !order;
   if (playersOnly && oneShot) return report('Một chiêu một quái chỉ dành cho quái. Hãy tắt nó để chỉ đánh người chơi.');
   if (typeof tenthKill !== 'boolean') return report('Cài đặt Liên trảm thứ 10 không hợp lệ.');
   if (playersOnly && tenthKill) return report('Liên trảm thứ 10 chỉ dành cho quái. Hãy tắt nó để chỉ đánh người chơi.');
@@ -225,6 +238,9 @@ export function combatPage(command, origin, characterId, runId, settings = {}) {
       const kind = attackSkill(def) ? 'attack' : buffSkills.has(def?.id) ? 'buff' : healSkills.has(def?.id) ? 'heal' : '';
       if (!kind || !Number.isSafeInteger(def.id) || def.id <= 0 || (kind === 'attack' && !finite(def.range))
         || !finite(known.mpCost) || !finite(known.cdEnd) || !Number.isFinite(known.sentAt)) continue;
+      // H5 uses maxTargets <= 1 for a targeted, non-area attack. Unknown limits are not safe.
+      if (singleTarget && kind === 'attack' && (def.mode !== 1 || !Number.isSafeInteger(def.maxTargets)
+        || def.maxTargets < 0 || def.maxTargets > 1)) continue;
       result.push({ slot: i, known, kind });
     }
     return result;
@@ -282,7 +298,7 @@ export function combatPage(command, origin, characterId, runId, settings = {}) {
   if (autoJump()) return report(`Hãy tắt ${autoJump()} của game trước.`);
   if (player.dead) return report('Hãy hồi sinh nhân vật trước khi bắt đầu.');
   if (!validHealth()) return report('Chưa đọc được máu của nhân vật.');
-  if (!skills().length) return report('Hãy đặt một chiêu tấn công lên phím 1–0 trước.');
+  if (!singleTarget && !orderDone() && !skills().length) return report('Hãy đặt một chiêu tấn công lên phím 1–0 trước.');
   if (hotbar.pending() || player.moving || player.jumping || game.autoAttack || game.keyWalking || game.stickHeld || game.route
     || (loot && ground.want !== 0)) {
     // A runner switching phases can try again once the last walk or cast finishes.
@@ -309,6 +325,10 @@ export function combatPage(command, origin, characterId, runId, settings = {}) {
   let retryAt = 0;
   let rejected = 0;
   let pickup = null;
+  let lastPickupAt = null;
+  // World boss outings pin an individual, not every monster of the same template.
+  const quarryActor = quarry?.id === undefined ? null : scene.list.find(actor => actor?.kind === 3
+    && actor.id === quarry.id && actor.cfgId === quarry.cfgId);
   let lootExcursion = false;
   let lootAfter = 0;
   // Wanted drops still to try, refreshed each tick. Until they're done, Tự Đánh stays with them
@@ -611,8 +631,12 @@ export function combatPage(command, origin, characterId, runId, settings = {}) {
   const spacingBoss = actor => bossSpacing && !!actor && actor.hp > 0 && isElite(actor);
   // On a map being cleared, every other monster counts as normal, whatever its mobType.
   const isBoss = actor => isMonster(actor) && actor.mobType === 3;
-  const targeted = actor => prey ? isPlayer(actor) && actor.id === prey.id
+  // An explicit order takes precedence over the normal/boss phase filters.
+  const targeted = actor => order ? isMonster(actor) && actor.hp > 0 && typeof actor.name === 'string'
+      && !!order[orderIndex]?.test(normalizeName(actor.name))
+    : prey ? isPlayer(actor) && actor.id === prey.id
     : quarry ? isMonster(actor) && actor.cfgId === quarry.cfgId
+      && (quarry.id === undefined || (actor === quarryActor && actor.hp > 0))
     : bossFirst && isBoss(actor) ? true
     : playersOnly ? isPlayer(actor)
     : isElite(actor) ? (map ? map.elites : elites)
@@ -631,7 +655,7 @@ export function combatPage(command, origin, characterId, runId, settings = {}) {
     if (event?.targetId !== characterId || event.attackerId === characterId) return;
     const actor = scene.chars.get(event.attackerId);
     if (actor && isPlayer(actor)) peaceSkips.delete(actor.id);
-    if ((monstersOnly && !map) || prey || attackable(aggressor)) return;
+    if (order || (monstersOnly && !map) || prey || attackable(aggressor)) return;
     if (map?.bossesLast && actor && isElite(actor)) {
       stop(`${actor.name || 'Một boss'} đã tấn công trước lượt của nó. Tự Đánh đã dừng.`);
       return;
@@ -781,6 +805,18 @@ export function combatPage(command, origin, characterId, runId, settings = {}) {
   }
 
   function pick(at, readyAttacks) {
+    if (order) {
+      const available = actor => valid(actor) && !(blocked.get(actor) > at);
+      if (orderTarget) return available(orderTarget) ? orderTarget : null;
+      let nearest = null;
+      let closest = Infinity;
+      for (const actor of scene.list) {
+        if (!available(actor)) continue;
+        const d = distance(player.tx, player.ty, actor);
+        if (d < closest) { nearest = actor; closest = d; }
+      }
+      return nearest;
+    }
     const canHitNow = actor => readyAttacks.some(({ known }) => inReach(known.def, actor));
     if (aggressor && (!looting() || canHitNow(aggressor))) return aggressor;
     const reachable = actor => !(blocked.get(actor) > at || shotUntil.get(actor) > at);
@@ -908,6 +944,7 @@ export function combatPage(command, origin, characterId, runId, settings = {}) {
     }
     pickup.checkedAt = at;
     const present = ground.items.get(drop.id) === drop;
+    if (!present && pickup.sent) lastPickupAt = at;
     if (!present || ground.waitLeft(drop.id) > 0 || at >= pickup.until || pickup.stalledMs >= pickupStallMs
       || (!pickup.sent && ground.want !== drop.id)) {
       if (lootExcursion && player.moving) game.haltHere();
@@ -1553,7 +1590,24 @@ export function combatPage(command, origin, characterId, runId, settings = {}) {
       note('Chưa đọc được máu của nhân vật.');
       return;
     }
+    if (orderTarget) {
+      if (orderTarget.dead || orderTarget.hp === 0) {
+        orderIndex++;
+        orderTarget = null;
+      } else if (scene.chars.get(orderTarget.id) !== orderTarget) {
+        // Leaving sight is not a kill. Search for this name again without advancing.
+        orderTarget = null;
+      }
+    }
     if (map) tally(at);
+    if (order && (orderDone() || rewardedAt !== null)) {
+      if ((approach || leg || pickup || retreat) && (player.moving || game.route)) game.haltHere();
+      releasePickup();
+      approach = leg = retreat = target = null;
+      dropsLeft = false;
+      message = 'Đã đánh xong. Đang chờ…';
+      return;
+    }
     if (game.autoAttack) pause('có đòn đánh không do Tự Đánh', false);
     else if (!queued && hotbar.pending() && !adoptRetry()) pause('có chiêu không do Tự Đánh', false);
     else if (game.keyWalking) pause('bạn tự di chuyển', false);
@@ -1671,6 +1725,10 @@ export function combatPage(command, origin, characterId, runId, settings = {}) {
 
     if (aggressor && (!attackable(aggressor) || blocked.get(aggressor) > at)) aggressor = null;
     if (!equipped.length) {
+      if (singleTarget) {
+        message = 'Đang chờ chiêu đánh một mục tiêu…';
+        return;
+      }
       message = 'Thanh phím không có chiêu tấn công. Hãy đặt một chiêu lên phím 1–0 để luyện tiếp…';
       note('Thanh phím không có chiêu tấn công.');
       return;
@@ -1713,6 +1771,8 @@ export function combatPage(command, origin, characterId, runId, settings = {}) {
       target = null;
       return;
     }
+
+    if (order) orderTarget = target;
 
     if (!affordable.length) {
       if (target === aggressor) haltLeg();
@@ -1802,6 +1862,11 @@ export function combatPage(command, origin, characterId, runId, settings = {}) {
     return null;
   }
 
+  function orderHint() {
+    const hint = document.querySelector('.pb-hud > .pb-hud-line:last-child');
+    return hint && isVisible(hint) ? hint.textContent.trim() : '';
+  }
+
   // A gate the server opens once the map is cleared, like the way to the next Doanh Trại floor. H5 marks
   // each of the map's gates closed or open from the server's gate list. Null until it has.
   function gateOpen() {
@@ -1810,8 +1875,31 @@ export function combatPage(command, origin, characterId, runId, settings = {}) {
     return typeof gate?.closed === 'boolean' ? !gate.closed : null;
   }
 
+  function liveInRange() {
+    try {
+      if (!active || player.dead || game.loading || game.sceneId !== sceneId || !tiedToCharacter()
+        || scene.info?.isFuben === true || [...document.querySelectorAll('.pb-hud')].some(isVisible)) return null;
+      let count = 0;
+      // Use target eligibility, not temporary chase or cast cooldowns.
+      for (const actor of scene.list) if (actor && isMonster(actor) && valid(actor)) count++;
+      return count;
+    } catch {
+      // The client can be mid-update. A missing sample resets rotation without stopping combat.
+      return null;
+    }
+  }
+
   const status = () => ({
     active, message, casts, sentToTown, deaths, events: events.map(event => ({ ...event })),
+    ...(!anywhere && { liveInRange: liveInRange() }),
+    ...(quarry?.id !== undefined && {
+      quarryDead: !!quarryActor && (quarryActor.dead || quarryActor.hp === 0),
+      quarryPresent: !!quarryActor && scene.list.includes(quarryActor),
+      dead: player.dead === true, deathWaiting: death?.manual === true,
+      looting: active && looting(), lootIdleMs: lastPickupAt === null ? null : Math.max(0, now() - lastPickupAt),
+    }),
+    // Zero-based index; equals the length when the sequence is complete.
+    ...(order && { orderIndex, orderDone: orderDone(), hint: map.sceneId === 20175 ? orderHint() : '' }),
     stats: {
       ms: (stats.endedAt ?? now()) - stats.startedAt, copper: stats.copper, exp: stats.exp,
     },

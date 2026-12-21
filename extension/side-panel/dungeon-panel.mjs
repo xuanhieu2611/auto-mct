@@ -166,7 +166,7 @@ export function mountDungeonPanel({ document, session, loot, lootLabel, otherBus
       setText(row.name, name);
       row.one.checked = oneShot === true;
       // Mê Cung fights nothing.
-      row.oneWrap.hidden = dungeon?.maze === true;
+      row.oneWrap.hidden = dungeon?.maze === true || dungeon?.ordered === true;
       row.repeat.checked = untilUsedUp === true;
       row.up.setAttribute('aria-label', `Đưa ${place} lên`);
       row.down.setAttribute('aria-label', `Đưa ${place} xuống`);

@@ -32,9 +32,8 @@ const SAME_STEP_LIMIT = 2;
 // through `subscribe`. The snapshot's `outcome` says how the last run ended, for Hàng ngày: `done` once it handed a
 // mission in, `skipped` with nothing to do now (no turns, the target offline or out of reach), else `stopped`. It is
 // null while running. Deaths revive or walk back as the player's Tự Đánh settings say.
-// `walker` runs the travel page, `fighter` the combat page, and `assassin` the assassin page. A run controls the
-// character.
-export function createAssassinSession({ walker, fighter, assassin, storage }) {
+// A run controls the character through the travel, combat, assassin, and channel pages.
+export function createAssassinSession({ walker, fighter, assassin, channeler, storage }) {
   const listeners = new Set();
   let snap = { phase: 'off', message: '', outcome: null, kills: 0, settings: normalizeAssassinSettings(null) };
   const notify = patch => {
@@ -95,11 +94,11 @@ export function createAssassinSession({ walker, fighter, assassin, storage }) {
     }
   }
 
-  // One assassin page step to its end.
-  async function pageStep(s, settings) {
-    const started = await begin(assassin, s, settings);
+  // One page step to its end.
+  async function pageStep(s, settings, adapter = assassin) {
+    const started = await begin(adapter, s, settings);
     if (!started.active) return started;
-    const { result, stopped } = await follow(assassin, s, started);
+    const { result, stopped } = await follow(adapter, s, started);
     return stopped ? { ...result, stopped: true } : result;
   }
 
@@ -179,7 +178,7 @@ export function createAssassinSession({ walker, fighter, assassin, storage }) {
       if (facts.channel === null) return { end: ['Chưa đọc được kênh hiện tại.'] };
       s.home ??= facts.channel;
       notify({ phase: 'channel', message: `${order.name} ở kênh ${order.channel}. Đang đổi kênh…` });
-      const moved = await pageStep(s, { op: 'channel', channel: order.channel });
+      const moved = await pageStep(s, { op: 'change', channel: order.channel }, channeler);
       if (moved.stopped || !moved.done) return { end: [moved.message] };
       return { next: true };
     }
@@ -290,7 +289,7 @@ export function createAssassinSession({ walker, fighter, assassin, storage }) {
     const facts = await look(s);
     if (!facts || facts.channel === s.home) return [message, outcome];
     notify({ phase: 'channel', message: `Đang về kênh ${s.home}…` });
-    const moved = await pageStep(s, { op: 'channel', channel: s.home });
+    const moved = await pageStep(s, { op: 'change', channel: s.home }, channeler);
     return [moved.done ? message : `${message} ${moved.message}`, outcome];
   }
 

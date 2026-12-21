@@ -245,6 +245,47 @@
             </div>
 
             <div class="group">
+              <h3 class="group-title">Chuyến phụ</h3>
+              <div class="row">
+                <label class="row-label" for="training-repair">Sửa đồ</label>
+                <input id="training-repair" class="switch" type="checkbox" role="switch" aria-describedby="training-repair-note">
+                <p id="training-repair-note" class="hint">Khi trang bị bị hỏng, dùng Sửa đặc biệt, tối đa 500.000 đồng.</p>
+              </div>
+              <div class="row">
+                <label class="row-label" for="training-potions">Mua thuốc</label>
+                <input id="training-potions" class="switch" type="checkbox" role="switch" aria-controls="training-potion-editor">
+              </div>
+              <div id="training-potion-editor" hidden>
+                <p class="hint">Khi hết một loại thuốc, mua bổ sung các loại trong danh sách.</p>
+                <label><span class="field-lbl">Tối đa mỗi chuyến (đồng)</span>
+                  <input id="training-potion-cap" class="input" type="number" min="1" max="9007199254740991" step="1" required inputmode="numeric">
+                </label>
+                <div id="training-potion-list" class="potion-list"></div>
+              </div>
+              <div class="row">
+                <label class="row-label" for="training-boss-hunt">Săn Boss thế giới</label>
+                <input id="training-boss-hunt" class="switch" type="checkbox" role="switch" aria-controls="training-boss-list">
+              </div>
+              <fieldset class="loot-filters">
+                <legend>Boss</legend>
+                <div id="training-boss-list" class="loot-options"></div>
+                <button type="button" id="training-refresh-bosses" class="btn btn-ghost btn-small">Làm mới</button>
+                <p id="training-boss-status" class="hint" role="status" hidden></p>
+              </fieldset>
+              <div class="switch-row">
+                <label class="row-label" for="training-spot-rotation">Đổi chỗ luyện</label>
+                <input id="training-spot-rotation" class="switch" type="checkbox" role="switch" aria-describedby="training-spot-note">
+                <p id="training-spot-note" class="hint">Cần ít nhất 2 chỗ luyện. Khi có ít hơn 2 quái trong phạm vi suốt 30 giây, nhân vật đi tới chỗ tiếp theo.</p>
+              </div>
+              <div>
+                <h4 id="training-spots-label" class="field-lbl">Các chỗ luyện</h4>
+                <ol id="training-spots" aria-labelledby="training-spots-label" hidden></ol>
+                <button type="button" id="training-add-spot" class="btn btn-ghost btn-small">Thêm chỗ này</button>
+                <p id="training-add-spot-status" class="hint" role="status" hidden></p>
+              </div>
+            </div>
+
+            <div class="group">
               <h3 class="group-title">Nhặt đồ</h3>
               <div class="row">
                 <label class="row-label" for="training-loot">Tự nhặt đồ rơi</label>

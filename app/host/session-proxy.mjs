@@ -6,10 +6,10 @@
 // - sessionCommand({ accountId, view, id, session, action, args }): sends one action, tagged with the account and
 //   the showing it was rendered for.
 // - onMessage(listener): calls listener with { type: 'show', accountId, view, fresh }, { type: 'update', accountId,
-//   session, snapshot, busy }, { type: 'reply', accountId, id, error }, or { type: 'host-gone' }, in the order main sent
+//   session, snapshot, busy }, { type: 'reply', accountId, id, value?, error? }, or { type: 'host-gone' }, in the order main sent
 //   them, so a reply comes after the updates it caused.
 const SESSIONS = {
-  training: { actions: ['saveSettings', 'start', 'stop', 'approveTrip', 'stopTrip'], busy: ['busy', 'trainingBusy', 'tripBusy'] },
+  training: { actions: ['saveSettings', 'readCurrentSpot', 'refreshBosses', 'start', 'stop', 'approveTrip', 'stopTrip'], busy: ['busy', 'trainingBusy', 'tripBusy'] },
   dungeon: { actions: ['start', 'startQueue', 'saveList', 'stop', 'check'], busy: ['busy'] },
   mission: { actions: ['start', 'stop'], busy: ['busy'] },
   skill: { actions: ['check', 'select', 'prepare', 'approve', 'cancel', 'setAuto', 'stopAuto'], busy: ['busy'] },
@@ -99,7 +99,7 @@ export function connectPanel(bridge, { loading, show }) {
         if (!entry) return;
         pending.delete(message.id);
         if (message.error) entry.reject(new Error(message.error));
-        else entry.resolve();
+        else entry.resolve(message.value);
         return;
       }
       case 'host-gone':

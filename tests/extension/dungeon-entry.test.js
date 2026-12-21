@@ -9,7 +9,11 @@ test('town entry is limited to the configured dungeons, mode Thường and diffi
     assert.deepEqual([entry.npcId, entry.dungeonSceneId, entry.level, entry.mode, entry.difficulty], [1656, scene, level, 1, 0]);
     assert.equal(townDungeonEntry(id, scene), null);
   }
-  assert.equal(townDungeonEntry('phu-tu', 20002), null);
+  assert.equal(townDungeonEntry('unknown', 20002), null);
+  const ordered = townDungeonEntry('phu-tu', 20002);
+  assert.deepEqual([ordered.rowName, ordered.dungeonSceneId, ordered.level, ordered.group, ordered.arrivalName],
+    ['Phu Tử Trận', 20175, 30, 'Hỗn hợp', 'Phu Tử Trận']);
+  assert.equal(townDungeonEntry('phu-tu', 20175), null);
 });
 
 // `count` is the row's attempts, `locked` leaves the row out once the list shows only what can be entered, `level` is
@@ -90,6 +94,14 @@ test('native list entry without a build check selects Sơ, clicks Vào once, and
   for (const name of ['start', 'status', 'status', 'status', 'status']) assert.equal(command(name).active, true);
   assert.equal(submissions(), 1);
   scene.info.id = 20060;
+  assert.equal(command('status').arrived, true);
+});
+
+test('Phu Tử Trận enters through its matched row and verifies scene 20175', t => {
+  const { command, scene, submissions } = pageFixture(t, 'phu-tu');
+  for (const name of ['start', 'status', 'status', 'status', 'status']) assert.equal(command(name).active, true);
+  assert.equal(submissions(), 1);
+  scene.info.id = 20175;
   assert.equal(command('status').arrived, true);
 });
 

@@ -61,6 +61,16 @@ Static trace, live build `0df63b6751ac`, for running several phó bản in one S
 | Same data, item `726101` **Chiến Kỳ** | "Hạ quái trong Doanh Trại, tỉ lệ 5% mỗi con. Đổi ở tab Phá Doanh Trại." Item `20248` **Vương Kỳ** is a quest item from the Mông Cổ camp. | Static. |
 | VLCM-Offline server, `instances.json` | Lists Doanh Trại as one dungeon over the 20 floors, with level 30, 1 entry a day, 60 minutes, and "Hạ hết quái trên mỗi tầng để mở cổng sang tầng sau". | Local inventions. Not evidence for live rules. |
 
+## Phu Tử Trận (level 30)
+
+| Evidence | What it says | Status |
+| --- | --- | --- |
+| H5 build `0df63b6751ac`, `main.js` 21088, 21287-21353 | The `instance` plugin renders `auq.hint` in the last direct `.pb-hud-line` of `.pb-hud`. It hides that row when there is no hint and also appends the hint to NPC 1738's menu. | Static. |
+| H5 build `0df63b6751ac`, `main.js` 60994, 61252, 61439; [ShibaAutoMKH](shiba-auto-mkh.md#phó-bản), `PhoBan_30` | Scene 20175. The H5 client's Tự Đánh does not use all skills there. The Flash reference reads "gợi ý lượt này" from NPC 1738, kills one monster per name in order with a single-target skill, and matches "khôi" to Khôi Khôi. | Static. |
+| H5 build `0df63b6751ac`, `main.js` 14193, 14719, 15635, 43178-43370; `chunk-RKNW3EOX.js` 502-557, 891, 1374 | `game.mountFight.id()` reads the fighting mount. Recall is wired to the mount panel's private callback, not exposed by `game.mounts`, so the routine stops if a mount is fighting or its state cannot be read. The weapon panel uses `game.weaponStore.hiddenUse(false)` and `bowUse(false)`; the routine reads `hidden.have`/`hidden.use` and `bow.id`/`bow.use`, requests missing info through the store, and waits for the confirmed off state. | Static. |
+
+The entry row name and level are visible in the screenshot below. Its group was not captured, so the queue assumes Hỗn hợp and skips the row if it does not match. The routine requires the same-run reward notice before leaving, and reads the Tương Dương gate from `scene.info.trans` rather than assuming coordinates. Entry, hint format, and exit are still awaiting a user-run live check.
+
 ## Lưỡng Nghi (level 35)
 
 Lưỡng Nghi Trận is a level-35 party dungeon on one map. In the recorded run, five waves preceded the boss phase, even though the boss was visible from the start. The [publisher's guide](https://mongchiton.vn/khai-mo-pho-ban-luong-nghi-tran-vlcm-origin) independently explains the intended strategy: male characters attack male guards, female characters attack female guards, and attacks on the wrong type make guards stronger. It also says that attacking the boss before clearing the guards makes it invulnerable; its being targetable is not proof it is ready. The [Auto MCT routine](../../extension/README.md#lưỡng-nghi) currently ignores the gender split by choice. The successful clear by a stronger party does not establish that this is the faster or safer policy for other parties.

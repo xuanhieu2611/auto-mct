@@ -31,7 +31,9 @@ function fixture(combatPage, origin = 'http://localhost:3100') {
     main: player, list: [], chars: new Map(), target: null, grid: { nearestWalkable: (tx, ty) => [tx, ty] },
     pins: new Map([['team', []]]), guildTags: new Map(),
   };
-  const known = (id, mode = 1, flags = 0) => ({ def: { id, name: `Skill ${id}`, mode, flags, range: 4 }, mpCost: 1, cdEnd: 0, sentAt: -300 });
+  const known = (id, mode = 1, flags = 0) => ({
+    def: { id, name: `Skill ${id}`, mode, flags, range: 4, maxTargets: id === 3 ? 8 : 1 }, mpCost: 1, cdEnd: 0, sentAt: -300,
+  });
   // Like H5's euclidean reach check, in tiles.
   const inReach = (actor, range) => (actor.tx - player.tx) ** 2 + (actor.ty - player.ty) ** 2 <= range ** 2;
   // Skill ID -> buff duration the server applies on cast. Unlisted support casts add nothing.
@@ -208,10 +210,10 @@ function fixture(combatPage, origin = 'http://localhost:3100') {
     },
     startRevive(loot) { return this.command('start', 'trial', 'monsters', loot, 20, true); },
     // Clearing a phó bản on a map of the given size, with no area limit.
-    startMap(map = {}, [w, h] = [160, 120], loot = null, oneShot = false, bossSpacing = false, revive = false) {
+    startMap(map = {}, [w, h] = [160, 120], loot = null, oneShot = false, bossSpacing = false, revive = false, singleTarget = false) {
       Object.assign(scene.grid, { w, h });
       return invoke('start', origin, 3, 'trial', {
-        targetMode: 'monsters', loot, oneShot, bossSpacing, revive,
+        targetMode: 'monsters', loot, oneShot, bossSpacing, revive, singleTarget,
         map: { sceneId: 1, name: 'Khu Liên Trảm', bossNames: ['Quan Liên Trảm'], normals: true, elites: false, idle: 'sweep', ...map },
       });
     },
@@ -264,7 +266,7 @@ function fixture(combatPage, origin = 'http://localhost:3100') {
       if (next === route.length / 2 - 1) { player.moving = false; game.route = player.path = null; }
     },
     get halts() { return halts; },
-    saveProgress() { invoke('status', origin, 3, 'trial'); },
+    saveProgress() { return invoke('status', origin, 3, 'trial'); },
     event(name, data) { listeners.get(name)?.(data); },
     equip(slot, id, overrides = {}) {
       const skill = { ...known(id, 0, 3), ...overrides };
@@ -3137,6 +3139,112 @@ test('bosses can only come last in a phase that skips them', async () => {
   const t = fixture((await loadPage).combatPage);
   assert.equal(t.startMap({ elites: true, bossesLast: true }).message, 'Cài đặt dọn bản đồ không hợp lệ.');
   assert.equal(t.startMap({ bossesLast: 'yes' }).message, 'Cài đặt dọn bản đồ không hợp lệ.');
+});
+
+test('liveInRange counts targetable living monsters around the anchor, not the player', async () => {
+  const { combatPage } = await import('../../extension/game/combat-page.mjs');
+  const t = fixture(combatPage);
+  const first = t.addMonster(11, 12);
+  t.addMonster(12, 16, 16);
+  t.addMonster(13, 17);
+  t.addMonster(14, 11, 10, { hp: 0 });
+  t.addMonster(15, 11, 10, { dead: true });
+  t.addMonster(16, 11, 10, { noHit: true });
+  t.addMonster(17, 11, 10, { mobType: 2 });
+  t.addMonster(18, 11, 10, { kind: 1 });
+  t.addMonster(19, 11);
+  t.game.canAttack = actor => actor.id !== 19;
+  assert.equal(t.startWith({ range: 6, elites: false }).liveInRange, 2);
+  t.player.tx = 17;
+  first.hp = 0;
+  assert.equal(t.command('status').liveInRange, 1);
+  t.command('stop');
+  assert.equal('liveInRange' in t.startWith({ wholeMap: true }), false);
+  t.command('stop');
+  assert.equal('liveInRange' in t.startMap(), false);
+  t.command('stop');
+});
+
+test('single-target clearing waits for a ready single-target attack but still buffs itself', async () => {
+  const { combatPage } = await import('../../extension/game/combat-page.mjs');
+  const t = fixture(combatPage);
+  t.addMonster(11, 11);
+  // A targeted area attack also has to be skipped, not just the hotbar's mode-0 attack.
+  t.equip(3, 8, { def: { id: 8, mode: 1, range: 4, maxTargets: 8 } });
+  t.equip(4, 9, { def: { id: 9, mode: 1, range: 4 } });
+  t.equip(5, 52008);
+  const single = t.game.skillBar.bar[0].known;
+  single.cdEnd = 2300;
+  assert.equal(t.startMap({}, undefined, null, false, false, false, true).active, true);
+  t.step();
+  t.step(1050);
+  assert.deepEqual(t.attempts, [[0, 52008]]);
+  t.step(200);
+  t.step();
+  assert.deepEqual(t.attempts, [[0, 52008], [11, 1]]);
+});
+
+test('single-target clearing can wait with only area skills equipped', async () => {
+  const { combatPage } = await import('../../extension/game/combat-page.mjs');
+  const t = fixture(combatPage);
+  t.addMonster(11, 11);
+  t.game.skillBar.bar[0] = null;
+  assert.equal(t.startWith({ singleTarget: true }).active, true);
+  t.step();
+  assert.deepEqual(t.attempts, []);
+  assert.equal(t.saveProgress().active, true);
+});
+
+test('ordered clearing picks the nearest match, ignores retaliation, and stands still when done', async () => {
+  const { combatPage } = await import('../../extension/game/combat-page.mjs');
+  const t = fixture(combatPage);
+  const boss = t.addMonster(11, 11, 10, { name: 'Khôi Khôi', mobType: 2 });
+  t.addMonster(12, 10, 10, { name: 'Khôibạch' });
+  t.addMonster(13, 14, 10, { name: 'Thủ Vệ' });
+  const guard = t.addMonster(14, 13, 10, { name: '【Trận】 THU\u0309   VỆ (Đỏ)' });
+  const start = t.startMap({ order: ['  thủ vệ ', 'khôi'] }, undefined, lootSettings(['money']));
+  assert.equal(start.orderIndex, 0);
+  assert.equal(start.orderDone, false);
+  t.bus.emit('combat:hit', { attackerId: boss.id, targetId: 3 });
+  t.step();
+  assert.deepEqual(t.attempts, [[14, 1]]);
+  guard.dead = true;
+  t.step();
+  assert.deepEqual(t.attempts, [[14, 1], [11, 3]]);
+  assert.equal(t.saveProgress().orderIndex, 1);
+  assert.equal(t.saveProgress().orderDone, false);
+  boss.hp = 0;
+  t.ground.items.set(99, { id: 99, itemId: 0, tx: 12, ty: 10 });
+  t.step(500);
+  t.step(500);
+  const status = t.saveProgress();
+  assert.equal(status.active, true);
+  assert.equal(status.orderIndex, 2);
+  assert.equal(status.orderDone, true);
+  assert.deepEqual(t.attempts, [[14, 1], [11, 3]]);
+  assert.deepEqual(t.routes, []);
+});
+
+test('ordered clearing does not advance when the current monster leaves sight', async () => {
+  const { combatPage } = await import('../../extension/game/combat-page.mjs');
+  const t = fixture(combatPage);
+  t.addMonster(11, 12, 10, { name: 'Thủ Vệ' });
+  t.addMonster(12, 11, 10, { name: 'Khôi Khôi' });
+  t.startMap({ order: ['Thủ Vệ', 'khôi'] });
+  t.step();
+  t.scene.chars.delete(11);
+  t.step();
+  assert.equal(t.saveProgress().orderIndex, 0);
+  assert.deepEqual(t.attempts, [[11, 1]]);
+});
+
+test('combat validates single-target and normalized order settings', async () => {
+  const { combatPage } = await import('../../extension/game/combat-page.mjs');
+  const t = fixture(combatPage);
+  for (const order of [null, 'khôi', [4], [' [Khôi] '], Array(1)]) {
+    assert.equal(t.startMap({ order }).message, 'Cài đặt dọn bản đồ không hợp lệ.');
+  }
+  assert.equal(t.startWith({ singleTarget: 'true' }).message, 'Cài đặt dọn bản đồ không hợp lệ.');
 });
 
 test('with nothing in sight, clearing sweeps the map and reports a lap that found nothing', async () => {

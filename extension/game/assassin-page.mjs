@@ -13,7 +13,6 @@
 //   TPoint gone. A prompt that follows is confirmed once only if it is exactly about 5 TPoint and the target.
 // - extra: use a Mật Lệnh with no mission running, confirmed by a mission running with a target. A prompt that follows
 //   is confirmed once only if it is exactly about using a Thích Khách Mật Lệnh, with no buying, TPoint, or vàng.
-// - channel: move to channel `channel` with the client's own channel change, confirmed by the channel it reports.
 // Any other dialog stops a step. Nothing is retried: a press whose result isn't confirmed ends the step as uncertain.
 export function assassinPage(command, origin, characterId, runId, settings = {}) {
   const report = (message, extra = {}) => ({ active: false, message, ...extra });
@@ -98,9 +97,8 @@ export function assassinPage(command, origin, characterId, runId, settings = {})
   }
   if (window[key]) return report('Một thao tác Thích Khách đang chạy.');
 
-  const { op, channel, runsHidden } = settings ?? {};
-  if (!['accept', 'handin', 'claim', 'order', 'reroll', 'extra', 'channel'].includes(op)
-    || (op === 'channel' && !(Number.isSafeInteger(channel) && channel > 0))) {
+  const { op, runsHidden } = settings ?? {};
+  if (!['accept', 'handin', 'claim', 'order', 'reroll', 'extra'].includes(op)) {
     return report('Yêu cầu Thích Khách không hợp lệ.');
   }
   const here = player();
@@ -372,20 +370,12 @@ export function assassinPage(command, origin, characterId, runId, settings = {})
     return pending();
   }
 
-  // Channel: the client's own change, then the channel it reports once the map has loaded.
-  function move() {
-    if (game.channel?.id === channel && !game.loading && player()) return end(`Đã sang kênh ${channel}.`, { done: true });
-    if (Date.now() >= deadline) return end(`Không đổi được sang kênh ${channel}.`);
-    return pending();
-  }
-
   function poll() {
     renew();
     if (!tied()) return end('Kết nối hoặc nhân vật đã thay đổi.');
     if (op === 'accept' || op === 'handin') return talk();
     if (op === 'claim') return claim();
     if (op === 'extra') return extra();
-    if (op === 'channel') return move();
     if (op === 'reroll' && paid) return rerolled();
     if (op === 'order' && order) return lookUp(null);
     return openOrder();
@@ -427,11 +417,6 @@ export function assassinPage(command, origin, characterId, runId, settings = {})
     if (!letterSlot()) return report('Không có Thích Khách Mật Lệnh trong túi.');
     phase = 'use';
     message = 'Đang dùng Thích Khách Mật Lệnh…';
-  } else {
-    if (!Number.isSafeInteger(game.channel?.id)) return report('Chưa đọc được kênh hiện tại.');
-    if (game.channel.id === channel) return report(`Đã ở kênh ${channel}.`, { done: true });
-    after(20_000);
-    message = `Đang đổi sang kênh ${channel}…`;
   }
   window[key] = {
     id: runId, poll,
@@ -442,10 +427,6 @@ export function assassinPage(command, origin, characterId, runId, settings = {})
   if ((op === 'accept' || op === 'handin') && !ownDialog()) {
     try { game.interact(npcActor(npc.id)); }
     catch { return end('Không nói chuyện được với NPC.'); }
-  }
-  if (op === 'channel') {
-    try { bus.emit('channel:change', { id: channel }); }
-    catch { return end('Không đổi được kênh.'); }
   }
   return poll();
 }

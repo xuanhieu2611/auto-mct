@@ -1,5 +1,7 @@
 import { arenaPage } from '../game/arena-page.mjs';
 import { assassinPage } from '../game/assassin-page.mjs';
+import { bossPage } from '../game/boss-page.mjs';
+import { channelPage } from '../game/channel-page.mjs';
 import { createCombatAdapter } from '../game/combat-adapter.mjs';
 import { crossPage } from '../game/cross-page.mjs';
 import { dungeonEntryPage } from '../game/dungeon-entry-page.mjs';
@@ -12,6 +14,7 @@ import { leavePage } from '../game/leave-page.mjs';
 import { missionPage } from '../game/mission-page.mjs';
 import { createNativeUpgrade } from '../game/native-upgrade.mjs';
 import { createPageAdapter } from '../game/page-adapter.mjs';
+import { supplyPage } from '../game/supply-page.mjs';
 import { teleportPage } from '../game/teleport-page.mjs';
 import { travelPage } from '../game/travel-page.mjs';
 import { watchSkillNotices } from '../game/watch-skill-notices.mjs';
@@ -51,7 +54,7 @@ export function createAccountSessions(api) {
   });
   const assassin = createAssassinSession({
     walker: createPageAdapter(api, travelPage), fighter: createCombatAdapter(api), assassin: createPageAdapter(api, assassinPage),
-    storage: api.storage.local,
+    channeler: createPageAdapter(api, channelPage), storage: api.storage.local,
   });
   const arena = createArenaSession({
     arena: createPageAdapter(api, arenaPage), fighter: createCombatAdapter(api), storage: api.storage.local, team: teamOf(api),
@@ -60,12 +63,16 @@ export function createAccountSessions(api) {
   const gift = createGiftSession({ gifter: createPageAdapter(api, giftPage) });
   // Đồ họa nhẹ changes only how this game window draws, so it runs beside everything else.
   const graphics = createGraphicsSession({ page: createPageAdapter(api, graphicsPage), storage: api.storage.local });
+  const characterBusy = () => skill.busy() || dungeon.busy() || mission.busy() || escort.busy() || assassin.busy() || arena.busy();
   const training = createTrainingSession({
     combat: createCombatAdapter(api),
     walker: createPageAdapter(api, travelPage),
     teleport: createPageAdapter(api, teleportPage),
+    supplier: createPageAdapter(api, supplyPage),
+    boss: createPageAdapter(api, bossPage), channeler: createPageAdapter(api, channelPage),
     storage: api.storage.local,
-    otherBusy: () => skill.busy() || dungeon.busy() || mission.busy() || escort.busy() || assassin.busy() || arena.busy(),
+    otherBusy: characterBusy,
+    refreshBlocked: () => characterBusy() || daily.busy(),
   });
   const daily = createDailySession({
     steps: dailySteps({ mission, dungeon, escort, assassin, arena, gift, training }),

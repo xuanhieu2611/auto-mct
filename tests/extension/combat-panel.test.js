@@ -29,13 +29,14 @@ function fakeSession(initial) {
       listeners.add(listener);
       return () => listeners.delete(listener);
     },
-    reply(change = {}) {
+    reply(change = {}, outing = null) {
       snap = structuredClone(snap);
       Object.assign(snap.training, change);
+      snap.outing = outing;
       for (const listener of listeners) listener(snap);
     },
-    busy: () => snap.training.phase !== 'off',
-    trainingBusy: () => snap.training.phase !== 'off',
+    busy: () => snap.training.phase !== 'off' || snap.outing?.active,
+    trainingBusy: () => snap.training.phase !== 'off' || snap.outing?.active,
     saveSettings: async () => {},
     start: async () => {},
     stop: async () => {},
@@ -98,6 +99,52 @@ test('repeated status updates keep unchanged stats and log rows, and change only
   assert.equal(list.children.length, 2);
   assert.equal(list.children[0].children[1].textContent, 'Nhặt đồ');
   assert.equal(copper.childNodes[0], before[1], 'the stats still kept their nodes');
+});
+
+test('an outing keeps Stop visible while combat is paused and reports its result', async () => {
+  const session = fakeSession(await snapshotWith({}));
+  const { byId } = await mount(session);
+  assert.equal(byId('training-potion-editor').hidden, true);
+  session.reply({ phase: 'off' }, { active: true, message: 'Đang đi sửa đồ…' });
+  assert.equal(byId('training-status').hidden, false);
+  assert.equal(byId('training-status').textContent, 'Chuyến phụ: Đang đi sửa đồ…');
+  assert.equal(byId('stop-training').hidden, false);
+  assert.equal(byId('start-training').hidden, true);
+  assert.equal(byId('training-repair').disabled, true);
+
+  session.reply({ phase: 'on' }, { active: false, message: 'Đã sửa đồ (100 đồng).' });
+  assert.equal(byId('training-status').textContent, 'Chuyến phụ: Đã sửa đồ (100 đồng).');
+});
+
+test('adding and removing saved spots updates the list and unlocks rotation only with two spots', async () => {
+  const session = fakeSession(await snapshotWith({ phase: 'off' }));
+  const first = { origin: 'http://localhost:3100', characterId: 3, sceneId: 1, sceneName: 'Bãi 1', tx: 11, ty: 12 };
+  const second = { ...first, sceneId: 2, sceneName: 'Bãi 2' };
+  const spots = [first, first, second];
+  const saves = [];
+  session.readCurrentSpot = async () => ({ spot: spots.shift() });
+  session.saveSettings = async settings => { saves.push(settings); };
+  const { byId } = await mount(session);
+  const toggle = byId('training-spot-rotation');
+  const list = byId('training-spots');
+  const add = async () => {
+    byId('training-add-spot').click();
+    await new Promise(resolve => setImmediate(resolve));
+  };
+  assert.equal(toggle.disabled, true);
+  await add();
+  assert.equal(toggle.disabled, true);
+  assert.equal(list.children[0].children[0].textContent.trim(), 'Bãi 1 (11, 12)');
+  await add();
+  assert.equal(list.children.length, 1, 'a duplicate tile is not saved');
+  await add();
+  assert.equal(toggle.disabled, false);
+  assert.deepEqual(saves.at(-1).spots, [first, second]);
+  toggle.checked = true;
+  list.children[0].children[1].click();
+  assert.equal(toggle.disabled, true);
+  assert.equal(toggle.checked, false);
+  assert.deepEqual(saves.at(-1).spots, [second]);
 });
 
 test('a collapsed log keeps the latest entries, so it copies and opens with them, for the account shown', async () => {

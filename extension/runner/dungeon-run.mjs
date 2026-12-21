@@ -2,7 +2,8 @@ import { COMBAT_LEASE_MS } from '../game/combat-page.mjs';
 import {
   addKills, crossSettings, emptyTotals, exitSpot, floorIndex, floorOutcome, floorProgressText, floorRunningOutcome, floorSettings,
   gateSpot, kills, learnMazeGate, leaveSettings, MAZE_SETTLE_MS, mazeCrossSettings, mazeGateSpot, mazeLeaveSettings, mazeMemory,
-  mazeProgressText, mazeRoom, mazeStep, phaseOutcome, phaseSettings, progressText, runningOutcome,
+  mazeProgressText, mazeRoom, mazeStep, ORDER_EQUIPMENT_MESSAGE, orderedSettings, orderedWaveStep, parseOrderHint,
+  phaseOutcome, phaseSettings, progressText, runningOutcome,
 } from '../routines/dungeon.mjs';
 import { townDungeonEntry } from '../routines/dungeon-entry.mjs';
 import { afterPass, attemptCount, lastCount, queueSummary } from '../routines/dungeon-queue.mjs';
@@ -23,7 +24,7 @@ const FLOOR_LOAD_POLL_MS = 500;
 // learned to go up, and out through floor 16's gate.
 // `loot` is the Tự Đánh pickup filter for every phase, or null.
 // `fighter` runs the leased combat page, `walker` the leased travel page, `leaver` the page that
-// confirms the leave prompt at the gate, `prober` the read-only map check, and `crosser` the page that
+// confirms the leave prompt at the gate, `prober` the map check and ordered preflight, and `crosser` the page that
 // waits at an open gate for the next floor.
 export function createDungeonRun({ fighter, walker, leaver, prober, crosser, entrant, onState }) {
   let session = null;
@@ -107,7 +108,7 @@ export function createDungeonRun({ fighter, walker, leaver, prober, crosser, ent
     if (!target) return quit(message);
     s.target = target;
     let here;
-    if (dungeon.floors || dungeon.maze || (entrant && townDungeonEntry(dungeon.id, 20002))) {
+    if (dungeon.floors || dungeon.maze || dungeon.ordered || (entrant && townDungeonEntry(dungeon.id, 20002))) {
       here = await readFloor(s);
       if (s.stopping) return quit('Đã dừng.');
       const entry = entrant && townDungeonEntry(dungeon.id, here.facts?.sceneId);
@@ -120,7 +121,87 @@ export function createDungeonRun({ fighter, walker, leaver, prober, crosser, ent
       if (!dungeon.floors && !dungeon.maze && here.facts.sceneId !== dungeon.sceneId) return quit(`Hãy vào ${dungeon.name} trước.`);
     }
     if (dungeon.maze) return runMaze(s, dungeon);
+    if (dungeon.ordered) return runOrdered(s, dungeon, loot);
     return dungeon.floors ? runFloors(s, dungeon, loot, here.facts.sceneId) : runMap(s, dungeon, loot);
+  }
+
+  async function prepareOrdered(s) {
+    const command = name => prober.command(s.target, s.id, name);
+    const verify = async (result, waitingFor) => {
+      for (let i = 0; i < 10 && result.weapons === waitingFor && !s.stopping; i++) {
+        await pause(500);
+        if (!s.stopping) result = await command('ordered-check');
+      }
+      return result;
+    };
+    let result = await verify(await command('ordered-weapons'), 'unknown');
+    if (s.stopping) return 'Đã dừng.';
+    if (result.weapons === 'on') result = await verify(await command('ordered-disable'), 'on');
+    if (s.stopping) return 'Đã dừng.';
+    return result.weapons === 'off' ? null : (!result.weapons && result.message) || ORDER_EQUIPMENT_MESSAGE;
+  }
+
+  async function runOrdered(s, dungeon, loot) {
+    update({ phase: 'clear', message: 'Đang kiểm tra thú chiến, ám khí và cung…' });
+    const blocked = await prepareOrdered(s);
+    if (blocked) return quit(blocked);
+    if (s.stopping) return quit('Đã dừng.');
+    const waitingText = 'Đang chờ gợi ý lượt mới…';
+    update({ message: waitingText });
+    let step;
+    const firstWait = Date.now();
+    for (;;) {
+      const { facts, message } = await readFloor(s);
+      if (s.stopping) return quit('Đã dừng.');
+      if (!facts) return quit(message);
+      if (facts.sceneId !== dungeon.sceneId) return quit(`Hãy vào ${dungeon.name} trước.`);
+      step = orderedWaveStep(facts.hint, null, Date.now() - firstWait);
+      if (step.kind === 'start') break;
+      if (step.kind === 'stop') return quit(step.message);
+      await pause(500);
+    }
+
+    for (;;) {
+      if (s.stopping) return quit('Đã dừng.');
+      const { order } = step;
+      const showTarget = index => `Đang đánh: ${order[index]} (${index + 1}/${order.length})`;
+      update({ message: 'Đang đánh theo gợi ý…', progress: showTarget(0) });
+      const started = await begin(fighter, s, orderedSettings(dungeon, order, loot, s.bossSpacing, s.revive));
+      if (!started.active) return quit(s.stopping ? 'Đã dừng.' : started.message);
+      let waitingSince = null;
+      const decide = status => {
+        const now = Date.now();
+        if (status.orderDone || !parseOrderHint(status.hint).length) waitingSince ??= now;
+        else waitingSince = null;
+        return orderedWaveStep(status.hint, order, now - (waitingSince ?? now), status);
+      };
+      const { result, reason, stopped } = await follow(fighter, s, started, status => {
+        const next = decide(status);
+        const index = status.orderIndex ?? 0;
+        update({ message: status.orderDone && !Number.isFinite(status.progress?.rewardedMs) ? waitingText : status.message,
+          progress: index < order.length ? showTarget(index) : `${order.length}/${order.length}` });
+        return ['start', 'exit', 'stop'].includes(next.kind) ? next : null;
+      });
+      if (s.stopping || stopped) return quit('Đã dừng. Chiêu đã xếp hàng có thể vẫn ra.');
+      // A reward may arrive between the last status and Stop. It wins over the next hint.
+      step = Number.isFinite(result.progress?.rewardedMs) ? { kind: 'exit' } : reason ?? decide(result);
+      if (step.kind === 'exit') break;
+      if (step.kind !== 'start') return quit(step.message ?? result.message);
+    }
+
+    const { facts, message } = await readFloor(s);
+    if (s.stopping) return quit('Đã dừng.');
+    if (!facts) return quit(message);
+    if (facts.sceneId === dungeon.exit.sceneId) return done(`Đã xong ${dungeon.name}. Đã tới ${dungeon.exit.sceneName}.`);
+    if (facts.sceneId !== dungeon.sceneId || !facts.exitGate) return quit('Không tìm thấy cổng ra Tương Dương của Phu Tử Trận. Đã dừng.');
+    const map = { ...dungeon, gate: facts.exitGate };
+    update({ phase: 'exit', message: `Đang đi ra ${dungeon.exit.sceneName}…` });
+    const walk = await trip(walker, s, gateSpot(s.target, map));
+    if (s.stopping || walk.stopped) return quit('Đã dừng. Nhân vật đứng lại ở ô hiện tại.');
+    update({ message: 'Đang xác nhận rời bản đồ ở cổng…' });
+    const leave = await trip(leaver, s, leaveSettings(map));
+    if (leave.stopped) return quit('Đã dừng. Lần rời đã xác nhận có thể vẫn diễn ra.');
+    return leave.result.arrived ? done(`Đã xong ${dungeon.name}. ${leave.result.message}`) : quit(leave.result.message);
   }
 
   async function runMap(s, dungeon, loot) {
