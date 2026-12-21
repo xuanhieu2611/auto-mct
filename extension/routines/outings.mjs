@@ -97,7 +97,7 @@ export const potionBuyList = potions => (potions?.items ?? []).map(({ name, coun
 
 export function nextOuting(facts, settings, now) {
   const due = {
-    repair: settings.repair === true && facts.broken?.length > 0,
+    repair: settings.repair === true && facts.repairStoneCount === 0 && facts.broken?.length > 0,
     potions: settings.potions?.enabled === true && potionBuyList(settings.potions).some(({ name }) => facts.counts?.[name] === 0),
     boss: settings.bossHunt?.enabled === true && settings.bossHunt.names?.length > 0
       && Number.isFinite(facts.bossDueMs) && Math.abs(facts.bossDueMs - now) <= BOSS_WINDOW_MS,

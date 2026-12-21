@@ -108,6 +108,68 @@ function fixture(t, { mischarge = 0, repairPrompt = false, copper = 600_000 } = 
   return { call, open, poll, client, actions, bag, panel, slots, setQuote, emit, price, shopItems };
 }
 
+test('x2 use is pinned to the training run, rechecks every EXP buff and cooldown, and takes the lowest bag slot', t => {
+  const { call, client, bag, slots, actions } = fixture(t);
+  for (const [slot, id] of [[1, 1101], [130, 1101], [114, 1101], [100, 1216], [101, 1217]]) {
+    slots.set(slot, { slot, id, count: 1 });
+  }
+  let list = [];
+  client.game.buffStore = { selfId: 10, holder: id => { assert.equal(id, 10); return { list }; } };
+  let cooldown = 0;
+  bag.cooldownLeft = id => { assert.equal(id, 1101); return cooldown; };
+  bag.use = (slot, count) => actions.push(['use', slot, count]);
+  const run = { runId: 'other-run', expState: () => ({ ready: true, prompted: false }) };
+  window[Symbol.for('auto-mct.combat-run')] = run;
+  const use = () => call('exp-use', { count: 2 });
+  assert.equal(use().sent, undefined);
+  run.runId = 'supply-fixture';
+  for (const id of [1101, 1216, 1217]) {
+    list = [{ id }];
+    assert.equal(call('exp-read').expBuff, true);
+    assert.equal(use().sent, undefined);
+  }
+  list = [];
+  cooldown = 230;
+  assert.equal(call('exp-read').cooldown, 230);
+  assert.equal(use().sent, undefined);
+  cooldown = 0;
+  assert.equal(call('exp-read').count, 2);
+  assert.equal(use().sent, true);
+  assert.deepEqual(actions, [['use', 114, 1]]);
+});
+
+test('Đá Mài use checks the pinned run, bag count and worn durability before using the lowest bag slot', t => {
+  const { call, bag, slots, actions } = fixture(t);
+  for (const slot of [15, 140, 131]) slots.set(slot, { id: 1018, slot, count: 1 });
+  let prompted = false;
+  let pending = false;
+  const run = { runId: 'other-run', stoneState: () => ({ ready: true, prompted }), stonePending: value => { pending = value; } };
+  window[Symbol.for('auto-mct.combat-run')] = run;
+  bag.use = (slot, count) => {
+    assert.equal(pending, true);
+    actions.push(['use', slot, count]);
+    slots.delete(slot);
+    slots.get(1).dur = 10;
+  };
+  const use = (count = 2) => call('stone-use', { count });
+  assert.equal(use().sent, undefined);
+  run.runId = 'supply-fixture';
+  assert.equal(use(3).sent, undefined);
+  slots.get(1).dur = 1;
+  assert.equal(use().sent, undefined);
+  slots.get(1).dur = 0;
+  prompted = true;
+  assert.equal(use().prompted, true);
+  prompted = false;
+  assert.equal(call('stone-read').count, 2);
+  assert.equal(use().sent, true);
+  const result = call('stone-read', { confirmingCount: 2 });
+  assert.equal(result.count, 1);
+  assert.deepEqual(result.broken, []);
+  assert.equal(pending, false);
+  assert.deepEqual(actions, [['use', 131, 1]]);
+});
+
 const repairSettings = { op: 'repair', cap: 500_000 };
 const buySettings = { op: 'buy', cap: 53, items: [{ name: 'Ninh Hoàn', count: 7 }, { name: 'Hồi Khí Đơn', count: 3 }] };
 
@@ -117,7 +179,24 @@ test('read reports broken body gear, total bag counts by name, and copper withou
   assert.deepEqual(result.broken, [{ slot: 1, name: 'Kiếm' }]);
   assert.deepEqual(result.counts, { 'Ninh Hoàn': 5, 'Hồi Khí Đơn': 0 });
   assert.equal(result.copper, 600_000);
+  assert.equal(result.repairStoneCount, 0);
   assert.deepEqual(f.actions, []);
+});
+
+test('NPC repair does not open or spend when a Đá Mài is in the bag', t => {
+  const f = fixture(t);
+  const addStone = () => f.slots.set(130, { id: 1018, slot: 130, count: 1 });
+  addStone();
+  assert.equal(f.call('read').repairStoneCount, 1);
+  assert.match(f.call('start', repairSettings).message, /Đá Mài/);
+  assert.deepEqual(f.actions, []);
+  f.slots.delete(130);
+  f.open(repairSettings);
+  f.setQuote(120_001);
+  assert.equal(f.poll().active, true);
+  addStone();
+  assert.match(f.poll().message, /Đá Mài/);
+  assert.equal(f.actions.some(([action]) => action === 'repair'), false);
 });
 
 test('repair refuses a quote whose taxed total exceeds the cap', t => {

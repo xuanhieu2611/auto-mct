@@ -18,6 +18,7 @@ One name per idea, so the code, the docs, the panel, and what players say all po
 | The game's built-in Tự Đánh | **Tự Đánh của game** | `game.auto` | auto của game |
 | Phó bản run | **Phó bản** (tab) | `dungeon` | auto phó bản, đi phó bản |
 | Level 30 phó bản, available in the queue | **Phu Tử Trận** | `phu-tu` | phó bản 30 |
+| Level 50 phó bản in the queue (scene 20195) | **Vạn Thú** | `van-thu` | phó bản 50, Vạn Thú Trận |
 | The Phó bản queue: the player's ordered entries to run in one Start, each a phó bản added with its **+** button, the same one as often as wanted and in any order, each with its own one-shot and Hết lượt choices; progress shows as **Phó bản 3/4: Liên Trảm** and ends with **Đã chạy hết hàng chờ**. While it runs, each entry is marked **Đang chạy**, **Xong**, **Bỏ qua**, or **Đã dừng** | **Thêm vào hàng chờ** (buttons **+ Liên Trảm** and so on), **Hàng chờ**, **Xóa hết**, buttons **Đưa … lên**, **Đưa … xuống**, **Bỏ … khỏi hàng chờ** | `dungeonQueue` (saved; the older `dungeonList` is migrated once), `list`, `saveList`, `startQueue`, `queue`, `results` | chạy nhiều phó bản, đi liền nhiều phó bản, xếp hàng phó bản, đi xen kẽ |
 | Until used up: a queue entry that runs its phó bản again and again until Truyền Tống's list says no attempt is left; progress shows the pass and the attempts the list showed before it entered, as **Liên Trảm lần 2 (còn 1 lượt)** | **Hết lượt** | `untilUsedUp`, `pass`, `count` | chạy hết lượt, đi tới hết lượt, cày hết lượt |
 | Mission run: Nhiệm Vụ Ngày or Nhiệm Vụ Tuần, round after round | **Nhiệm vụ** (tab) | `mission` | auto nhiệm vụ, nv ngày, nv tuần, nhiệm vụ vòng |
@@ -29,7 +30,7 @@ One name per idea, so the code, the docs, the panel, and what players say all po
 | Thích Khách, assassin missions: take a Thích Khách Mật Lệnh at Lục Tiểu Phụng, find the player it names on that player's channel and map, defeat them with our Tự Đánh, hand the mission in and claim the reward, turn after turn while the game still gives free turns today, from the Khác tab or as a Hàng ngày step | **Thích Khách** (block in **Khác**, step in **Hàng ngày**) | `assassin`, `assassin-session`, `assassin-page`, `assassinSettings`, `assassinExtras` | đi thích khách, ám sát, mật lệnh, nv thích khách |
 | Thích Khách's paid options, all off by default: a new target for 5 TPoint when the target's map can't be reached or after more than 3 deaths on one target, and more turns from Thích Khách Mật Lệnh already in the bag, up to a count per day | **Đổi mục tiêu khi không vào được map (5 TPoint)**, **Đổi mục tiêu khi chết quá 3 lần (5 TPoint)**, **Dùng thêm Thích Khách Mật Lệnh**, **Số mật lệnh mỗi ngày** | `rerollMap`, `rerollDeaths`, `extras`, `extraCount` | đổi mục tiêu, tạo mới mục tiêu, dùng mật lệnh, mua thêm lượt |
 | Liên Đấu 3vs3, Arena 3v3: three of the player's accounts in the desktop app form the game's team (one leads, two join) and play the cross-server 3v3 arena with our Tự Đánh, match after match, from the Khác tab or as a Hàng ngày step; the extension hides it | **Liên Đấu 3vs3** (block in **Khác**, step in **Hàng ngày**) | `arena`, `arena-session`, `arena-page`, `arenaSettings` | đánh 3vs3, đấu trường, liên đấu, treo 3v3 |
-| Liên Đấu 3vs3's choices: the three character names, each account finding its role by its own; a boss before players in a match; taking the Túi Liên Đấu's items into the bag and sorting the bag after each match; and ending at the day's chân khí limit | **Đội trưởng**, **Thành viên 1**, **Thành viên 2**, **Ưu tiên đánh Boss**, **Lấy vật phẩm Túi Liên Đấu**, **Sắp xếp hành lý**, **Dừng khi đủ chân khí hôm nay** | `leader`, `members`, `preferBoss` (`bossFirst` in Tự Đánh), `loot`, `sort`, `stopAtLimit` | nhặt túi liên đấu, dọn túi, đủ chân khí thì nghỉ |
+| Liên Đấu 3vs3's choices: the three character names, each account finding its role by its own; a boss before players in a match; picking up Thần Phù in a match (on by default); taking the Túi Liên Đấu's items into the bag and sorting the bag after each match; and ending at the day's chân khí limit | **Đội trưởng**, **Thành viên 1**, **Thành viên 2**, **Ưu tiên đánh Boss**, **Nhặt Thần Phù**, **Lấy vật phẩm Túi Liên Đấu**, **Sắp xếp hành lý**, **Dừng khi đủ chân khí hôm nay** | `leader`, `members`, `preferBoss` (`bossFirst` in Tự Đánh), `charms`, `loot`, `sort`, `stopAtLimit` | nhặt túi liên đấu, dọn túi, đủ chân khí thì nghỉ |
 | Raise a daily's reward level with Thưởng Phạt Lệnh: never, on the 10th and 20th rounds until Chân Long Đồng Nhân is offered, or every round to 10 | **Tăng phần thưởng**: **Không tăng**, **Lần 10, 20: tới khi có Chân Long Đồng Nhân**, **Mọi lần: lên mức 10** | `raise`: `off`, `prize`, `top` | tăng thưởng, up thưởng, up tới khi ra Chân Long |
 | Check map (developer only) | Check map | `dungeon-probe` | |
 | Walk back after a death | **Quay lại chỗ luyện**, **Dừng chuyến đi** | `walkBack`, `townOnDeath`, `walk-back`, `return-trip` | chết tự chạy về, tự về bãi |
@@ -59,7 +60,12 @@ One name per idea, so the code, the docs, the panel, and what players say all po
 | Any target | **Mọi mục tiêu** | `all` | |
 | Players first | **Ưu tiên người chơi** | `players` | giữ bãi, đuổi người |
 | Players only | **Chỉ đánh người chơi** | `playersOnly` | auto PK |
-| Spare players | **Người chơi**: Đánh tất cả, Chừa bang hội, Chừa tổ đội | `spare`: `none`, `guild`, `party` | |
+| Spare players | **Người chơi** | `spare` | |
+| Spare guildmates | **Chừa bang hội** | `spare.guild` | |
+| Spare party members | **Chừa tổ đội** | `spare.party` | |
+| Spare spouse | **Chừa phu thê** | `spare.spouse` | |
+| Spare named characters | **Chừa theo tên** | `spare.names` | |
+| Friends | **Hảo hữu** (game term, option deferred) | `game.isFriend` | bạn bè |
 | Whole map | **Toàn bản đồ** | `wholeMap` | cả map, full map |
 | Training range | **Phạm vi** | `range` | tầm, bán kính |
 | Player range | **Phạm vi người chơi** | `playerRange` | |
@@ -68,7 +74,10 @@ One name per idea, so the code, the docs, the panel, and what players say all po
 | One-shot farming | **Một chiêu một quái** | `oneShot` | đánh lướt |
 | Save the 10th kill of each Liên trảm streak for the normal monster in reach with the most HP; summary **Liên trảm 10** | **Liên trảm thứ 10** | `tenthKill` | dồn chiêu thứ 10, chém thứ 10 |
 | Dungeon boss spacing | **Giữ khoảng cách với boss** | `bossSpacing` | thả diều |
-| Jump to players | **Nhảy tới người chơi** | `jumpToPlayers` | khinh công đuổi |
+| Keep jumping in fights with players; also applies to Liên Đấu 3vs3 and Thích Khách | **Nhảy liên tục khi PK** | `jumpToPlayers` | khinh công đuổi, nhảy né |
+| Choose how to jump in player fights | **Kiểu nhảy** | `pkJumpStyle` | |
+| Jump around the target, the default style | **Quanh mục tiêu** | `around` | |
+| Jump away from the target while staying in skill reach | **Lùi giữ tầm** | `retreat` | |
 | Revive in place, in Tự Đánh and Phó bản | **Hồi sinh tại chỗ** | `revive` | hồi sinh bằng hoa hồng |
 | Loot | **Nhặt đồ** | `loot` | auto nhặt |
 | Loot categories | Đồng, Trang bị, Nhiệm vụ, Thuốc, Nguyên liệu, Khác | `money`, `equip`, `task`, `drug`, `material`, `other` | |
@@ -76,6 +85,8 @@ One name per idea, so the code, the docs, the panel, and what players say all po
 | Training spot, saved where the player last started Tự Đánh | **chỗ luyện** | `anchor`, `home`, `spot`, `trainingSpot` | bãi |
 | Repair outing switch | **Sửa đồ** | `repair` | tự sửa đồ |
 | Potion outing switch, potion list with a target count per potion, and spending cap in đồng per trip | **Mua thuốc**: **Thuốc**, **Số lượng**, **Tối đa mỗi chuyến** | `potions`: `enabled`, `items` (`name`, `count`), `cap` | mua thuốc, giới hạn tiền thuốc |
+| Use a bagged x2 EXP pill while training (off by default) | **Tự dùng Kinh Nghiệm Đơn x2**. Hint: "Dùng một Kinh Nghiệm Đơn x2 có sẵn trong túi khi chưa có hiệu ứng của Kinh Nghiệm Đơn." | | tự cắn x2, dùng đơn x2 |
+| Use a bagged Đá Mài when worn gear breaks (off by default) | **Tự dùng Đá Mài**. Hint: "Dùng một Đá Mài có sẵn trong túi khi độ bền của trang bị đang mặc về 0." | | tự dùng đá, mài đồ |
 | World boss outing switch and boss checklist | **Săn Boss thế giới**, **Boss**, **Làm mới** | `bossHunt`: `enabled`, `names` | chọn boss |
 | Sóc Báu outing switch | **Săn Sóc Báu** | `socBau` | săn sóc |
 | Spot rotation switch, add-current-spot button, and saved spot list | **Đổi chỗ luyện**, **Thêm chỗ này**, **Các chỗ luyện**, **Bỏ** (remove a spot) | `spotRotation`, `spots` | thêm bãi, danh sách bãi |
@@ -90,6 +101,7 @@ One name per idea, so the code, the docs, the panel, and what players say all po
 | monster | quái | |
 | boss | boss | |
 | player | người chơi | |
+| protected or invincible player | bảo vệ, vô địch; **… đang được bảo vệ hoặc vô địch. Bỏ qua người này.** | The game's wording, from its Trợ Chiến option "Không PK người có bảo vệ, vô địch". Tự Đánh skips such a player before attacking and notes it once per shield. |
 | skill (to upgrade) | võ công | The game's skill window is Võ công. |
 | cast, shot | chiêu | "Mỗi chiêu", "bắn chiêu". |
 | map | bản đồ | |
@@ -129,6 +141,11 @@ One name per idea, so the code, the docs, the panel, and what players say all po
 | round (Lưỡng Nghi, Phu Tử Trận) | lượt | The HUD says Lượt. |
 | Ordered dungeon hint and target progress | **gợi ý lượt này**, **Đang đánh: … (2/5)** | Phu Tử Trận gives one target order per wave. |
 | Ordered dungeon equipment blocker | **Hãy cất thú chiến, tắt ám khí và cung trước khi vào Phu Tử Trận.** | Stop if the fighting mount or either weapon cannot be confirmed off. |
+| flag (Liên Đấu 3vs3) | cờ | The arena's flags on Vân Đài. The side holding more when time runs out wins. |
+| arena pickup | Thần Phù | The game's name for a pickup on the arena maps. |
+| arena maps | Vân Đài, Thập Tự | Vân Đài (scene 20215) is the flags map; Thập Tự (scene 20222) is the players map. |
+| match result exit | **Thoát thi đấu** | The result window's only button; it leaves the arena. |
+| Match objective status | **Đang chiếm cờ…**, **Đang nhặt Thần Phù…**, **Đang tới chỗ boss…**, **Đã bấm Thoát thi đấu. Đang chờ game đưa về…** | Capturing a flag, picking up a Thần Phù, walking toward the boss's spot on Thập Tự, and waiting after the exit press. |
 | teleport | dịch chuyển | |
 | free VIP teleport | dịch chuyển miễn phí | World-map travel with an active Võ Lâm Lệnh. |
 | game tab | tab game | |

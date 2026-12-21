@@ -43,9 +43,10 @@ function fakeSession(initial) {
   };
 }
 
-async function mount(session) {
+async function mount(session, prepare = () => {}) {
   const { mountCombatPanel } = await load;
   const document = createDocument();
+  prepare(document);
   const copied = [];
   const panel = mountCombatPanel({
     document, session,
@@ -101,6 +102,73 @@ test('repeated status updates keep unchanged stats and log rows, and change only
   assert.equal(copper.childNodes[0], before[1], 'the stats still kept their nodes');
 });
 
+test('player spare controls restore, save, and start together and lock while training', async () => {
+  const snap = await snapshotWith({ phase: 'off' });
+  snap.settings.targetMode = 'all';
+  snap.settings.spare = { guild: true, party: false, spouse: true, names: ['Tên Một'] };
+  const session = fakeSession(snap);
+  const saves = [], starts = [];
+  session.saveSettings = async settings => saves.push(settings.spare);
+  session.start = async settings => starts.push(settings.spare);
+  const options = [];
+  const { byId } = await mount(session, document => {
+    for (const [value, textContent] of [['guild', 'Chừa bang hội'], ['party', 'Chừa tổ đội'], ['spouse', 'Chừa phu thê']]) {
+      const option = document.createElement('input');
+      Object.assign(option, { value, nextElementSibling: { textContent } });
+      options.push(option);
+    }
+    document.getElementById('training-spare').querySelectorAll = () => options;
+  });
+  const names = byId('training-spare-names');
+  const row = byId('training-spare-row');
+  const settings = byId('training-settings');
+  const target = byId('training-target-mode');
+  assert.equal(row.hidden, false);
+  assert.deepEqual(options.map(option => option.checked), [true, false, true]);
+  assert.equal(names.value, 'Tên Một');
+  target.value = 'monsters';
+  settings.dispatchEvent({ type: 'change' });
+  assert.equal(row.hidden, true);
+  target.value = 'all';
+  options[1].checked = true;
+  names.value = '  Tên Một, Tên Hai\nTên Ba ';
+  settings.dispatchEvent({ type: 'input' });
+  byId('start-training').click();
+  const expected = { guild: true, party: true, spouse: true, names: ['Tên Một', 'Tên Hai', 'Tên Ba'] };
+  assert.deepEqual(saves.at(-1), expected);
+  assert.deepEqual(starts, [expected]);
+  assert.match(byId('training-summary').textContent, /Chừa bang hội.*Chừa tổ đội.*Chừa phu thê.*Chừa theo tên/);
+  session.reply({ phase: 'on' });
+  assert.ok([...options, names].every(input => input.disabled));
+});
+
+test('PK jump style is only shown with jumping on and saves the choice for the next fight', async () => {
+  const snap = await snapshotWith({ phase: 'off' });
+  snap.settings.targetMode = 'all';
+  const session = fakeSession(snap);
+  const saves = [], starts = [];
+  session.saveSettings = async settings => saves.push(settings.pkJumpStyle);
+  session.start = async settings => starts.push(settings.pkJumpStyle);
+  const { byId } = await mount(session);
+  const style = byId('training-pk-jump-style');
+  const row = byId('training-pk-jump-style-row');
+  const toggle = byId('training-jump');
+  const settings = byId('training-settings');
+  assert.equal(style.value, 'around');
+  assert.equal(row.hidden, true);
+  toggle.checked = true;
+  settings.dispatchEvent({ type: 'change' });
+  assert.equal(row.hidden, false);
+  style.value = 'retreat';
+  settings.dispatchEvent({ type: 'change' });
+  assert.equal(saves.at(-1), 'retreat');
+  assert.match(byId('training-summary').textContent, /Lùi giữ tầm/);
+  byId('start-training').click();
+  assert.deepEqual(starts, ['retreat']);
+  session.reply({ phase: 'on' });
+  assert.equal(style.disabled, true);
+});
+
 test('an outing keeps Stop visible while combat is paused and reports its result', async () => {
   const session = fakeSession(await snapshotWith({}));
   const { byId } = await mount(session);
@@ -111,6 +179,7 @@ test('an outing keeps Stop visible while combat is paused and reports its result
   assert.equal(byId('stop-training').hidden, false);
   assert.equal(byId('start-training').hidden, true);
   assert.equal(byId('training-repair').disabled, true);
+  assert.equal(byId('training-repair-stone').disabled, true);
 
   session.reply({ phase: 'on' }, { active: false, message: 'Đã sửa đồ (100 đồng).' });
   assert.equal(byId('training-status').textContent, 'Chuyến phụ: Đã sửa đồ (100 đồng).');

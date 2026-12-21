@@ -3,7 +3,7 @@ import {
   addKills, crossSettings, emptyTotals, exitSpot, floorIndex, floorOutcome, floorProgressText, floorRunningOutcome, floorSettings,
   gateSpot, kills, learnMazeGate, leaveSettings, MAZE_SETTLE_MS, mazeCrossSettings, mazeGateSpot, mazeLeaveSettings, mazeMemory,
   mazeProgressText, mazeRoom, mazeStep, ORDER_EQUIPMENT_MESSAGE, orderedSettings, orderedWaveStep, parseOrderHint,
-  phaseOutcome, phaseSettings, progressText, runningOutcome,
+  phaseOutcome, phaseSettings, progressText, runningOutcome, vanThuClear, vanThuProgress, vanThuRunningClear, vanThuSettings,
 } from '../routines/dungeon.mjs';
 import { townDungeonEntry } from '../routines/dungeon-entry.mjs';
 import { afterPass, attemptCount, lastCount, queueSummary } from '../routines/dungeon-queue.mjs';
@@ -108,7 +108,7 @@ export function createDungeonRun({ fighter, walker, leaver, prober, crosser, ent
     if (!target) return quit(message);
     s.target = target;
     let here;
-    if (dungeon.floors || dungeon.maze || dungeon.ordered || (entrant && townDungeonEntry(dungeon.id, 20002))) {
+    if (dungeon.floors || dungeon.maze || dungeon.ordered || dungeon.id === 'van-thu' || (entrant && townDungeonEntry(dungeon.id, 20002))) {
       here = await readFloor(s);
       if (s.stopping) return quit('Đã dừng.');
       const entry = entrant && townDungeonEntry(dungeon.id, here.facts?.sceneId);
@@ -122,6 +122,7 @@ export function createDungeonRun({ fighter, walker, leaver, prober, crosser, ent
     }
     if (dungeon.maze) return runMaze(s, dungeon);
     if (dungeon.ordered) return runOrdered(s, dungeon, loot);
+    if (dungeon.id === 'van-thu') return runVanThu(s, dungeon, loot);
     return dungeon.floors ? runFloors(s, dungeon, loot, here.facts.sceneId) : runMap(s, dungeon, loot);
   }
 
@@ -243,6 +244,42 @@ export function createDungeonRun({ fighter, walker, leaver, prober, crosser, ent
     const leave = await trip(leaver, s, leaveSettings(dungeon));
     if (leave.stopped) return quit('Đã dừng. Lần rời đã xác nhận có thể vẫn diễn ra.');
     return leave.result.arrived ? done(`Đã xong ${dungeon.name}. ${leave.result.message}`) : quit(`${walk.result.message} ${leave.result.message}`);
+  }
+
+  async function runVanThu(s, dungeon, loot) {
+    update({ phase: 'clear', message: 'Đang đi tới (54, 54)…' });
+    const rally = await trip(walker, s, gateSpot(s.target, { ...dungeon, gate: dungeon.rally }));
+    if (s.stopping || rally.stopped) return quit('Đã dừng.');
+    if (!rally.result.arrived) return quit(rally.result.message);
+    // Auto-travel can report arrival within two tiles of its destination.
+    const { facts, message } = await readFloor(s);
+    if (s.stopping) return quit('Đã dừng.');
+    if (!facts) return quit(message);
+    if (facts.sceneId !== dungeon.sceneId || facts.at?.[0] !== dungeon.rally.tx || facts.at?.[1] !== dungeon.rally.ty) {
+      return quit('Chưa tới ô (54, 54) trong Vạn Thú. Đã dừng.');
+    }
+    const started = await begin(fighter, s, vanThuSettings(dungeon, loot, s.oneShot, s.bossSpacing, s.revive));
+    if (!started.active) return quit(s.stopping ? 'Đã dừng.' : started.message);
+    const { result, reason, stopped } = await follow(fighter, s, started, status => {
+      update({ message: status.message, progress: vanThuProgress(status.progress) });
+      return vanThuRunningClear(status.progress);
+    });
+    if (s.stopping || stopped) return quit('Đã dừng. Chiêu đã xếp hàng có thể vẫn ra.');
+    // Recheck the time-based fallback after stopping in case a monster just came into sight.
+    const cleared = reason && vanThuClear(result.progress);
+    if (!cleared) return quit(reason ? 'Không còn xác nhận được Vạn Thú đã xong. Đã dừng.' : result.message);
+
+    update({ phase: 'exit', message: 'Đang đi tới cổng Vạn Thú…', progress: vanThuProgress(result.progress) });
+    const walk = await trip(walker, s, gateSpot(s.target, dungeon));
+    if (s.stopping || walk.stopped) return quit('Đã dừng. Nhân vật đứng lại ở ô hiện tại.');
+    update({ message: 'Đang xác nhận rời bản đồ ở cổng…' });
+    // Start the page just once; it checks the exact gate and owns the single confirmation.
+    const settings = { ...leaveSettings(dungeon), searchedEmpty: cleared === 'searched' };
+    const left = await leaver.command(s.target, s.id, 'start', settings);
+    if (left.active) s.page = leaver;
+    const leave = await follow(leaver, s, left, status => { update({ message: status.message }); });
+    if (s.stopping || leave.stopped) return quit('Đã dừng. Lần rời đã xác nhận có thể vẫn diễn ra.');
+    return leave.result.arrived ? done(`Đã xong ${dungeon.name}. ${leave.result.message}`) : quit(leave.result.message);
   }
 
   async function joinFromTown(s, entry) {

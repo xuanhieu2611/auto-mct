@@ -25,14 +25,17 @@ export function leavePage(command, origin, characterId, runId, settings = {}) {
   }
   if (command !== 'start') return report('Lệnh rời bản đồ không hợp lệ.');
 
-  const { sceneId, mapName, gate, exitSceneId, exitName, rounds, bossNames, emptyMap = false, reached = false } = settings ?? {};
+  const { sceneId, mapName, gate, exitSceneId, exitName, rounds, bossNames, emptyMap = false, reached = false, searchedEmpty = false } = settings ?? {};
+  const vanThu = sceneId === 20195;
   const tile = value => Number.isSafeInteger(value) && value >= 0 && value <= 32767;
   if (!Number.isSafeInteger(sceneId) || !tile(gate?.tx) || !tile(gate?.ty) || !Number.isSafeInteger(exitSceneId)
     || typeof mapName !== 'string' || typeof exitName !== 'string'
     || (rounds !== undefined && !(Number.isSafeInteger(rounds) && rounds > 0 && Array.isArray(bossNames) && bossNames.length
       && bossNames.every(name => typeof name === 'string' && name)))
     || typeof emptyMap !== 'boolean' || (emptyMap && rounds !== undefined)
-    || typeof reached !== 'boolean' || (reached && (emptyMap || rounds !== undefined))) {
+    || typeof reached !== 'boolean' || (reached && (emptyMap || rounds !== undefined))
+    || typeof searchedEmpty !== 'boolean' || (searchedEmpty && !vanThu)
+    || (vanThu && (gate.tx !== 42 || gate.ty !== 30 || exitSceneId !== 20002 || reached || emptyMap || rounds !== undefined))) {
     return report('Cài đặt rời bản đồ không hợp lệ.');
   }
   const client = window.vlcm;
@@ -44,7 +47,8 @@ export function leavePage(command, origin, characterId, runId, settings = {}) {
   if (scene.info?.id !== sceneId) return report(`Không ở ${mapName}. Không có gì để rời.`);
   const notAtGate = `Không ở cổng của ${mapName}. Không rời.`;
   const atGate = () => scene.main === player && tile(player.tx) && tile(player.ty)
-    && Math.max(Math.abs(player.tx - gate.tx), Math.abs(player.ty - gate.ty)) <= 3;
+    && Math.max(Math.abs(player.tx - gate.tx), Math.abs(player.ty - gate.ty)) <= (vanThu ? 0 : 3)
+    && (!vanThu || !player.dead);
   const ordered = sceneId === 20175;
   const correctGate = () => !ordered || (exitSceneId === 20002 && Array.isArray(scene.info?.trans)
     && scene.info.trans.some(entry => entry?.target === exitSceneId && entry.x === gate.tx && entry.y === gate.ty));
@@ -76,10 +80,13 @@ export function leavePage(command, origin, characterId, runId, settings = {}) {
       return !!wave && Number(wave[1]) === rounds && Number(wave[2]) === rounds && noneAlive(bossNames);
     }
     const killed = hudMatch(killedLine);
-    if (killed) return Number(killed[2]) > 0 && Number(killed[1]) >= Number(killed[2]);
+    if (killed && Number(killed[2]) > 0 && Number(killed[1]) >= Number(killed[2])) return true;
+    if (vanThu) return searchedEmpty && noneAlive();
+    if (killed) return false;
     return emptyMap && noneAlive();
   }
-  const notCleared = () => (rounds
+  const notCleared = () => (vanThu && searchedEmpty
+    ? `Không xác nhận được không còn quái sống trong ${mapName}. Không rời.` : rounds
     ? `Bảng phó bản chưa cho thấy lượt cuối của ${mapName} đã xong và boss đã chết. Không rời.`
     : emptyMap && !hudMatch(killedLine) ? `Vẫn thấy quái còn sống trong ${mapName}. Không rời.`
       : `Bảng phó bản chưa cho thấy mọi quái trong ${mapName} đã chết. Không rời.`);
@@ -88,6 +95,7 @@ export function leavePage(command, origin, characterId, runId, settings = {}) {
   // buttons. Returns its Xác nhận button.
   const question = 'Đồng ý rời khỏi bản đồ?';
   function leavePrompt() {
+    let confirm = null;
     for (const button of document.querySelectorAll('button, [role="button"]')) {
       if (squash(button.textContent) !== squash('Xác nhận') || !isVisible(button)) continue;
       let box = button.parentElement;
@@ -96,11 +104,19 @@ export function leavePage(command, origin, characterId, runId, settings = {}) {
         if (!text.includes(squash(question))) continue;
         const buttons = [...box.querySelectorAll('button, [role="button"]')].filter(isVisible).map(b => squash(b.textContent));
         const exact = text === squash(`${question}Xác nhậnHủy bỏ`) && buttons.length === 2 && buttons.includes(squash('Hủy bỏ'));
-        if (exact && isVisible(box)) return button;
+        if (exact && isVisible(box)) {
+          if (!vanThu) return button;
+          const words = value => String(value ?? '').normalize('NFC').replace(/\s+/g, ' ').trim();
+          const labels = [...box.querySelectorAll('button, [role="button"]')].filter(isVisible).map(b => words(b.textContent));
+          if (confirm || button.disabled || button.getAttribute?.('aria-disabled') === 'true'
+            || !/^Đồng ý rời khỏi bản đồ\?\s*Xác nhận\s*Hủy bỏ$/.test(words(box.textContent))
+            || words(button.textContent) !== 'Xác nhận' || !labels.includes('Hủy bỏ')) return null;
+          confirm = button;
+        }
         break;
       }
     }
-    return null;
+    return confirm;
   }
 
   if (!cleared()) return report(!rounds && leavePrompt()
@@ -149,6 +165,13 @@ export function leavePage(command, origin, characterId, runId, settings = {}) {
     }
     if (client.scene !== scene || scene.info?.id !== sceneId) return stop('Bản đồ đã đổi trước khi có hộp thoại rời.');
     const button = leavePrompt();
+    if (vanThu) {
+      const prompts = [...document.querySelectorAll('.pb-alert, .pb-ask, .pb-lenh, dialog[open], [role="dialog"][aria-modal="true"]')]
+        .filter(isVisible);
+      if (prompts.length && (prompts.length !== 1 || !button || !prompts[0].contains(button))) {
+        return stop('Game đang hiện hộp thoại không mong đợi. Không rời.');
+      }
+    }
     if (!button) {
       if (at - began >= promptMs) stop(`Không có hộp thoại “${question}” ở cổng. Không rời.`);
       return;

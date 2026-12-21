@@ -127,6 +127,27 @@ Mê Cung Trận is the level-40 row in the recorded Truyền Tống list. It is 
 
 **Automation handoff:** Start in Tương Dương, or inside on any floor or secret room. Town entry expects the row Mê Cung Trận, 40 cấp, Hỗn hợp, and arrival in `20033`. On each map the run waits 500 ms, reads the gates with **Check map**'s read (which in Mê Cung also lists every gate, `loadSeq`, and death), walks onto the chosen gate with the game's auto-travel, then waits at the gate for any map load. A walk that ends off the gate, or a gate that loads nothing in 10 seconds, is walked once more, then the run stops. Any prompt at a floor gate stops it. On floor 16 it walks to the Tương Dương gate, and the leave page presses **Xác nhận** once on the exact prompt there, as the user approved on 2026-12-20, with reaching floor 16 counting as done. A death stops the run. Fixture-tested only.
 
+## Vạn Thú (level 50)
+
+| Evidence | Finding | Status |
+| --- | --- | --- |
+| VLCM-Offline scene data, scene `20195` | The scene is named **Vạn thú tập kích**. It is 160 tiles wide, allows PvP, has no NPCs, and has one gate (`1323`) at (42, 30) leading to Tương Dương (`20002`). | Static offline reference, not checked live. |
+| H5 build `0df63b6751ac`, `main.js` 20302-20480, 21287-21353 | Entry uses NPC `1656`'s **Truyền tống phó bản** panel. The server supplies the row names, groups, levels, and entry counts. The client renders the generic dungeon HUD (`.pb-hud`). | Static trace, 2026-12-21. The Vạn Thú row and HUD contents were not verified in a run. |
+| [ShibaAutoMKH](shiba-auto-mkh.md#phó-bản), `Main.as` around 26152 (`PhoBan_50`) | The routine fights from (54, 54) and leaves after 4 minutes without seeing a monster. Nothing calls `PhoBan_50` in Shiba, so treat it as unfinished. | Static comparison, not evidence of a live clear. |
+
+**Automation handoff (fixtures only):** The native row renders only name, level, group, and attempts, and exposes no scene ID (`main.js` 20421-20442). The routine requires a unique `50cấp` row in that layout, group **Đơn** or **Hỗn hợp**, and eligibility under **Hiển thị phó bản có thể vào**. It uses the ordinary **Thường** path and never the separate **PBản Lệnh** cost path (`submit`, 20514-20545); if an entry prompt appears it stops without answering. It verifies arrival in scene `20195`, walks to (54, 54), and sweeps for every monster. Clear signals are the same-run reward notice, the completed HUD count, or a full four-minute interval without any living monster in sight. For the timer fallback it checks again for living monsters at (42, 30) before confirming the exact leave prompt once.
+
+**Still to check live:** Record the exact entry row, its group and party requirement, any cost or prompt, and the entry count and time limit. Inside, verify the scene and gate, which monsters spawn, and whether they come into sight from (54, 54). Record whether the HUD shows a complete kill count and when the reward notice appears. At the gate, verify the exact prompt and buttons, the return to Tương Dương, and whether the reward reached the mail. Four minutes with no living monster in sight is a fallback, not proof of a clear.
+
+## Training supplies from the same comparison
+
+These are static findings from the 2026-12-21 research, not evidence of Auto MCT using either item live.
+
+| Evidence | Finding | Status |
+| --- | --- | --- |
+| Older captured item table; H5 build `0df63b6751ac`, `chunk-P753QPJK.js` around 504 and `main.js` 5623-5632, 60243, 60399-60442 | **Kinh Nghiệm Đơn x2** is item `1101` and lasts 1 hour. The x5 and x10 pills are `1216` and `1217`. The client can use one bag item through `game.items.store.use(slot, 1)` without a prompt. `skillBar.useItem` checks `store.cooldownLeft(itemId)` and picks the lowest bag slot (100 or higher). The built-in option "Tự dùng Kinh Nghiệm Đơn x2 cho nhân vật" sends `isAutoUseCharExp` in the afk packet and works only with the game's own auto mode. | Static. Buff `1101` is inferred from the item ID by analogy with VIP `80000`, whose item and buff IDs were checked live. The EXP pill buff IDs and bag-use result still need live confirmation. |
+| H5 build `0df63b6751ac`, `chunk-TPKIJVKZ.js` 622-641 and `main.js` 60967, 61014, 61300-61332 | **Đá Mài** is item `1018`, kind `18`, and restores durability to all worn gear. The bag menu's `useOne` asks "Đồng ý dùng Đá Mài?"; `store.use` does not show that menu prompt. The game's `AUTO_USE_DA_MO_SHI` option uses one when a worn slot newly breaks, at most once per 1,500 ms. | Static. Whether the built-in option runs without the game's own auto mode is untested. |
+
 ## Death and revive
 
 | Evidence | Finding | Status |

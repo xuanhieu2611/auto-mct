@@ -21,8 +21,9 @@ test('saved settings round-trip', async () => {
   const { loadTrainingSettings, saveTrainingSettings } = await load;
   const storage = memoryStorage();
   const settings = {
-    targetMode: 'all', wholeMap: true, range: 35, playerRange: 50, oneShot: true, elites: false, tenthKill: true, jumpToPlayers: true, spare: 'party',
-    revive: false, walkBack: true, repair: true, spotRotation: false, spots: [],
+    targetMode: 'all', wholeMap: true, range: 35, playerRange: 50, oneShot: true, elites: false, tenthKill: true, jumpToPlayers: true, pkJumpStyle: 'retreat',
+    spare: { guild: true, party: true, spouse: false, names: ['Hai  Chữ'] },
+    revive: false, walkBack: true, repair: true, repairStone: true, expPill: true, spotRotation: false, spots: [],
     potions: { enabled: true, cap: 250_000, items: [{ name: 'Ninh Hoàn', count: 100 }] },
     loot: { enabled: true, categories: ['equip', 'money'], minLevel: 40, minQuality: 3, ownSect: true },
   };
@@ -32,9 +33,31 @@ test('saved settings round-trip', async () => {
   });
 });
 
+test('missing and invalid PK jump styles use Quanh mục tiêu', async () => {
+  const { trainingStartSettings } = await load;
+  assert.equal(trainingStartSettings({ jumpToPlayers: true }).pkJumpStyle, 'around');
+  assert.equal(trainingStartSettings({ pkJumpStyle: 'unknown' }).pkJumpStyle, 'around');
+  assert.equal(trainingStartSettings({ pkJumpStyle: 'retreat' }).pkJumpStyle, 'retreat');
+});
+
+test('old spare choices migrate and name lists split on commas and lines without changing names', async () => {
+  const { loadTrainingSettings, trainingStartSettings } = await load;
+  for (const legacy of ['none', 'guild', 'party']) {
+    const saved = await loadTrainingSettings(memoryStorage({ trainingSettings: { spare: legacy } }));
+    assert.deepEqual(saved.spare, { guild: legacy === 'guild', party: legacy === 'party', spouse: false, names: [] });
+    assert.deepEqual(trainingStartSettings(saved).spare, saved.spare);
+  }
+  assert.deepEqual(trainingStartSettings({ spare: { spouse: true, names: '  Hai  Chữ,,\r\n Tên Khác, Hai  Chữ\n hai  Chữ ' } }).spare,
+    { guild: false, party: false, spouse: true, names: ['Hai  Chữ', 'Tên Khác', 'hai  Chữ'] });
+});
+
 test('outings are opt-in and the potion list keeps up to five valid distinct names', async () => {
   const { normalizeTrainingSettings, trainingStartSettings } = await load;
   assert.equal(trainingStartSettings().repair, false);
+  assert.equal(trainingStartSettings().repairStone, false);
+  assert.equal(trainingStartSettings({ repairStone: true }).repairStone, true);
+  assert.equal(trainingStartSettings().expPill, false);
+  assert.equal(trainingStartSettings({ expPill: true }).expPill, true);
   assert.deepEqual(trainingStartSettings().potions, { enabled: false, items: [], cap: 100_000 });
   const valid = Array.from({ length: 5 }, (_, i) => ({ name: `Thuốc ${i + 1}`, count: i + 1 }));
   const saved = normalizeTrainingSettings({

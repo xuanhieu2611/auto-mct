@@ -31,7 +31,7 @@ const SAME_STEP_LIMIT = 2;
 // confirmed by the assassin page before the next; none is retried. A panel renders `snapshot()` and hears of changes
 // through `subscribe`. The snapshot's `outcome` says how the last run ended, for Hàng ngày: `done` once it handed a
 // mission in, `skipped` with nothing to do now (no turns, the target offline or out of reach), else `stopped`. It is
-// null while running. Deaths revive or walk back as the player's Tự Đánh settings say.
+// null while running. Deaths revive or walk back, and fights jump, as the player's Tự Đánh settings say.
 // A run controls the character through the travel, combat, assassin, and channel pages.
 export function createAssassinSession({ walker, fighter, assassin, channeler, storage }) {
   const listeners = new Set();
@@ -201,7 +201,7 @@ export function createAssassinSession({ walker, fighter, assassin, channeler, st
 
   async function fight(s, order) {
     notify({ phase: 'fight', message: `Đang tìm ${order.name}…` });
-    const started = await begin(fighter, s, preySettings(order, s.revive));
+    const started = await begin(fighter, s, preySettings(order, s.training));
     if (!started.active) return { end: [s.stopping ? 'Đã dừng.' : started.message] };
     const began = Date.now();
     let seenAt = began;
@@ -216,7 +216,7 @@ export function createAssassinSession({ walker, fighter, assassin, channeler, st
       if (!now?.state) return null;
       if (now.state.status !== 1 || now.state.target !== order.target) return 'over';
       deadAt = now.dead ? deadAt ?? Date.now() : null;
-      if (now.dead && ((!s.revive.revive && !s.revive.townOnDeath) || Date.now() - deadAt >= DEAD_MS)) return 'dead';
+      if (now.dead && ((!s.training.revive && !s.training.townOnDeath) || Date.now() - deadAt >= DEAD_MS)) return 'dead';
       if (now.targetSeen) seenAt = Date.now();
       else if (Date.now() - seenAt >= LOST_MS) return 'lost';
       return Date.now() - began >= FIGHT_MS ? 'slow' : null;
@@ -313,8 +313,8 @@ export function createAssassinSession({ walker, fighter, assassin, channeler, st
       const s = {
         id: crypto.randomUUID(), stopping: false, target: null, page: null, settings: snap.settings, kills: 0, rerolls: 0,
         // Deaths, and walks to the target or sights of it lost, per target ID; the channel the run started on once a
-        // hunt changes it; and how the player's Tự Đánh revives.
-        deaths: new Map(), chases: new Map(), home: null, revive: null,
+        // hunt changes it; and how the player's Tự Đánh revives and jumps.
+        deaths: new Map(), chases: new Map(), home: null, training: null,
       };
       session = s;
       notify({ phase: 'starting', message: 'Đang kiểm tra game…', outcome: null, kills: 0 });
@@ -323,8 +323,8 @@ export function createAssassinSession({ walker, fighter, assassin, channeler, st
         if (s.stopping) return finish(s, 'Đã hủy.');
         if (!target) return finish(s, message);
         s.target = target;
-        const { revive, walkBack } = await loadTrainingSettings(storage);
-        s.revive = { revive, townOnDeath: walkBack };
+        const { revive, walkBack, jumpToPlayers, pkJumpStyle } = await loadTrainingSettings(storage);
+        s.training = { revive, townOnDeath: walkBack, jumpToPlayers, pkJumpStyle };
         const ended = await goHome(s, await run(s));
         finish(s, ...ended);
       } catch {

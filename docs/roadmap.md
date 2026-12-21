@@ -46,6 +46,8 @@ A friend's Windows auto, [Autonhalam](findings/autonhalam.md), drives the same c
 11. **A low-graphics setting,** off by default, measured before it is called a win. **Đồ họa nhẹ** is built and passes fixture tests; it leaves Độ nét hình ảnh alone because changing it saves to the server. The [measurement](development.md#low-graphics-measurement) is still to run with the user.
 12. **Saving the 10th Liên trảm kill for the toughest small monster,** an opt-in Tự Đánh switch. **Liên trảm thứ 10** is built from a [static trace](findings/game-client.md#liên-trảm-streak) and passes fixture tests; the live check with the user is still to do.
 
+Liên Đấu 3vs3 now plays its match objectives (flags on Vân Đài, Thần Phù, the boss spot on Thập Tự, and **Thoát thi đấu** after the result), built from a [static trace](findings/arena.md) and awaiting a live match.
+
 Not yet: scheduled runs, Ăn cưới, automatic Xung Mạch, mount training, Đông Quy Vô Tận and event farming, and any login automation.
 
 ## Training outings and Phu Tử Trận

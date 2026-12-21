@@ -17,10 +17,13 @@ export const DEFAULT_TRAINING_SETTINGS = Object.freeze({
   elites: true,
   tenthKill: false,
   jumpToPlayers: false,
-  spare: 'none',
+  pkJumpStyle: 'around',
+  spare: Object.freeze({ guild: false, party: false, spouse: false, names: Object.freeze([]) }),
   revive: true,
   walkBack: false,
   repair: false,
+  repairStone: false,
+  expPill: false,
   bossHunt: Object.freeze({ enabled: false, names: Object.freeze([]) }),
   socBau: false,
   spotRotation: false,
@@ -52,6 +55,11 @@ function trainingSpots(raw) {
   return spots;
 }
 
+export function spareNames(raw) {
+  const names = typeof raw === 'string' ? raw.split(/[,\r\n]+/) : Array.isArray(raw) ? raw : [];
+  return [...new Set(names.filter(name => typeof name === 'string').map(name => name.trim()).filter(Boolean))];
+}
+
 export function normalizeTrainingSettings(raw) {
   const defaults = DEFAULT_TRAINING_SETTINGS;
   const settings = raw && typeof raw === 'object' ? raw : {};
@@ -65,10 +73,18 @@ export function normalizeTrainingSettings(raw) {
     elites: flag(settings.elites, defaults.elites),
     tenthKill: flag(settings.tenthKill, defaults.tenthKill),
     jumpToPlayers: flag(settings.jumpToPlayers, defaults.jumpToPlayers),
-    spare: ['none', 'guild', 'party'].includes(settings.spare) ? settings.spare : defaults.spare,
+    pkJumpStyle: settings.pkJumpStyle === 'retreat' ? 'retreat' : defaults.pkJumpStyle,
+    spare: {
+      guild: settings.spare === 'guild' || settings.spare?.guild === true,
+      party: settings.spare === 'party' || settings.spare?.party === true,
+      spouse: settings.spare?.spouse === true,
+      names: spareNames(settings.spare?.names),
+    },
     revive: flag(settings.revive, defaults.revive),
     walkBack: flag(settings.walkBack, defaults.walkBack),
     repair: flag(settings.repair, defaults.repair),
+    repairStone: flag(settings.repairStone, defaults.repairStone),
+    expPill: flag(settings.expPill, defaults.expPill),
     bossHunt: {
       enabled: settings.bossHunt?.enabled === true,
       names: [...new Set((Array.isArray(settings.bossHunt?.names) ? settings.bossHunt.names : []).map(bossName).filter(Boolean))],
@@ -110,9 +126,10 @@ export function trainingStartSettings(saved) {
     wholeMap: settings.wholeMap, range: settings.range, playerRange: settings.playerRange,
     revive: settings.revive, townOnDeath: settings.walkBack,
     oneShot: targetMode !== 'playersOnly' && settings.oneShot, elites: settings.elites, jumpToPlayers: settings.jumpToPlayers,
+    pkJumpStyle: settings.pkJumpStyle,
     tenthKill: targetMode !== 'playersOnly' && settings.tenthKill,
     spare: settings.spare,
-    repair: settings.repair, potions: settings.potions,
+    repair: settings.repair, repairStone: settings.repairStone, expPill: settings.expPill, potions: settings.potions,
     spots: settings.spots, spotRotation: settings.spotRotation, bossHunt: settings.bossHunt, socBau: settings.socBau,
     // Boss thế giới and Sóc Báu pick up their drops even with Nhặt đồ off.
     ...((settings.bossHunt.enabled || settings.socBau) && { bossLoot: {

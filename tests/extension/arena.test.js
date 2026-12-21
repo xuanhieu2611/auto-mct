@@ -4,7 +4,8 @@ import { createRequire } from 'node:module';
 import { createTeam } from '../../app/team.mjs';
 import { arenaPage } from '../../extension/game/arena-page.mjs';
 import {
-  arenaFight, arenaOpen, arenaRole, formStep, joinStep, limitReached, normalizeArenaSettings, phaseRound, plainName, settingsProblem,
+  arenaFight, arenaOpen, arenaRole, CHARM_SKIP_MS, FLAG_SKIP_MS, formStep, joinStep, limitReached, matchStep, normalizeArenaSettings,
+  phaseRound, plainName, settingsProblem, skipFor, THAP_TU, VAN_DAI,
 } from '../../extension/routines/arena.mjs';
 import { createArenaSession } from '../../extension/runner/arena-session.mjs';
 import { dailySteps } from '../../extension/runner/daily-session.mjs';
@@ -21,8 +22,12 @@ const OPEN = Date.UTC(2026, 11, 20, 3, 0);
 
 test('the choices are normalized, and each account finds its role by its character name', () => {
   const settings = normalizeArenaSettings({ leader: ' [12] Lão Đại ', members: ['Nhị Đệ', 7], loot: 'yes', stopAtLimit: false });
-  assert.deepEqual(settings, { leader: LEADER, members: ['Nhị Đệ', ''], preferBoss: false, loot: false, sort: false, stopAtLimit: false });
+  assert.deepEqual(settings, {
+    leader: LEADER, members: ['Nhị Đệ', ''], preferBoss: false, charms: true, loot: false, sort: false, stopAtLimit: false,
+  });
   assert.equal(normalizeArenaSettings(null).stopAtLimit, true);
+  assert.equal(normalizeArenaSettings(null).charms, true);
+  assert.equal(normalizeArenaSettings({ charms: false }).charms, false);
   assert.match(settingsProblem(settings), /điền tên/);
   assert.match(settingsProblem(normalizeArenaSettings({ leader: LEADER, members: [LEADER, 'B'] })), /khác nhau/);
   const full = normalizeArenaSettings(CHOICES);
@@ -31,6 +36,64 @@ test('the choices are normalized, and each account finds its role by its charact
   assert.equal(arenaRole(full, 'Tam Muội'), 'member');
   assert.equal(arenaRole(full, 'Người Khác'), null);
   assert.equal(plainName('[3] Nhị Đệ'), 'Nhị Đệ');
+});
+
+// A match's facts as the arena page reads them, standing at (50, 50) with nothing around.
+const matchFacts = fields => ({
+  flagMap: false, side: 'yellow', at: { tx: 50, ty: 50 }, flags: [], charms: [], enemies: [], bosses: [], casting: false, ...fields,
+});
+const flag = (id, tx, ty, owner = 'blue') => ({ id, name: `Cờ ${id}`, tx, ty, owner, ours: owner === 'yellow' });
+const ON = normalizeArenaSettings({});
+
+test('in a match, an enemy within 6 tiles comes before a flag, and the nearest flag that is not ours is captured', () => {
+  const flags = [flag(1, 52, 50, 'yellow'), flag(2, 60, 50, 'none'), flag(3, 57, 57)];
+  const step = (fields, sceneId = VAN_DAI) => matchStep(matchFacts({ flagMap: sceneId === VAN_DAI, flags, ...fields }), ON, sceneId, new Map(), 0);
+  assert.deepEqual(step({}), { kind: 'capture', id: 3, name: 'Cờ 3' });
+  assert.deepEqual(step({ enemies: [{ id: 9, name: 'Địch', tx: 56, ty: 44 }] }), { kind: 'fight' });
+  assert.deepEqual(step({ enemies: [{ id: 9, name: 'Địch', tx: 57, ty: 50 }] }), { kind: 'capture', id: 3, name: 'Cờ 3' });
+  assert.deepEqual(step({ casting: true, enemies: [{ id: 9, name: 'Địch', tx: 51, ty: 50 }] }), { kind: 'wait' });
+  assert.deepEqual(step({ flags: [flag(1, 52, 50, 'yellow')] }), { kind: 'fight' });
+  // Thập Tự has no flags to take.
+  assert.deepEqual(step({}, THAP_TU), { kind: 'fight' });
+});
+
+test('a flag or Thần Phù whose try failed is passed over until its skip time', () => {
+  const flags = [flag(2, 60, 50, 'none'), flag(3, 57, 57)];
+  const skips = new Map([[3, 1_000 + FLAG_SKIP_MS]]);
+  const facts = matchFacts({ flagMap: true, flags });
+  assert.deepEqual(matchStep(facts, ON, VAN_DAI, skips, 1_000), { kind: 'capture', id: 2, name: 'Cờ 2' });
+  assert.deepEqual(matchStep(facts, ON, VAN_DAI, skips, 1_000 + FLAG_SKIP_MS), { kind: 'capture', id: 3, name: 'Cờ 3' });
+  skips.set(2, 1_000 + FLAG_SKIP_MS);
+  assert.deepEqual(matchStep(facts, ON, VAN_DAI, skips, 1_000), { kind: 'fight' });
+  const charms = matchFacts({ charms: [{ id: 7, name: 'Thần Phù', tx: 53, ty: 50 }] });
+  assert.deepEqual(matchStep(charms, ON, THAP_TU, new Map([[7, 2_000]]), 1_000), { kind: 'fight' });
+  assert.deepEqual(matchStep(charms, ON, THAP_TU, new Map([[7, 2_000]]), 2_000), { kind: 'charm', id: 7 });
+  assert.equal(skipFor('capture'), FLAG_SKIP_MS);
+  assert.equal(skipFor('charm'), CHARM_SKIP_MS);
+});
+
+test('a Thần Phù is picked up only within 10 tiles and with Nhặt Thần Phù on, after the flags', () => {
+  const near = { id: 7, name: 'Thần Phù', tx: 60, ty: 55 };
+  const far = { id: 8, name: 'Thần Phù', tx: 61, ty: 50 };
+  const step = (fields, settings = ON, sceneId = THAP_TU) => matchStep(matchFacts(fields), settings, sceneId, new Map(), 0);
+  assert.deepEqual(step({ charms: [far, near] }), { kind: 'charm', id: 7 });
+  assert.deepEqual(step({ charms: [far] }), { kind: 'fight' });
+  assert.deepEqual(step({ charms: [near] }, normalizeArenaSettings({ charms: false })), { kind: 'fight' });
+  assert.deepEqual(step({ charms: [near], enemies: [{ id: 9, name: 'Địch', tx: 50, ty: 56 }] }), { kind: 'fight' });
+  assert.deepEqual(step({ charms: [near], flags: [flag(3, 40, 40)] }, ON, VAN_DAI), { kind: 'capture', id: 3, name: 'Cờ 3' });
+  assert.deepEqual(step({ charms: [near] }, ON, VAN_DAI), { kind: 'charm', id: 7 });
+});
+
+test('with Ưu tiên đánh Boss on Thập Tự and nothing in sight, it walks toward the boss spot', () => {
+  const boss = normalizeArenaSettings({ preferBoss: true });
+  const step = (fields, settings = boss, sceneId = THAP_TU) => matchStep(matchFacts(fields), settings, sceneId, new Map(), 0);
+  assert.deepEqual(step({}), { kind: 'walk', tx: 60, ty: 30 });
+  assert.deepEqual(step({}, ON), { kind: 'fight' });
+  assert.deepEqual(step({}, boss, VAN_DAI), { kind: 'fight' });
+  assert.deepEqual(step({ at: { tx: 54, ty: 36 } }), { kind: 'fight' });
+  assert.deepEqual(step({ at: { tx: 53, ty: 36 } }), { kind: 'walk', tx: 60, ty: 30 });
+  assert.deepEqual(step({ bosses: [{ id: 5, name: 'Boss', tx: 20, ty: 20 }] }), { kind: 'fight' });
+  assert.deepEqual(step({ enemies: [{ id: 9, name: 'Địch', tx: 20, ty: 20 }] }), { kind: 'fight' });
 });
 
 test('the arena is open only in its hours, Vietnam time', () => {
@@ -66,29 +129,43 @@ test('the leader creates the team, kicks an outsider, invites each member once, 
 
 // The game as three accounts see it, at the level of the arena page's steps: the team, the invites, the registration,
 // the queue and the match, and each account's Túi Liên Đấu, which loses `perMatch` chân khí of today's limit a match.
-function arenaWorld({ outsider = true, limit = 10_000, perMatch = 5_000, items = 2 } = {}) {
+// A match is on scene `map`, our side yellow, with copies of `flags` ({ id, name, owner, tx, ty }) and `charms`, the
+// `enemies` in sight, and each account standing at `at` (by default the boss spot, so it never walks there). It ends
+// once Tự Đánh has run a few renewals and `until(w)` holds. With `result`, its result window then stays up until each
+// account presses Thoát thi đấu (`exit` says how that press ends); otherwise everyone goes home at once. A capture of a
+// flag in `failOnce` fails on each account's first try. `advance(ms)`, when set, moves the clock on each renewal.
+function arenaWorld({
+  outsider = true, limit = 10_000, perMatch = 5_000, items = 2, map = THAP_TU, flags = [], charms = [], enemies = [],
+  at = { tx: 60, ty: 30 }, until = () => true, result = false, exit = 'done', failOnce = [],
+} = {}) {
   const w = {
     team: outsider ? { leader: LEADER, members: [LEADER, 'Kẻ Lạ'] } : null,
     invited: new Set(), agreed: new Set(), registered: false, queued: false, arena: false, ticks: 0, matches: 0,
-    bags: {}, ops: [], fights: [],
+    bags: {}, ops: [], fights: [], objectives: [], results: [], game: null, at: {}, failed: new Set(),
   };
   for (const name of [LEADER, ...MEMBERS]) w.bags[name] = { left: limit, max: limit, items };
   const inTeam = name => !!w.team?.members.includes(name);
-  const endMatch = () => {
+  const goHome = () => {
     w.arena = false;
-    w.matches++;
-    for (const bag of Object.values(w.bags)) bag.left = Math.max(0, bag.left - perMatch);
     w.onMatchEnd?.();
   };
+  const endMatch = () => {
+    w.matches++;
+    for (const bag of Object.values(w.bags)) bag.left = Math.max(0, bag.left - perMatch);
+    if (!result) return goHome();
+    w.game.result = true;
+    w.results.push(Date.now());
+  };
+  const here = name => w.arena && !w.game.left.has(name);
   w.account = (name) => {
     let step = null;
     const done = (message, extra = {}) => {
       step = null;
       return { active: false, message, done: true, ...extra };
     };
-    const fail = (message) => {
+    const fail = (message, extra = {}) => {
       step = null;
-      return { active: false, message };
+      return { active: false, message, ...extra };
     };
     function poll() {
       const { op, settings, began } = step;
@@ -115,15 +192,43 @@ function arenaWorld({ outsider = true, limit = 10_000, perMatch = 5_000, items =
           // Bắt đầu is pressed once, on the step's first poll.
           if (!step.sent) w.registered = true;
           step.sent = true;
-          if (w.queued || w.arena) return done('Đã báo danh Liên Đấu 3vs3.');
+          if (w.queued || here(name)) return done('Đã báo danh Liên Đấu 3vs3.');
           return late ? fail('Đã bấm Bắt đầu nhưng game chưa xếp hàng.') : { active: true, message: 'Đang chờ…' };
         case 'agree':
           if (w.registered) {
             w.agreed.add(name);
             if (w.agreed.size === 2) w.queued = true;
           }
-          if (w.queued || w.arena) return done('Đã đồng ý báo danh Liên Đấu 3vs3.');
+          if (w.queued || here(name)) return done('Đã đồng ý báo danh Liên Đấu 3vs3.');
           return late ? fail('Chưa thấy lời báo danh.') : { active: true, message: 'Đang chờ…' };
+        case 'capture': {
+          const flag = w.game.flags.find(each => each.id === settings.id);
+          if (!flag || flag.owner === 'yellow') return fail('Cờ này đã là của đội mình.');
+          const first = failOnce.includes(flag.id) && !w.failed.has(`${name}:${flag.id}`);
+          w.objectives.push({ name, op, id: flag.id, at: Date.now(), failed: first });
+          if (first) {
+            w.failed.add(`${name}:${flag.id}`);
+            return fail('Chiếm cờ bị gián đoạn.', { failed: true });
+          }
+          flag.owner = 'yellow';
+          return done('Đã chiếm cờ.');
+        }
+        case 'charm':
+          if (!w.game.charms.some(each => each.id === settings.id)) return fail('Không thấy Thần Phù này trên bản đồ.');
+          w.objectives.push({ name, op, id: settings.id, at: Date.now() });
+          w.game.charms = w.game.charms.filter(each => each.id !== settings.id);
+          return done('Thần Phù đã được nhặt.');
+        case 'walk':
+          w.objectives.push({ name, op, tx: settings.tx, ty: settings.ty, at: Date.now() });
+          w.at[name] = { tx: settings.tx, ty: settings.ty };
+          return done('Đã tới chỗ boss.');
+        case 'exit':
+          w.objectives.push({ name, op, at: Date.now() });
+          if (!here(name) || !w.game.result) return done('Không thấy đúng nút Thoát thi đấu.', { done: false, skip: true });
+          if (exit === 'uncertain') return fail('Đã bấm Thoát thi đấu nhưng chưa thấy rời trận. Hãy kiểm tra trong game.', { uncertain: true });
+          w.game.left.add(name);
+          if (w.game.left.size === 3) goHome();
+          return done('Đã thoát thi đấu.');
         case 'bag': {
           const bag = w.bags[name];
           const taken = settings.loot ? bag.items : 0;
@@ -136,17 +241,34 @@ function arenaWorld({ outsider = true, limit = 10_000, perMatch = 5_000, items =
     }
     const facts = () => {
       // The queue finds a match at once, and everyone is taken to the arena.
-      if (w.queued) Object.assign(w, { queued: false, registered: false, arena: true, ticks: 0, agreed: new Set(), invited: new Set() });
+      if (w.queued) {
+        Object.assign(w, { queued: false, registered: false, arena: true, ticks: 0, agreed: new Set(), invited: new Set() });
+        w.game = {
+          flags: flags.map(flag => ({ ...flag })), charms: charms.map(charm => ({ ...charm })), result: false, left: new Set(),
+        };
+        for (const each of [LEADER, ...MEMBERS]) w.at[each] = { ...at };
+      }
+      const arena = here(name);
       return {
-        name, server: 'ws://s1', level: 60, sceneId: w.arena ? 20222 : 20002, sceneName: w.arena ? 'Đấu trường' : 'Tương Dương',
-        loading: false, dead: false, arena: w.arena, queued: w.queued, confirm: false, result: false, inTeam: inTeam(name),
+        name, server: 'ws://s1', level: 60, sceneId: arena ? map : 20002, sceneName: arena ? 'Đấu trường' : 'Tương Dương',
+        loading: false, dead: false, arena, queued: w.queued, confirm: false, result: arena && w.game.result, inTeam: inTeam(name),
+        ...(arena ? {
+          match: {
+            flagMap: map === VAN_DAI, side: 'yellow', at: { ...w.at[name] },
+            flags: w.game.flags.map(flag => ({ ...flag, ours: flag.owner === 'yellow' })), charms: w.game.charms.map(charm => ({ ...charm })),
+            enemies: enemies.map(enemy => ({ ...enemy })), bosses: [], casting: false,
+          },
+        } : {}),
       };
     };
     return {
       arena: {
         prepare: async () => ({ target: { name } }),
         async command(_target, _runId, command, settings) {
-          if (command === 'read') return { active: false, message: '', facts: facts() };
+          if (command === 'read') {
+            w.names = settings?.names;
+            return { active: false, message: '', facts: facts() };
+          }
           if (command === 'stop') {
             step = null;
             return { active: false, message: 'Đã dừng.' };
@@ -163,10 +285,13 @@ function arenaWorld({ outsider = true, limit = 10_000, perMatch = 5_000, items =
         async command(_target, _runId, command, settings) {
           if (command === 'start') {
             w.fights.push([name, settings]);
-            return { active: w.arena, message: 'Đang đánh…' };
+            return { active: here(name), message: 'Đang đánh…' };
           }
-          if (command === 'status' && w.arena && ++w.ticks >= 9) endMatch();
-          return { active: command === 'status' && w.arena, message: w.arena ? 'Đang đánh…' : 'Đã rời bản đồ.' };
+          if (command === 'status' && here(name)) {
+            w.advance?.(1000);
+            if (!w.game.result && ++w.ticks >= 9 && until(w)) endMatch();
+          }
+          return { active: command === 'status' && here(name), message: here(name) ? 'Đang đánh…' : 'Đã rời bản đồ.' };
         },
       },
     };
@@ -185,13 +310,24 @@ function memoryStorage(data = {}) {
     set: async (items) => { Object.assign(data, items); },
   };
 }
-// One account's session on the world and the team channel, with the team's names and `choices` saved.
-async function accountSession(world, channel, id, name, choices = {}) {
+// One account's session on the world and the team channel, with the team's names and `choices` saved, and its Tự Đánh
+// settings `training` if given.
+async function accountSession(world, channel, id, name, choices = {}, timing = {}, training) {
   const { arena, fighter } = world.account(name);
-  const storage = memoryStorage({ arenaSettings: { ...CHOICES, ...choices } });
-  const session = createArenaSession({ arena, fighter, storage, team: channel.join(id), timing: TIMING, clock: () => OPEN });
+  const storage = memoryStorage({ arenaSettings: { ...CHOICES, ...choices }, ...(training ? { trainingSettings: training } : {}) });
+  const session = createArenaSession({ arena, fighter, storage, team: channel.join(id), timing: { ...TIMING, ...timing }, clock: () => OPEN });
   await new Promise(resolve => setImmediate(resolve));
   return session;
+}
+// The three accounts' runs on the world, to their end.
+async function playTeam(world, choices = {}, timing = {}) {
+  const channel = createTeam();
+  const sessions = [];
+  for (const [id, name] of [['a', LEADER], ['b', MEMBERS[0]], ['c', MEMBERS[1]]]) {
+    sessions.push(await accountSession(world, channel, id, name, choices, timing));
+  }
+  await Promise.all(sessions.map(session => session.start()));
+  return sessions;
 }
 
 test('three accounts form the team, kick an outsider, queue, fight, loot, and stop at the daily limit', async () => {
@@ -229,12 +365,30 @@ test('three accounts form the team, kick an outsider, queue, fight, loot, and st
     assert.equal(ops(name, 'bag').length, 3, name);
   }
   assert.deepEqual(world.fights.map(([name]) => name).sort(), [LEADER, LEADER, ...MEMBERS, ...MEMBERS].sort());
-  assert.deepEqual(world.fights[0][1], arenaFight(normalizeArenaSettings({ ...CHOICES, ...choices })));
+  assert.deepEqual(world.fights[0][1], arenaFight(normalizeArenaSettings({ ...CHOICES, ...choices }), { jumpToPlayers: false }));
+  assert.equal(world.fights[0][1].jumpToPlayers, false);
   assert.equal(world.fights[0][1].bossFirst, true);
   assert.equal(world.fights[0][1].spare, 'party');
   assert.equal(world.fights[0][1].wholeMap, true);
   // Each published that it ended, so none waits for another.
   assert.equal(channel.join('d').read(LEADER)?.phase, 'done');
+});
+
+test('fights in a match use each account\'s saved Tự Đánh jump switch and style', async () => {
+  const world = arenaWorld({ limit: 5_000 });
+  const channel = createTeam();
+  const sessions = [
+    await accountSession(world, channel, 'a', LEADER, {}, {}, { jumpToPlayers: true, pkJumpStyle: 'retreat' }),
+    await accountSession(world, channel, 'b', MEMBERS[0], {}, {}, { jumpToPlayers: false }),
+    await accountSession(world, channel, 'c', MEMBERS[1]),
+  ];
+  await Promise.all(sessions.map(session => session.start()));
+  for (const session of sessions) assert.equal(session.snapshot().outcome, 'done', session.snapshot().message);
+  const jumps = name => [...new Set(world.fights.filter(([who]) => who === name).map(([, settings]) => settings.jumpToPlayers))];
+  assert.deepEqual(jumps(LEADER), [true]);
+  assert.deepEqual(jumps(MEMBERS[0]), [false]);
+  assert.deepEqual(jumps(MEMBERS[1]), [false], 'never saved');
+  for (const [name, settings] of world.fights) assert.equal(settings.pkJumpStyle, name === LEADER ? 'retreat' : 'around');
 });
 
 test('with no team yet the leader creates one; the day\'s limit already reached ends before forming', async () => {
@@ -302,6 +456,105 @@ test('outside the arena\'s hours, a run ends as nothing to do now', async () => 
   assert.deepEqual(world.ops, []);
 });
 
+// ---- The match's objectives and the result's exit ------------------------------------------------------------------
+
+test('on Vân Đài each account captures the enemy flags, fighting in between, passes over a failed flag until its skip time, and picks up a near Thần Phù', async t => {
+  const realNow = Date.now;
+  let offset = 0;
+  Date.now = () => realNow() + offset;
+  t.after(() => { Date.now = realNow; });
+  const world = arenaWorld({
+    limit: 5_000, map: VAN_DAI, at: { tx: 10, ty: 10 }, failOnce: [503],
+    flags: [
+      { id: 501, name: 'Cờ Đông', owner: 'yellow', tx: 11, ty: 10 },
+      { id: 502, name: 'Cờ Tây', owner: 'blue', tx: 20, ty: 10 },
+      { id: 503, name: 'Cờ Nam', owner: 'none', tx: 14, ty: 10 },
+    ],
+    charms: [{ id: 601, name: 'Thần Phù', tx: 12, ty: 12 }, { id: 602, name: 'Thần Phù', tx: 30, ty: 30 }],
+    until: w => w.game.flags.every(flag => flag.owner === 'yellow'),
+  });
+  // Each Tự Đánh renewal moves the clock a second on, so a skip runs out while the accounts fight.
+  world.advance = (ms) => { offset += ms; };
+  const sessions = await playTeam(world, {}, { match: 10 * 60_000, leave: 10 * 60_000 });
+
+  for (const session of sessions) assert.equal(session.snapshot().outcome, 'done', session.snapshot().message);
+  assert.equal(world.matches, 1);
+  assert.deepEqual(world.names, [LEADER, ...MEMBERS]);
+  assert.ok(world.game.flags.every(flag => flag.owner === 'yellow'));
+  const tries = world.objectives.filter(each => each.op === 'capture');
+  assert.equal(tries.some(each => each.id === 501), false);
+  assert.ok(tries.some(each => each.id === 502 && !each.failed));
+  let retried = null;
+  for (const name of [LEADER, ...MEMBERS]) {
+    const own = tries.filter(each => each.name === name && each.id === 503);
+    // The nearest flag that isn't ours comes first and fails; it is tried again only after its skip time.
+    assert.equal(tries.find(each => each.name === name).id, 503, name);
+    assert.equal(own[0].failed, true, name);
+    for (const later of own.slice(1)) {
+      assert.ok(later.at - own[0].at >= FLAG_SKIP_MS, name);
+      retried = name;
+    }
+  }
+  assert.ok(retried, 'someone captured the failed flag after its skip');
+  // The one that took it again fought in between.
+  assert.ok(world.fights.filter(([name]) => name === retried).length >= 2);
+  // The near Thần Phù was picked once; the far one never.
+  const picks = world.objectives.filter(each => each.op === 'charm');
+  assert.deepEqual(picks.map(each => each.id), [601]);
+  assert.deepEqual(world.game.charms.map(charm => charm.id), [602]);
+});
+
+test('an enemy within 6 tiles is fought instead of capturing a flag', async () => {
+  const world = arenaWorld({
+    limit: 5_000, map: VAN_DAI, at: { tx: 10, ty: 10 }, flags: [{ id: 502, name: 'Cờ Tây', owner: 'blue', tx: 12, ty: 10 }],
+    enemies: [{ id: 77, name: 'Đối Thủ', tx: 15, ty: 10 }],
+  });
+  const sessions = await playTeam(world);
+  for (const session of sessions) assert.equal(session.snapshot().outcome, 'done', session.snapshot().message);
+  assert.equal(world.matches, 1);
+  assert.deepEqual(world.objectives, []);
+  assert.equal(world.fights.length, 3);
+});
+
+test('after the result, each account presses Thoát thi đấu once, after the wait, and goes on to the next match', async () => {
+  const world = arenaWorld({ result: true });
+  const sessions = await playTeam(world, {}, { exit: 50 });
+  for (const session of sessions) {
+    assert.equal(session.snapshot().outcome, 'done', session.snapshot().message);
+    assert.equal(session.snapshot().matches, 2);
+  }
+  assert.equal(world.matches, 2);
+  for (const name of [LEADER, ...MEMBERS]) {
+    const exits = world.objectives.filter(each => each.name === name && each.op === 'exit');
+    assert.equal(exits.length, 2, name);
+    exits.forEach((each, index) => assert.ok(each.at - world.results[index] >= 50, name));
+  }
+});
+
+test('an exit the page reports uncertain ends the run with its message', async () => {
+  const world = arenaWorld({ result: true, exit: 'uncertain' });
+  const sessions = await playTeam(world, {}, { exit: 20 });
+  for (const session of sessions) {
+    assert.equal(session.snapshot().outcome, 'stopped');
+    assert.equal(session.snapshot().message, 'Đã bấm Thoát thi đấu nhưng chưa thấy rời trận. Hãy kiểm tra trong game.');
+  }
+  assert.equal(world.matches, 1);
+  assert.equal(world.objectives.filter(each => each.op === 'exit').length, 3);
+  assert.equal(world.ops.filter(([, op]) => op === 'register').length, 1);
+});
+
+test('with Ưu tiên đánh Boss on Thập Tự and nothing in sight, each account walks toward (60, 30) once', async () => {
+  const world = arenaWorld({ limit: 5_000, at: { tx: 10, ty: 10 } });
+  const sessions = await playTeam(world, { preferBoss: true });
+  for (const session of sessions) assert.equal(session.snapshot().outcome, 'done', session.snapshot().message);
+  const walks = world.objectives.filter(each => each.op === 'walk');
+  assert.deepEqual(walks.map(({ name, tx, ty }) => [name, tx, ty]).sort(), [LEADER, ...MEMBERS].map(name => [name, 60, 30]).sort());
+
+  const off = arenaWorld({ limit: 5_000, at: { tx: 10, ty: 10 } });
+  await playTeam(off);
+  assert.deepEqual(off.objectives, []);
+});
+
 // ---- The extension has no teammates --------------------------------------------------------------------------------
 
 test('the extension has no Liên Đấu 3vs3: the session is unavailable, the chain has no step, and the panel hides it', async () => {
@@ -343,9 +596,14 @@ test('the panel saves the names and switches as typed', async () => {
   document.getElementById('arena-loot').checked = true;
   document.getElementById('arena-loot').dispatchEvent({ type: 'change' });
   await new Promise(resolve => setImmediate(resolve));
+  assert.equal(document.getElementById('arena-charms').checked, true);
   assert.deepEqual(storage.data.arenaSettings, {
-    leader: LEADER, members: MEMBERS, preferBoss: false, loot: true, sort: false, stopAtLimit: true,
+    leader: LEADER, members: MEMBERS, preferBoss: false, charms: true, loot: true, sort: false, stopAtLimit: true,
   });
+  document.getElementById('arena-charms').checked = false;
+  document.getElementById('arena-charms').dispatchEvent({ type: 'change' });
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(storage.data.arenaSettings.charms, false);
 });
 
 // ---- The arena page against a tiny game DOM ------------------------------------------------------------------------
@@ -422,7 +680,8 @@ function pageFixture(t, { self = 'Nhị Đệ' } = {}) {
     pk: { hasTeam: () => team.has },
     items: { store: { sort: () => { team.sorts++; } } },
   };
-  const scene = { info: { id: 20002, name: 'Tương Dương' }, main: { name: self, tx: 80, ty: 110, dead: false } };
+  const main = { id: 42, kind: 1, name: self, tx: 80, ty: 110, dead: false };
+  const scene = { info: { id: 20002, name: 'Tương Dương' }, main, chars: new Map([[42, main]]) };
   const doc = Object.assign(root, { documentElement: html, visibilityState: 'visible' });
   const globals = {
     window: { vlcm: { game, scene, bus, socket: { open: true } } }, location: { origin, pathname: '/choi/' },
@@ -455,8 +714,20 @@ function pageFixture(t, { self = 'Nhị Đệ' } = {}) {
     } }));
     return { box, buttons, field };
   };
+  // A scene actor, as the client keeps it in scene.chars under its id.
+  const actor = fields => {
+    const one = { dead: false, ...fields };
+    scene.chars.set(one.id, one);
+    return one;
+  };
+  // A match on `id` (20215 is Vân Đài, the flags map), with our name painted in our team's color.
+  const enterArena = (id = 20215, color = '#ffff00') => {
+    scene.info = { id, name: id === 20215 ? 'Vân Đài' : 'Thập Tự' };
+    main.nameStyle = { color };
+    html.classList.add('vl-arena');
+  };
   return {
-    root, html, game, scene, team, handlers, emits, command, alert,
+    root, html, game, scene, bus, team, handlers, emits, command, alert, actor, enterArena,
     advance: ms => { clock += ms; },
   };
 }
@@ -668,4 +939,222 @@ test('a limit line saying the day is done reads as reached', async t => {
   const result = started.active ? await settle(fixture) : started;
   assert.deepEqual(result.bag, { left: 0, max: 10_000 });
   assert.equal(limitReached(result.bag), true);
+});
+
+// A flag or a Thần Phù: an NPC actor the server adds under its own id, its owner shown by the name's color.
+const arenaObject = (fixture, id, name, color, tx, ty) => fixture.actor({
+  id, kind: 2, frameMonster: true, cfgId: 9000 + id, name, nameStyle: { color }, tx, ty,
+});
+
+test('in a Vân Đài match, the read lists the flags with their owners, the Thần Phù, and only enemy players', async t => {
+  const fixture = pageFixture(t);
+  fixture.enterArena(20215, '#ffff00');
+  arenaObject(fixture, 501, 'Cờ Đông', '#ffff00', 70, 100);
+  arenaObject(fixture, 502, 'Cờ Tây', '#1e90ff', 90, 120);
+  arenaObject(fixture, 503, 'Cờ Giữa', '#ff0000', 85, 105);
+  arenaObject(fixture, 601, 'Thần Phù', '#ffffff', 82, 112);
+  fixture.actor({ id: 7, kind: 1, name: '[3] Kẻ Địch', tx: 84, ty: 110, nameStyle: { color: '#1e90ff' } });
+  fixture.actor({ id: 8, kind: 1, name: LEADER, tx: 81, ty: 110, nameStyle: { color: '#ffff00' } });
+  fixture.actor({ id: 9, kind: 1, name: 'Đã Ngã', tx: 86, ty: 110, dead: true });
+  fixture.actor({ id: 0xc0000000 + 12, kind: 2, name: 'Thương Nhân', tx: 60, ty: 60, nameStyle: { color: '#ffffff' } });
+  fixture.actor({ id: 31, kind: 3, mobType: 3, name: 'Thủ Lĩnh', hp: 5000, tx: 60, ty: 30 });
+  fixture.actor({ id: 32, kind: 3, mobType: 0, name: 'Quái', hp: 100, tx: 61, ty: 30 });
+  const cast = el('div', { classes: ['ar-cast'], parent: fixture.root });
+
+  const { facts } = fixture.command('read', { names: [LEADER, 'Nhị Đệ', 'Tam Muội'] });
+  assert.equal(facts.arena, true);
+  assert.deepEqual(facts.match, {
+    flagMap: true, side: 'yellow', at: { tx: 80, ty: 110 },
+    flags: [
+      { id: 501, name: 'Cờ Đông', tx: 70, ty: 100, owner: 'yellow', ours: true },
+      { id: 502, name: 'Cờ Tây', tx: 90, ty: 120, owner: 'blue', ours: false },
+      { id: 503, name: 'Cờ Giữa', tx: 85, ty: 105, owner: 'none', ours: false },
+    ],
+    charms: [{ id: 601, name: 'Thần Phù', tx: 82, ty: 112 }],
+    enemies: [{ id: 7, name: 'Kẻ Địch', tx: 84, ty: 110 }],
+    bosses: [{ id: 31, name: 'Thủ Lĩnh', tx: 60, ty: 30 }],
+    casting: true,
+  });
+
+  cast.shown = false;
+  const blue = fixture.command('read', {}).facts.match;
+  assert.equal(blue.casting, false);
+  assert.deepEqual(blue.enemies.map(each => each.id), [7, 8], 'with no names given, nobody is spared');
+});
+
+test('on Thập Tự the read is not the flags map, and a side the client did not paint reads as none', async t => {
+  const fixture = pageFixture(t);
+  fixture.enterArena(20222, '#ffffff');
+  const { match } = fixture.command('read', { names: [] }).facts;
+  assert.equal(match.flagMap, false);
+  assert.equal(match.side, null);
+  assert.deepEqual(match.flags, []);
+});
+
+test('outside the arena the read has no match', async t => {
+  const fixture = pageFixture(t);
+  fixture.actor({ id: 7, kind: 1, name: 'Kẻ Địch', tx: 84, ty: 110 });
+  const { facts } = fixture.command('read', { names: [LEADER] });
+  assert.equal(facts.arena, false);
+  assert.equal('match' in facts, false);
+});
+
+// A Vân Đài match as yellow, with one flag of each owner and a Thần Phù.
+function matchFixture(t) {
+  const fixture = pageFixture(t);
+  fixture.enterArena(20215, '#ffff00');
+  const flags = {
+    ours: arenaObject(fixture, 501, 'Cờ Đông', '#ffff00', 70, 100),
+    blue: arenaObject(fixture, 502, 'Cờ Tây', '#1e90ff', 90, 120),
+  };
+  const charm = arenaObject(fixture, 601, 'Thần Phù', '#ffffff', 82, 112);
+  const clicks = [];
+  fixture.game.onNpcClick = actor => { clicks.push(actor.id); fixture.handlers.npcClick?.(actor); };
+  const cast = el('div', { classes: ['ar-cast'], parent: fixture.root });
+  cast.shown = false;
+  return { fixture, flags, charm, clicks, cast };
+}
+
+test('a capture clicks the flag once and is confirmed by the game\'s success notice', async t => {
+  const { fixture, clicks, cast } = matchFixture(t);
+  const started = fixture.command('start', { op: 'capture', id: 502 });
+  assert.equal(started.active, true);
+  assert.equal(started.message, 'Đang chiếm cờ…');
+  assert.deepEqual(clicks, [502]);
+  cast.shown = true;
+  fixture.advance(300);
+  assert.equal(fixture.command('status').active, true);
+  cast.shown = false;
+  fixture.bus.emit('notice', { type: 0, text: 'Chiếm cờ thành công' });
+  const result = await settle(fixture);
+  assert.equal(result.done, true, result.message);
+  assert.deepEqual(clicks, [502]);
+});
+
+test('a capture fails on the server\'s refusal notice, with its text', async t => {
+  const { fixture, clicks } = matchFixture(t);
+  fixture.command('start', { op: 'capture', id: 502 });
+  fixture.bus.emit('notice', { type: 1, text: 'Cờ đang bị chiếm' });
+  const result = await settle(fixture);
+  assert.equal(result.failed, true);
+  assert.equal(result.done, undefined);
+  assert.equal(result.message, 'Cờ đang bị chiếm');
+  assert.deepEqual(clicks, [502]);
+});
+
+test('a capture also ends when the flag turns our color, and fails when the cast bar ends without success', async t => {
+  const { fixture, flags, cast } = matchFixture(t);
+  fixture.command('start', { op: 'capture', id: 502 }, 'a');
+  flags.blue.nameStyle = { color: '#ffff00' };
+  assert.equal((await settle(fixture, 'a')).done, true);
+
+  arenaObject(fixture, 503, 'Cờ Giữa', '#ff0000', 85, 105);
+  fixture.command('start', { op: 'capture', id: 503 }, 'b');
+  cast.shown = true;
+  fixture.advance(300);
+  fixture.command('status', undefined, 'b');
+  cast.shown = false;
+  const result = await settle(fixture, 'b');
+  assert.equal(result.failed, true);
+  assert.match(result.message, /gián đoạn/);
+});
+
+test('a capture of a flag that is already ours is refused without a click', async t => {
+  const { fixture, clicks } = matchFixture(t);
+  const result = fixture.command('start', { op: 'capture', id: 501 });
+  assert.equal(result.active, false);
+  assert.equal(result.done, undefined);
+  assert.deepEqual(clicks, []);
+  assert.equal(fixture.command('status').active, false, 'no step is left running');
+});
+
+test('a Thần Phù is clicked once and picked when its actor leaves the scene', async t => {
+  const { fixture, clicks } = matchFixture(t);
+  const started = fixture.command('start', { op: 'charm', id: 601 });
+  assert.equal(started.message, 'Đang nhặt Thần Phù…');
+  fixture.advance(300);
+  assert.equal(fixture.command('status').active, true);
+  fixture.scene.chars.delete(601);
+  const result = await settle(fixture);
+  assert.equal(result.done, true, result.message);
+  assert.deepEqual(clicks, [601]);
+});
+
+test('a walk starts the client\'s route once and ends on arrival; a stopped walk halts', async t => {
+  const { fixture } = matchFixture(t);
+  const { game, scene } = fixture;
+  const routes = [];
+  let halts = 0;
+  game.findRoute = (x, y) => Int16Array.from([scene.main.tx, scene.main.ty, x, y]);
+  game.startRoute = route => { routes.push(route); game.route = route; scene.main.moving = true; };
+  game.haltHere = () => { halts++; game.route = null; scene.main.moving = false; };
+  game.route = null;
+  const started = fixture.command('start', { op: 'walk', tx: 60, ty: 30 }, 'w');
+  assert.equal(started.active, true);
+  assert.equal(started.message, 'Đang tới chỗ boss…');
+  assert.equal(routes.length, 1);
+  fixture.advance(300);
+  assert.equal(fixture.command('status', undefined, 'w').active, true);
+  Object.assign(scene.main, { tx: 62, ty: 31 });
+  const result = await settle(fixture, 'w');
+  assert.equal(result.done, true, result.message);
+  assert.equal(routes.length, 1);
+  assert.equal(halts, 0);
+
+  Object.assign(scene.main, { tx: 80, ty: 110, moving: false });
+  game.route = null;
+  fixture.command('start', { op: 'walk', tx: 60, ty: 30 }, 'x');
+  fixture.command('stop', undefined, 'x');
+  assert.equal(halts, 1);
+});
+
+// The match's result window with its exit button, labeled `label`; pressing it leaves the arena.
+function resultWindow(fixture, label = 'Thoát thi đấu') {
+  const win = el('div', { classes: ['ar-win', 'ar-result'], parent: fixture.root });
+  const exit = el('button', { text: label, classes: ['ar-btn', 'ar-rs-exit'], parent: win, onClick: () => {
+    win.shown = false;
+    fixture.scene.info = { id: 20002, name: 'Tương Dương' };
+    fixture.html.classList.toggle('vl-arena', false);
+  } });
+  return { win, exit };
+}
+
+test('the result\'s exit is pressed once and confirmed by leaving the arena', async t => {
+  const { fixture } = matchFixture(t);
+  const { exit } = resultWindow(fixture);
+  const started = fixture.command('start', { op: 'exit' });
+  assert.equal(started.message, 'Đã bấm Thoát thi đấu. Đang chờ game đưa về…');
+  const result = await settle(fixture);
+  assert.equal(result.done, true, result.message);
+  assert.equal(exit.clicks, 1);
+});
+
+test('an exit button with other text is not pressed', async t => {
+  const { fixture } = matchFixture(t);
+  const { exit } = resultWindow(fixture, 'Nhận thưởng');
+  const result = fixture.command('start', { op: 'exit' });
+  assert.equal(result.active, false);
+  assert.equal(result.done, false);
+  assert.equal(result.skip, true);
+  assert.equal(exit.clicks, 0);
+});
+
+test('outside the arena every match step is refused', async t => {
+  const fixture = pageFixture(t);
+  const clicks = [];
+  fixture.game.onNpcClick = actor => clicks.push(actor.id);
+  fixture.game.findRoute = () => Int16Array.from([80, 110, 60, 30]);
+  fixture.game.startRoute = () => assert.fail('no walk outside the arena');
+  fixture.game.haltHere = () => {};
+  arenaObject(fixture, 502, 'Cờ Tây', '#1e90ff', 90, 120);
+  arenaObject(fixture, 601, 'Thần Phù', '#ffffff', 82, 112);
+  const { exit } = resultWindow(fixture);
+  for (const settings of [{ op: 'capture', id: 502 }, { op: 'charm', id: 601 }, { op: 'walk', tx: 60, ty: 30 }, { op: 'exit' }]) {
+    const result = fixture.command('start', settings);
+    assert.equal(result.active, false, settings.op);
+    assert.equal(result.done, undefined, settings.op);
+    assert.match(result.message, /Không ở trong trận/, settings.op);
+  }
+  assert.deepEqual(clicks, []);
+  assert.equal(exit.clicks, 0);
 });

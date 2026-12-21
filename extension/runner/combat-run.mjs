@@ -5,7 +5,8 @@ const PATIENT_TRIES = 20;
 const PATIENT_RETRY_MS = 300;
 
 // `onEnded` gets the page's final status when a session ends by itself, not by Stop.
-export function createCombatRun(adapter, onState, onStarted = () => {}, onEnded = () => {}, onStatus = () => {}) {
+// `beforeStatus` may check a training supply while combat keeps ticking, and return a stop reason.
+export function createCombatRun(adapter, onState, onStarted = () => {}, onEnded = () => {}, onStatus = () => {}, beforeStatus = () => null) {
   let session = null;
   let state = { phase: 'off', message: '', casts: 0, events: [], stats: null };
   const update = patch => { state = { ...state, ...patch }; onState(state); };
@@ -40,6 +41,16 @@ export function createCombatRun(adapter, onState, onStarted = () => {}, onEnded 
       try {
         const result = await adapter.command(s.target, s.id, 'status');
         if (session !== s || s.stopping) return;
+        const check = beforeStatus(result);
+        if (check) {
+          const problem = await check;
+          if (session !== s || s.stopping) return;
+          if (problem) {
+            if (result.active) await stop(problem);
+            else finish(s, problem, result);
+            return;
+          }
+        }
         if (!result.active) {
           finish(s, result.message, result);
           onEnded(result);
@@ -77,7 +88,7 @@ export function createCombatRun(adapter, onState, onStarted = () => {}, onEnded 
         s.started = true;
         if (s.stopping) return stopPage(s);
         update({ phase: 'on', message: result.message, casts: result.casts, events: result.events, stats: result.stats });
-        onStarted(result, target);
+        onStarted(result, target, s.id);
         monitor(s);
       } catch {
         if (s.target) {

@@ -63,7 +63,7 @@ const tick = input => {
 test('the + buttons add entries, the same phó bản as often as wanted, each with its own defaults, and every change is saved', async () => {
   const session = fakeSession([]);
   const { document, byId, adds, rows } = await mount(session);
-  assert.deepEqual(Object.keys(adds()), ['+Liên Trảm15', '+Thiên Quan20', '+Doanh Trại25', '+Phu Tử Trận30', '+Lưỡng Nghi35', '+Mê Cung40']);
+  assert.deepEqual(Object.keys(adds()), ['+Liên Trảm15', '+Thiên Quan20', '+Doanh Trại25', '+Phu Tử Trận30', '+Lưỡng Nghi35', '+Mê Cung40', '+Vạn Thú50']);
   assert.equal(adds()['+Liên Trảm15'].add.getAttribute('aria-label'), 'Thêm Liên Trảm (cấp 15) vào hàng chờ');
   assert.equal(adds()['+Liên Trảm15'].help.getAttribute('aria-controls'), 'dungeon-about-lien-tram', 'each phó bản keeps its help');
   assert.deepEqual(byId('dungeon-about').children.map(({ id, hidden }) => [id, hidden]).slice(0, 2),

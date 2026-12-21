@@ -110,10 +110,10 @@ export const preyTrip = (target, order) => ({
 });
 
 // Tự Đánh's settings for the fight: only the target, by ID, within PREY_RANGE of where it starts, reviving or walking
-// back after a death as the player's Tự Đánh settings say.
-export const preySettings = (order, { revive, townOnDeath }) => ({
+// back after a death and jumping as the player's Tự Đánh settings say.
+export const preySettings = (order, { revive, townOnDeath, jumpToPlayers, pkJumpStyle = 'around' }) => ({
   targetMode: 'playersOnly', loot: null, range: PREY_RANGE, revive, townOnDeath, oneShot: false, elites: true,
-  jumpToPlayers: false, spare: 'none', prey: { id: order.target, name: order.name },
+  jumpToPlayers, pkJumpStyle, spare: 'none', prey: { id: order.target, name: order.name },
 });
 
 // The run's last line.

@@ -5,8 +5,8 @@ export const COMBAT_LEASE_MS = 75_000;
 export function combatPage(command, origin, characterId, runId, settings = {}) {
   const {
     targetMode = 'monsters', loot = null, range = 20, playerRange = range, revive = false, oneShot: requestedOneShot = false, elites = true,
-    jumpToPlayers = false, spare = 'none', leaseMs = 2000, map = null, runsHidden = false, townOnDeath = false,
-    wholeMap = false, bossSpacing = false, quarry = null, prey = null, bossFirst = false, tenthKill = false, singleTarget = false,
+    jumpToPlayers = false, pkJumpStyle = 'around', spare = 'none', leaseMs = 2000, map = null, runsHidden = false, townOnDeath = false,
+    wholeMap = false, bossSpacing = false, quarry = null, prey = null, bossFirst = false, tenthKill = false, singleTarget = false, expPill = false, repairStone = false,
   } = settings ?? {};
   const key = Symbol.for('auto-mct.combat-run');
   const now = () => performance.now();
@@ -31,6 +31,7 @@ export function combatPage(command, origin, characterId, runId, settings = {}) {
     || !['sweep', 'rally'].includes(map.idle) || !Array.isArray(map.bossNames)
     || !map.bossNames.every(name => typeof name === 'string' && name)
     || (map.bossesLast !== undefined && (typeof map.bossesLast !== 'boolean' || map.elites))
+    || (map.watchEmpty !== undefined && typeof map.watchEmpty !== 'boolean')
     || (map.order !== undefined && (!Array.isArray(map.order)
       || !Array.from(map.order).every(name => typeof name === 'string' && /[\p{L}\p{N}]/u.test(normalizeName(name)))))
     || (map.gate !== undefined && !(Number.isSafeInteger(map.gate?.tx) && map.gate.tx >= 0 && Number.isSafeInteger(map.gate.ty) && map.gate.ty >= 0)))) {
@@ -77,10 +78,21 @@ export function combatPage(command, origin, characterId, runId, settings = {}) {
   if (typeof tenthKill !== 'boolean') return report('Cài đặt Liên trảm thứ 10 không hợp lệ.');
   if (playersOnly && tenthKill) return report('Liên trảm thứ 10 chỉ dành cho quái. Hãy tắt nó để chỉ đánh người chơi.');
   if (typeof elites !== 'boolean') return report('Cài đặt Tinh Anh không hợp lệ.');
-  if (typeof jumpToPlayers !== 'boolean') return report('Cài đặt nhảy không hợp lệ.');
-  if (!['none', 'guild', 'party'].includes(spare)) return report('Cài đặt chừa người chơi không hợp lệ.');
-  const sparesGuild = !monstersOnly && spare === 'guild';
-  const sparesParty = !monstersOnly && spare === 'party';
+  if (typeof jumpToPlayers !== 'boolean' || !['around', 'retreat'].includes(pkJumpStyle)) {
+    return report('Cài đặt nhảy không hợp lệ.');
+  }
+  // Older callers (including the arena) can still send a single rule.
+  const spareRules = spare === 'none' ? {} : spare === 'guild' || spare === 'party' ? { [spare]: true } : spare;
+  if (!spareRules || typeof spareRules !== 'object' || Array.isArray(spareRules)
+    || Object.entries(spareRules).some(([key, value]) => key === 'names'
+      ? !Array.isArray(value) || value.some(name => typeof name !== 'string')
+      : !['guild', 'party', 'spouse'].includes(key) || typeof value !== 'boolean')) {
+    return report('Cài đặt chừa người chơi không hợp lệ.');
+  }
+  const sparesGuild = !monstersOnly && spareRules.guild === true;
+  const sparesParty = !monstersOnly && spareRules.party === true;
+  const sparesSpouse = !monstersOnly && spareRules.spouse === true;
+  const sparedNames = new Set(monstersOnly ? [] : (spareRules.names ?? []).map(name => name.trim()).filter(Boolean));
   const targetLabel = prey ? prey.name : quarry ? quarry.name : monstersOnly ? 'quái' : playersOnly ? 'người chơi' : 'mục tiêu';
   if (previous?.status().active) return report('Tự Đánh đang chạy trong tab này rồi.');
   const client = window.vlcm;
@@ -93,7 +105,6 @@ export function combatPage(command, origin, characterId, runId, settings = {}) {
   const buffs = game?.buffStore;
   const ground = game?.items?.ground;
   const store = game?.items?.store;
-  const guilds = game?.guild?.store;
   const { tx: anchorX, ty: anchorY } = player ?? {};
   const grid = scene?.grid;
   const radius = anywhere ? Infinity : range;
@@ -117,10 +128,13 @@ export function combatPage(command, origin, characterId, runId, settings = {}) {
   const minFlightMs = 400;
   // A chained jump can arrive just before the server lands the last one, so a refused jump is tried
   // again once the character has settled. After this many refusals in a row, another would most
-  // likely be refused too, so jumping pauses: a player out of reach is walked to, and one in reach
-  // is fought from the ground.
+  // likely be refused too, so jumping pauses briefly: a player out of reach is walked to, and one in
+  // reach is fought from the ground.
   const leapRefusalLimit = 3;
-  const jumpRetryMs = 3000;
+  const jumpRetryMs = 1000;
+  // A jump around a player picks among the landings whose flight is at least this share of the
+  // longest one, so it stays long in the air without always taking the same path.
+  const leapShare = 0.75;
   // A 20-tile jump takes about 2 s at normal speed. One still in the air after this is waited out,
   // and jumping pauses for a while after it lands.
   const leapLimitMs = 5000;
@@ -176,11 +190,13 @@ export function combatPage(command, origin, characterId, runId, settings = {}) {
     return report('Chưa đọc được điều khiển chiến đấu. Hãy vào game rồi thử lại.');
   }
   const partyReadable = () => Array.isArray(scene.pins?.get?.('team'));
-  const guildReadable = () => guilds?.known === true && typeof scene.guildTags?.get === 'function';
+  const guildReadable = () => game.guild?.store?.known === true && typeof scene.guildTags?.get === 'function';
+  const spouseReadable = () => Array.isArray(scene.pins?.get?.('spouse'));
   // The pvemore plugin keeps the Liên trảm streak's count in game.combo.
   if (tenthKill && !Number.isSafeInteger(game.combo?.count)) return report('Chưa đọc được Liên trảm. Hãy vào game rồi thử lại.');
   if (sparesParty && !partyReadable()) return report('Chưa đọc được danh sách tổ đội. Hãy vào game rồi thử lại.');
   if (sparesGuild && !guildReadable()) return report('Chưa đọc được danh sách bang hội. Hãy vào game rồi thử lại.');
+  if (sparesSpouse && !spouseReadable()) return report('Chưa đọc được thông tin phu thê. Hãy vào game rồi thử lại.');
   if (map && sceneId !== map.sceneId) return report(`Hãy vào ${map.name} trước.`);
   if (anywhere && (!Number.isSafeInteger(grid.w) || grid.w < 1 || !Number.isSafeInteger(grid.h) || grid.h < 1)) {
     return report('Chưa đọc được kích thước bản đồ.');
@@ -257,6 +273,11 @@ export function combatPage(command, origin, characterId, runId, settings = {}) {
   const validHealth = () => finite(player.maxHp, 1) && finite(player.hp, 1);
 
   const blockingDialog = () => visible('[aria-modal="true"], .it-prompt, .npc-dialog, .modal, .confirm');
+  let stoneUsePending = false;
+  const bagUsePrompt = () => blockingDialog() || visible('.lt-tip, .lt-submit, .pb-alert, .pk-revive, .pb-revive, .pt-alert');
+  const bagUsePromptButtons = () => [...document.querySelectorAll('button')].some(node => isVisible(node)
+      && ['Xác nhận', 'Đồng ý', 'Hủy', 'Hủy bỏ'].includes(node.textContent?.trim()));
+  const expPromptMessage = 'Game hiện hộp thoại khi bật Tự dùng Kinh Nghiệm Đơn x2. Tự Đánh đã dừng.';
 
   // Reasons to end the session: the player's own choice, or a game that is no longer the one it started in.
   const gameChanged = 'Game hoặc bản đồ đã thay đổi.';
@@ -356,8 +377,9 @@ export function combatPage(command, origin, characterId, runId, settings = {}) {
   let leap = null;
   let leaping = false;
   let jumpAfter = 0;
-  let hopAfter = 0;
   let leapRefusals = 0;
+  // The tile the last jump took off from, so the next jump around a player doesn't fly straight back.
+  let takeoff = null;
   let stillSince = now();
   // A walk Tự Đánh started itself (a patrol leg, a loot walk, or the walk back from the pickup
   // margin). A ready shot can cut it short, and the walk then resumes.
@@ -373,8 +395,9 @@ export function combatPage(command, origin, characterId, runId, settings = {}) {
     else patrolIndex = (patrolIndex + 1) % patrolPoints.length;
   };
   const shotGraceMs = 1500;
-  // When each attack skill was last tried, so the rotation can favor the one that waited longest.
-  const lastTried = new WeakMap();
+  // When the server last accepted a cast of each skill, by skill ID, so the rotation can favor the
+  // one cast longest ago. A refused or unanswered send leaves it alone, so the skill keeps its turn.
+  const lastCast = new Map();
   let shotUntil = new WeakMap();
   let legStopping = false;
   let recheckShot = false;
@@ -434,6 +457,13 @@ export function combatPage(command, origin, characterId, runId, settings = {}) {
   const seenAlive = new WeakSet();
   const counted = new WeakSet();
   let lastSeenAt = now();
+  let emptySince = null;
+  function watchEmpty(at) {
+    if (player.dead || game.loading || game.sceneId !== sceneId || !Array.isArray(scene.list)
+      || scene.list.some(actor => actor?.kind === 3 && !actor.dead && actor.hp !== 0)) emptySince = null;
+    else emptySince ??= at;
+    return emptySince === null ? 0 : at - emptySince;
+  }
   let rewardedAt = null;
   const bossNames = new Set(map?.bossNames);
 
@@ -506,7 +536,7 @@ export function combatPage(command, origin, characterId, runId, settings = {}) {
       bus.off('self:walk', onWalk);
       bus.off('self:jump', onJump);
       bus.off('pad:act', onPad);
-      bus.off('combat:swing', onAttacked);
+      bus.off('combat:swing', onSwing);
       bus.off('combat:hit', onAttacked);
       bus.off('self:attr', onAttr);
       bus.off('notice', onNotice);
@@ -591,16 +621,17 @@ export function combatPage(command, origin, characterId, runId, settings = {}) {
   const isMonster = actor => actor.kind === 3;
   const isPlayer = actor => actor.kind === 1;
   const hunted = actor => playersFirst && isPlayer(actor);
-  // A map that fixes PK to Toàn thể, such as Cổ Mộ Mật Thất 5, lets game.canAttack pass party members
-  // and guildmates, so the chosen ones are spared here. H5 pins party member IDs on the scene from
-  // team:state, and compares guild tags for its own Bang hội mode. If the list is unreadable, every
-  // player is spared.
+  // These rules also apply on maps that fix PK to Toàn thể. If any selected list goes missing,
+  // spare every player until it returns. H5 pins party and spouse IDs and keeps guild tags by ID.
   const spared = actor => {
-    if (sparesParty) return !partyReadable() || scene.pins.get('team').includes(actor.id);
-    if (!sparesGuild) return false;
-    if (!guildReadable()) return true;
-    const guild = guilds.self;
-    return !!guild?.id && scene.guildTags.get(actor.id) === `[Bang hội]${guild.name}`;
+    if (sparesParty && (!partyReadable() || scene.pins.get('team').includes(actor.id))) return true;
+    if (sparesSpouse && (!spouseReadable() || scene.pins.get('spouse').includes(actor.id))) return true;
+    if (sparesGuild) {
+      if (!guildReadable()) return true;
+      const guild = game.guild.store.self;
+      if (guild?.id && scene.guildTags.get(actor.id) === `[Bang hội]${guild.name}`) return true;
+    }
+    return sparedNames.size > 0 && typeof actor.name === 'string' && sparedNames.has(actor.name.trim());
   };
   const peaceful = actor => {
     const until = peaceSkips.get(actor.id);
@@ -609,11 +640,35 @@ export function combatPage(command, origin, characterId, runId, settings = {}) {
     peaceSkips.delete(actor.id);
     return false;
   };
+  // The game's own Trợ Chiến option "Không PK người có bảo vệ, vô địch" (SKIP_PROTECTED_PK_TARGET)
+  // makes game.canAttack refuse a player holding any of these buffs, 80001 being Trạng thái hòa bình.
+  // Hits on them deal nothing, so they're skipped whether that option is on or not. H5's buff store
+  // keeps every visible actor's buffs by ID. Like the game, the Thích Khách prey is still attacked.
+  // An unreadable store skips no one, and the Trạng thái hòa bình notice above stays the fallback.
+  const shieldBuffs = [80001, 80004, 4001, 4004, 4011];
+  const shieldNoted = new Set();
+  function shielded(actor) {
+    if (prey?.id === actor.id) return false;
+    let list;
+    try {
+      list = buffs.holder?.(actor.id)?.list;
+    } catch {
+      list = null;
+    }
+    const on = Array.isArray(list) && list.some(buff => shieldBuffs.includes(buff?.id));
+    if (!on) shieldNoted.delete(actor.id);
+    else if (!shieldNoted.has(actor.id) && targeted(actor)) {
+      shieldNoted.add(actor.id);
+      note(`${actor.name || 'Một người chơi'} đang được bảo vệ hoặc vô địch. Bỏ qua người này.`);
+    }
+    return on;
+  }
   const attackable = actor => !!actor && actor !== player && Number.isSafeInteger(actor.id)
     && actor.id > 0 && actor.id !== characterId && !(isPlayer(actor) && (spared(actor) || peaceful(actor)))
     && !actor.dead && !actor.noHit && (finite(actor.hp, 1) || downed(actor))
     && finite(actor.tx) && finite(actor.ty) && scene.chars.get(actor.id) === actor
-    && distance(anchorX, anchorY, actor) <= (hunted(actor) ? huntRadius : radius) && game.canAttack(actor);
+    && distance(anchorX, anchorY, actor) <= (hunted(actor) ? huntRadius : radius)
+    && !(isPlayer(actor) && shielded(actor)) && game.canAttack(actor);
   // A killed boss can stay at 0 HP, alive and attackable in the client, during a countdown before it
   // goes. Live in Liên Trảm, it lasted about 10 seconds, and the user reports that hits on it then
   // drop more items. On a map being cleared, it stays a target for up to this long.
@@ -645,6 +700,18 @@ export function combatPage(command, origin, characterId, runId, settings = {}) {
   const valid = actor => attackable(actor) && targeted(actor);
   // Outside monster mode, players who attack us take priority. game.canAttack still applies the PK rules.
   const eligible = actor => actor === aggressor ? attackable(actor) : valid(actor);
+
+  // H5 emits combat:swing for every cast the server broadcasts, our own included: the client draws
+  // even its own casts only from the server's Cast message (main.js near line 4686), which names
+  // the skill. That is the signal of an accepted cast. The Cd message isn't, since it can also list
+  // skills not cast, and a skill without a cooldown may get none. Without the game's event bus, no
+  // cast is stamped and the rotation goes by hotbar slot.
+  function onSwing(event) {
+    if (event?.attackerId === characterId && Number.isSafeInteger(event.skill) && event.skill > 0) {
+      lastCast.set(event.skill, now());
+    }
+    onAttacked(event);
+  }
 
   // H5 emits combat:swing when an attack starts and combat:hit when it lands; both name the attacker.
   // Clearing a map, a monster the phase skips, such as a boss while clearing, is fought back instead.
@@ -1037,7 +1104,6 @@ export function combatPage(command, origin, characterId, runId, settings = {}) {
   function cast(entry, at, actor = null, walk = null) {
     const { known } = entry;
     const sentAt = known.sentAt;
-    lastTried.set(known, at);
     const aim = entry.kind === 'attack' ? scene.target : null;
     // Same skill routine as the hotbar, without selecting a new default attack or using quick items.
     casting = true;
@@ -1152,7 +1218,7 @@ export function combatPage(command, origin, characterId, runId, settings = {}) {
   }
 
   function approachTo(actor, def, at) {
-    if (jumpTo(actor, def, at)) return;
+    if (leapAt(actor, at)) return;
     message = `Đang tới gần ${actor.name || targetLabel}…`;
     if (approach?.actor === actor && player.moving
       && (at < approach.at + 400 || (approach.tx === actor.tx && approach.ty === actor.ty))) return;
@@ -1172,24 +1238,89 @@ export function combatPage(command, origin, characterId, runId, settings = {}) {
     if (approach.out) huntOut = true;
   }
 
-  // Khinh công to a tile inside the skill's reach of a player, within the same limit as walking
-  // there. The character can't cast in the air, and the offline server doesn't let players hit it.
-  // Even a player a tile out of reach is jumped to, so a fight stays in the air. Returns false to
-  // walk instead: no Thể lực, a map without jumping, a landing outside the area, or nothing gained.
-  function jumpTo(actor, def, at) {
-    if (!jumps || !isPlayer(actor) || looting() || leg || at < jumpAfter) return false;
-    const dx = actor.tx - player.tx;
-    const dy = actor.ty - player.ty;
+  // Khinh công in a fight with a player, for as long as the client allows a jump. Being in the air
+  // dodges the player's skills (the user's live experience), and casts at a target in reach still go
+  // out mid-air, so the fight becomes a chain of jumps with casts in between. `inner` keeps two tiles
+  // of the shortest affordable reach in hand, so one step by the player doesn't take them out of it.
+  // A player farther than that is jumped toward, landing `inner` from them on the straight line, and
+  // H5 shortens a jump past its 20-tile limit or onto a wall. One within it is jumped around: to a
+  // random tile inside the same circle, among the longest flights. Both ends are inside the circle,
+  // so the whole flight stays in reach, and a longer flight stays longer in the air. The landing
+  // keeps to the same limit as walking there. The retreat style instead uses the second-longest
+  // affordable ranged reach and backs off along the ray from a nearby player when there's room.
+  // Returns true while a jump is sent or waiting for the
+  // character to settle, and false to walk or fight from the ground instead: no Thể lực, a map
+  // without jumping, a refused jump, a landing outside the area, or nothing gained.
+  function leapAt(actor, at) {
+    if (!jumps || !isPlayer(actor) || looting() || leg || leap || hotbar.pending() || game.canAct !== true
+      || at < jumpAfter) return false;
+    const { state } = leaper;
+    const cost = finite(leaper.cost, 1) ? leaper.cost : 20;
+    if (state && (state.permit !== true || (state.free !== true && !(state.pp >= cost)))) return false;
+    const reaches = skills().filter(({ known }) => known.mpCost <= model.mp && finite(known.def.range, 1))
+      .map(({ known }) => known.def.range);
+    if (!reaches.length) return false;
+    const inner = Math.max(Math.min(...reaches) - 2, 1);
+    const limit = hunted(actor) ? huntRadius : radius;
+    const dx = player.tx - actor.tx;
+    const dy = player.ty - actor.ty;
     const gap = Math.hypot(dx, dy);
-    const stand = Math.max(def.range - 1, 1);
-    if (gap <= stand) return false;
-    const scale = (gap - stand) / gap;
-    // H5 shortens a jump past its 20-tile limit or onto a wall, and reports whether it can go now.
-    const landing = leaper.preview(player.tx + Math.round(dx * scale), player.ty + Math.round(dy * scale), {});
-    if (!landing?.ok || !Number.isSafeInteger(landing.x) || !Number.isSafeInteger(landing.y)
-      || !inArea(landing.x, landing.y, hunted(actor) ? huntRadius : radius)
-      || Math.hypot(actor.tx - landing.x, actor.ty - landing.y) > gap - 0.5) return false;
-    message = `Đang nhảy tới ${actor.name || targetLabel}…`;
+    // Back off only from nearby players, leaving at least two affordable ranged attacks in reach.
+    const ranged = pkJumpStyle === 'retreat' ? reaches.filter(range => range > 2).sort((a, b) => b - a) : [];
+    const retreatReach = Math.min(ranged[1] ?? 0, 20);
+    const away = gap > 0 && gap <= 12 && gap < retreatReach - 0.5;
+    const circle = retreatReach || inner;
+    const toward = gap > circle + 0.5;
+    let landing;
+    if (away) {
+      const x = dx * retreatReach / gap;
+      const y = dy * retreatReach / gap;
+      let bestError = Infinity;
+      // Choose the closest grid tile to the ray endpoint without rounding outside skill reach.
+      for (const rx of [Math.floor(x), Math.ceil(x)]) {
+        for (const ry of [Math.floor(y), Math.ceil(y)]) {
+          const error = Math.hypot(rx - x, ry - y);
+          const endGap = Math.hypot(rx, ry);
+          if (error >= bestError || endGap > retreatReach || endGap < gap + 0.5) continue;
+          const tx = actor.tx + rx;
+          const ty = actor.ty + ry;
+          if (!inArea(tx, ty, limit)) continue;
+          const end = leaper.preview(tx, ty, {});
+          if (end?.ok && end.x === tx && end.y === ty) {
+            bestError = error;
+            landing = { x: tx, y: ty };
+          }
+        }
+      }
+      if (!landing) return false;
+    } else if (toward) {
+      const scale = (gap - circle) / gap;
+      const end = leaper.preview(player.tx + Math.round(-dx * scale), player.ty + Math.round(-dy * scale), {});
+      if (!end?.ok || !Number.isSafeInteger(end.x) || !Number.isSafeInteger(end.y) || !inArea(end.x, end.y, limit)
+        || Math.hypot(actor.tx - end.x, actor.ty - end.y) > gap - 0.5) return false;
+      landing = { x: end.x, y: end.y };
+    } else {
+      const tiles = [];
+      for (let dx = -Math.floor(circle); dx <= circle; dx++) {
+        for (let dy = -Math.floor(circle); dy <= circle; dy++) {
+          const x = actor.tx + dx, y = actor.ty + dy;
+          if ((!dx && !dy) || dx * dx + dy * dy > circle * circle || (x === player.tx && y === player.ty)
+            || (x === takeoff?.x && y === takeoff?.y) || !inArea(x, y, limit)) continue;
+          tiles.push({ x, y, flight: Math.hypot(x - player.tx, y - player.ty) });
+        }
+      }
+      tiles.sort((a, b) => b.flight - a.flight);
+      // Only a landing H5 doesn't move counts: a wall would shorten the flight out of the circle.
+      const choices = [];
+      for (const tile of tiles) {
+        if (choices.length && tile.flight < choices[0].flight * leapShare) break;
+        const end = leaper.preview(tile.x, tile.y, {});
+        if (end?.ok && end.x === tile.x && end.y === tile.y) choices.push(tile);
+      }
+      if (!choices.length) return false;
+      landing = choices[Math.floor(Math.random() * choices.length)];
+    }
+    if (toward) message = `Đang nhảy tới ${actor.name || targetLabel}…`;
     if (player.moving || game.route) {
       game.haltHere();
       approach = null;
@@ -1197,6 +1328,7 @@ export function combatPage(command, origin, characterId, runId, settings = {}) {
     }
     if (stillSince === null || at - stillSince < jumpSettleMs) return true;
     if (!inArea(landing.x, landing.y)) huntOut = true;
+    const from = { x: player.tx, y: player.ty };
     leaping = true;
     let sent = false;
     try { sent = leaper.tryJump(landing.x, landing.y) === true; }
@@ -1207,31 +1339,10 @@ export function combatPage(command, origin, characterId, runId, settings = {}) {
       return false;
     }
     approach = null;
-    leap = { actor, x: landing.x, y: landing.y, at };
+    takeoff = from;
+    leap = { actor, x: landing.x, y: landing.y, at, toward };
     watchShotFrame();
     return true;
-  }
-
-  // Keep jumping on the spot while fighting a player in reach, like H5's own jump button. Skills
-  // still fire in the air, and a ready one goes first. A jump dodges the player's skills, so it
-  // spends Thể lực down to the last jump.
-  function hop(actor, at) {
-    if (!jumps || !isPlayer(actor) || looting() || leg || leap || player.moving || game.route || hotbar.pending()
-      || game.canAct !== true || at < hopAfter || stillSince === null || at - stillSince < jumpSettleMs) return;
-    const { state } = leaper;
-    const cost = finite(leaper.cost, 1) ? leaper.cost : 20;
-    if (state?.permit !== true || (state.free !== true && !(state.pp >= cost))) return;
-    leaping = true;
-    let sent = false;
-    try { sent = leaper.tryJump(player.tx, player.ty) === true; }
-    finally { leaping = false; }
-    if (!active) return;
-    if (!sent) {
-      hopAfter = at + jumpRetryMs;
-      return;
-    }
-    leap = { actor, x: player.tx, y: player.ty, at, hop: true };
-    watchShotFrame();
   }
 
   // Movement waits for the landing; casts at targets in reach don't. The client ends the flight at
@@ -1241,7 +1352,7 @@ export function combatPage(command, origin, characterId, runId, settings = {}) {
       if (at - leap.at >= leapLimitMs && !leap.late) {
         // A hidden tab can hold the client's flight. Wait for the landing, then walk for a while.
         leap.late = true;
-        jumpAfter = hopAfter = at + jumpPauseMs;
+        jumpAfter = at + jumpPauseMs;
         note('Cú nhảy chưa đáp sau 5 giây. Chờ nó đáp, rồi đi bộ thay vì nhảy trong một phút.');
       }
       if (leap.late) message = 'Đang chờ nhảy xong…';
@@ -1251,8 +1362,7 @@ export function combatPage(command, origin, characterId, runId, settings = {}) {
     leapRefusals = refused ? leapRefusals + 1 : 0;
     if (leapRefusals >= leapRefusalLimit) {
       leapRefusals = 0;
-      if (leap.hop) hopAfter = at + jumpRetryMs;
-      else jumpAfter = at + jumpRetryMs;
+      jumpAfter = at + jumpRetryMs;
     }
     leap = null;
     stillSince = refused ? at : -Infinity;
@@ -1566,6 +1676,7 @@ export function combatPage(command, origin, characterId, runId, settings = {}) {
       return stop('Đã về thành sau khi chết. Tự Đánh đã dừng.');
     }
     if (reason) return stop(reason);
+    if (map?.watchEmpty) watchEmpty(at);
     const waiting = unsettled();
     if (waiting) {
       message = `${waiting} Đang chờ hồi phục…`;
@@ -1578,6 +1689,8 @@ export function combatPage(command, origin, characterId, runId, settings = {}) {
       note(`${jumper} của game đang bật.`);
       return;
     }
+    if (stoneUsePending && (bagUsePrompt() || bagUsePromptButtons())) return; // The supply poll stops without answering.
+    if (expPill === true && bagUsePrompt()) return stop(expPromptMessage);
     if (player.dead) return handleDeath();
     if (death) {
       if (!validHealth() || game.canAct !== true) return;
@@ -1781,14 +1894,15 @@ export function combatPage(command, origin, characterId, runId, settings = {}) {
       message = 'Đang chờ hồi MP…';
       return;
     }
-    // Of the attacks that can fire, the one tried longest ago goes next, so a skill passed over
-    // for cooldown or reach isn't sent to the back of the hotbar order. Untried skills go by slot.
-    const waited = ({ known }) => lastTried.get(known) ?? -Infinity;
+    // Of the attacks that can fire, the one cast longest ago goes next, so a skill passed over for
+    // cooldown or reach, or refused by the server, keeps its turn. Ties, such as skills not cast
+    // yet, go by hotbar slot.
+    const waited = ({ known }) => lastCast.get(known.def.id) ?? -Infinity;
     const nextInRotation = entries => entries.reduce((next, entry) => !next || waited(entry) < waited(next) ? entry : next, null);
     const action = nextInRotation(readyAttacks.filter(({ known }) => inReach(known.def, target)));
     if (!action) {
       if (airborne) {
-        if (!leap.hop) message = `Đang nhảy tới ${leap.actor.name || targetLabel}…`;
+        if (leap.toward) message = `Đang nhảy tới ${leap.actor.name || targetLabel}…`;
         return;
       }
       // A gap with no immediate shot goes to a wanted drop before any approach.
@@ -1805,7 +1919,7 @@ export function combatPage(command, origin, characterId, runId, settings = {}) {
       if (!inReach(def, target)) approachTo(target, def, at);
       else {
         if (target === aggressor) haltLeg();
-        hop(target, at);
+        leapAt(target, at);
       }
       return;
     }
@@ -1823,7 +1937,7 @@ export function combatPage(command, origin, characterId, runId, settings = {}) {
     approach = null;
     cast(action, at, monster);
     // Like a Moonwalk step, the jump follows the cast at once.
-    if (active && !queued) hop(target, at);
+    if (active && !queued) leapAt(target, at);
   }
 
   function runTick() {
@@ -1908,14 +2022,32 @@ export function combatPage(command, origin, characterId, runId, settings = {}) {
     ...(map && {
       progress: {
         ...kills, emptySweeps, idleMs: Math.max(0, now() - lastSeenAt), looting: active && looting(),
+        ...(map.watchEmpty && { emptyMs: watchEmpty(now()) }),
         rewardedMs: rewardedAt === null ? null : now() - rewardedAt,
         bossDown: active && scene.list.some(actor => actor?.hp === 0 && valid(actor)), hud: readHud(),
         ...(map.gate && { gateOpen: gateOpen() }),
       },
     }),
   });
+  function bagUseState() {
+    if (guard()) return null;
+    return { prompted: bagUsePrompt() || bagUsePromptButtons(), ready: active && !player.dead && game.canAct === true && !pausedUntil && !autoJump() };
+  }
+  let notedEmptyPills = false;
   window[key] = {
     runId, stop, status,
+    ...(repairStone === true && !map && {
+      stoneState: bagUseState,
+      stonePending(value) { stoneUsePending = value; },
+    }),
+    ...(expPill === true && !map && {
+      expState: bagUseState,
+      expEmpty() {
+        if (!active || notedEmptyPills) return;
+        notedEmptyPills = true;
+        note('Đã hết Kinh Nghiệm Đơn x2 trong túi.');
+      },
+    }),
     renew() {
       if (!active) return;
       const at = now();
@@ -1931,7 +2063,7 @@ export function combatPage(command, origin, characterId, runId, settings = {}) {
     bus.on('self:walk', onWalk);
     bus.on('self:jump', onJump);
     bus.on('pad:act', onPad);
-    bus.on('combat:swing', onAttacked);
+    bus.on('combat:swing', onSwing);
     bus.on('combat:hit', onAttacked);
     bus.on('self:attr', onAttr);
     bus.on('notice', onNotice);

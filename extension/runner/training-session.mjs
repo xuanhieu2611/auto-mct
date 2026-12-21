@@ -1,3 +1,5 @@
+import { createRepairStoneCheck } from '../routines/bag-use.mjs';
+import { createExpPillCheck } from '../routines/exp-pill.mjs';
 import { bossCatalog } from '../routines/outings.mjs';
 import { makeSpot, spotLabel, validSpot } from '../routines/travel.mjs';
 import {
@@ -49,7 +51,8 @@ export function createTrainingSession({ combat, walker, teleport, supplier, boss
     notify({ bosses });
     void Promise.resolve().then(() => storage.set({ [BOSS_KEY]: bosses })).catch(() => {});
   }
-  const runner = createCombatRun(combat, training => notify({ training }), (result, target) => {
+  let bagChecks = [];
+  const runner = createCombatRun(combat, training => notify({ training }), (result, target, runId) => {
     if (!chain) return;
     const spot = resumedHome === undefined ? makeSpot(target, result.spot) : resumedHome;
     if (spot) {
@@ -58,8 +61,29 @@ export function createTrainingSession({ combat, walker, teleport, supplier, boss
       notify({ spot });
       void Promise.resolve().then(() => storage.set({ [SPOT_KEY]: spot })).catch(() => {});
     }
+    bagChecks = [];
+    if (supplier && !chain.settings.map) {
+      const command = (name, args) => supplier.command(target, runId, name, args);
+      const canSend = () => runner.getState().phase === 'on' && !snap.outing?.active;
+      if (chain.settings.repairStone === true) bagChecks.push(createRepairStoneCheck(command, canSend));
+      if (chain.settings.expPill === true) bagChecks.push(createExpPillCheck(command, canSend));
+    }
     outings.watch(target, chain.home, chain.settings, result, chain.schedule);
-  }, ended, result => outings.observe(result));
+  }, ended, result => outings.observe(result), async result => {
+    const checks = bagChecks;
+    if (snap.outing?.active) return;
+    // Finish one use before sending another so we know which use caused any prompt.
+    const pending = checks.find(check => check.busy());
+    for (const check of pending ? [pending] : checks) {
+      const problem = await check.poll(result.active);
+      if (checks !== bagChecks || snap.outing?.active || runner.getState().phase !== 'on') return;
+      if (problem) {
+        outings.unwatch();
+        return problem;
+      }
+      if (check.busy()) return;
+    }
+  });
   const trip = createReturnTrip({ walker, teleport, onState: state => notify({ trip: state }) });
   const walkBacks = createWalkBack({ goBack, resume });
   snap = { settings: null, spot: null, training: runner.getState(), trip: trip.getState(), outing: null,
@@ -70,7 +94,7 @@ export function createTrainingSession({ combat, walker, teleport, supplier, boss
   const outings = createTrainingOutings({
     supplier, walker, runner, resume, boss, channeler, combat, onBossList: rememberBosses, afterDeath: ended,
     socDone: key => socKeys.includes(key), markSocDone,
-    blocked: () => tripBusy() || otherBusy(),
+    blocked: () => tripBusy() || otherBusy() || bagChecks.some(check => check.busy()),
     onState(outing) {
       const failedOrStopped = !outing.active && runner.getState().phase !== 'on';
       notify({ outing, ...(failedOrStopped && { training: { ...snap.training, message: outing.message } }) });

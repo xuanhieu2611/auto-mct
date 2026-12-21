@@ -10,6 +10,8 @@ const entries = new Map([
   // The row name and level are from the live menu, the scene from VLCM-Offline's client data. The group is assumed
   // like Thiên Quan's: a row that reads otherwise isn't found, and the run skips Mê Cung.
   ['me-cung', { rowName: 'Mê Cung Trận', dungeonSceneId: 20033, level: 40, group: 'Hỗn hợp', arrivalName: 'Mê Cung 1' }],
+  // The native list doesn't expose map IDs. Require a unique level-50 row, not an assumed name.
+  ['van-thu', { dungeonSceneId: 20195, level: 50, arrivalName: 'Vạn Thú' }],
 ]);
 
 export function townDungeonEntry(dungeonId, sceneId) {
