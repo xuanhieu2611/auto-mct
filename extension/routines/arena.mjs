@@ -6,8 +6,11 @@
 // app's team channel (app/team.mjs); the extension has no teammates, so it never runs this. Every decision here reads
 // the facts the arena page and the team channel report.
 
-// The arena's two maps (players and flags), from the client's arena plugin.
-export const ARENA_SCENES = Object.freeze([20215, 20222]);
+// The arena's two maps, from the client's arena plugin: Vân Đài, where the side holding more flags when time ends wins,
+// and Thập Tự, where the side with more kills wins.
+export const VAN_DAI = 20215;
+export const THAP_TU = 20222;
+export const ARENA_SCENES = Object.freeze([VAN_DAI, THAP_TU]);
 // The level the game asks of every member.
 export const MIN_LEVEL = 20;
 // The arena's daily hours in Vietnam's time (UTC+7), as minutes from midnight, from the game's own guide:
@@ -46,6 +49,7 @@ export function normalizeArenaSettings(raw) {
     leader: nameArg(settings.leader),
     members: [nameArg(members[0]), nameArg(members[1])],
     preferBoss: settings.preferBoss === true,
+    charms: settings.charms !== false,
     loot: settings.loot === true,
     sort: settings.sort === true,
     stopAtLimit: settings.stopAtLimit !== false,
@@ -116,6 +120,52 @@ export const arenaFight = settings => ({
   targetMode: 'playersOnly', wholeMap: true, bossFirst: settings.preferBoss, loot: null, revive: false, townOnDeath: false,
   oneShot: false, elites: true, jumpToPlayers: false, spare: 'party',
 });
+
+// The match's objectives, in tiles and milliseconds. An enemy this near is fought before any objective; a Thần Phù is
+// picked up only this near. The boss spot on Thập Tự is only ShibaAutoMKH's claim (docs/findings/arena.md): with
+// Ưu tiên đánh Boss and nothing in sight, the character walks there until this near. A failed capture is tried again
+// after FLAG_SKIP_MS, a failed pickup after CHARM_SKIP_MS. The result's exit is pressed once, this long after the result
+// window shows, if the game hasn't sent the character back by then.
+export const ENEMY_NEAR = 6;
+export const CHARM_RANGE = 10;
+export const BOSS_SPOT = Object.freeze({ tx: 60, ty: 30 });
+export const BOSS_NEAR = 6;
+export const FLAG_SKIP_MS = 20_000;
+export const CHARM_SKIP_MS = 60_000;
+export const EXIT_AFTER_MS = 10_000;
+
+const tiles = (a, b) => Math.max(Math.abs(a.tx - b.tx), Math.abs(a.ty - b.ty));
+
+// The next objective in a match, from the arena page's `match` facts. `skips` maps an object's id to the time it may be
+// tried again. One of:
+// - wait: a capture is being cast; let it finish.
+// - fight: an enemy is within ENEMY_NEAR, or there is nothing else to do.
+// - capture: on Vân Đài, the nearest flag that isn't ours.
+// - charm: with Nhặt Thần Phù, the nearest Thần Phù within CHARM_RANGE.
+// - walk: with Ưu tiên đánh Boss, on Thập Tự with no boss or enemy in sight, toward BOSS_SPOT.
+export function matchStep(match, settings, sceneId, skips, now) {
+  if (match.casting) return { kind: 'wait' };
+  const here = match.at;
+  if (match.enemies.some(enemy => tiles(here, enemy) <= ENEMY_NEAR)) return { kind: 'fight' };
+  const free = object => !(skips.get(object.id) > now);
+  const nearest = list => list.reduce((best, item) => (!best || tiles(here, item) < tiles(here, best) ? item : best), null);
+  if (sceneId === VAN_DAI) {
+    const flag = nearest(match.flags.filter(item => !item.ours && free(item)));
+    if (flag) return { kind: 'capture', id: flag.id, name: flag.name };
+  }
+  if (settings.charms) {
+    const charm = nearest(match.charms.filter(item => free(item) && tiles(here, item) <= CHARM_RANGE));
+    if (charm) return { kind: 'charm', id: charm.id };
+  }
+  if (sceneId === THAP_TU && settings.preferBoss && !match.bosses.length && !match.enemies.length
+    && tiles(here, BOSS_SPOT) > BOSS_NEAR) {
+    return { kind: 'walk', ...BOSS_SPOT };
+  }
+  return { kind: 'fight' };
+}
+
+// How long a failed objective of `kind` ('capture' or 'charm') is passed over.
+export const skipFor = kind => (kind === 'charm' ? CHARM_SKIP_MS : FLAG_SKIP_MS);
 
 // Whether the Túi Liên Đấu's limit line (`bag`: { left, max }) says no more chân khí today.
 export const limitReached = bag => Number.isSafeInteger(bag?.left) && bag.left <= 0 && bag.max > 0;

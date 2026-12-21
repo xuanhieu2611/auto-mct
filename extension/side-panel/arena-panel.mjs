@@ -8,6 +8,7 @@ export function mountArenaPanel({ document, session, otherBusy, holder, onChange
   const leader = byId('arena-leader');
   const members = [byId('arena-member-1'), byId('arena-member-2')];
   const preferBoss = byId('arena-prefer-boss');
+  const charms = byId('arena-charms');
   const loot = byId('arena-loot');
   const sort = byId('arena-sort');
   const stopAtLimit = byId('arena-stop-at-limit');
@@ -16,7 +17,7 @@ export function mountArenaPanel({ document, session, otherBusy, holder, onChange
   const status = byId('arena-status');
   const lockNote = byId('arena-lock');
   const names = [leader, ...members];
-  const controls = [...names, preferBoss, loot, sort, stopAtLimit];
+  const controls = [...names, preferBoss, charms, loot, sort, stopAtLimit];
   let detach = () => {};
 
   function sync() {
@@ -35,6 +36,7 @@ export function mountArenaPanel({ document, session, otherBusy, holder, onChange
     if (focused !== leader) leader.value = settings.leader;
     members.forEach((input, index) => { if (focused !== input) input.value = settings.members[index]; });
     preferBoss.checked = settings.preferBoss;
+    charms.checked = settings.charms;
     loot.checked = settings.loot;
     sort.checked = settings.sort;
     stopAtLimit.checked = settings.stopAtLimit;
@@ -48,8 +50,8 @@ export function mountArenaPanel({ document, session, otherBusy, holder, onChange
   }
   const save = () => {
     void session.saveSettings({
-      leader: leader.value, members: members.map(input => input.value), preferBoss: preferBoss.checked, loot: loot.checked,
-      sort: sort.checked, stopAtLimit: stopAtLimit.checked,
+      leader: leader.value, members: members.map(input => input.value), preferBoss: preferBoss.checked, charms: charms.checked,
+      loot: loot.checked, sort: sort.checked, stopAtLimit: stopAtLimit.checked,
     });
   };
   for (const control of controls) control.addEventListener('change', save);

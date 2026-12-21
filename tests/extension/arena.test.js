@@ -4,7 +4,8 @@ import { createRequire } from 'node:module';
 import { createTeam } from '../../app/team.mjs';
 import { arenaPage } from '../../extension/game/arena-page.mjs';
 import {
-  arenaFight, arenaOpen, arenaRole, formStep, joinStep, limitReached, normalizeArenaSettings, phaseRound, plainName, settingsProblem,
+  arenaFight, arenaOpen, arenaRole, CHARM_SKIP_MS, FLAG_SKIP_MS, formStep, joinStep, limitReached, matchStep, normalizeArenaSettings,
+  phaseRound, plainName, settingsProblem, skipFor, THAP_TU, VAN_DAI,
 } from '../../extension/routines/arena.mjs';
 import { createArenaSession } from '../../extension/runner/arena-session.mjs';
 import { dailySteps } from '../../extension/runner/daily-session.mjs';
@@ -21,8 +22,12 @@ const OPEN = Date.UTC(2026, 11, 20, 3, 0);
 
 test('the choices are normalized, and each account finds its role by its character name', () => {
   const settings = normalizeArenaSettings({ leader: ' [12] Lão Đại ', members: ['Nhị Đệ', 7], loot: 'yes', stopAtLimit: false });
-  assert.deepEqual(settings, { leader: LEADER, members: ['Nhị Đệ', ''], preferBoss: false, loot: false, sort: false, stopAtLimit: false });
+  assert.deepEqual(settings, {
+    leader: LEADER, members: ['Nhị Đệ', ''], preferBoss: false, charms: true, loot: false, sort: false, stopAtLimit: false,
+  });
   assert.equal(normalizeArenaSettings(null).stopAtLimit, true);
+  assert.equal(normalizeArenaSettings(null).charms, true);
+  assert.equal(normalizeArenaSettings({ charms: false }).charms, false);
   assert.match(settingsProblem(settings), /điền tên/);
   assert.match(settingsProblem(normalizeArenaSettings({ leader: LEADER, members: [LEADER, 'B'] })), /khác nhau/);
   const full = normalizeArenaSettings(CHOICES);
@@ -31,6 +36,64 @@ test('the choices are normalized, and each account finds its role by its charact
   assert.equal(arenaRole(full, 'Tam Muội'), 'member');
   assert.equal(arenaRole(full, 'Người Khác'), null);
   assert.equal(plainName('[3] Nhị Đệ'), 'Nhị Đệ');
+});
+
+// A match's facts as the arena page reads them, standing at (50, 50) with nothing around.
+const matchFacts = fields => ({
+  flagMap: false, side: 'yellow', at: { tx: 50, ty: 50 }, flags: [], charms: [], enemies: [], bosses: [], casting: false, ...fields,
+});
+const flag = (id, tx, ty, owner = 'blue') => ({ id, name: `Cờ ${id}`, tx, ty, owner, ours: owner === 'yellow' });
+const ON = normalizeArenaSettings({});
+
+test('in a match, an enemy within 6 tiles comes before a flag, and the nearest flag that is not ours is captured', () => {
+  const flags = [flag(1, 52, 50, 'yellow'), flag(2, 60, 50, 'none'), flag(3, 57, 57)];
+  const step = (fields, sceneId = VAN_DAI) => matchStep(matchFacts({ flagMap: sceneId === VAN_DAI, flags, ...fields }), ON, sceneId, new Map(), 0);
+  assert.deepEqual(step({}), { kind: 'capture', id: 3, name: 'Cờ 3' });
+  assert.deepEqual(step({ enemies: [{ id: 9, name: 'Địch', tx: 56, ty: 44 }] }), { kind: 'fight' });
+  assert.deepEqual(step({ enemies: [{ id: 9, name: 'Địch', tx: 57, ty: 50 }] }), { kind: 'capture', id: 3, name: 'Cờ 3' });
+  assert.deepEqual(step({ casting: true, enemies: [{ id: 9, name: 'Địch', tx: 51, ty: 50 }] }), { kind: 'wait' });
+  assert.deepEqual(step({ flags: [flag(1, 52, 50, 'yellow')] }), { kind: 'fight' });
+  // Thập Tự has no flags to take.
+  assert.deepEqual(step({}, THAP_TU), { kind: 'fight' });
+});
+
+test('a flag or Thần Phù whose try failed is passed over until its skip time', () => {
+  const flags = [flag(2, 60, 50, 'none'), flag(3, 57, 57)];
+  const skips = new Map([[3, 1_000 + FLAG_SKIP_MS]]);
+  const facts = matchFacts({ flagMap: true, flags });
+  assert.deepEqual(matchStep(facts, ON, VAN_DAI, skips, 1_000), { kind: 'capture', id: 2, name: 'Cờ 2' });
+  assert.deepEqual(matchStep(facts, ON, VAN_DAI, skips, 1_000 + FLAG_SKIP_MS), { kind: 'capture', id: 3, name: 'Cờ 3' });
+  skips.set(2, 1_000 + FLAG_SKIP_MS);
+  assert.deepEqual(matchStep(facts, ON, VAN_DAI, skips, 1_000), { kind: 'fight' });
+  const charms = matchFacts({ charms: [{ id: 7, name: 'Thần Phù', tx: 53, ty: 50 }] });
+  assert.deepEqual(matchStep(charms, ON, THAP_TU, new Map([[7, 2_000]]), 1_000), { kind: 'fight' });
+  assert.deepEqual(matchStep(charms, ON, THAP_TU, new Map([[7, 2_000]]), 2_000), { kind: 'charm', id: 7 });
+  assert.equal(skipFor('capture'), FLAG_SKIP_MS);
+  assert.equal(skipFor('charm'), CHARM_SKIP_MS);
+});
+
+test('a Thần Phù is picked up only within 10 tiles and with Nhặt Thần Phù on, after the flags', () => {
+  const near = { id: 7, name: 'Thần Phù', tx: 60, ty: 55 };
+  const far = { id: 8, name: 'Thần Phù', tx: 61, ty: 50 };
+  const step = (fields, settings = ON, sceneId = THAP_TU) => matchStep(matchFacts(fields), settings, sceneId, new Map(), 0);
+  assert.deepEqual(step({ charms: [far, near] }), { kind: 'charm', id: 7 });
+  assert.deepEqual(step({ charms: [far] }), { kind: 'fight' });
+  assert.deepEqual(step({ charms: [near] }, normalizeArenaSettings({ charms: false })), { kind: 'fight' });
+  assert.deepEqual(step({ charms: [near], enemies: [{ id: 9, name: 'Địch', tx: 50, ty: 56 }] }), { kind: 'fight' });
+  assert.deepEqual(step({ charms: [near], flags: [flag(3, 40, 40)] }, ON, VAN_DAI), { kind: 'capture', id: 3, name: 'Cờ 3' });
+  assert.deepEqual(step({ charms: [near] }, ON, VAN_DAI), { kind: 'charm', id: 7 });
+});
+
+test('with Ưu tiên đánh Boss on Thập Tự and nothing in sight, it walks toward the boss spot', () => {
+  const boss = normalizeArenaSettings({ preferBoss: true });
+  const step = (fields, settings = boss, sceneId = THAP_TU) => matchStep(matchFacts(fields), settings, sceneId, new Map(), 0);
+  assert.deepEqual(step({}), { kind: 'walk', tx: 60, ty: 30 });
+  assert.deepEqual(step({}, ON), { kind: 'fight' });
+  assert.deepEqual(step({}, boss, VAN_DAI), { kind: 'fight' });
+  assert.deepEqual(step({ at: { tx: 54, ty: 36 } }), { kind: 'fight' });
+  assert.deepEqual(step({ at: { tx: 53, ty: 36 } }), { kind: 'walk', tx: 60, ty: 30 });
+  assert.deepEqual(step({ bosses: [{ id: 5, name: 'Boss', tx: 20, ty: 20 }] }), { kind: 'fight' });
+  assert.deepEqual(step({ enemies: [{ id: 9, name: 'Địch', tx: 20, ty: 20 }] }), { kind: 'fight' });
 });
 
 test('the arena is open only in its hours, Vietnam time', () => {
@@ -343,9 +406,14 @@ test('the panel saves the names and switches as typed', async () => {
   document.getElementById('arena-loot').checked = true;
   document.getElementById('arena-loot').dispatchEvent({ type: 'change' });
   await new Promise(resolve => setImmediate(resolve));
+  assert.equal(document.getElementById('arena-charms').checked, true);
   assert.deepEqual(storage.data.arenaSettings, {
-    leader: LEADER, members: MEMBERS, preferBoss: false, loot: true, sort: false, stopAtLimit: true,
+    leader: LEADER, members: MEMBERS, preferBoss: false, charms: true, loot: true, sort: false, stopAtLimit: true,
   });
+  document.getElementById('arena-charms').checked = false;
+  document.getElementById('arena-charms').dispatchEvent({ type: 'change' });
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(storage.data.arenaSettings.charms, false);
 });
 
 // ---- The arena page against a tiny game DOM ------------------------------------------------------------------------
