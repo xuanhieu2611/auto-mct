@@ -38,7 +38,10 @@ function fixture(combatPage, origin = 'http://localhost:3100') {
   const inReach = (actor, range) => (actor.tx - player.tx) ** 2 + (actor.ty - player.ty) ** 2 <= range ** 2;
   // Skill ID -> buff duration the server applies on cast. Unlisted support casts add nothing.
   const buffDurations = new Map();
-  const buffs = { selfId: 3, own: [] };
+  // H5's buff store also keeps every visible actor's buffs, one entry per actor ID.
+  const actorBuffs = new Map();
+  const buffs = { selfId: 3, own: [], holder: id => actorBuffs.has(id) ? { list: actorBuffs.get(id) } : undefined };
+  const shield = (id, ...buffIds) => actorBuffs.set(id, buffIds.map(buffId => ({ id: buffId, endAt: time + 60_000 })));
   const setBuff = (id, ms) => {
     buffs.own = buffs.own.filter(buff => buff.id !== id);
     buffs.own.push({ id, endAt: time + ms });
@@ -273,7 +276,7 @@ function fixture(combatPage, origin = 'http://localhost:3100') {
       game.skillBar.bar[slot] = { known: skill };
       return skill;
     },
-    setBuff, buffDurations, buffs,
+    setBuff, buffDurations, buffs, actorBuffs, shield,
     win, game, player, scene, attempts, routes, jumps, ground, picks, submissions, definitions, requests, dom, bus, gameEvents,
   };
 }
@@ -1546,6 +1549,85 @@ test('a Trạng thái hòa bình notice is blamed only on the one player just sh
   t.bus.emit('notice', peaceRefusal);
   t.step();
   assert.equal(t.scene.target, monster, 'then the first');
+});
+
+const shieldNotes = t => t.command('status').events.filter(event => /bảo vệ hoặc vô địch/.test(event.text));
+
+test('a player holding a protection or invincibility buff is passed over for a farther one, with one note', async () => {
+  const { combatPage } = await loadPage;
+  for (const targetMode of ['players', 'playersOnly']) {
+    const t = fixture(combatPage);
+    t.addMonster(20, 11, 10, { kind: 1, name: 'Duoc Bao Ve' });
+    const far = t.addMonster(21, 13, 10, { kind: 1 });
+    t.shield(20, 4001);
+    assert.equal(t.startWith({ targetMode, range: 6, playerRange: 15 }).active, true);
+    t.step();
+    t.step(300);
+    t.step(300);
+    assert.equal(t.scene.target, far, targetMode);
+    assert.ok(t.attempts.every(([id]) => id !== 20), `${targetMode}: never casts at the shielded player`);
+    assert.equal(shieldNotes(t).map(({ text, count }) => `${text} x${count}`).join('\n'),
+      'Duoc Bao Ve đang được bảo vệ hoặc vô địch. Bỏ qua người này. x1', `${targetMode}: one note`);
+  }
+});
+
+test('a target whose shield appears mid-fight is dropped on the next step, and is a target again once it ends', async () => {
+  const t = fixture((await loadPage).combatPage);
+  const rival = t.addMonster(20, 11, 10, { kind: 1, name: 'Doi Thu' });
+  const other = t.addMonster(21, 13, 10, { kind: 1 });
+  t.startWith({ targetMode: 'playersOnly', range: 6 });
+  t.step();
+  assert.equal(t.scene.target, rival);
+  t.shield(20, 80001);
+  t.step(300);
+  assert.equal(t.scene.target, other, 'Trạng thái hòa bình drops the target');
+  const tries = t.attempts.length;
+  t.step(300);
+  assert.ok(t.attempts.slice(tries).every(([id]) => id === 21));
+  other.dead = true;
+  t.actorBuffs.delete(20);
+  t.step(300);
+  assert.equal(t.scene.target, rival, 'the shield ending makes them a target again');
+  t.shield(20, 4011);
+  t.step(300);
+  assert.equal(shieldNotes(t).at(-1).count, 2, 'a new shield gets its own note');
+});
+
+test('a shielded player who attacks us is not fought back', async () => {
+  const t = fixture((await loadPage).combatPage);
+  const monster = t.addMonster(11, 11);
+  t.addMonster(20, 12, 10, { kind: 1 });
+  t.shield(20, 4004);
+  t.command('start', 'trial', 'all');
+  t.step();
+  t.bus.emit('combat:swing', { attackerId: 20, targetId: 3 });
+  t.step(300);
+  t.bus.emit('combat:hit', { attackerId: 20, targetId: 3, dmg: 5 });
+  t.step(300);
+  assert.equal(t.scene.target, monster);
+  assert.ok(t.attempts.every(([id]) => id === 11));
+});
+
+test('a buff store without per-actor buffs keeps today\'s targeting', async () => {
+  const t = fixture((await loadPage).combatPage);
+  const near = t.addMonster(20, 11, 10, { kind: 1 });
+  t.addMonster(21, 13, 10, { kind: 1 });
+  t.shield(20, 4001);
+  delete t.buffs.holder;
+  t.startWith({ targetMode: 'playersOnly', range: 6 });
+  t.step();
+  assert.equal(t.scene.target, near);
+  assert.equal(shieldNotes(t).length, 0);
+});
+
+test('the Thích Khách prey is attacked even while shielded', async () => {
+  const t = fixture((await loadPage).combatPage);
+  t.addMonster(14, 14, 10, { kind: 1, name: 'Kẻ Thù' });
+  t.shield(14, 80001, 4001);
+  t.startWith({ targetMode: 'playersOnly', range: 20, prey: { id: 14, name: 'Kẻ Thù' } });
+  t.step();
+  assert.deepEqual(t.attempts.map(([id]) => id), [14]);
+  assert.equal(shieldNotes(t).length, 0);
 });
 
 test('jumping to players flies into skill reach instead of walking, then fights and walks back', async () => {

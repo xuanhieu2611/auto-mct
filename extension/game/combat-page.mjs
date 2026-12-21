@@ -609,11 +609,35 @@ export function combatPage(command, origin, characterId, runId, settings = {}) {
     peaceSkips.delete(actor.id);
     return false;
   };
+  // The game's own Trợ Chiến option "Không PK người có bảo vệ, vô địch" (SKIP_PROTECTED_PK_TARGET)
+  // makes game.canAttack refuse a player holding any of these buffs, 80001 being Trạng thái hòa bình.
+  // Hits on them deal nothing, so they're skipped whether that option is on or not. H5's buff store
+  // keeps every visible actor's buffs by ID. Like the game, the Thích Khách prey is still attacked.
+  // An unreadable store skips no one, and the Trạng thái hòa bình notice above stays the fallback.
+  const shieldBuffs = [80001, 80004, 4001, 4004, 4011];
+  const shieldNoted = new Set();
+  function shielded(actor) {
+    if (prey?.id === actor.id) return false;
+    let list;
+    try {
+      list = buffs.holder?.(actor.id)?.list;
+    } catch {
+      list = null;
+    }
+    const on = Array.isArray(list) && list.some(buff => shieldBuffs.includes(buff?.id));
+    if (!on) shieldNoted.delete(actor.id);
+    else if (!shieldNoted.has(actor.id) && targeted(actor)) {
+      shieldNoted.add(actor.id);
+      note(`${actor.name || 'Một người chơi'} đang được bảo vệ hoặc vô địch. Bỏ qua người này.`);
+    }
+    return on;
+  }
   const attackable = actor => !!actor && actor !== player && Number.isSafeInteger(actor.id)
     && actor.id > 0 && actor.id !== characterId && !(isPlayer(actor) && (spared(actor) || peaceful(actor)))
     && !actor.dead && !actor.noHit && (finite(actor.hp, 1) || downed(actor))
     && finite(actor.tx) && finite(actor.ty) && scene.chars.get(actor.id) === actor
-    && distance(anchorX, anchorY, actor) <= (hunted(actor) ? huntRadius : radius) && game.canAttack(actor);
+    && distance(anchorX, anchorY, actor) <= (hunted(actor) ? huntRadius : radius)
+    && !(isPlayer(actor) && shielded(actor)) && game.canAttack(actor);
   // A killed boss can stay at 0 HP, alive and attackable in the client, during a countdown before it
   // goes. Live in Liên Trảm, it lasted about 10 seconds, and the user reports that hits on it then
   // drop more items. On a map being cleared, it stays a target for up to this long.

@@ -90,6 +90,7 @@ One name per idea, so the code, the docs, the panel, and what players say all po
 | monster | quái | |
 | boss | boss | |
 | player | người chơi | |
+| protected or invincible player | bảo vệ, vô địch; **… đang được bảo vệ hoặc vô địch. Bỏ qua người này.** | The game's wording, from its Trợ Chiến option "Không PK người có bảo vệ, vô địch". Tự Đánh skips such a player before attacking and notes it once per shield. |
 | skill (to upgrade) | võ công | The game's skill window is Võ công. |
 | cast, shot | chiêu | "Mỗi chiêu", "bắn chiêu". |
 | map | bản đồ | |
