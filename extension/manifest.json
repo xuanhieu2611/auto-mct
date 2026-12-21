@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "Mộng Chí Tôn Companion",
-  "version": "0.7.1",
+  "version": "0.8.0",
   "description": "Skill previews, menu-free upgrades, custom Tự Đánh, and automatic return after a training death.",
   "minimum_chrome_version": "116",
   "permissions": ["activeTab", "scripting", "sidePanel", "storage"],
