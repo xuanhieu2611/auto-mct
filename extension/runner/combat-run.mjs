@@ -5,7 +5,7 @@ const PATIENT_TRIES = 20;
 const PATIENT_RETRY_MS = 300;
 
 // `onEnded` gets the page's final status when a session ends by itself, not by Stop.
-export function createCombatRun(adapter, onState, onStarted = () => {}, onEnded = () => {}) {
+export function createCombatRun(adapter, onState, onStarted = () => {}, onEnded = () => {}, onStatus = () => {}) {
   let session = null;
   let state = { phase: 'off', message: '', casts: 0, events: [], stats: null };
   const update = patch => { state = { ...state, ...patch }; onState(state); };
@@ -43,7 +43,11 @@ export function createCombatRun(adapter, onState, onStarted = () => {}, onEnded 
         if (!result.active) {
           finish(s, result.message, result);
           onEnded(result);
-        } else { update({ message: result.message, casts: result.casts, events: result.events, stats: result.stats }); monitor(s); }
+        } else {
+          update({ message: result.message, casts: result.casts, events: result.events, stats: result.stats });
+          monitor(s);
+          onStatus(result);
+        }
       } catch {
         if (session === s && !s.stopping) await stop('Tab game đã thay đổi. Tự Đánh đã dừng.');
       }
@@ -53,19 +57,20 @@ export function createCombatRun(adapter, onState, onStarted = () => {}, onEnded 
     getState: () => state,
     stop,
     // A patient start sends the start again while the page asks for another try.
-    async start(settings = {}, { patient = false } = {}) {
+    async start(settings = {}, { patient = false, target: pinned } = {}) {
       if (session) return;
       const s = { id: crypto.randomUUID(), started: false, stopping: false };
       session = s;
       update({ phase: 'starting', message: 'Đang kiểm tra game…', casts: 0, events: [], stats: null });
       try {
-        const { target, message } = await adapter.prepare();
+        const { target, message } = pinned ? { target: pinned } : await adapter.prepare();
         if (s.stopping) return finish(s, 'Đã hủy.');
         if (!target) return finish(s, message);
         s.target = target;
         let result = await adapter.command(target, s.id, 'start', settings);
         for (let tries = 1; patient && !result.active && result.retry && tries < PATIENT_TRIES && !s.stopping; tries++) {
           await new Promise(resolve => setTimeout(resolve, PATIENT_RETRY_MS));
+          if (s.stopping) return finish(s, 'Đã hủy.');
           result = await adapter.command(target, s.id, 'start', settings);
         }
         if (!result.active) return finish(s, result.message, { casts: 0, events: result.events, stats: null });

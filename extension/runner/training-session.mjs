@@ -1,52 +1,87 @@
+import { bossCatalog } from '../routines/outings.mjs';
 import { makeSpot, spotLabel, validSpot } from '../routines/travel.mjs';
 import {
   loadTrainingSettings, normalizeTrainingSettings, saveTrainingSettings, trainingStartSettings,
 } from '../side-panel/training-settings.mjs';
 import { createCombatRun } from './combat-run.mjs';
 import { createReturnTrip } from './return-trip.mjs';
+import { createTrainingOutings } from './training-outings.mjs';
 import { createWalkBack } from './walk-back.mjs';
 
 // Where the last training spot is saved, in the account's own `storage.local`.
 const SPOT_KEY = 'trainingSpot';
+const BOSS_KEY = 'trainingBossCatalog';
+// The Sóc Báu slots already swept, so a restart doesn't repeat one. Only the latest few are kept.
+const SOC_KEY = 'trainingSocDone';
+const SOC_KEEP = 4;
 
 // One account's Tự Đánh and its walk back after a death, apart from any panel. It owns the saved settings,
 // the combat run with its progress, metrics, and log, the spot training started at, and the return trip
-// with any quote waiting for approval. `spot` is where the player last started Tự Đánh, saved, so Hàng ngày can walk
+// with any quote waiting for approval. `spot` is the latest training home, saved, so Hàng ngày can walk
 // back there and train again. A panel renders `snapshot()` and hears of changes through
-// `subscribe`; with none attached, training and the walk back go on all the same.
-// `combat`, `walker`, and `teleport` are the game adapters; `otherBusy` says another routine controls the character.
-export function createTrainingSession({ combat, walker, teleport, storage, otherBusy = () => false }) {
+// `subscribe`; with none attached, training, supply outings, and walk-back go on all the same.
+// `otherBusy` says another routine controls the character.
+export function createTrainingSession({ combat, walker, teleport, supplier, boss, channeler, storage,
+  otherBusy = () => false, refreshBlocked = otherBusy }) {
   const listeners = new Set();
   let snap;
   const notify = patch => {
     snap = { ...snap, ...patch };
     for (const listener of listeners) listener(snap);
   };
-  // The session the player started: its settings, whether to walk back after a death, and where it started.
-  // Sessions started again after walking back keep that first spot, so it doesn't drift.
+  // A rotation replaces the home; a walk-back or supply trip keeps it so it doesn't drift.
   let chain = null;
-  let resuming = false;
+  let resumedHome; // undefined on manual start; null on resume without changing home
   // A spot saved before the saved one is read wins.
   let spotSaved = false;
+  let catalogRead = false;
+  let refreshing = null;
+  let socKeys = [];
+  function markSocDone(key) {
+    if (socKeys.includes(key)) return;
+    socKeys = [...socKeys, key].slice(-SOC_KEEP);
+    void Promise.resolve().then(() => storage.set({ [SOC_KEY]: socKeys })).catch(() => {});
+  }
+  function rememberBosses(rows) {
+    catalogRead = true;
+    const bosses = bossCatalog(rows);
+    if (JSON.stringify(snap.bosses) === JSON.stringify(bosses)) return;
+    notify({ bosses });
+    void Promise.resolve().then(() => storage.set({ [BOSS_KEY]: bosses })).catch(() => {});
+  }
   const runner = createCombatRun(combat, training => notify({ training }), (result, target) => {
-    if (resuming || !result.spot) return;
-    const spot = makeSpot(target, result.spot);
+    if (!chain) return;
+    const spot = resumedHome === undefined ? makeSpot(target, result.spot) : resumedHome;
     if (spot) {
+      chain.home = spot;
       spotSaved = true;
       notify({ spot });
       void Promise.resolve().then(() => storage.set({ [SPOT_KEY]: spot })).catch(() => {});
     }
-    if (chain?.walkBack) chain.home = { target, spot: result.spot };
-  }, ended);
+    outings.watch(target, chain.home, chain.settings, result, chain.schedule);
+  }, ended, result => outings.observe(result));
   const trip = createReturnTrip({ walker, teleport, onState: state => notify({ trip: state }) });
   const walkBacks = createWalkBack({ goBack, resume });
-  snap = { settings: null, spot: null, training: runner.getState(), trip: trip.getState() };
-  const trainingBusy = () => runner.getState().phase !== 'off';
+  snap = { settings: null, spot: null, training: runner.getState(), trip: trip.getState(), outing: null,
+    bosses: [], refreshingBosses: false, bossMessage: '' };
+  const fighting = () => runner.getState().phase !== 'off';
+  const trainingBusy = () => fighting() || snap.outing?.active === true || !!refreshing;
   const tripBusy = () => trip.getState().phase !== 'off';
+  const outings = createTrainingOutings({
+    supplier, walker, runner, resume, boss, channeler, combat, onBossList: rememberBosses, afterDeath: ended,
+    socDone: key => socKeys.includes(key), markSocDone,
+    blocked: () => tripBusy() || otherBusy(),
+    onState(outing) {
+      const failedOrStopped = !outing.active && runner.getState().phase !== 'on';
+      notify({ outing, ...(failedOrStopped && { training: { ...snap.training, message: outing.message } }) });
+    },
+  });
 
   // A session that a death ended in town walks back and trains again, if the player chose that when starting.
   // While it does, the training status says so.
   async function ended(result) {
+    outings.unwatch();
+    notify({ outing: null });
     const { walkBack: wanted, home, settings } = chain ?? {};
     if (!result.sentToTown || !wanted || !home) return;
     const died = snap.training.message;
@@ -54,32 +89,44 @@ export function createTrainingSession({ combat, walker, teleport, storage, other
     const note = await walkBacks.afterDeath(home, settings);
     if (note) notify({ training: { ...snap.training, message: `${died} ${note}` } });
   }
-  async function goBack({ target, spot: here }) {
-    const home = makeSpot(target, here);
-    if (!home) return { arrived: false, message: 'Không đọc được chỗ luyện.' };
+  async function goBack(home) {
     if (tripBusy() || trainingBusy() || otherBusy()) return { arrived: false, message: 'Một chức năng khác đang chạy.' };
     return trip.start(home, { patient: true });
   }
-  async function resume(settings) {
-    if (trainingBusy() || tripBusy() || otherBusy()) return 'Một chức năng khác đang chạy, nên Tự Đánh không chạy lại.';
-    resuming = true;
+  async function resume(settings, target, home = null) {
+    if (fighting() || tripBusy() || otherBusy()) return 'Một chức năng khác đang chạy, nên Tự Đánh không chạy lại.';
+    resumedHome = home;
     try {
-      await runner.start(settings, { patient: true });
+      await runner.start(settings, { patient: true, target });
+      const { phase, message } = runner.getState();
+      if (phase !== 'on') return message;
     } finally {
-      resuming = false;
+      resumedHome = undefined;
     }
   }
 
   // Hàng ngày's walk back to the saved spot, while it runs. Stopping the trip cancels the training after it too.
   let toSpot = null;
   function start(settings) {
-    chain = { settings, walkBack: settings.townOnDeath === true, home: null };
+    if (trainingBusy() || tripBusy() || otherBusy()) return;
+    notify({ outing: null });
+    chain = { settings, walkBack: settings.townOnDeath === true, home: null,
+      schedule: { roundAt: null, huntedAt: null, refreshAt: 0 } };
     return runner.start(settings);
   }
 
   void loadTrainingSettings(storage).then(settings => notify({ settings }));
   void Promise.resolve().then(() => storage.get(SPOT_KEY)).then(({ [SPOT_KEY]: spot }) => {
     if (!spotSaved && validSpot(spot)) notify({ spot });
+  }, () => {});
+
+  void Promise.resolve().then(() => storage.get(BOSS_KEY)).then(({ [BOSS_KEY]: rows }) => {
+    if (!catalogRead && Array.isArray(rows)) notify({ bosses: bossCatalog(rows) });
+  }, () => {});
+
+  void Promise.resolve().then(() => storage.get(SOC_KEY)).then(({ [SOC_KEY]: keys }) => {
+    // A slot marked before the read is kept too.
+    if (Array.isArray(keys)) socKeys = [...new Set([...keys.filter(key => typeof key === 'string'), ...socKeys])].slice(-SOC_KEEP);
   }, () => {});
 
   return {
@@ -91,16 +138,47 @@ export function createTrainingSession({ combat, walker, teleport, storage, other
     },
     trainingBusy,
     tripBusy,
-    // Training or its return trip controls the character.
+    // Combat, an outing, or a return trip controls the character.
     busy: () => trainingBusy() || tripBusy(),
     // Keeps the settings for the next panel to attach and saves them. Attached panels already show them.
     saveSettings(settings) {
-      snap = { ...snap, settings: normalizeTrainingSettings(settings) };
+      notify({ settings: normalizeTrainingSettings(settings) });
       return saveTrainingSettings(storage, settings);
     },
-    // `settings` are the combat page's; `townOnDeath` also asks to walk back and train again after each death.
+    // Start settings include the combat options, outing switches, and whether to walk back after death.
     start,
-    stop: () => runner.stop(),
+    async readCurrentSpot() {
+      try {
+        const { target, message } = await walker.prepare();
+        if (!target) return { message };
+        const result = await walker.command(target, crypto.randomUUID(), 'here');
+        return { spot: makeSpot(target, result.spot), message: result.message };
+      } catch {
+        return { message: 'Không đọc được chỗ luyện hiện tại.' };
+      }
+    },
+    async refreshBosses() {
+      if (!boss || trainingBusy() || tripBusy() || refreshBlocked()) return;
+      const job = refreshing = { id: crypto.randomUUID(), cancelled: false };
+      let bossMessage;
+      notify({ refreshingBosses: true, bossMessage: 'Đang đọc danh sách boss…' });
+      try {
+        const { target, message } = await boss.prepare();
+        job.target = target;
+        bossMessage = job.cancelled || !target ? message : (await outings.readList(job))?.message;
+      } catch {
+        bossMessage = 'Không đọc được danh sách boss.';
+      } finally {
+        refreshing = null;
+        notify({ refreshingBosses: false, bossMessage: job.cancelled ? 'Đã dừng.' : bossMessage ?? '' });
+      }
+    },
+    stop() {
+      outings.cancel(refreshing);
+      outings.stop();
+      if (!snap.outing?.active) notify({ outing: null });
+      return runner.stop();
+    },
     // Walks back to the saved spot and trains there with the saved settings, as Hàng ngày's last step. Resolves with
     // { trained, message }: whether Tự Đánh is running there, and why not.
     async trainAtSpot() {

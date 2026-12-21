@@ -46,6 +46,26 @@ function fixture(leavePage, { at = [133, 17], hud = 'BOSS: 8/8   Đã hạ: 1208
   };
 }
 
+test('Phu Tử Trận requires its runtime town gate and the same-run reward', async () => {
+  const { leavePage } = await loadPage;
+  const at = [12, 34];
+  const leave = { ...settings, sceneId: 20175, mapName: 'Phu Tử Trận', gate: { tx: at[0], ty: at[1] } };
+  const gate = { x: at[0], y: at[1], target: 20002 };
+  for (const [trans, reward, allowed] of [
+    [[{ ...gate, target: 20001 }], { runId: 'leave', sceneId: 20175 }, false],
+    [[gate], { runId: 'earlier', sceneId: 20175 }, false],
+    [[gate], { runId: 'leave', sceneId: 20050 }, false],
+    [[gate], { runId: 'leave', sceneId: 20175 }, true],
+  ]) {
+    const f = fixture(leavePage, { at, sceneId: 20175, leave, reward });
+    f.scene.info.trans = trans;
+    f.dialog('Đồng ý rời khỏi bản đồ?');
+    assert.equal(f.start().active, allowed);
+    f.step();
+    assert.deepEqual(f.clicks, allowed ? ['Xác nhận'] : []);
+  }
+});
+
 test('confirms the exact leave prompt once and waits for the next map', async () => {
   const t = fixture((await loadPage).leavePage);
   t.dialog('Đồng ý rời khỏi bản đồ?');

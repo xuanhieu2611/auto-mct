@@ -3,12 +3,12 @@
 // Monsters are grouped by name and mobType, with how far the farthest one is, which shows how much
 // of the map the client can see from here. Each monster that isn't a normal one (mobType 0) is also
 // listed with its HP and death state, to see what a boss is during the countdown after its kill.
-// It sends nothing and changes nothing.
-export function dungeonProbe(command, origin, characterId) {
+// The ordered preflight ops are limited to reading and turning off Phu Tử Trận's extra-hit weapons.
+export function dungeonProbe(command, origin, characterId, _runId, settings = {}) {
   const report = message => ({ active: false, message });
-  if (command !== 'read') return report('Lệnh đọc bản đồ không hợp lệ.');
+  if (!['read', 'ordered-weapons', 'ordered-disable', 'ordered-check'].includes(command)) return report('Lệnh đọc bản đồ không hợp lệ.');
   if (location.origin !== origin || !['/choi', '/choi/'].includes(location.pathname)) return report('Trang game đã thay đổi.');
-  const { game, scene } = window.vlcm ?? {};
+  const { game, scene, socket } = window.vlcm ?? {};
   const player = scene?.main;
   if (game?.self?.id === characterId && game.loading) {
     return { ...report('Đang chờ bản đồ tải xong…'), retry: true };
@@ -17,7 +17,41 @@ export function dungeonProbe(command, origin, characterId) {
     return report('Hãy vào game và chờ bản đồ tải xong.');
   }
   const sceneId = scene.info?.id ?? game.sceneId ?? null;
+  const visible = el => el.getClientRects().length > 0 && getComputedStyle(el).visibility === 'visible';
   const tile = value => Number.isSafeInteger(value) && value >= 0;
+  if (command !== 'read') {
+    const blocked = () => report('Hãy cất thú chiến, tắt ám khí và cung trước khi vào Phu Tử Trận.');
+    if (sceneId !== 20175 || game.sceneId !== sceneId || socket?.open !== true || player.dead
+      || (settings.runsHidden !== true && document.visibilityState !== 'visible')) return blocked();
+    if ([...document.querySelectorAll('[aria-modal="true"], .it-prompt, .npc-dialog, .modal, .confirm')].some(visible)) {
+      return report('Có hộp thoại đang mở. Đã dừng.');
+    }
+    // The mount panel has its own recall action, not an exposed mount-store method.
+    if (game.mountFight?.id?.() !== 0) return blocked();
+    const store = game.weaponStore;
+    if (!store) return blocked();
+    const hidden = typeof store.hidden?.have === 'boolean' && typeof store.hidden?.use === 'boolean'
+      ? store.hidden.have && store.hidden.use : null;
+    const bow = Number.isSafeInteger(store.bow?.id) && typeof store.bow?.use === 'boolean'
+      ? store.bow.id > 0 && store.bow.use : null;
+    if (hidden === null || bow === null) {
+      if (command === 'ordered-disable') return blocked();
+      if (command === 'ordered-weapons') {
+        if ((hidden === null && typeof store.requestHidden !== 'function')
+          || (bow === null && typeof store.requestBow !== 'function')) return blocked();
+        if (hidden === null) store.requestHidden();
+        if (bow === null) store.requestBow();
+      }
+      return { ...report('Đang đọc trạng thái ám khí và cung…'), weapons: 'unknown' };
+    }
+    if (command === 'ordered-disable' && (hidden || bow)) {
+      if (game.canAct !== true || (hidden && typeof store.hiddenUse !== 'function')
+        || (bow && typeof store.bowUse !== 'function')) return blocked();
+      if (hidden) store.hiddenUse(false);
+      if (bow) store.bowUse(false);
+    }
+    return { ...report(''), weapons: hidden || bow ? 'on' : 'off' };
+  }
   const groups = new Map();
   const guardVariants = new Map();
   const bosses = [];
@@ -72,6 +106,10 @@ export function dungeonProbe(command, origin, characterId) {
     tx: entry.x, ty: entry.y, target: Number.isSafeInteger(entry.target) ? entry.target : null,
     targetName: typeof entry.targetName === 'string' ? entry.targetName : '', open: entry.closed !== true,
   })) : null;
+  const ordered = sceneId === 20175;
+  // The instance plugin appends its dedicated hint as the last direct HUD row, even when hidden.
+  const hint = ordered ? document.querySelector('.pb-hud > .pb-hud-line:last-child') : null;
+  const townGates = ordered ? trans.filter(entry => entry?.target === 20002 && tile(entry.x) && tile(entry.y)) : [];
   return {
     active: false, message: '',
     facts: {
@@ -80,6 +118,10 @@ export function dungeonProbe(command, origin, characterId) {
       size: Number.isSafeInteger(grid?.w) && Number.isSafeInteger(grid?.h) ? [grid.w, grid.h] : null,
       at: [player.tx, player.ty],
       ...(thienQuan && { nextGateOpen: typeof nextGate?.closed === 'boolean' ? !nextGate.closed : null }),
+      ...(ordered && {
+        hint: hint && visible(hint) ? hint.textContent.trim() : '',
+        exitGate: townGates.length === 1 ? { tx: townGates[0].x, ty: townGates[0].y } : null,
+      }),
       ...(maze && { loadSeq: Number.isSafeInteger(game.loadSeq) ? game.loadSeq : null, dead: player.dead === true, gates }),
       monsters: [...groups.values()].sort((a, b) => b.alive - a.alive),
       bosses: bosses.sort((a, b) => a.away - b.away).slice(0, 4),

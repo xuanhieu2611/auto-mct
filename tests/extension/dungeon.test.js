@@ -904,6 +904,69 @@ test('Lưỡng Nghi map check distinguishes same-name live guards by the raw mod
 
 // Mê Cung, as the map check reads it: floor `floor` from its `loadSeq`-th map load. Gate 2 is listed first, as the
 // client's order isn't left to right.
+test('Phu Tử Trận parses hint tokens and waits for a new order or the reward notice', async () => {
+  const { dungeonById, orderedWaveStep, orderedSettings, parseOrderHint, ORDER_HINT_WAIT_MS } = await loadRoutine;
+  const hint = '<font color="red">Gợi ý lượt này:</font>  Hỏa, [ignore] Thủy；【ignore】Khôi.';
+  const order = ['hỏa', 'thủy', 'khôi'];
+  assert.deepEqual(parseOrderHint(hint), order);
+  assert.deepEqual(parseOrderHint('Gợi ý lượt này: (đợi)'), []);
+  assert.deepEqual(orderedWaveStep(hint, null, 0), { kind: 'start', order });
+  assert.deepEqual(orderedWaveStep('Thủy', order, 0, { active: true }), { kind: 'fight' });
+  const finished = { active: true, orderDone: true };
+  assert.deepEqual(orderedWaveStep('HỎA THỦY KHÔI', order, 1000, finished), { kind: 'wait' });
+  assert.deepEqual(orderedWaveStep('Khôi', order, 1000, finished), { kind: 'start', order: ['khôi'] });
+  assert.match(orderedWaveStep('', order, ORDER_HINT_WAIT_MS, finished).message, /60 giây/);
+  assert.equal(orderedWaveStep('Hỏa Thủy Khôi', order, ORDER_HINT_WAIT_MS, finished).kind, 'stop');
+  assert.equal(orderedWaveStep('', null, ORDER_HINT_WAIT_MS).kind, 'stop');
+  assert.equal(orderedWaveStep('Khôi', order, 0, { ...finished, progress: { rewardedMs: 0 } }).kind, 'wait');
+  assert.equal(orderedWaveStep('', order, 0, { ...finished, progress: { rewardedMs: 2000 } }).kind, 'exit');
+  const dungeon = dungeonById('phu-tu');
+  assert.equal(dungeon.gate, undefined);
+  const settings = orderedSettings(dungeon, order, null, true, true);
+  assert.deepEqual([settings.singleTarget, settings.oneShot, settings.revive, settings.map.order], [true, false, true, order]);
+});
+
+test('the ordered map probe reads only the visible hint and switches off known extra-hit weapons', async () => {
+  const { dungeonProbe } = await import('../../extension/game/dungeon-probe.mjs');
+  const calls = [];
+  let mount = 0;
+  let visible = true;
+  const store = {
+    hidden: null, bow: null,
+    requestHidden() { calls.push('hidden info'); },
+    requestBow() { calls.push('bow info'); },
+    hiddenUse(on) { calls.push(['hidden use', on]); },
+    bowUse(on) { calls.push(['bow use', on]); },
+  };
+  const hint = { textContent: ' Gợi ý lượt này: Khôi ', getClientRects: () => visible ? [1] : [] };
+  const game = { sceneId: 20175, self: { id: 3 }, canAct: true, mountFight: { id: () => mount }, weaponStore: store };
+  const scene = { info: { id: 20175, trans: [{ target: 20002, x: 12, y: 34 }, { target: 20176, x: 50, y: 60 }] }, list: [], main: { tx: 1, ty: 1 } };
+  const origin = 'https://h5.mongchiton.vn';
+  const probe = runInNewContext(`(${dungeonProbe.toString()})`, {
+    window: { vlcm: { game, scene, socket: { open: true } } }, location: { origin, pathname: '/choi/' },
+    document: { visibilityState: 'visible', querySelectorAll: () => [], querySelector: selector =>
+      selector === '.pb-hud > .pb-hud-line:last-child' ? hint : null }, getComputedStyle: () => ({ visibility: 'visible' }),
+  });
+  const run = command => probe(command, origin, 3);
+  const facts = JSON.parse(JSON.stringify(run('read').facts));
+  assert.deepEqual([facts.hint, facts.exitGate], ['Gợi ý lượt này: Khôi', { tx: 12, ty: 34 }]);
+  visible = false;
+  assert.equal(run('read').facts.hint, '');
+  mount = 10;
+  assert.match(run('ordered-weapons').message, /Hãy cất thú chiến/);
+  assert.deepEqual(calls, []);
+  mount = 0;
+  assert.equal(run('ordered-weapons').weapons, 'unknown');
+  assert.equal(run('ordered-check').weapons, 'unknown');
+  store.hidden = { have: true, use: true };
+  store.bow = { id: 2, use: true };
+  assert.equal(run('ordered-disable').weapons, 'on');
+  assert.equal(run('ordered-check').weapons, 'on', 'the off state must be read back');
+  store.hidden.use = store.bow.use = false;
+  assert.equal(run('ordered-check').weapons, 'off');
+  assert.deepEqual(calls, ['hidden info', 'bow info', ['hidden use', false], ['bow use', false]]);
+});
+
 const mazeScene = floor => (floor === 1 ? 20033 : 20175 + floor);
 const mazeFloor = (floor, loadSeq, extra = {}) => ({
   sceneId: mazeScene(floor), sceneName: `Mê Cung ${floor}`, loadSeq, dead: false, at: [78, 78],

@@ -98,6 +98,84 @@ test('a phó bản moves from clearing to bosses to the exit with no panel attac
   assert.ok(starts.every(settings => settings.loot === loot), 'each phase picks up with the filter the run started with');
 });
 
+test('Phu Tử Trận fights two hinted waves, waits for the reward, and leaves at the live gate', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout', 'Date'] });
+  const { createDungeonSession } = await load;
+  const { dungeonById } = await loadRoutine;
+  const f = fixture('ordered');
+  const first = 'Gợi ý lượt này: Hỏa, Thủy';
+  const second = 'Gợi ý lượt này: Khôi';
+  const gate = { tx: 12, ty: 34 };
+  const fight = (hint, orderIndex, orderDone, rewardedMs = null) => ({
+    active: true, message: 'Đang đánh…', hint, orderIndex, orderDone, progress: { rewardedMs },
+  });
+  const waves = [
+    [fight(first, 1, false), fight(first, 2, true), fight(second, 2, true)],
+    [fight(second, 1, true), fight('', 1, true, 0), fight('', 1, true, 2000)],
+  ];
+  let statuses;
+  let latest;
+  f.fighter.command = async (_target, _id, command, settings) => {
+    f.calls.push(['fight', command, settings]);
+    if (command === 'start') {
+      statuses = waves.shift();
+      return fight(settings.map.order.length === 2 ? first : second, 0, false);
+    }
+    if (command === 'status') return latest = statuses.shift();
+    return { ...latest, active: false };
+  };
+  let check = 0;
+  f.prober.command = async (_target, _id, command) => {
+    f.calls.push(['probe', command]);
+    if (command === 'ordered-weapons') return { weapons: 'unknown' };
+    if (command === 'ordered-disable') return { weapons: 'on' };
+    if (command === 'ordered-check') return { weapons: ++check === 1 ? 'on' : 'off' };
+    return { facts: { sceneId: 20175, sceneName: 'Phu Tử Trận', hint: first, exitGate: gate } };
+  };
+  f.walker.command = async (_target, _id, command, settings) => {
+    f.calls.push(['walk', command, settings]);
+    return { active: false, arrived: true };
+  };
+  f.leaver.command = async (_target, _id, command, settings) => {
+    f.calls.push(['leave', command, settings]);
+    return { active: false, arrived: true, message: 'Đã qua cổng ra Tương Dương.' };
+  };
+  const s = createDungeonSession(f);
+  const running = s.start(dungeonById('phu-tu'), null);
+  await settle();
+  assert.equal(f.calls.some(([page]) => page === 'fight'), false, 'weapons need confirmation before fighting');
+  await ticks(t, 3);
+  assert.equal(s.snapshot().progress, 'Đang đánh: thủy (2/2)');
+  await ticks(t, 1);
+  assert.match(s.snapshot().message, /Đang chờ gợi ý/);
+  await ticks(t, 2);
+  assert.equal(f.calls.some(([page]) => page === 'leave'), false, 'finishing the order is not a reward notice');
+  await ticks(t, 2);
+  await running;
+  const starts = f.calls.filter(([, command]) => command === 'start');
+  assert.deepEqual(starts.slice(0, 2).map(([, , settings]) => [settings.singleTarget, settings.map.order]),
+    [[true, ['hỏa', 'thủy']], [true, ['khôi']]]);
+  assert.deepEqual(starts.slice(2).map(([page, , settings]) => [page, settings.sceneId, settings.gate ?? { tx: settings.tx, ty: settings.ty }]),
+    [['walk', 20175, gate], ['leave', 20175, gate]]);
+  assert.match(s.snapshot().message, /Đã xong Phu Tử Trận/);
+});
+
+test('Phu Tử Trận stops before casting if the first hint cannot be read', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout', 'Date'] });
+  const { createDungeonSession } = await load;
+  const { dungeonById } = await loadRoutine;
+  const f = fixture('no hint');
+  f.prober.command = async (_target, _id, command) => command === 'ordered-weapons' ? { weapons: 'off' }
+    : { facts: { sceneId: 20175, hint: '' } };
+  const s = createDungeonSession(f);
+  const running = s.start(dungeonById('phu-tu'), null);
+  await settle();
+  t.mock.timers.tick(60_000);
+  await running;
+  assert.match(s.snapshot().message, /Không đọc được.*60 giây/);
+  assert.deepEqual(f.calls, []);
+});
+
 test('two accounts run phó bản independently, and detaching a panel stops nothing', async t => {
   t.mock.timers.enable({ apis: ['setTimeout'] });
   const { dungeonById } = await loadRoutine;

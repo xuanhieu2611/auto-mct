@@ -1,7 +1,12 @@
 // Tự Đánh preferences saved between panel sessions. Anything missing or malformed falls back to its default.
+import { bossName, sameSpot } from '../routines/outings.mjs';
+import { makeSpot } from '../routines/travel.mjs';
+
 const KEY = 'trainingSettings';
 const CATEGORIES = ['money', 'equip', 'task', 'drug', 'material', 'other'];
 const QUALITIES = [0, 2, 3, 4];
+export const MAX_POTIONS = 5;
+export const MAX_SPOTS = 10;
 
 export const DEFAULT_TRAINING_SETTINGS = Object.freeze({
   targetMode: 'monsters',
@@ -15,11 +20,37 @@ export const DEFAULT_TRAINING_SETTINGS = Object.freeze({
   spare: 'none',
   revive: true,
   walkBack: false,
+  repair: false,
+  bossHunt: Object.freeze({ enabled: false, names: Object.freeze([]) }),
+  socBau: false,
+  spotRotation: false,
+  spots: Object.freeze([]),
+  potions: Object.freeze({ enabled: false, items: Object.freeze([]), cap: 100_000 }),
   loot: Object.freeze({ enabled: false, categories: CATEGORIES, minLevel: 0, minQuality: 0, ownSect: false }),
 });
 
 const integer = (value, min, max, fallback) => (Number.isInteger(value) && value >= min && value <= max ? value : fallback);
 const flag = (value, fallback) => (typeof value === 'boolean' ? value : fallback);
+
+function potionItems(raw) {
+  const items = new Map();
+  for (const entry of Array.isArray(raw) ? raw : []) {
+    const name = typeof entry?.name === 'string' ? entry.name.normalize('NFC').trim().replace(/\s+/g, ' ') : '';
+    if (name && !items.has(name) && integer(entry.count, 1, 9999, 0)) items.set(name, { name, count: entry.count });
+    if (items.size === MAX_POTIONS) break;
+  }
+  return [...items.values()];
+}
+
+function trainingSpots(raw) {
+  const spots = [];
+  for (const entry of Array.isArray(raw) ? raw : []) {
+    const spot = makeSpot(entry, entry);
+    if (spot && !spots.some(saved => sameSpot(saved, spot))) spots.push(spot);
+    if (spots.length === MAX_SPOTS) break;
+  }
+  return spots;
+}
 
 export function normalizeTrainingSettings(raw) {
   const defaults = DEFAULT_TRAINING_SETTINGS;
@@ -37,6 +68,19 @@ export function normalizeTrainingSettings(raw) {
     spare: ['none', 'guild', 'party'].includes(settings.spare) ? settings.spare : defaults.spare,
     revive: flag(settings.revive, defaults.revive),
     walkBack: flag(settings.walkBack, defaults.walkBack),
+    repair: flag(settings.repair, defaults.repair),
+    bossHunt: {
+      enabled: settings.bossHunt?.enabled === true,
+      names: [...new Set((Array.isArray(settings.bossHunt?.names) ? settings.bossHunt.names : []).map(bossName).filter(Boolean))],
+    },
+    socBau: flag(settings.socBau, defaults.socBau),
+    spotRotation: flag(settings.spotRotation, defaults.spotRotation),
+    spots: trainingSpots(settings.spots),
+    potions: {
+      enabled: flag(settings.potions?.enabled, defaults.potions.enabled),
+      items: potionItems(settings.potions?.items),
+      cap: integer(settings.potions?.cap, 1, Number.MAX_SAFE_INTEGER, defaults.potions.cap),
+    },
     loot: {
       enabled: flag(loot.enabled, defaults.loot.enabled),
       categories: Array.isArray(loot.categories)
@@ -68,6 +112,13 @@ export function trainingStartSettings(saved) {
     oneShot: targetMode !== 'playersOnly' && settings.oneShot, elites: settings.elites, jumpToPlayers: settings.jumpToPlayers,
     tenthKill: targetMode !== 'playersOnly' && settings.tenthKill,
     spare: settings.spare,
+    repair: settings.repair, potions: settings.potions,
+    spots: settings.spots, spotRotation: settings.spotRotation, bossHunt: settings.bossHunt, socBau: settings.socBau,
+    // Boss thế giới and Sóc Báu pick up their drops even with Nhặt đồ off.
+    ...((settings.bossHunt.enabled || settings.socBau) && { bossLoot: {
+      categories: loot.categories.length ? loot.categories : CATEGORIES,
+      minLevel: equip ? loot.minLevel : 0, minQuality: equip ? loot.minQuality : 0, ownSect: equip && loot.ownSect,
+    } }),
   };
 }
 

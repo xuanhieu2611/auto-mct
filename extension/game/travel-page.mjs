@@ -88,7 +88,8 @@ export function travelPage(command, origin, characterId, runId, spot = {}) {
 
   const leaseMs = 2000;
   // Long enough for several maps on foot; the client stops on its own when a hop stalls.
-  const maxTripMs = 10 * 60000;
+  const maxTripMs = spot.bossTravel === true ? 90_000 : 10 * 60000;
+  let timedOut = false;
   // world.json may still be loading when the request is sent.
   const answerMs = 8000;
   const began = now();
@@ -218,7 +219,10 @@ export function travelPage(command, origin, characterId, runId, spot = {}) {
     const at = now();
     if (ended) return finished();
     if (at >= expires) return stop('Bảng điều khiển đã ngắt. Đã hủy chuyến đi.', true);
-    if (at - began >= maxTripMs) return stop('Chuyến đi quá lâu nên đã hủy.', true);
+    if (at - began >= maxTripMs) {
+      timedOut = true;
+      return stop('Chuyến đi quá lâu nên đã hủy.', true);
+    }
     if (window.vlcm !== client || client.scene !== scene || !tiedToCharacter()) return stop('Game hoặc nhân vật đã thay đổi. Đã hủy chuyến đi.', true);
     if (location.origin !== origin || !['/choi', '/choi/'].includes(location.pathname)) return stop('Trang game đã thay đổi.', true);
     if (client.socket?.open !== true) return stop('Kết nối với game đã đóng.');
@@ -252,7 +256,7 @@ export function travelPage(command, origin, characterId, runId, spot = {}) {
       : `Đang đi tới ${label}…`;
   }
 
-  const status = () => ({ active, message, arrived, ...(halted ? { halted } : {}), ...(blocked ? { blocked } : {}), ...(active && flightWaiting ? { vipPending: true } : {}) });
+  const status = () => ({ active, message, arrived, ...(timedOut && { timedOut }), ...(halted ? { halted } : {}), ...(blocked ? { blocked } : {}), ...(active && flightWaiting ? { vipPending: true } : {}) });
   window[key] = {
     runId, stop, status,
     renew() {

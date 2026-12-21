@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { assassinPage } from '../../extension/game/assassin-page.mjs';
+import { channelPage } from '../../extension/game/channel-page.mjs';
 import {
   REROLL_LIMIT, extrasLeft, mapProblem, nextAssassinStep, normalizeAssassinSettings, preySettings, rerollProblem, serverDay,
 } from '../../extension/routines/assassin.mjs';
@@ -226,6 +227,9 @@ function gameFixture(t, {
     assassin: {
       prepare: async () => ({ target: { origin, characterId: 42 } }),
       command: async (_target, runId, name, settings) => command(name, settings, runId),
+    },
+    channeler: {
+      command: async (_target, runId, name, settings) => channelPage(name, origin, 42, runId, settings),
     },
   };
 }
@@ -497,7 +501,7 @@ test('Thích Khách takes a free turn, moves to the target\'s channel, defeats t
   const fixture = gameFixture(t, { state: { limit: 1 }, order: { name: 'Kẻ Thù', channel: 2, map: 'Hoa Sơn', x: 40, y: 50, online: true } });
   fixture.main.tx = 10;
   const { storage, walker, fighter } = helpers(fixture);
-  const session = createAssassinSession({ walker, fighter, assassin: fixture.assassin, storage });
+  const session = createAssassinSession({ walker, fighter, assassin: fixture.assassin, channeler: fixture.channeler, storage });
   await session.saveSettings({ rerollMap: false });
   const timer = setInterval(() => fixture.advance(300), 20);
   t.after(() => clearInterval(timer));

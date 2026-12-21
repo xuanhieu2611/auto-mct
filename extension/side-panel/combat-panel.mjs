@@ -1,4 +1,6 @@
-import { DEFAULT_TRAINING_SETTINGS } from './training-settings.mjs';
+import { sameSpot } from '../routines/outings.mjs';
+import { spotLabel } from '../routines/travel.mjs';
+import { DEFAULT_TRAINING_SETTINGS, MAX_POTIONS, MAX_SPOTS, trainingStartSettings } from './training-settings.mjs';
 
 // Shows a training session (runner/training-session.mjs) and passes the player's actions to it.
 // `otherBusy` says a routine outside the session controls the character.
@@ -29,6 +31,67 @@ export function mountCombatPanel({ document, api, session, clipboard, otherBusy,
   const spare = document.getElementById('training-spare');
   const revive = document.getElementById('training-revive');
   const walkBack = document.getElementById('training-walk-back');
+  const repair = document.getElementById('training-repair');
+  const bossHunt = document.getElementById('training-boss-hunt');
+  const bossList = document.getElementById('training-boss-list');
+  const refreshBosses = document.getElementById('training-refresh-bosses');
+  const bossStatus = document.getElementById('training-boss-status');
+  const socBau = document.getElementById('training-soc-bau');
+  let shownBosses;
+  let bossOptions = [];
+  const selectedBosses = () => bossOptions.filter(option => option.checked).map(option => option.value);
+  function renderBosses(catalog, names) {
+    shownBosses = catalog;
+    const rows = [...catalog, ...names.filter(name => !catalog.some(row => row.name === name)).map(name => ({ name }))];
+    bossOptions = [];
+    bossList.replaceChildren(...rows.map(({ name, level, map }) => {
+      const label = document.createElement('label');
+      label.className = 'check';
+      const input = document.createElement('input');
+      input.type = 'checkbox';
+      input.value = name;
+      input.checked = names.includes(name);
+      bossOptions.push(input);
+      const text = document.createElement('span');
+      text.textContent = [name, level && `Cấp ${level}`, map].filter(Boolean).join(' · ');
+      label.append(input, text);
+      return label;
+    }));
+    bossList.hidden = rows.length === 0;
+  }
+  const spotRotation = document.getElementById('training-spot-rotation');
+  const spotList = document.getElementById('training-spots');
+  const addSpot = document.getElementById('training-add-spot');
+  const spotStatus = document.getElementById('training-add-spot-status');
+  let spots = [];
+  let removeSpots = [];
+  let readingSpot = null;
+  const potions = document.getElementById('training-potions');
+  const potionEditor = document.getElementById('training-potion-editor');
+  const potionCap = document.getElementById('training-potion-cap');
+  const potionList = document.getElementById('training-potion-list');
+  for (const label of ['Thuốc', 'Số lượng']) {
+    const heading = document.createElement('span');
+    heading.className = 'field-lbl';
+    heading.textContent = label;
+    potionList.append(heading);
+  }
+  const potionRows = Array.from({ length: MAX_POTIONS }, (_, index) => {
+    const name = document.createElement('input');
+    const count = document.createElement('input');
+    name.className = count.className = 'input';
+    name.type = 'text';
+    count.type = 'number';
+    count.min = '1';
+    count.max = '9999';
+    count.step = '1';
+    count.inputMode = 'numeric';
+    name.setAttribute('aria-label', `Thuốc ${index + 1}`);
+    count.setAttribute('aria-label', `Số lượng thuốc ${index + 1}`);
+    potionList.append(name, count);
+    return { name, count };
+  });
+  const potionInputs = () => [potionCap, ...potionRows.flatMap(({ name, count }) => name.value.trim() ? [count] : [])];
   const lootToggle = document.getElementById('training-loot');
   const lootFilters = document.getElementById('training-loot-filters');
   const lootOptions = [...lootFilters.querySelectorAll('.loot-options input[type=checkbox]')];
@@ -50,7 +113,10 @@ export function mountCombatPanel({ document, api, session, clipboard, otherBusy,
   const copyStatus = document.getElementById('copy-training-status');
   const badge = document.getElementById('training-state');
   let loaded = false;
+  let lastSaved = DEFAULT_TRAINING_SETTINGS;
   let shown = null;
+  let shownOuting = null;
+  let refreshingBosses;
   let detach = () => {};
   const busy = () => session.trainingBusy();
   const categories = () => lootOptions.filter(option => option.checked).map(option => option.value);
@@ -60,7 +126,13 @@ export function mountCombatPanel({ document, api, session, clipboard, otherBusy,
     return {
       targetMode: targetMode.value, wholeMap: wholeMap.checked, range: Number(range.value), playerRange: Number(playerRange.value),
       oneShot: oneShot.checked, elites: elites.checked, tenthKill: tenthKill.checked, jumpToPlayers: jumpToPlayers.checked, spare: spare.value,
-      revive: revive.checked, walkBack: walkBack.checked,
+      revive: revive.checked, walkBack: walkBack.checked, repair: repair.checked,
+      spots, spotRotation: spotRotation.checked,
+      bossHunt: { enabled: bossHunt.checked, names: selectedBosses() }, socBau: socBau.checked,
+      potions: {
+        enabled: potions.checked, cap: Number(potionCap.value),
+        items: potionRows.map(({ name, count }) => ({ name: name.value, count: Number(count.value) })),
+      },
       loot: {
         enabled: lootToggle.checked, categories: categories(), minLevel: Number(lootLevel.value),
         minQuality: Number(lootQuality.value), ownSect: lootSect.checked,
@@ -91,6 +163,7 @@ export function mountCombatPanel({ document, api, session, clipboard, otherBusy,
     return lootSettings();
   }
   function applySettings(saved) {
+    lastSaved = saved;
     targetMode.value = saved.targetMode;
     wholeMap.checked = saved.wholeMap;
     range.value = saved.range;
@@ -102,6 +175,18 @@ export function mountCombatPanel({ document, api, session, clipboard, otherBusy,
     spare.value = saved.spare;
     revive.checked = saved.revive;
     walkBack.checked = saved.walkBack;
+    repair.checked = saved.repair;
+    bossHunt.checked = saved.bossHunt?.enabled === true;
+    renderBosses(session.snapshot().bosses ?? [], saved.bossHunt?.names ?? []);
+    socBau.checked = saved.socBau === true;
+    spotRotation.checked = saved.spotRotation && saved.spots.length >= 2;
+    renderSpots(saved.spots);
+    potions.checked = saved.potions.enabled;
+    potionCap.value = saved.potions.cap;
+    potionRows.forEach(({ name, count }, index) => {
+      name.value = saved.potions.items[index]?.name ?? '';
+      count.value = saved.potions.items[index]?.count ?? '';
+    });
     lootToggle.checked = saved.loot.enabled;
     for (const option of lootOptions) option.checked = saved.loot.categories.includes(option.value);
     lootLevel.value = saved.loot.minLevel;
@@ -130,6 +215,11 @@ export function mountCombatPanel({ document, api, session, clipboard, otherBusy,
         lootToggle.checked && ['Nhặt đồ', !categories().length],
         revive.checked && ['Hồi sinh', true],
         walkBack.checked && ['Quay lại'],
+        repair.checked && ['Sửa đồ', true],
+        potions.checked && ['Mua thuốc', true],
+        bossHunt.checked && selectedBosses().length > 0 && ['Săn Boss thế giới'],
+        socBau.checked && ['Săn Sóc Báu'],
+        spotRotation.checked && !wholeMap.checked && fightsMonsters() && spots.length >= 2 && ['Đổi chỗ luyện'],
       ]],
     ];
     return rows.map(([label, items]) => [label, items.filter(Boolean)]).filter(([, parts]) => parts.length);
@@ -164,12 +254,25 @@ export function mountCombatPanel({ document, api, session, clipboard, otherBusy,
     lootNote.hidden = selected.length > 0;
     revive.disabled = walkBack.disabled = lootToggle.disabled = targetMode.disabled = wholeMap.disabled = range.disabled = playerRange.disabled = locked;
     oneShot.disabled = elites.disabled = tenthKill.disabled = jumpToPlayers.disabled = spare.disabled = locked;
+    repair.disabled = potions.disabled = locked;
+    bossHunt.disabled = refreshBosses.disabled = locked || !loaded;
+    for (const option of bossOptions) option.disabled = locked || !loaded;
+    socBau.disabled = locked || !loaded;
+    spotRotation.disabled = locked || !loaded || wholeMap.checked || !fightsMonsters() || spots.length < 2;
+    addSpot.disabled = locked || !loaded || !!readingSpot || spots.length >= MAX_SPOTS;
+    for (const button of removeSpots) button.disabled = locked || !!readingSpot;
+    potionEditor.hidden = !potions.checked;
+    potionCap.disabled = locked || potionEditor.hidden;
+    for (const { name, count } of potionRows) {
+      name.disabled = count.disabled = potionCap.disabled;
+      count.required = Boolean(name.value.trim());
+    }
     rangeRow.hidden = wholeMap.checked;
     playerRow.hidden = wholeMap.checked || targetMode.value !== 'players';
     jumpRow.hidden = spareRow.hidden = targetMode.value === 'monsters';
     elitesRow.hidden = oneShotRow.hidden = tenthKillRow.hidden = !fightsMonsters();
     playerRange.min = range.validity.valid ? range.value : 1;
-    start.disabled = locked || !loaded || (lootToggle.checked && !selected.length);
+    start.disabled = locked || !loaded || !!readingSpot || (lootToggle.checked && !selected.length);
     const note = targetMode.selectedOptions[0].dataset.note;
     targetNote.textContent = note ?? '';
     targetNote.hidden = !note;
@@ -187,20 +290,29 @@ export function mountCombatPanel({ document, api, session, clipboard, otherBusy,
       // Loot with no item type can't start, and the reason is inside the settings.
       if (lootToggle.checked && !categories().length) settings.open = true;
     }
-    if (snap.training !== shown) render(snap.training);
-    else sync();
+    if (snap.bosses && JSON.stringify(snap.bosses) !== JSON.stringify(shownBosses)) renderBosses(snap.bosses, selectedBosses());
+    if (bossStatus.textContent !== (snap.bossMessage ?? '')) bossStatus.textContent = snap.bossMessage ?? '';
+    bossStatus.hidden = !snap.bossMessage;
+    if (snap.training !== shown || snap.outing !== shownOuting || refreshingBosses !== snap.refreshingBosses) {
+      refreshingBosses = snap.refreshingBosses;
+      render(snap.training, snap.outing);
+    } else sync();
   }
-  function render(training) {
+  function render(training, outing) {
     shown = training;
-    const { phase, message, events, stats } = training;
+    shownOuting = outing;
+    const { events, stats } = training;
+    const phase = outing?.active ? 'on' : training.phase;
+    const showOuting = outing && (phase === 'on' || training.message === outing.message);
+    const message = showOuting ? `Chuyến phụ: ${outing.message}` : training.message;
     const focused = document.activeElement;
     setText(badge, { starting: 'Đang khởi động', on: 'Đang chạy', stopping: 'Đang dừng', off: 'Tắt' }[phase]);
     badge.dataset.mode = phase === 'on' ? 'on' : 'off';
     // Start and Stop already say On and Off.
     badge.hidden = phase === 'on' || phase === 'off';
     if (message !== status.textContent) status.textContent = message;
-    // A running session speaks through its log. The status line is for why it stopped or can't start.
-    status.hidden = phase === 'starting' || phase === 'on';
+    // Outside outings, a running session speaks through its log.
+    status.hidden = !showOuting && (phase === 'starting' || phase === 'on');
     renderEvents(events ?? []);
     renderStats(stats);
     start.hidden = busy();
@@ -312,26 +424,87 @@ export function mountCombatPanel({ document, api, session, clipboard, otherBusy,
     // An invalid number is still being typed; the next valid edit saves everything. A player range
     // below a raised training range still saves, and Start asks for a larger one.
     const playerRangeTyped = playerRange.validity.valid || playerRange.validity.rangeUnderflow;
-    if (loaded && range.validity.valid && playerRangeTyped && lootLevel.validity.valid) void session.saveSettings(readSettings()).catch(() => {});
+    if (loaded && range.validity.valid && playerRangeTyped && lootLevel.validity.valid
+      && potionInputs().every(input => input.validity.valid)) void saveSettings(readSettings()).catch(() => {});
   }
+  function spotNote(message = '') {
+    spotStatus.textContent = message;
+    spotStatus.hidden = !message;
+  }
+  function renderSpots(saved) {
+    spots = saved;
+    removeSpots = [];
+    spotList.replaceChildren(...spots.map((spot, index) => {
+      const item = document.createElement('li');
+      const label = document.createElement('span');
+      label.textContent = `${spotLabel(spot)} `;
+      const remove = document.createElement('button');
+      remove.type = 'button';
+      remove.className = 'btn btn-ghost btn-small';
+      remove.textContent = 'Bỏ';
+      remove.setAttribute('aria-label', `Bỏ ${spotLabel(spot)}`);
+      remove.addEventListener('click', () => {
+        if (remove.disabled) return;
+        spotNote();
+        saveSpots(spots.filter((_, i) => i !== index));
+      });
+      removeSpots.push(remove);
+      item.append(label, remove);
+      return item;
+    }));
+    spotList.hidden = spots.length === 0;
+  }
+  function saveSettings(next) {
+    lastSaved = next;
+    return session.saveSettings(next);
+  }
+  function saveSpots(next) {
+    renderSpots(next);
+    if (spots.length < 2) spotRotation.checked = false;
+    sync();
+    // Save the list even if a different field is still being edited and not valid yet.
+    const own = session;
+    void saveSettings({ ...lastSaved, spots, spotRotation: spotRotation.checked }).catch(() => {
+      if (session === own) spotNote('Không lưu được các chỗ luyện.');
+    });
+  }
+  refreshBosses.addEventListener('click', () => {
+    if (!refreshBosses.disabled) void session.refreshBosses().catch(() => {});
+  });
+  addSpot.addEventListener('click', async () => {
+    if (addSpot.disabled) return;
+    const own = readingSpot = {};
+    spotNote();
+    sync();
+    try {
+      const { spot, message } = await session.readCurrentSpot();
+      if (readingSpot !== own) return;
+      if (!spot) spotNote(message || 'Không đọc được chỗ luyện hiện tại.');
+      else if (spots.some(saved => sameSpot(saved, spot))) spotNote('Chỗ luyện này đã có trong danh sách.');
+      else saveSpots([...spots, spot]);
+    } catch {
+      if (readingSpot === own) spotNote('Không đọc được chỗ luyện hiện tại.');
+    } finally {
+      if (readingSpot === own) {
+        readingSpot = null;
+        sync();
+      }
+    }
+  });
   start.addEventListener('click', event => {
     if (start.disabled || start.hidden || event.detail >= 2) return;
     const invalid = [!wholeMap.checked && range, !wholeMap.checked && targetMode.value === 'players' && playerRange,
-      lootToggle.checked && !equipFilters.disabled && lootLevel]
+      lootToggle.checked && !equipFilters.disabled && lootLevel, ...(potions.checked ? potionInputs() : [])]
       .find(input => input && !input.checkValidity());
     if (invalid) {
       settings.open = true;
       invalid.reportValidity();
       return;
     }
+    const started = trainingStartSettings(readSettings());
+    if (!started) return;
     settings.open = false;
-    void session.start({
-      targetMode: targetMode.value, loot: lootSettings(), wholeMap: wholeMap.checked,
-      range: Number(range.value), playerRange: Number(playerRange.value),
-      revive: revive.checked, townOnDeath: walkBack.checked,
-      oneShot: fightsMonsters() && oneShot.checked, elites: elites.checked, jumpToPlayers: jumpToPlayers.checked,
-      tenthKill: fightsMonsters() && tenthKill.checked, spare: spare.value,
-    });
+    void session.start(started);
   });
   settings.addEventListener('change', changed);
   settings.addEventListener('input', changed);
@@ -360,6 +533,8 @@ export function mountCombatPanel({ document, api, session, clipboard, otherBusy,
     api = nextApi;
     loaded = false;
     shown = null;
+    readingSpot = null;
+    spotNote();
     if (switching) {
       settings.open = true;
       log.open = false;

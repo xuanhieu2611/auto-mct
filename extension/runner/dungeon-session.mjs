@@ -11,7 +11,7 @@ const OLD_LIST_KEY = 'dungeonList';
 // its phase, progress, message, and the progress of the queue it runs (`queue`, `index`, `pass`, `count`, `results`),
 // which phó bản is running and the settings it started with, and the developer map check with its facts. A panel
 // renders `snapshot()` and hears of changes through `subscribe`; with none attached, the run goes on all the same.
-// `prober` is the read-only map check; the other adapters are dungeon-run.mjs's. `storage` keeps the queue.
+// `prober` reads the map and handles ordered preflight; the other adapters are dungeon-run.mjs's. `storage` keeps the queue.
 export function createDungeonSession({ fighter, walker, leaver, prober, crosser, entrant, storage }) {
   const listeners = new Set();
   let snap;

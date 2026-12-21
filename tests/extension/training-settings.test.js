@@ -22,13 +22,63 @@ test('saved settings round-trip', async () => {
   const storage = memoryStorage();
   const settings = {
     targetMode: 'all', wholeMap: true, range: 35, playerRange: 50, oneShot: true, elites: false, tenthKill: true, jumpToPlayers: true, spare: 'party',
-    revive: false, walkBack: true,
+    revive: false, walkBack: true, repair: true, spotRotation: false, spots: [],
+    potions: { enabled: true, cap: 250_000, items: [{ name: 'Ninh Hoàn', count: 100 }] },
     loot: { enabled: true, categories: ['equip', 'money'], minLevel: 40, minQuality: 3, ownSect: true },
   };
   await saveTrainingSettings(storage, settings);
   assert.deepEqual(await loadTrainingSettings(storage), {
-    ...settings, loot: { ...settings.loot, categories: ['money', 'equip'] },
+    ...settings, bossHunt: { enabled: false, names: [] }, socBau: false, loot: { ...settings.loot, categories: ['money', 'equip'] },
   });
+});
+
+test('outings are opt-in and the potion list keeps up to five valid distinct names', async () => {
+  const { normalizeTrainingSettings, trainingStartSettings } = await load;
+  assert.equal(trainingStartSettings().repair, false);
+  assert.deepEqual(trainingStartSettings().potions, { enabled: false, items: [], cap: 100_000 });
+  const valid = Array.from({ length: 5 }, (_, i) => ({ name: `Thuốc ${i + 1}`, count: i + 1 }));
+  const saved = normalizeTrainingSettings({
+    repair: 'yes',
+    potions: { enabled: true, cap: -1, items: [null, { name: ' ', count: 1 }, { name: 'Low', count: 0 },
+      { name: 'High', count: 10000 }, { name: 'Fraction', count: 1.5 }, { name: '  Thuốc  1 ', count: 1 },
+      ...valid, { name: 'Extra', count: 9999 }] },
+  });
+  assert.equal(saved.repair, false);
+  assert.deepEqual(saved.potions, { enabled: true, items: valid, cap: 100_000 });
+  assert.deepEqual(trainingStartSettings(saved).potions, saved.potions);
+});
+
+test('boss hunts deduplicate selected names and use loot filters even if training loot is off', async () => {
+  const { trainingStartSettings } = await load;
+  const started = trainingStartSettings({ bossHunt: { enabled: true, names: ['  Khôi   Khôi ', null, '', 'Khôi Khôi'] },
+    loot: { enabled: false, categories: ['equip'], minLevel: 40, minQuality: 3, ownSect: true } });
+  assert.deepEqual(started.bossHunt, { enabled: true, names: ['Khôi Khôi'] });
+  assert.deepEqual(started.bossLoot, { categories: ['equip'], minLevel: 40, minQuality: 3, ownSect: true });
+  assert.equal(started.loot, null);
+});
+
+test('Sóc Báu is opt-in and loots with the loot filters even if training loot is off', async () => {
+  const { normalizeTrainingSettings, trainingStartSettings } = await load;
+  assert.equal(trainingStartSettings().socBau, false);
+  assert.equal(trainingStartSettings().bossLoot, undefined);
+  assert.equal(normalizeTrainingSettings({ socBau: 'yes' }).socBau, false);
+  const started = trainingStartSettings({ socBau: true, loot: { enabled: false, categories: ['money'] } });
+  assert.equal(started.socBau, true);
+  assert.deepEqual(started.bossLoot, { categories: ['money'], minLevel: 0, minQuality: 0, ownSect: false });
+  assert.equal(started.loot, null);
+});
+
+test('spot rotation defaults off and keeps ten distinct valid tiles in order', async () => {
+  const { normalizeTrainingSettings, trainingStartSettings } = await load;
+  assert.equal(trainingStartSettings().spotRotation, false);
+  assert.deepEqual(trainingStartSettings().spots, []);
+  const first = { origin: 'http://localhost:3100', characterId: 3, sceneId: 1, sceneName: 'Bãi thứ nhất', tx: 10, ty: 20 };
+  const expected = Array.from({ length: 10 }, (_, i) => ({ ...first, sceneId: i + 1 }));
+  const saved = normalizeTrainingSettings({ spotRotation: true, spots: [null, { ...first, ty: -1 },
+    { ...first, sceneName: '  Bãi thứ nhất  ', other: true }, ...expected, { ...first, tx: 5 }] });
+  assert.deepEqual(saved.spots, expected);
+  assert.deepEqual(trainingStartSettings(saved).spots, expected);
+  assert.equal(trainingStartSettings(saved).spotRotation, true);
 });
 
 test('players-only mode is a saved target mode', async () => {
