@@ -117,10 +117,13 @@ export function combatPage(command, origin, characterId, runId, settings = {}) {
   const minFlightMs = 400;
   // A chained jump can arrive just before the server lands the last one, so a refused jump is tried
   // again once the character has settled. After this many refusals in a row, another would most
-  // likely be refused too, so jumping pauses: a player out of reach is walked to, and one in reach
-  // is fought from the ground.
+  // likely be refused too, so jumping pauses briefly: a player out of reach is walked to, and one in
+  // reach is fought from the ground.
   const leapRefusalLimit = 3;
-  const jumpRetryMs = 3000;
+  const jumpRetryMs = 1000;
+  // A jump around a player picks among the landings whose flight is at least this share of the
+  // longest one, so it stays long in the air without always taking the same path.
+  const leapShare = 0.75;
   // A 20-tile jump takes about 2 s at normal speed. One still in the air after this is waited out,
   // and jumping pauses for a while after it lands.
   const leapLimitMs = 5000;
@@ -356,8 +359,9 @@ export function combatPage(command, origin, characterId, runId, settings = {}) {
   let leap = null;
   let leaping = false;
   let jumpAfter = 0;
-  let hopAfter = 0;
   let leapRefusals = 0;
+  // The tile the last jump took off from, so the next jump around a player doesn't fly straight back.
+  let takeoff = null;
   let stillSince = now();
   // A walk Tự Đánh started itself (a patrol leg, a loot walk, or the walk back from the pickup
   // margin). A ready shot can cut it short, and the walk then resumes.
@@ -1176,7 +1180,7 @@ export function combatPage(command, origin, characterId, runId, settings = {}) {
   }
 
   function approachTo(actor, def, at) {
-    if (jumpTo(actor, def, at)) return;
+    if (leapAt(actor, at)) return;
     message = `Đang tới gần ${actor.name || targetLabel}…`;
     if (approach?.actor === actor && player.moving
       && (at < approach.at + 400 || (approach.tx === actor.tx && approach.ty === actor.ty))) return;
@@ -1196,24 +1200,61 @@ export function combatPage(command, origin, characterId, runId, settings = {}) {
     if (approach.out) huntOut = true;
   }
 
-  // Khinh công to a tile inside the skill's reach of a player, within the same limit as walking
-  // there. The character can't cast in the air, and the offline server doesn't let players hit it.
-  // Even a player a tile out of reach is jumped to, so a fight stays in the air. Returns false to
-  // walk instead: no Thể lực, a map without jumping, a landing outside the area, or nothing gained.
-  function jumpTo(actor, def, at) {
-    if (!jumps || !isPlayer(actor) || looting() || leg || at < jumpAfter) return false;
-    const dx = actor.tx - player.tx;
-    const dy = actor.ty - player.ty;
-    const gap = Math.hypot(dx, dy);
-    const stand = Math.max(def.range - 1, 1);
-    if (gap <= stand) return false;
-    const scale = (gap - stand) / gap;
-    // H5 shortens a jump past its 20-tile limit or onto a wall, and reports whether it can go now.
-    const landing = leaper.preview(player.tx + Math.round(dx * scale), player.ty + Math.round(dy * scale), {});
-    if (!landing?.ok || !Number.isSafeInteger(landing.x) || !Number.isSafeInteger(landing.y)
-      || !inArea(landing.x, landing.y, hunted(actor) ? huntRadius : radius)
-      || Math.hypot(actor.tx - landing.x, actor.ty - landing.y) > gap - 0.5) return false;
-    message = `Đang nhảy tới ${actor.name || targetLabel}…`;
+  // Khinh công in a fight with a player, for as long as the client allows a jump. Being in the air
+  // dodges the player's skills (the user's live experience), and casts at a target in reach still go
+  // out mid-air, so the fight becomes a chain of jumps with casts in between. `inner` keeps two tiles
+  // of the shortest affordable reach in hand, so one step by the player doesn't take them out of it.
+  // A player farther than that is jumped toward, landing `inner` from them on the straight line, and
+  // H5 shortens a jump past its 20-tile limit or onto a wall. One within it is jumped around: to a
+  // random tile inside the same circle, among the longest flights. Both ends are inside the circle,
+  // so the whole flight stays in reach, and a longer flight stays longer in the air. The landing
+  // keeps to the same limit as walking there. Returns true while a jump is sent or waiting for the
+  // character to settle, and false to walk or fight from the ground instead: no Thể lực, a map
+  // without jumping, a refused jump, a landing outside the area, or nothing gained.
+  function leapAt(actor, at) {
+    if (!jumps || !isPlayer(actor) || looting() || leg || leap || hotbar.pending() || game.canAct !== true
+      || at < jumpAfter) return false;
+    const { state } = leaper;
+    const cost = finite(leaper.cost, 1) ? leaper.cost : 20;
+    if (state && (state.permit !== true || (state.free !== true && !(state.pp >= cost)))) return false;
+    const reaches = skills().filter(({ known }) => known.mpCost <= model.mp && finite(known.def.range, 1))
+      .map(({ known }) => known.def.range);
+    if (!reaches.length) return false;
+    const inner = Math.max(Math.min(...reaches) - 2, 1);
+    const limit = hunted(actor) ? huntRadius : radius;
+    const gap = Math.hypot(actor.tx - player.tx, actor.ty - player.ty);
+    let landing = null;
+    // Within half a tile of the circle, a jump toward the player would round to the same tile.
+    const toward = gap > inner + 0.5;
+    if (toward) {
+      const scale = (gap - inner) / gap;
+      const end = leaper.preview(player.tx + Math.round((actor.tx - player.tx) * scale),
+        player.ty + Math.round((actor.ty - player.ty) * scale), {});
+      if (!end?.ok || !Number.isSafeInteger(end.x) || !Number.isSafeInteger(end.y) || !inArea(end.x, end.y, limit)
+        || Math.hypot(actor.tx - end.x, actor.ty - end.y) > gap - 0.5) return false;
+      landing = { x: end.x, y: end.y };
+    } else {
+      const tiles = [];
+      for (let dx = -inner; dx <= inner; dx++) {
+        for (let dy = -inner; dy <= inner; dy++) {
+          const x = actor.tx + dx, y = actor.ty + dy;
+          if ((!dx && !dy) || dx * dx + dy * dy > inner * inner || (x === player.tx && y === player.ty)
+            || (x === takeoff?.x && y === takeoff?.y) || !inArea(x, y, limit)) continue;
+          tiles.push({ x, y, flight: Math.hypot(x - player.tx, y - player.ty) });
+        }
+      }
+      tiles.sort((a, b) => b.flight - a.flight);
+      // Only a landing H5 doesn't move counts: a wall would shorten the flight out of the circle.
+      const choices = [];
+      for (const tile of tiles) {
+        if (choices.length && tile.flight < choices[0].flight * leapShare) break;
+        const end = leaper.preview(tile.x, tile.y, {});
+        if (end?.ok && end.x === tile.x && end.y === tile.y) choices.push(tile);
+      }
+      if (!choices.length) return false;
+      landing = choices[Math.floor(Math.random() * choices.length)];
+    }
+    if (toward) message = `Đang nhảy tới ${actor.name || targetLabel}…`;
     if (player.moving || game.route) {
       game.haltHere();
       approach = null;
@@ -1221,6 +1262,7 @@ export function combatPage(command, origin, characterId, runId, settings = {}) {
     }
     if (stillSince === null || at - stillSince < jumpSettleMs) return true;
     if (!inArea(landing.x, landing.y)) huntOut = true;
+    const from = { x: player.tx, y: player.ty };
     leaping = true;
     let sent = false;
     try { sent = leaper.tryJump(landing.x, landing.y) === true; }
@@ -1231,31 +1273,10 @@ export function combatPage(command, origin, characterId, runId, settings = {}) {
       return false;
     }
     approach = null;
-    leap = { actor, x: landing.x, y: landing.y, at };
+    takeoff = from;
+    leap = { actor, x: landing.x, y: landing.y, at, toward };
     watchShotFrame();
     return true;
-  }
-
-  // Keep jumping on the spot while fighting a player in reach, like H5's own jump button. Skills
-  // still fire in the air, and a ready one goes first. A jump dodges the player's skills, so it
-  // spends Thể lực down to the last jump.
-  function hop(actor, at) {
-    if (!jumps || !isPlayer(actor) || looting() || leg || leap || player.moving || game.route || hotbar.pending()
-      || game.canAct !== true || at < hopAfter || stillSince === null || at - stillSince < jumpSettleMs) return;
-    const { state } = leaper;
-    const cost = finite(leaper.cost, 1) ? leaper.cost : 20;
-    if (state?.permit !== true || (state.free !== true && !(state.pp >= cost))) return;
-    leaping = true;
-    let sent = false;
-    try { sent = leaper.tryJump(player.tx, player.ty) === true; }
-    finally { leaping = false; }
-    if (!active) return;
-    if (!sent) {
-      hopAfter = at + jumpRetryMs;
-      return;
-    }
-    leap = { actor, x: player.tx, y: player.ty, at, hop: true };
-    watchShotFrame();
   }
 
   // Movement waits for the landing; casts at targets in reach don't. The client ends the flight at
@@ -1265,7 +1286,7 @@ export function combatPage(command, origin, characterId, runId, settings = {}) {
       if (at - leap.at >= leapLimitMs && !leap.late) {
         // A hidden tab can hold the client's flight. Wait for the landing, then walk for a while.
         leap.late = true;
-        jumpAfter = hopAfter = at + jumpPauseMs;
+        jumpAfter = at + jumpPauseMs;
         note('Cú nhảy chưa đáp sau 5 giây. Chờ nó đáp, rồi đi bộ thay vì nhảy trong một phút.');
       }
       if (leap.late) message = 'Đang chờ nhảy xong…';
@@ -1275,8 +1296,7 @@ export function combatPage(command, origin, characterId, runId, settings = {}) {
     leapRefusals = refused ? leapRefusals + 1 : 0;
     if (leapRefusals >= leapRefusalLimit) {
       leapRefusals = 0;
-      if (leap.hop) hopAfter = at + jumpRetryMs;
-      else jumpAfter = at + jumpRetryMs;
+      jumpAfter = at + jumpRetryMs;
     }
     leap = null;
     stillSince = refused ? at : -Infinity;
@@ -1812,7 +1832,7 @@ export function combatPage(command, origin, characterId, runId, settings = {}) {
     const action = nextInRotation(readyAttacks.filter(({ known }) => inReach(known.def, target)));
     if (!action) {
       if (airborne) {
-        if (!leap.hop) message = `Đang nhảy tới ${leap.actor.name || targetLabel}…`;
+        if (leap.toward) message = `Đang nhảy tới ${leap.actor.name || targetLabel}…`;
         return;
       }
       // A gap with no immediate shot goes to a wanted drop before any approach.
@@ -1829,7 +1849,7 @@ export function combatPage(command, origin, characterId, runId, settings = {}) {
       if (!inReach(def, target)) approachTo(target, def, at);
       else {
         if (target === aggressor) haltLeg();
-        hop(target, at);
+        leapAt(target, at);
       }
       return;
     }
@@ -1847,7 +1867,7 @@ export function combatPage(command, origin, characterId, runId, settings = {}) {
     approach = null;
     cast(action, at, monster);
     // Like a Moonwalk step, the jump follows the cast at once.
-    if (active && !queued) hop(target, at);
+    if (active && !queued) leapAt(target, at);
   }
 
   function runTick() {
