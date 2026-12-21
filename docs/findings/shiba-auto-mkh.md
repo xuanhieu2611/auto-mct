@@ -101,3 +101,5 @@ Feasts run at 20:00 on Thursday and Saturday, Vietnam time. It lists the feasts,
 ## What we take from it
 
 Its game knowledge: the world boss rules and their H5 data, the Sóc Báu window and channel sweep, spot rotation, Phu Tử Trận's kill order, the phó bản maps, and the Liên Đấu objectives. Not its mechanisms: no packets of our own, no login automation, no answering dialogs by packet. Repair, potions, Võ Lâm Lệnh (Tuần), Túi Phúc, and every activity that spends đồng or moves items each need the user's approval and a rule in `AGENTS.md` before they are built.
+
+**What we built:** Phu Tử Trận in the Phó bản queue, and Sửa đồ, Mua thuốc, Đổi chỗ luyện, Săn Boss thế giới, and Săn Sóc Báu as training outings in Tự Đánh, each fixture-tested and awaiting a live check. See the [roadmap](../roadmap.md#training-outings-and-phu-tử-trận).

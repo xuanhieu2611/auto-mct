@@ -50,13 +50,13 @@ Not yet: scheduled runs, Ăn cưới, automatic Xung Mạch, mount training, Đ�
 
 ## Training outings and Phu Tử Trận
 
-From the [ShibaAutoMKH findings](findings/shiba-auto-mkh.md), use the game rules, not the Flash bot's packets. Planned in task order:
+From the [ShibaAutoMKH findings](findings/shiba-auto-mkh.md), use the game rules, not the Flash bot's packets. Each is built and passes fixture tests from a static trace of live build `0df63b6751ac`; none has run live yet, and each awaits the user's live check:
 
-1. **Phu Tử Trận** joins the Phó bản queue, using single-target attacks in the order shown by each wave's hint.
-2. **Sửa đồ** and **Mua thuốc** pause training to repair broken gear or restock potions within the approved spending limits.
-3. **Đổi chỗ luyện** moves training to the next saved spot when too few monsters remain in range.
-4. **Săn Boss thế giới** hunts selected bosses using the client's round schedule and channel list.
-5. **Săn Sóc Báu** visits channels during the timed event in Tương Dương.
+1. **Phu Tử Trận** joins the Phó bản queue, using single-target attacks in the order shown by each wave's hint. Built; the entry row's group, the hint's wording, and the exit await a live run.
+2. **Sửa đồ** and **Mua thuốc** pause training to repair broken gear or restock potions within the approved spending limits. Built; no live repair or purchase has been run.
+3. **Đổi chỗ luyện** moves training to the next saved spot when too few monsters remain in range. Built; awaits a live rotation.
+4. **Săn Boss thế giới** hunts selected bosses using the client's round schedule and channel list. Built; the channel list's live labels and a live boss round await checking.
+5. **Săn Sóc Báu** visits channels during the timed event in Tương Dương. Built; the monster's H5 name has no live evidence yet.
 
 The Tự Đánh switches are off by default. Each outing travels on foot or by free VIP flight, never by paid teleport. Training resumes with the same settings at the original spot, except when rotation chooses a new one.
 
