@@ -1,6 +1,6 @@
 import { sameSpot } from '../routines/outings.mjs';
 import { spotLabel } from '../routines/travel.mjs';
-import { DEFAULT_TRAINING_SETTINGS, MAX_POTIONS, MAX_SPOTS, trainingStartSettings } from './training-settings.mjs';
+import { DEFAULT_TRAINING_SETTINGS, MAX_POTIONS, MAX_SPOTS, spareNames, trainingStartSettings } from './training-settings.mjs';
 
 // Shows a training session (runner/training-session.mjs) and passes the player's actions to it.
 // `otherBusy` says a routine outside the session controls the character.
@@ -27,11 +27,16 @@ export function mountCombatPanel({ document, api, session, clipboard, otherBusy,
   const tenthKill = document.getElementById('training-tenth-kill');
   const jumpRow = document.getElementById('training-jump-row');
   const jumpToPlayers = document.getElementById('training-jump');
+  const pkJumpStyleRow = document.getElementById('training-pk-jump-style-row');
+  const pkJumpStyle = document.getElementById('training-pk-jump-style');
   const spareRow = document.getElementById('training-spare-row');
-  const spare = document.getElementById('training-spare');
+  const spareOptions = [...document.getElementById('training-spare').querySelectorAll('input')];
+  const spareNamesInput = document.getElementById('training-spare-names');
   const revive = document.getElementById('training-revive');
   const walkBack = document.getElementById('training-walk-back');
   const repair = document.getElementById('training-repair');
+  const repairStone = document.getElementById('training-repair-stone');
+  const expPill = document.getElementById('training-exp-pill');
   const bossHunt = document.getElementById('training-boss-hunt');
   const bossList = document.getElementById('training-boss-list');
   const refreshBosses = document.getElementById('training-refresh-bosses');
@@ -125,8 +130,10 @@ export function mountCombatPanel({ document, api, session, clipboard, otherBusy,
   function readSettings() {
     return {
       targetMode: targetMode.value, wholeMap: wholeMap.checked, range: Number(range.value), playerRange: Number(playerRange.value),
-      oneShot: oneShot.checked, elites: elites.checked, tenthKill: tenthKill.checked, jumpToPlayers: jumpToPlayers.checked, spare: spare.value,
-      revive: revive.checked, walkBack: walkBack.checked, repair: repair.checked,
+      oneShot: oneShot.checked, elites: elites.checked, tenthKill: tenthKill.checked, jumpToPlayers: jumpToPlayers.checked,
+      pkJumpStyle: pkJumpStyle.value,
+      spare: { ...Object.fromEntries(spareOptions.map(option => [option.value, option.checked])), names: spareNames(spareNamesInput.value) },
+      revive: revive.checked, walkBack: walkBack.checked, repair: repair.checked, repairStone: repairStone.checked, expPill: expPill.checked,
       spots, spotRotation: spotRotation.checked,
       bossHunt: { enabled: bossHunt.checked, names: selectedBosses() }, socBau: socBau.checked,
       potions: {
@@ -172,10 +179,14 @@ export function mountCombatPanel({ document, api, session, clipboard, otherBusy,
     elites.checked = saved.elites;
     tenthKill.checked = saved.tenthKill;
     jumpToPlayers.checked = saved.jumpToPlayers;
-    spare.value = saved.spare;
+    pkJumpStyle.value = saved.pkJumpStyle;
+    for (const option of spareOptions) option.checked = saved.spare[option.value];
+    spareNamesInput.value = saved.spare.names.join('\n');
     revive.checked = saved.revive;
     walkBack.checked = saved.walkBack;
     repair.checked = saved.repair;
+    repairStone.checked = saved.repairStone;
+    expPill.checked = saved.expPill;
     bossHunt.checked = saved.bossHunt?.enabled === true;
     renderBosses(session.snapshot().bosses ?? [], saved.bossHunt?.names ?? []);
     socBau.checked = saved.socBau === true;
@@ -201,8 +212,9 @@ export function mountCombatPanel({ document, api, session, clipboard, otherBusy,
     const rows = [
       ['Mục tiêu', [
         [targetMode.selectedOptions[0].textContent, hitsPlayers],
-        hitsPlayers && spare.value !== 'none' && [spare.selectedOptions[0].textContent],
-        hitsPlayers && jumpToPlayers.checked && ['Nhảy'],
+        ...spareOptions.filter(option => hitsPlayers && option.checked).map(option => [option.nextElementSibling.textContent]),
+        hitsPlayers && spareNames(spareNamesInput.value).length > 0 && ['Chừa theo tên'],
+        hitsPlayers && jumpToPlayers.checked && [pkJumpStyle.value === 'retreat' ? 'Lùi giữ tầm' : 'Nhảy'],
       ]],
       ['Phạm vi', wholeMap.checked ? [['Toàn bản đồ']] : [
         [`${range.value || '?'} ô`],
@@ -216,6 +228,8 @@ export function mountCombatPanel({ document, api, session, clipboard, otherBusy,
         revive.checked && ['Hồi sinh', true],
         walkBack.checked && ['Quay lại'],
         repair.checked && ['Sửa đồ', true],
+        repairStone.checked && ['Tự dùng Đá Mài', true],
+        expPill.checked && ['Tự dùng Kinh Nghiệm Đơn x2', true],
         potions.checked && ['Mua thuốc', true],
         bossHunt.checked && selectedBosses().length > 0 && ['Săn Boss thế giới'],
         socBau.checked && ['Săn Sóc Báu'],
@@ -253,8 +267,10 @@ export function mountCombatPanel({ document, api, session, clipboard, otherBusy,
     lootFilters.disabled = lootFilters.hidden || locked;
     lootNote.hidden = selected.length > 0;
     revive.disabled = walkBack.disabled = lootToggle.disabled = targetMode.disabled = wholeMap.disabled = range.disabled = playerRange.disabled = locked;
-    oneShot.disabled = elites.disabled = tenthKill.disabled = jumpToPlayers.disabled = spare.disabled = locked;
-    repair.disabled = potions.disabled = locked;
+    oneShot.disabled = elites.disabled = tenthKill.disabled = jumpToPlayers.disabled = locked;
+    for (const option of spareOptions) option.disabled = locked;
+    spareNamesInput.disabled = locked;
+    repair.disabled = repairStone.disabled = expPill.disabled = potions.disabled = locked;
     bossHunt.disabled = refreshBosses.disabled = locked || !loaded;
     for (const option of bossOptions) option.disabled = locked || !loaded;
     socBau.disabled = locked || !loaded;
@@ -270,6 +286,8 @@ export function mountCombatPanel({ document, api, session, clipboard, otherBusy,
     rangeRow.hidden = wholeMap.checked;
     playerRow.hidden = wholeMap.checked || targetMode.value !== 'players';
     jumpRow.hidden = spareRow.hidden = targetMode.value === 'monsters';
+    pkJumpStyleRow.hidden = jumpRow.hidden || !jumpToPlayers.checked;
+    pkJumpStyle.disabled = locked || pkJumpStyleRow.hidden;
     elitesRow.hidden = oneShotRow.hidden = tenthKillRow.hidden = !fightsMonsters();
     playerRange.min = range.validity.valid ? range.value : 1;
     start.disabled = locked || !loaded || !!readingSpot || (lootToggle.checked && !selected.length);

@@ -79,6 +79,84 @@ async function checks(t, count) {
   }
 }
 
+for (const scenario of ['confirmed', 'timeout', 'wrong count', 'prompt', 'empty', 'off']) {
+  test(`Tự Đánh x2 pill: ${scenario}`, async t => {
+    t.mock.timers.enable({ apis: ['setTimeout', 'Date'] });
+    let count = scenario === 'empty' ? 0 : 3;
+    let buff = false;
+    const calls = [];
+    const { session: s, combat } = await session({ supplier: {
+      async command(target, _id, name, args) {
+        assert.equal(target.documentId, 'A');
+        calls.push(name);
+        if (name === 'exp-read') return { done: true, count, buff, expBuff: buff, cooldown: 0, ready: true };
+        assert.equal(name, 'exp-use');
+        assert.deepEqual(args, { count: 3 });
+        if (scenario === 'confirmed') { count--; buff = true; }
+        if (scenario === 'wrong count') { count -= 2; buff = true; }
+        return { sent: true, prompted: scenario === 'prompt' };
+      },
+    } });
+    await s.start({ ...settings, expPill: scenario !== 'off' });
+    await checks(t, 13);
+    const { phase, message, casts } = s.snapshot().training;
+    const stops = ['timeout', 'wrong count', 'prompt'].includes(scenario);
+    assert.equal(phase, stops ? 'off' : 'on');
+    if (stops) assert.match(message, scenario === 'prompt' ? /hộp thoại/ : /Chưa xác nhận/);
+    else assert.equal(casts, 13, 'combat status continued through the checks');
+    assert.equal(combat.calls.filter(([name]) => name === 'stop').length, Number(stops));
+    assert.equal(calls.filter(name => name === 'exp-use').length, ['empty', 'off'].includes(scenario) ? 0 : 1);
+    if (scenario === 'off') assert.deepEqual(calls, []);
+    await s.stop();
+  });
+}
+
+for (const scenario of ['confirmed', 'new break', 'no repair confirmation', 'wrong count', 'prompt', 'empty with repair', 'empty without repair', 'stone off']) {
+  test(`Tự Đánh Đá Mài: ${scenario}`, async t => {
+    t.mock.timers.enable({ apis: ['setTimeout', 'Date'] });
+    let count = scenario.startsWith('empty') ? 0 : scenario === 'new break' || scenario === 'wrong count' ? 2 : 1;
+    let broken = [{ slot: 1 }];
+    let prompted = false;
+    const calls = [];
+    const { session: s, trip } = await session({ supplier: {
+      async command(target, _id, name, args) {
+        assert.equal(target.documentId, 'A');
+        calls.push(name);
+        if (name === 'read') return { done: true, broken, repairStoneCount: count };
+        if (name === 'stone-read') return { done: true, count, broken, ready: true, prompted };
+        if (name === 'start') {
+          assert.deepEqual(args, { op: 'repair', cap: 500_000 });
+          broken = [];
+          return { done: true };
+        }
+        assert.equal(name, 'stone-use');
+        assert.deepEqual(args, { count });
+        count -= scenario === 'wrong count' ? 2 : 1;
+        if (scenario !== 'no repair confirmation') broken = [];
+        if (scenario === 'prompt') prompted = true; // Appears on the next poll, not at the send.
+        return { sent: true };
+      },
+    } });
+    await s.start({ ...settings, repairStone: scenario !== 'stone off', repair: scenario !== 'empty without repair' });
+    await checks(t, 13);
+    if (scenario === 'new break') {
+      assert.equal(calls.filter(name => name === 'stone-use').length, 1);
+      broken = [{ slot: 3 }];
+    }
+    await checks(t, 10);
+    const { phase, message } = s.snapshot().training;
+    const fails = ['no repair confirmation', 'wrong count', 'prompt'].includes(scenario);
+    assert.equal(phase, fails ? 'off' : 'on');
+    if (fails) assert.match(message, scenario === 'prompt' ? /hộp thoại.*Đá Mài/ : /Chưa xác nhận.*Đá Mài/);
+    const uses = scenario === 'new break' ? 2 : Number(!scenario.startsWith('empty') && scenario !== 'stone off');
+    assert.equal(calls.filter(name => name === 'stone-use').length, uses);
+    if (scenario === 'stone off') assert.equal(calls.includes('stone-read'), false);
+    assert.equal(calls.filter(name => name === 'start').length, Number(scenario === 'empty with repair'));
+    assert.equal(trip.calls.length, scenario === 'empty with repair' ? 2 : 0);
+    await s.stop();
+  });
+}
+
 test('two sessions train independently with no panel attached', async t => {
   t.mock.timers.enable({ apis: ['setTimeout'] });
   const a = await session({ combat: combatFixture('A', { copper: 100 }) });
@@ -138,7 +216,7 @@ test('saved settings load into the session and changes are kept for the next pan
   assert.equal(s.snapshot().settings.walkBack, true);
   await s.saveSettings({ ...s.snapshot().settings, range: 40, spare: 'both' });
   assert.equal(s.snapshot().settings.range, 40);
-  assert.equal(s.snapshot().settings.spare, 'none');
+  assert.deepEqual(s.snapshot().settings.spare, { guild: false, party: false, spouse: false, names: [] });
   assert.equal(storage.data.trainingSettings.range, 40);
 });
 
@@ -252,8 +330,9 @@ test('Hàng ngày walks back to the saved spot and trains there with the saved s
   assert.deepEqual(started, {
     targetMode: 'players', loot: { categories: ['money', 'drug'], minLevel: 0, minQuality: 0, ownSect: false },
     wholeMap: false, range: 10, playerRange: 12, revive: true, townOnDeath: true,
-    oneShot: false, elites: true, jumpToPlayers: false, tenthKill: false, spare: 'none',
-    repair: false, potions: { enabled: false, items: [], cap: 100_000 },
+    oneShot: false, elites: true, jumpToPlayers: false, pkJumpStyle: 'around', tenthKill: false,
+    spare: { guild: false, party: false, spouse: false, names: [] },
+    repair: false, repairStone: false, expPill: false, potions: { enabled: false, items: [], cap: 100_000 },
     spotRotation: false, spots: [], bossHunt: { enabled: false, names: [] }, socBau: false,
   });
   assert.equal(s.snapshot().training.phase, 'on');
@@ -304,7 +383,7 @@ function supplies(facts, outcome) {
     async command(target, _id, name, given) {
       assert.equal(target.documentId, 'A', 'supply calls stay pinned to the combat document');
       calls.push([name, given]);
-      return name === 'read' ? { done: true, ...facts } : outcome;
+      return name === 'read' ? { done: true, repairStoneCount: 0, ...facts } : outcome;
     },
   };
 }

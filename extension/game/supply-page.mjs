@@ -9,12 +9,52 @@ export function supplyPage(command, origin, characterId, runId, settings = {}) {
     if (!run || run.id !== runId || run.characterId !== characterId) return report('Không còn chuyến phụ này.');
     return command === 'stop' ? run.stop() : run.poll();
   }
+  const exp = command === 'exp-read' || command === 'exp-use';
+  const stone = command === 'stone-read' || command === 'stone-use';
+  const stoneId = 1018;
   const { op = command === 'read' ? 'read' : null, names = [], items, cap, runsHidden } = settings ?? {};
-  if (!(command === 'start' || (command === 'read' && op === 'read'))) return report('Lệnh không hợp lệ.');
+  if (!(exp || stone || command === 'start' || (command === 'read' && op === 'read'))) return report('Lệnh không hợp lệ.');
   const client = window.vlcm;
   const { game, scene, bus } = client ?? {};
   const bag = game?.items?.store;
   const tied = () => window.vlcm === client && game?.self?.id === characterId && client?.socket?.open === true;
+  if (exp) {
+    const run = window[Symbol.for('auto-mct.combat-run')];
+    const state = run?.runId === runId ? run.expState?.() : null;
+    if (!state || !tied()) return report('Tự Đánh hoặc nhân vật đã thay đổi.');
+    if (state.prompted) return report('', { prompted: true });
+    const buffs = game.buffStore;
+    // EXP buff IDs are inferred from the corresponding item IDs and unverified live.
+    const expPillBuffIds = [1101, 1216, 1217];
+    const itemId = 1101;
+    if (buffs?.selfId !== characterId || typeof buffs.holder !== 'function' || typeof bag?.countOf !== 'function'
+      || typeof bag.slots?.values !== 'function' || typeof bag.cooldownLeft !== 'function') return report('Chưa đọc được túi hoặc hiệu ứng.');
+    const list = buffs.holder(characterId)?.list ?? buffs.own;
+    const count = bag.countOf(itemId);
+    const cooldown = bag.cooldownLeft(itemId);
+    if (!Array.isArray(list) || !Number.isSafeInteger(count) || count < 0 || !Number.isFinite(cooldown)) {
+      return report('Chưa đọc được túi hoặc hiệu ứng.');
+    }
+    const buff = list.some(entry => entry?.id === itemId);
+    const expBuff = list.some(entry => expPillBuffIds.includes(entry?.id));
+    if (command === 'exp-read') {
+      if (count === 0 && !settings.confirming) run.expEmpty();
+      return report('', { done: true, count, buff, expBuff, cooldown, ready: state.ready });
+    }
+    // Recheck immediately before calling the store: a manual use may have happened since the read.
+    if (!state.ready || count !== settings.count || count === 0 || cooldown !== 0 || expBuff) return report('');
+    return useFromBag(itemId, 'Kinh Nghiệm Đơn x2', () => run.expState());
+  }
+  function useFromBag(itemId, name, state, beforeUse) {
+    let slot = Infinity;
+    for (const item of bag.slots.values()) {
+      if (item.id === itemId && Number.isSafeInteger(item.slot) && item.slot >= 100) slot = Math.min(slot, item.slot);
+    }
+    if (!Number.isFinite(slot) || typeof bag.use !== 'function') return report(`Không dùng được ${name} trong túi.`, { unavailable: true });
+    beforeUse?.();
+    bag.use(slot, 1);
+    return report('', { sent: true, prompted: state()?.prompted === true });
+  }
   if (!tied() || !scene?.main || game.loading || typeof bag?.slots?.values !== 'function'
     || typeof bag.def !== 'function' || typeof bag.countOf !== 'function') {
     return report('Chưa đọc được hành trang và trang bị.');
@@ -50,13 +90,32 @@ export function supplyPage(command, origin, characterId, runId, settings = {}) {
     }
     return counts;
   }
+  if (stone) {
+    const run = window[Symbol.for('auto-mct.combat-run')];
+    const state = run?.runId === runId ? run.stoneState?.() : null;
+    if (!state) return report('Tự Đánh đã thay đổi.');
+    const count = bag.countOf(stoneId);
+    const broken = brokenGear();
+    if (!money(count) || !broken) return report('Chưa đọc được Đá Mài hoặc độ bền trang bị.');
+    if (state.prompted && (settings.confirmingCount !== undefined || (count > 0 && broken.length))) {
+      return report('', { prompted: true });
+    }
+    if (command === 'stone-read') {
+      if (count === settings.confirmingCount - 1 && !broken.length) run.stonePending(false);
+      return report('', { done: true, count, broken, ready: state.ready });
+    }
+    // Recheck the bag and durability immediately before use.
+    if (!state.ready || count !== settings.count || count === 0 || !broken.length) return report('');
+    return useFromBag(stoneId, 'Đá Mài', () => run.stoneState(), () => run.stonePending(true));
+  }
   if (op === 'read') {
     if (!validNames(names)) return report('Danh sách thuốc không hợp lệ.');
     const broken = brokenGear();
+    const repairStoneCount = bag.countOf(stoneId);
     const counts = bagCounts(names);
     if (!broken || !counts || !money(bag.copper)) return report('Chưa đọc đủ thông tin hành trang và trang bị.');
     return report('', {
-      done: true, broken, counts: Object.fromEntries(names.map(name => [name, counts.get(clean(name))])), copper: bag.copper,
+      done: true, broken, repairStoneCount: money(repairStoneCount) ? repairStoneCount : null, counts: Object.fromEntries(names.map(name => [name, counts.get(clean(name))])), copper: bag.copper,
       sceneId: scene.info?.id, dead: scene.main.dead === true,
       inDungeon: scene.info?.isFuben === true || [...document.querySelectorAll('.pb-hud')].some(visible),
     });
@@ -105,6 +164,7 @@ export function supplyPage(command, origin, characterId, runId, settings = {}) {
   const list = buying ? items.map(({ name, count }) => ({ name: clean(name), count })) : [];
   const wanted = list.map(({ name }) => name);
   const initial = repairing ? brokenGear() : bagCounts(wanted);
+  if (repairing && bag.countOf(stoneId) !== 0) return report('Chưa xác nhận được túi không còn Đá Mài. Chưa sửa đồ.');
   if (!initial || !money(bag.copper)) return report('Chưa đọc đủ thông tin hành trang và trang bị.');
   if (repairing ? !initial.length : !wanted.some(name => initial.get(name) === 0)) {
     return report(repairing ? 'Không có trang bị bị hỏng.' : 'Chưa có thuốc nào hết.', { done: true, spent: 0 });
@@ -197,6 +257,7 @@ export function supplyPage(command, origin, characterId, runId, settings = {}) {
     const broken = brokenGear();
     if (!broken) return end('Chưa đọc đủ độ bền trang bị.');
     if (!broken.length) return end('Không còn trang bị bị hỏng.', true);
+    if (bag.countOf(stoneId) !== 0) return end('Chưa xác nhận được túi không còn Đá Mài. Chưa sửa đồ.');
     const fresh = price();
     if (!fresh || fresh.total !== quote.total || fresh.base !== quote.base || fresh.button !== quote.button) {
       return end('Giá Sửa đặc biệt đã thay đổi. Chưa sửa đồ.');

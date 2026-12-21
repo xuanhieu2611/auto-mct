@@ -1332,6 +1332,28 @@ test('sparing a guild or party skips only those players, even when they attack',
   }
 });
 
+test('combined spare rules skip guild, party, spouse and exact names, including when they attack', async () => {
+  const t = fixture((await loadPage).combatPage);
+  const { party, guildmate, rival } = friendsAndRival(t);
+  const spouse = t.addMonster(23, 11, 10, { kind: 1 });
+  const named = t.addMonster(24, 11, 10, { kind: 1, name: ' Tên Chính ' });
+  rival.name = 'tên Chính';
+  t.scene.pins.set('spouse', [spouse.id]);
+  assert.equal(t.startWith({ targetMode: 'playersOnly', spare: {
+    guild: true, party: true, spouse: true, names: ['  Tên Chính '],
+  } }).active, true);
+  t.step();
+  assert.equal(t.scene.target, rival, 'spared names are exact and case sensitive');
+  assert.ok(t.attempts.some(([target]) => target === rival.id));
+  rival.dead = true;
+  for (const actor of [party, guildmate, spouse, named]) {
+    t.bus.emit('combat:hit', { attackerId: actor.id, targetId: 3, dmg: 5 });
+    t.step(300);
+    assert.match(t.command('status').message, /Đang chờ người chơi/);
+  }
+  assert.ok(t.attempts.every(([target]) => target === rival.id));
+});
+
 test('a player who joins the spared party or guild mid-fight stops being a target', async () => {
   for (const [spare, join] of [
     ['party', t => t.scene.pins.set('team', [3, 20])],
@@ -1352,25 +1374,30 @@ test('a player who joins the spared party or guild mid-fight stops being a targe
 
 test('sparing needs a readable list, and spares every player if it goes missing', async () => {
   const { combatPage } = await loadPage;
-  for (const [spare, hide, message] of [
+  for (const [flag, hide, message] of [
     ['party', t => t.scene.pins.delete('team'), /danh sách tổ đội/],
     ['guild', t => { t.game.guild.store.known = false; }, /danh sách bang hội/],
     ['guild', t => { delete t.scene.guildTags; }, /danh sách bang hội/],
+    ['spouse', t => t.scene.pins.delete('spouse'), /thông tin phu thê/],
   ]) {
     const t = fixture(combatPage);
+    t.scene.pins.set('spouse', []);
     hide(t);
-    assert.match(t.startWith({ targetMode: 'players', range: 6, playerRange: 15, spare }).message, message);
+    assert.match(t.startWith({ targetMode: 'players', range: 6, playerRange: 15, spare: { [flag]: true } }).message, message);
     assert.equal(t.startWith({ targetMode: 'all' }).active, true, 'Đánh tất cả does not need it');
   }
-  for (const [spare, hide] of [['party', t => t.scene.pins.delete('team')], ['guild', t => { t.game.guild.store.known = false; }]]) {
+  for (const hide of [t => t.scene.pins.delete('team'), t => { delete t.game.guild; }, t => t.scene.pins.delete('spouse')]) {
     const t = fixture(combatPage);
     const monster = t.addMonster(11, 11);
-    t.addMonster(20, 12, 10, { kind: 1 });
-    assert.equal(t.startWith({ targetMode: 'all', spare }).active, true);
-    hide(t);
+    const rival = t.addMonster(20, 12, 10, { kind: 1 });
+    t.scene.pins.set('spouse', []);
+    assert.equal(t.startWith({ targetMode: 'all', spare: { guild: true, party: true, spouse: true } }).active, true);
     t.bus.emit('combat:swing', { attackerId: 20, targetId: 3 });
     t.step();
-    assert.equal(t.scene.target, monster, spare);
+    assert.equal(t.scene.target, rival, 'readable empty lists are accepted');
+    hide(t);
+    t.step(300);
+    assert.equal(t.scene.target, monster, 'one missing list is enough to drop a player');
   }
   assert.match(fixture(combatPage).startWith({ targetMode: 'all', spare: 'both' }).message, /chừa người chơi không hợp lệ/);
 });
@@ -1807,6 +1834,62 @@ test('jumping to players hops between tiles next to the player with a melee bar'
     t.step();
   }
   assert.deepEqual(t.jumps.slice(0, 3), [[12, 10], [11, 9], [11, 11]]);
+});
+
+test('Lùi giữ tầm backs off to the second-longest affordable attack, rounding inside its reach', async () => {
+  const t = fixture((await loadPage).combatPage);
+  const rival = t.addMonster(20, 13, 13, { kind: 1 });
+  t.game.skillBar.bar[0].known.def.range = 8;
+  t.game.skillBar.bar[2].known.def.range = 10;
+  t.equip(5, 6, { def: { id: 6, mode: 1, range: 12 }, mpCost: 1000 });
+  t.startWith({ targetMode: 'playersOnly', range: 20, jumpToPlayers: true, pkJumpStyle: 'retreat' });
+  t.step(400);
+  assert.deepEqual(t.jumps, [[7, 8]], 'backs away rather than rounding out of reach at [7, 7]');
+  assert.ok(tilesFrom(t.jumps[0], rival) <= 8 && tilesFrom(t.jumps[0], rival) > 7.5);
+});
+
+test('Lùi giữ tầm approaches targets outside its reach and caps its retreat at 20 tiles', async () => {
+  const page = (await loadPage).combatPage;
+  for (const [x, ranges, landing] of [[25, [8, 10], [17, 10]], [22, [24, 28], [2, 10]]]) {
+    const t = fixture(page);
+    t.addMonster(20, x, 10, { kind: 1 });
+    t.game.skillBar.bar[0].known.def.range = ranges[0];
+    t.game.skillBar.bar[2].known.def.range = ranges[1];
+    t.startWith({ targetMode: 'playersOnly', range: 30, jumpToPlayers: true, pkJumpStyle: 'retreat' });
+    t.step(400);
+    assert.deepEqual(t.jumps, [landing]);
+  }
+});
+
+test('Lùi giữ tầm falls back to Quanh mục tiêu with fewer than two affordable ranged attacks', async () => {
+  const page = (await loadPage).combatPage;
+  const firstLanding = pkJumpStyle => {
+    const t = fixture(page);
+    t.addMonster(20, 11, 10, { kind: 1 });
+    t.game.skillBar.bar[0].known.def.range = 2;
+    t.game.skillBar.bar[2].known.def.range = 10;
+    t.startWith({ targetMode: 'playersOnly', range: 20, jumpToPlayers: true, pkJumpStyle });
+    t.step(400);
+    return t.jumps;
+  };
+  assert.deepEqual(firstLanding(), [[12, 10]]);
+  assert.deepEqual(firstLanding('retreat'), firstLanding('around'));
+});
+
+test('Lùi giữ tầm respects the area, wall preview, stamina and jumping permit', async () => {
+  const page = (await loadPage).combatPage;
+  for (const block of ['area', 'wall', 'stamina', 'permit']) {
+    const t = fixture(page);
+    t.addMonster(20, 13, 10, { kind: 1 });
+    t.game.skillBar.bar[0].known.def.range = 8;
+    t.game.skillBar.bar[2].known.def.range = 10;
+    if (block === 'wall') t.game.jump.preview = () => ({ ok: true, x: 9, y: 10 });
+    if (block === 'stamina') t.game.jump.state.pp = 19;
+    if (block === 'permit') t.game.jump.state.permit = false;
+    t.startWith({ targetMode: 'playersOnly', range: block === 'area' ? 4 : 20, jumpToPlayers: true, pkJumpStyle: 'retreat' });
+    t.step(400);
+    assert.deepEqual(t.jumps, [], block);
+  }
 });
 
 test('jumping to players retries a refused jump, and pauses for 1 s after three in a row', async () => {
@@ -3295,6 +3378,26 @@ test('map clearing reports the dungeon HUD count, and nothing without a visible 
   assert.equal(progressOf(t).hud, null, 'a hidden HUD');
   t.hud(['Đã hạ: 1300/1208']);
   assert.equal(progressOf(t).hud, null, 'a count past the total');
+});
+
+test('Vạn Thú needs four continuous minutes without a living monster, even if one cannot be attacked', async () => {
+  const { vanThuClear, VAN_THU_EMPTY_MS } = await import('../../extension/routines/dungeon.mjs');
+  const t = fixture((await loadPage).combatPage);
+  assert.equal(t.startMap({ watchEmpty: true, elites: true }).active, true);
+  function advance(ms) {
+    for (let left = ms; left > 0; left -= 500) {
+      t.step(Math.min(left, 500));
+      assert.equal(t.command('status').active, true);
+    }
+    return progressOf(t);
+  }
+  assert.equal(vanThuClear(advance(VAN_THU_EMPTY_MS - 500)), null);
+  const monster = t.addMonster(11, 12, 10, { noHit: true });
+  assert.equal(advance(500).emptyMs, 0);
+  monster.hp = 0;
+  assert.equal(advance(500).emptyMs, 0, 'the first empty sample begins a new interval');
+  assert.equal(vanThuClear(advance(VAN_THU_EMPTY_MS - 1)), null);
+  assert.equal(vanThuClear(advance(1)), 'searched');
 });
 
 test('map clearing reports a HUD that shows only its rounds, as in Lưỡng Nghi', async () => {

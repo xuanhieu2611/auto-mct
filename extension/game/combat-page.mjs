@@ -5,8 +5,8 @@ export const COMBAT_LEASE_MS = 75_000;
 export function combatPage(command, origin, characterId, runId, settings = {}) {
   const {
     targetMode = 'monsters', loot = null, range = 20, playerRange = range, revive = false, oneShot: requestedOneShot = false, elites = true,
-    jumpToPlayers = false, spare = 'none', leaseMs = 2000, map = null, runsHidden = false, townOnDeath = false,
-    wholeMap = false, bossSpacing = false, quarry = null, prey = null, bossFirst = false, tenthKill = false, singleTarget = false,
+    jumpToPlayers = false, pkJumpStyle = 'around', spare = 'none', leaseMs = 2000, map = null, runsHidden = false, townOnDeath = false,
+    wholeMap = false, bossSpacing = false, quarry = null, prey = null, bossFirst = false, tenthKill = false, singleTarget = false, expPill = false, repairStone = false,
   } = settings ?? {};
   const key = Symbol.for('auto-mct.combat-run');
   const now = () => performance.now();
@@ -31,6 +31,7 @@ export function combatPage(command, origin, characterId, runId, settings = {}) {
     || !['sweep', 'rally'].includes(map.idle) || !Array.isArray(map.bossNames)
     || !map.bossNames.every(name => typeof name === 'string' && name)
     || (map.bossesLast !== undefined && (typeof map.bossesLast !== 'boolean' || map.elites))
+    || (map.watchEmpty !== undefined && typeof map.watchEmpty !== 'boolean')
     || (map.order !== undefined && (!Array.isArray(map.order)
       || !Array.from(map.order).every(name => typeof name === 'string' && /[\p{L}\p{N}]/u.test(normalizeName(name)))))
     || (map.gate !== undefined && !(Number.isSafeInteger(map.gate?.tx) && map.gate.tx >= 0 && Number.isSafeInteger(map.gate.ty) && map.gate.ty >= 0)))) {
@@ -77,10 +78,21 @@ export function combatPage(command, origin, characterId, runId, settings = {}) {
   if (typeof tenthKill !== 'boolean') return report('Cài đặt Liên trảm thứ 10 không hợp lệ.');
   if (playersOnly && tenthKill) return report('Liên trảm thứ 10 chỉ dành cho quái. Hãy tắt nó để chỉ đánh người chơi.');
   if (typeof elites !== 'boolean') return report('Cài đặt Tinh Anh không hợp lệ.');
-  if (typeof jumpToPlayers !== 'boolean') return report('Cài đặt nhảy không hợp lệ.');
-  if (!['none', 'guild', 'party'].includes(spare)) return report('Cài đặt chừa người chơi không hợp lệ.');
-  const sparesGuild = !monstersOnly && spare === 'guild';
-  const sparesParty = !monstersOnly && spare === 'party';
+  if (typeof jumpToPlayers !== 'boolean' || !['around', 'retreat'].includes(pkJumpStyle)) {
+    return report('Cài đặt nhảy không hợp lệ.');
+  }
+  // Older callers (including the arena) can still send a single rule.
+  const spareRules = spare === 'none' ? {} : spare === 'guild' || spare === 'party' ? { [spare]: true } : spare;
+  if (!spareRules || typeof spareRules !== 'object' || Array.isArray(spareRules)
+    || Object.entries(spareRules).some(([key, value]) => key === 'names'
+      ? !Array.isArray(value) || value.some(name => typeof name !== 'string')
+      : !['guild', 'party', 'spouse'].includes(key) || typeof value !== 'boolean')) {
+    return report('Cài đặt chừa người chơi không hợp lệ.');
+  }
+  const sparesGuild = !monstersOnly && spareRules.guild === true;
+  const sparesParty = !monstersOnly && spareRules.party === true;
+  const sparesSpouse = !monstersOnly && spareRules.spouse === true;
+  const sparedNames = new Set(monstersOnly ? [] : (spareRules.names ?? []).map(name => name.trim()).filter(Boolean));
   const targetLabel = prey ? prey.name : quarry ? quarry.name : monstersOnly ? 'quái' : playersOnly ? 'người chơi' : 'mục tiêu';
   if (previous?.status().active) return report('Tự Đánh đang chạy trong tab này rồi.');
   const client = window.vlcm;
@@ -93,7 +105,6 @@ export function combatPage(command, origin, characterId, runId, settings = {}) {
   const buffs = game?.buffStore;
   const ground = game?.items?.ground;
   const store = game?.items?.store;
-  const guilds = game?.guild?.store;
   const { tx: anchorX, ty: anchorY } = player ?? {};
   const grid = scene?.grid;
   const radius = anywhere ? Infinity : range;
@@ -179,11 +190,13 @@ export function combatPage(command, origin, characterId, runId, settings = {}) {
     return report('Chưa đọc được điều khiển chiến đấu. Hãy vào game rồi thử lại.');
   }
   const partyReadable = () => Array.isArray(scene.pins?.get?.('team'));
-  const guildReadable = () => guilds?.known === true && typeof scene.guildTags?.get === 'function';
+  const guildReadable = () => game.guild?.store?.known === true && typeof scene.guildTags?.get === 'function';
+  const spouseReadable = () => Array.isArray(scene.pins?.get?.('spouse'));
   // The pvemore plugin keeps the Liên trảm streak's count in game.combo.
   if (tenthKill && !Number.isSafeInteger(game.combo?.count)) return report('Chưa đọc được Liên trảm. Hãy vào game rồi thử lại.');
   if (sparesParty && !partyReadable()) return report('Chưa đọc được danh sách tổ đội. Hãy vào game rồi thử lại.');
   if (sparesGuild && !guildReadable()) return report('Chưa đọc được danh sách bang hội. Hãy vào game rồi thử lại.');
+  if (sparesSpouse && !spouseReadable()) return report('Chưa đọc được thông tin phu thê. Hãy vào game rồi thử lại.');
   if (map && sceneId !== map.sceneId) return report(`Hãy vào ${map.name} trước.`);
   if (anywhere && (!Number.isSafeInteger(grid.w) || grid.w < 1 || !Number.isSafeInteger(grid.h) || grid.h < 1)) {
     return report('Chưa đọc được kích thước bản đồ.');
@@ -260,6 +273,11 @@ export function combatPage(command, origin, characterId, runId, settings = {}) {
   const validHealth = () => finite(player.maxHp, 1) && finite(player.hp, 1);
 
   const blockingDialog = () => visible('[aria-modal="true"], .it-prompt, .npc-dialog, .modal, .confirm');
+  let stoneUsePending = false;
+  const bagUsePrompt = () => blockingDialog() || visible('.lt-tip, .lt-submit, .pb-alert, .pk-revive, .pb-revive, .pt-alert');
+  const bagUsePromptButtons = () => [...document.querySelectorAll('button')].some(node => isVisible(node)
+      && ['Xác nhận', 'Đồng ý', 'Hủy', 'Hủy bỏ'].includes(node.textContent?.trim()));
+  const expPromptMessage = 'Game hiện hộp thoại khi bật Tự dùng Kinh Nghiệm Đơn x2. Tự Đánh đã dừng.';
 
   // Reasons to end the session: the player's own choice, or a game that is no longer the one it started in.
   const gameChanged = 'Game hoặc bản đồ đã thay đổi.';
@@ -439,6 +457,13 @@ export function combatPage(command, origin, characterId, runId, settings = {}) {
   const seenAlive = new WeakSet();
   const counted = new WeakSet();
   let lastSeenAt = now();
+  let emptySince = null;
+  function watchEmpty(at) {
+    if (player.dead || game.loading || game.sceneId !== sceneId || !Array.isArray(scene.list)
+      || scene.list.some(actor => actor?.kind === 3 && !actor.dead && actor.hp !== 0)) emptySince = null;
+    else emptySince ??= at;
+    return emptySince === null ? 0 : at - emptySince;
+  }
   let rewardedAt = null;
   const bossNames = new Set(map?.bossNames);
 
@@ -596,16 +621,17 @@ export function combatPage(command, origin, characterId, runId, settings = {}) {
   const isMonster = actor => actor.kind === 3;
   const isPlayer = actor => actor.kind === 1;
   const hunted = actor => playersFirst && isPlayer(actor);
-  // A map that fixes PK to Toàn thể, such as Cổ Mộ Mật Thất 5, lets game.canAttack pass party members
-  // and guildmates, so the chosen ones are spared here. H5 pins party member IDs on the scene from
-  // team:state, and compares guild tags for its own Bang hội mode. If the list is unreadable, every
-  // player is spared.
+  // These rules also apply on maps that fix PK to Toàn thể. If any selected list goes missing,
+  // spare every player until it returns. H5 pins party and spouse IDs and keeps guild tags by ID.
   const spared = actor => {
-    if (sparesParty) return !partyReadable() || scene.pins.get('team').includes(actor.id);
-    if (!sparesGuild) return false;
-    if (!guildReadable()) return true;
-    const guild = guilds.self;
-    return !!guild?.id && scene.guildTags.get(actor.id) === `[Bang hội]${guild.name}`;
+    if (sparesParty && (!partyReadable() || scene.pins.get('team').includes(actor.id))) return true;
+    if (sparesSpouse && (!spouseReadable() || scene.pins.get('spouse').includes(actor.id))) return true;
+    if (sparesGuild) {
+      if (!guildReadable()) return true;
+      const guild = game.guild.store.self;
+      if (guild?.id && scene.guildTags.get(actor.id) === `[Bang hội]${guild.name}`) return true;
+    }
+    return sparedNames.size > 0 && typeof actor.name === 'string' && sparedNames.has(actor.name.trim());
   };
   const peaceful = actor => {
     const until = peaceSkips.get(actor.id);
@@ -1220,7 +1246,9 @@ export function combatPage(command, origin, characterId, runId, settings = {}) {
   // H5 shortens a jump past its 20-tile limit or onto a wall. One within it is jumped around: to a
   // random tile inside the same circle, among the longest flights. Both ends are inside the circle,
   // so the whole flight stays in reach, and a longer flight stays longer in the air. The landing
-  // keeps to the same limit as walking there. Returns true while a jump is sent or waiting for the
+  // keeps to the same limit as walking there. The retreat style instead uses the second-longest
+  // affordable ranged reach and backs off along the ray from a nearby player when there's room.
+  // Returns true while a jump is sent or waiting for the
   // character to settle, and false to walk or fight from the ground instead: no Thể lực, a map
   // without jumping, a refused jump, a landing outside the area, or nothing gained.
   function leapAt(actor, at) {
@@ -1234,23 +1262,49 @@ export function combatPage(command, origin, characterId, runId, settings = {}) {
     if (!reaches.length) return false;
     const inner = Math.max(Math.min(...reaches) - 2, 1);
     const limit = hunted(actor) ? huntRadius : radius;
-    const gap = Math.hypot(actor.tx - player.tx, actor.ty - player.ty);
-    let landing = null;
-    // Within half a tile of the circle, a jump toward the player would round to the same tile.
-    const toward = gap > inner + 0.5;
-    if (toward) {
-      const scale = (gap - inner) / gap;
-      const end = leaper.preview(player.tx + Math.round((actor.tx - player.tx) * scale),
-        player.ty + Math.round((actor.ty - player.ty) * scale), {});
+    const dx = player.tx - actor.tx;
+    const dy = player.ty - actor.ty;
+    const gap = Math.hypot(dx, dy);
+    // Back off only from nearby players, leaving at least two affordable ranged attacks in reach.
+    const ranged = pkJumpStyle === 'retreat' ? reaches.filter(range => range > 2).sort((a, b) => b - a) : [];
+    const retreatReach = Math.min(ranged[1] ?? 0, 20);
+    const away = gap > 0 && gap <= 12 && gap < retreatReach - 0.5;
+    const circle = retreatReach || inner;
+    const toward = gap > circle + 0.5;
+    let landing;
+    if (away) {
+      const x = dx * retreatReach / gap;
+      const y = dy * retreatReach / gap;
+      let bestError = Infinity;
+      // Choose the closest grid tile to the ray endpoint without rounding outside skill reach.
+      for (const rx of [Math.floor(x), Math.ceil(x)]) {
+        for (const ry of [Math.floor(y), Math.ceil(y)]) {
+          const error = Math.hypot(rx - x, ry - y);
+          const endGap = Math.hypot(rx, ry);
+          if (error >= bestError || endGap > retreatReach || endGap < gap + 0.5) continue;
+          const tx = actor.tx + rx;
+          const ty = actor.ty + ry;
+          if (!inArea(tx, ty, limit)) continue;
+          const end = leaper.preview(tx, ty, {});
+          if (end?.ok && end.x === tx && end.y === ty) {
+            bestError = error;
+            landing = { x: tx, y: ty };
+          }
+        }
+      }
+      if (!landing) return false;
+    } else if (toward) {
+      const scale = (gap - circle) / gap;
+      const end = leaper.preview(player.tx + Math.round(-dx * scale), player.ty + Math.round(-dy * scale), {});
       if (!end?.ok || !Number.isSafeInteger(end.x) || !Number.isSafeInteger(end.y) || !inArea(end.x, end.y, limit)
         || Math.hypot(actor.tx - end.x, actor.ty - end.y) > gap - 0.5) return false;
       landing = { x: end.x, y: end.y };
     } else {
       const tiles = [];
-      for (let dx = -inner; dx <= inner; dx++) {
-        for (let dy = -inner; dy <= inner; dy++) {
+      for (let dx = -Math.floor(circle); dx <= circle; dx++) {
+        for (let dy = -Math.floor(circle); dy <= circle; dy++) {
           const x = actor.tx + dx, y = actor.ty + dy;
-          if ((!dx && !dy) || dx * dx + dy * dy > inner * inner || (x === player.tx && y === player.ty)
+          if ((!dx && !dy) || dx * dx + dy * dy > circle * circle || (x === player.tx && y === player.ty)
             || (x === takeoff?.x && y === takeoff?.y) || !inArea(x, y, limit)) continue;
           tiles.push({ x, y, flight: Math.hypot(x - player.tx, y - player.ty) });
         }
@@ -1622,6 +1676,7 @@ export function combatPage(command, origin, characterId, runId, settings = {}) {
       return stop('Đã về thành sau khi chết. Tự Đánh đã dừng.');
     }
     if (reason) return stop(reason);
+    if (map?.watchEmpty) watchEmpty(at);
     const waiting = unsettled();
     if (waiting) {
       message = `${waiting} Đang chờ hồi phục…`;
@@ -1634,6 +1689,8 @@ export function combatPage(command, origin, characterId, runId, settings = {}) {
       note(`${jumper} của game đang bật.`);
       return;
     }
+    if (stoneUsePending && (bagUsePrompt() || bagUsePromptButtons())) return; // The supply poll stops without answering.
+    if (expPill === true && bagUsePrompt()) return stop(expPromptMessage);
     if (player.dead) return handleDeath();
     if (death) {
       if (!validHealth() || game.canAct !== true) return;
@@ -1965,14 +2022,32 @@ export function combatPage(command, origin, characterId, runId, settings = {}) {
     ...(map && {
       progress: {
         ...kills, emptySweeps, idleMs: Math.max(0, now() - lastSeenAt), looting: active && looting(),
+        ...(map.watchEmpty && { emptyMs: watchEmpty(now()) }),
         rewardedMs: rewardedAt === null ? null : now() - rewardedAt,
         bossDown: active && scene.list.some(actor => actor?.hp === 0 && valid(actor)), hud: readHud(),
         ...(map.gate && { gateOpen: gateOpen() }),
       },
     }),
   });
+  function bagUseState() {
+    if (guard()) return null;
+    return { prompted: bagUsePrompt() || bagUsePromptButtons(), ready: active && !player.dead && game.canAct === true && !pausedUntil && !autoJump() };
+  }
+  let notedEmptyPills = false;
   window[key] = {
     runId, stop, status,
+    ...(repairStone === true && !map && {
+      stoneState: bagUseState,
+      stonePending(value) { stoneUsePending = value; },
+    }),
+    ...(expPill === true && !map && {
+      expState: bagUseState,
+      expEmpty() {
+        if (!active || notedEmptyPills) return;
+        notedEmptyPills = true;
+        note('Đã hết Kinh Nghiệm Đơn x2 trong túi.');
+      },
+    }),
     renew() {
       if (!active) return;
       const at = now();

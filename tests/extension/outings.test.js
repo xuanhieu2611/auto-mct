@@ -7,9 +7,12 @@ const settings = { repair: true, potions: { enabled: true, cap: 123_000, items }
 
 test('repair takes priority over an empty listed potion; only enabled trips are due', async () => {
   const { OUTINGS, nextOuting } = await load;
-  const facts = { broken: [{ slot: 1 }], counts: { 'Ninh Hoàn': 20, 'Thuốc khác': 0 } };
+  const facts = { broken: [{ slot: 1 }], repairStoneCount: 0, counts: { 'Ninh Hoàn': 20, 'Thuốc khác': 0 } };
   assert.deepEqual(OUTINGS, ['repair', 'potions', 'boss', 'socBau', 'spot']);
   assert.equal(nextOuting(facts, settings, 0), 'repair');
+  for (const repairStoneCount of [1, null, undefined]) {
+    assert.equal(nextOuting({ ...facts, repairStoneCount }, settings, 0), 'potions');
+  }
   assert.equal(nextOuting(facts, { ...settings, repair: false }, 0), 'potions');
   assert.equal(nextOuting(facts, {}, 0), null);
   assert.equal(nextOuting({ broken: [], counts: { 'Ninh Hoàn': 1, 'Không có trong danh sách': 0 } }, settings, 0), null);
@@ -53,7 +56,7 @@ test('boss rounds use the server countdown and take priority over rotation', asy
   assert.equal(nextOuting(facts, { bossHunt: hunt }, 21000), 'boss');
   assert.equal(nextOuting(facts, { bossHunt: { ...hunt, names: [] } }, due), null);
   assert.equal(nextOuting(facts, { bossHunt: hunt, spotRotation: true, spots: [{}, {}] }, due), 'boss');
-  assert.equal(nextOuting({ ...facts, broken: [{}] }, { bossHunt: hunt, repair: true }, due), 'repair');
+  assert.equal(nextOuting({ ...facts, broken: [{}], repairStoneCount: 0 }, { bossHunt: hunt, repair: true }, due), 'repair');
 });
 
 test('bossChoice prefers the highest HP, then list order while waiting; bossLeave applies exact thresholds', async () => {

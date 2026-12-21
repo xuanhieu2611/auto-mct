@@ -18,6 +18,7 @@ One name per idea, so the code, the docs, the panel, and what players say all po
 | The game's built-in Tự Đánh | **Tự Đánh của game** | `game.auto` | auto của game |
 | Phó bản run | **Phó bản** (tab) | `dungeon` | auto phó bản, đi phó bản |
 | Level 30 phó bản, available in the queue | **Phu Tử Trận** | `phu-tu` | phó bản 30 |
+| Level 50 phó bản in the queue (scene 20195) | **Vạn Thú** | `van-thu` | phó bản 50, Vạn Thú Trận |
 | The Phó bản queue: the player's ordered entries to run in one Start, each a phó bản added with its **+** button, the same one as often as wanted and in any order, each with its own one-shot and Hết lượt choices; progress shows as **Phó bản 3/4: Liên Trảm** and ends with **Đã chạy hết hàng chờ**. While it runs, each entry is marked **Đang chạy**, **Xong**, **Bỏ qua**, or **Đã dừng** | **Thêm vào hàng chờ** (buttons **+ Liên Trảm** and so on), **Hàng chờ**, **Xóa hết**, buttons **Đưa … lên**, **Đưa … xuống**, **Bỏ … khỏi hàng chờ** | `dungeonQueue` (saved; the older `dungeonList` is migrated once), `list`, `saveList`, `startQueue`, `queue`, `results` | chạy nhiều phó bản, đi liền nhiều phó bản, xếp hàng phó bản, đi xen kẽ |
 | Until used up: a queue entry that runs its phó bản again and again until Truyền Tống's list says no attempt is left; progress shows the pass and the attempts the list showed before it entered, as **Liên Trảm lần 2 (còn 1 lượt)** | **Hết lượt** | `untilUsedUp`, `pass`, `count` | chạy hết lượt, đi tới hết lượt, cày hết lượt |
 | Mission run: Nhiệm Vụ Ngày or Nhiệm Vụ Tuần, round after round | **Nhiệm vụ** (tab) | `mission` | auto nhiệm vụ, nv ngày, nv tuần, nhiệm vụ vòng |
@@ -59,7 +60,12 @@ One name per idea, so the code, the docs, the panel, and what players say all po
 | Any target | **Mọi mục tiêu** | `all` | |
 | Players first | **Ưu tiên người chơi** | `players` | giữ bãi, đuổi người |
 | Players only | **Chỉ đánh người chơi** | `playersOnly` | auto PK |
-| Spare players | **Người chơi**: Đánh tất cả, Chừa bang hội, Chừa tổ đội | `spare`: `none`, `guild`, `party` | |
+| Spare players | **Người chơi** | `spare` | |
+| Spare guildmates | **Chừa bang hội** | `spare.guild` | |
+| Spare party members | **Chừa tổ đội** | `spare.party` | |
+| Spare spouse | **Chừa phu thê** | `spare.spouse` | |
+| Spare named characters | **Chừa theo tên** | `spare.names` | |
+| Friends | **Hảo hữu** (game term, option deferred) | `game.isFriend` | bạn bè |
 | Whole map | **Toàn bản đồ** | `wholeMap` | cả map, full map |
 | Training range | **Phạm vi** | `range` | tầm, bán kính |
 | Player range | **Phạm vi người chơi** | `playerRange` | |
@@ -69,6 +75,9 @@ One name per idea, so the code, the docs, the panel, and what players say all po
 | Save the 10th kill of each Liên trảm streak for the normal monster in reach with the most HP; summary **Liên trảm 10** | **Liên trảm thứ 10** | `tenthKill` | dồn chiêu thứ 10, chém thứ 10 |
 | Dungeon boss spacing | **Giữ khoảng cách với boss** | `bossSpacing` | thả diều |
 | Keep jumping in fights with players; also applies to Liên Đấu 3vs3 and Thích Khách | **Nhảy liên tục khi PK** | `jumpToPlayers` | khinh công đuổi, nhảy né |
+| Choose how to jump in player fights | **Kiểu nhảy** | `pkJumpStyle` | |
+| Jump around the target, the default style | **Quanh mục tiêu** | `around` | |
+| Jump away from the target while staying in skill reach | **Lùi giữ tầm** | `retreat` | |
 | Revive in place, in Tự Đánh and Phó bản | **Hồi sinh tại chỗ** | `revive` | hồi sinh bằng hoa hồng |
 | Loot | **Nhặt đồ** | `loot` | auto nhặt |
 | Loot categories | Đồng, Trang bị, Nhiệm vụ, Thuốc, Nguyên liệu, Khác | `money`, `equip`, `task`, `drug`, `material`, `other` | |
@@ -76,6 +85,8 @@ One name per idea, so the code, the docs, the panel, and what players say all po
 | Training spot, saved where the player last started Tự Đánh | **chỗ luyện** | `anchor`, `home`, `spot`, `trainingSpot` | bãi |
 | Repair outing switch | **Sửa đồ** | `repair` | tự sửa đồ |
 | Potion outing switch, potion list with a target count per potion, and spending cap in đồng per trip | **Mua thuốc**: **Thuốc**, **Số lượng**, **Tối đa mỗi chuyến** | `potions`: `enabled`, `items` (`name`, `count`), `cap` | mua thuốc, giới hạn tiền thuốc |
+| Use a bagged x2 EXP pill while training (off by default) | **Tự dùng Kinh Nghiệm Đơn x2**. Hint: "Dùng một Kinh Nghiệm Đơn x2 có sẵn trong túi khi chưa có hiệu ứng của Kinh Nghiệm Đơn." | | tự cắn x2, dùng đơn x2 |
+| Use a bagged Đá Mài when worn gear breaks (off by default) | **Tự dùng Đá Mài**. Hint: "Dùng một Đá Mài có sẵn trong túi khi độ bền của trang bị đang mặc về 0." | | tự dùng đá, mài đồ |
 | World boss outing switch and boss checklist | **Săn Boss thế giới**, **Boss**, **Làm mới** | `bossHunt`: `enabled`, `names` | chọn boss |
 | Sóc Báu outing switch | **Săn Sóc Báu** | `socBau` | săn sóc |
 | Spot rotation switch, add-current-spot button, and saved spot list | **Đổi chỗ luyện**, **Thêm chỗ này**, **Các chỗ luyện**, **Bỏ** (remove a spot) | `spotRotation`, `spots` | thêm bãi, danh sách bãi |

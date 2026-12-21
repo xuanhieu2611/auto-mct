@@ -55,12 +55,21 @@ Static, H5 build `0df63b6751ac`. The broken-gear check in `main.js` near line 22
 
 The shop's repair action emits `equip:repair-open { npcId }` (`main.js` near line 7661). `game.equip.repair` opens `.eq-repair`, initially shows `0`, and updates `.eq-rp-special-price` when its store emits `repairInfo`. In Tương Dương it displays base price plus tax as separate numbers, using dot grouping and `floor(base * taxBasisPoints / 10000)` (`chunk-SPZ2MKEX.js`, `chunk-AOAZT7EL.js`). `.eq-rp-btn-special` submits one special repair and the client's panel closes on the store's `repairDone` event (`main.js` near lines 52030-52109 and 52367-52374). The adapter also requires the expected balance and durability updates. Fixture coverage only; no live supply action was run.
 
+For bag use, `skillBar.useItem` (`main.js` 5623-5632) checks `game.items.store.cooldownLeft(id)` and chooses the lowest matching bag slot (100 or above). `game.items.store.use(slot, 1)` sends one use through the client without opening a prompt (`chunk-P753QPJK.js` 504-507). The character's buff list comes from `game.buffStore.holder(selfId)?.list` (`main.js` 21522-21575). The EXP pill buff IDs 1101, 1216, and 1217 are inferred from the x2, x5, and x10 item IDs, not verified live. The x2 confirmation path has only been tested in fixtures.
+
 ## Channel and world boss lists
 
 Static trace of public H5 build `0df63b6751ac`. No live account was used.
 
 - **Channels:** `hud:button { name: 'line' }` requests the native list on desktop. The list handler reads `{ id, name, count }` rows and renders `.ch-menu-item` buttons in reply order, including the disabled current and full channels, after a server heading (`main.js` near lines 72628-72780). A second HUD action while the picker is open hides it without requesting again. The adapter reads IDs from recognized labels and returns no list if it cannot read them all; the labels sent by the live server still need checking. Channel changes use `channel:change { id }`; confirmation requires `game.channel.id` and a loaded map.
 - **World bosses:** `daily:open { panel: 'boss' }` selects Thông tin BOSS in Hoạt động (`chunk-MUM67Z4B.js`). The activity plugin emits `activity:data { kind: 'boss', data }` after decoding the reply (`main.js` near line 19872 and `chunk-PZ2RIQ5K.js`). The adapter copies the first reply and timestamps it on receipt. The window's `.dl-close` button is labelled Đóng and only closes the window (`chunk-5BAYGANZ.js`).
+
+## Training: Hảo hữu and Phu thê
+
+Static trace of public H5 build `0df63b6751ac`. No live account was used.
+
+- **Hảo hữu:** `game.isFriend(id)` checks the friend cache (`main.js` near 16754). `game.askFriends()` starts a list request if the list is not loaded or pending. The loaded and pending flags are private to the social plugin. The public membership check can return `false` before a list reply, so `false` alone does not establish that a player is not a friend. The game's own PK helper uses these methods, but does not expose a readiness check.
+- **Phu thê:** the wedding plugin emits `wedding:self` with `spouseId` (`main.js` near 42604). The scene stores `scene.pins.get('spouse')` as an array with that ID, or an empty array for an unmarried character (`main.js` near 82027). A missing pin is distinct from an empty array.
 
 ## What we actually verified
 

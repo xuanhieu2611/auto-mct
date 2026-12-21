@@ -358,6 +358,34 @@ test('Stop ends the running phase and starts nothing after it', async t => {
 
 const rounds = (stage, round) => ({ killed: null, total: null, stage, round, rounds: 5 });
 
+test('Vạn Thú rallies, sweeps every monster, and exits for each of its three clear conditions', async t => {
+  const { dungeonById, VAN_THU_EMPTY_MS } = await loadRoutine;
+  const { createDungeonRun } = await loadRunner;
+  const dungeon = dungeonById('van-thu');
+  for (const [label, progress] of Object.entries({ reward: { rewardedMs: 2100 }, hud: { hud: { killed: 18, total: 18 } },
+    empty: { emptyMs: VAN_THU_EMPTY_MS, hud: { killed: 17, total: 18 } } })) await t.test(label, async fixture => {
+    fixture.mock.timers.enable({ apis: ['setTimeout'] });
+    const f = runFixture({ scenes: [20195, { sceneId: 20195, at: [54, 54] }],
+      sessions: [{ statuses: [
+        { active: true, message: 'Searching', progress: { emptyMs: VAN_THU_EMPTY_MS - 1, emptySweeps: 30 } },
+        { active: true, message: 'Cleared', progress },
+      ], last: progress }], leaves: [{ active: false, arrived: true, message: 'Đã qua cổng ra Tương Dương.' }] });
+    const running = createDungeonRun(f).startList([{ dungeon }], null, false, true);
+    await drive(fixture, running);
+    await running;
+    assert.deepEqual(f.calls.filter(([who, action]) => who === 'walk' && action === 'start').map(([, , spot]) => [spot.tx, spot.ty]),
+      [[54, 54], [42, 30]]);
+    assert.deepEqual(named(f.calls, 'fight'), ['start', 'status', 'status', 'stop']);
+    const combat = f.calls.find(([who]) => who === 'fight')[2];
+    assert.equal(combat.revive, true);
+    assert.deepEqual(combat.map, { sceneId: 20195, name: 'Vạn thú tập kích', bossNames: [], normals: true, elites: true,
+      idle: 'sweep', watchEmpty: true });
+    assert.deepEqual(named(f.calls, 'leave'), ['start']);
+    assert.equal(f.calls.find(([who]) => who === 'leave')[2].searchedEmpty, label === 'empty');
+    assert.equal(f.states.at(-1).results[0].outcome, 'done');
+  });
+});
+
 test('Lưỡng Nghi clears 5 rounds, only then fights its boss, and leaves once the boss is dead', async () => {
   const { dungeonById, phaseSettings, phaseOutcome, runningOutcome, progressText, leaveSettings, BOSS_WAIT_MS } = await loadRoutine;
   const dungeon = dungeonById('luong-nghi');

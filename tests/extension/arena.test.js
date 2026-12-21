@@ -374,11 +374,11 @@ test('three accounts form the team, kick an outsider, queue, fight, loot, and st
   assert.equal(channel.join('d').read(LEADER)?.phase, 'done');
 });
 
-test('fights in a match jump as each account\'s saved Tự Đánh switch Nhảy liên tục khi PK says', async () => {
+test('fights in a match use each account\'s saved Tự Đánh jump switch and style', async () => {
   const world = arenaWorld({ limit: 5_000 });
   const channel = createTeam();
   const sessions = [
-    await accountSession(world, channel, 'a', LEADER, {}, {}, { jumpToPlayers: true }),
+    await accountSession(world, channel, 'a', LEADER, {}, {}, { jumpToPlayers: true, pkJumpStyle: 'retreat' }),
     await accountSession(world, channel, 'b', MEMBERS[0], {}, {}, { jumpToPlayers: false }),
     await accountSession(world, channel, 'c', MEMBERS[1]),
   ];
@@ -388,6 +388,7 @@ test('fights in a match jump as each account\'s saved Tự Đánh switch Nhảy 
   assert.deepEqual(jumps(LEADER), [true]);
   assert.deepEqual(jumps(MEMBERS[0]), [false]);
   assert.deepEqual(jumps(MEMBERS[1]), [false], 'never saved');
+  for (const [name, settings] of world.fights) assert.equal(settings.pkJumpStyle, name === LEADER ? 'retreat' : 'around');
 });
 
 test('with no team yet the leader creates one; the day\'s limit already reached ends before forming', async () => {

@@ -323,8 +323,8 @@ export function createAssassinSession({ walker, fighter, assassin, channeler, st
         if (s.stopping) return finish(s, 'Đã hủy.');
         if (!target) return finish(s, message);
         s.target = target;
-        const { revive, walkBack, jumpToPlayers } = await loadTrainingSettings(storage);
-        s.training = { revive, townOnDeath: walkBack, jumpToPlayers };
+        const { revive, walkBack, jumpToPlayers, pkJumpStyle } = await loadTrainingSettings(storage);
+        s.training = { revive, townOnDeath: walkBack, jumpToPlayers, pkJumpStyle };
         const ended = await goHome(s, await run(s));
         finish(s, ...ended);
       } catch {

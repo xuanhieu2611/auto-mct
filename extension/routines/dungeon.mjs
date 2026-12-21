@@ -43,6 +43,10 @@ export const DUNGEONS = Object.freeze([
   // 16 floors walked without fighting. Each floor's two gates can lead up, back, or to the secret room, so the
   // run learns which one goes up. Reaching floor 16 finishes it, and its gate to Tương Dương leads out.
   Object.freeze({ id: 'me-cung', name: 'Mê Cung', level: 40, maze: true, mazeFloors: 16, oneShot: false, exit: TUONG_DUONG }),
+  Object.freeze({
+    id: 'van-thu', name: 'Vạn Thú', mapName: 'Vạn thú tập kích', sceneId: 20195, level: 50, oneShot: false,
+    rally: Object.freeze({ tx: 54, ty: 54 }), exit: TUONG_DUONG, gate: Object.freeze({ tx: 42, ty: 30 }),
+  }),
 ]);
 
 export const dungeonById = id => DUNGEONS.find(dungeon => dungeon.id === id) ?? null;
@@ -200,6 +204,24 @@ export const leaveSettings = (map, exit = map.exit, emptyMap = false) => ({
   ...(map.rounds && { rounds: map.rounds, bossNames: [...map.bossNames] }),
   ...(emptyMap && { emptyMap }),
 });
+
+// Vạn Thú has no known monster names or counts. One sweep session fights everything.
+export const VAN_THU_EMPTY_MS = 240_000;
+
+export function vanThuSettings(dungeon, loot, oneShot, bossSpacing, revive) {
+  const settings = phaseSettings({ ...dungeon, bossNames: [] }, 'clear', loot, oneShot, bossSpacing, revive);
+  return { ...settings, map: { ...settings.map, elites: true, watchEmpty: true } };
+}
+
+export function vanThuClear(progress) {
+  if (rewarded(progress) || hudCleared(progress?.hud)) return 'reported';
+  return progress?.emptyMs >= VAN_THU_EMPTY_MS ? 'searched' : null;
+}
+
+export const vanThuRunningClear = progress => settling(progress) ? null : vanThuClear(progress);
+
+export const vanThuProgress = progress => counts(progress?.hud) ? `Đã hạ ${progress.hud.killed}/${progress.hud.total}`
+  : `Quái ${(progress?.normals ?? 0) + (progress?.elites ?? 0)}`;
 
 // Floor chains.
 

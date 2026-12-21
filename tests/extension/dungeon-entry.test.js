@@ -4,7 +4,7 @@ import { dungeonEntryPage } from '../../extension/game/dungeon-entry-page.mjs';
 import { townDungeonEntry } from '../../extension/routines/dungeon-entry.mjs';
 
 test('town entry is limited to the configured dungeons, mode Thường and difficulty Sơ', () => {
-  for (const [id, scene, level] of [['lien-tram', 20032, 15], ['thien-quan', 20038, 20], ['doanh-trai', 20060, 25], ['luong-nghi', 20176, 35], ['me-cung', 20033, 40]]) {
+  for (const [id, scene, level] of [['lien-tram', 20032, 15], ['thien-quan', 20038, 20], ['doanh-trai', 20060, 25], ['luong-nghi', 20176, 35], ['me-cung', 20033, 40], ['van-thu', 20195, 50]]) {
     const entry = townDungeonEntry(id, 20002);
     assert.deepEqual([entry.npcId, entry.dungeonSceneId, entry.level, entry.mode, entry.difficulty], [1656, scene, level, 1, 0]);
     assert.equal(townDungeonEntry(id, scene), null);
@@ -18,7 +18,8 @@ test('town entry is limited to the configured dungeons, mode Thường and diffi
 
 // `count` is the row's attempts, `locked` leaves the row out once the list shows only what can be entered, `level` is
 // the character's, and `lastCount` the count an earlier pass of the same queue entry read.
-function pageFixture(t, id = 'doanh-trai', { count = '0/2lần', locked = false, level = 89, lastCount } = {}) {
+function pageFixture(t, id = 'doanh-trai', { count = '0/2lần', locked = false, level = 89, lastCount,
+  rowLevel, rowGroup, cost = false, duplicate = false } = {}) {
   const entry = { ...townDungeonEntry(id, 20002), ...(lastCount !== undefined && { lastCount }) };
   const origin = 'https://h5.mongchiton.vn';
   const node = (textContent = '', { button = false, click = () => {} } = {}) => {
@@ -34,11 +35,13 @@ function pageFixture(t, id = 'doanh-trai', { count = '0/2lần', locked = false,
   const panel = node();
   const row = node('', { button: true, click: () => row.classes.add('is-selected') });
   const add = (root, selector, child) => root.queries.set(selector, [child]);
-  add(row, '.pb-col-name', { firstChild: node(entry.rowName) });
-  add(row, '.pb-col-level', node(`${entry.level}cấp`));
-  add(row, '.pb-col-team', node(entry.group));
+  add(row, '.pb-col-name', { firstChild: node(entry.rowName ?? 'Tên do máy chủ gửi') });
+  add(row, '.pb-col-level', node(`${rowLevel ?? entry.level}cấp`));
+  add(row, '.pb-col-team', node(rowGroup ?? entry.group ?? 'Đơn'));
   add(row, '.pb-col-count', node(count));
-  add(panel, '.pb-row', row);
+  row.children = [...row.queries.values()].flat();
+  if (cost) row.children.push(node('1 Hoa Hồng'));
+  panel.queries.set('.pb-row', duplicate ? [row, row] : [row]);
   add(panel, '.pb-check', node('', { button: true, click: () => {
     add(panel, '.pb-check.is-on', node());
     if (locked) panel.queries.set('.pb-row', []);
@@ -85,6 +88,7 @@ function pageFixture(t, id = 'doanh-trai', { count = '0/2lần', locked = false,
   });
   return {
     command, mode, scene, showPartyPrompt: () => add(doc, '.pb-ask', node()), submissions: () => submissions,
+    showPrompt: () => add(doc, '.pb-alert, .pb-ask, .pb-lenh', node('Một hộp thoại không mong đợi')),
     listOpen: () => doc.queries.has('.pb-list-win'),
   };
 }
@@ -103,6 +107,41 @@ test('Phu Tử Trận enters through its matched row and verifies scene 20175', 
   assert.equal(submissions(), 1);
   scene.info.id = 20175;
   assert.equal(command('status').arrived, true);
+});
+
+test('Vạn Thú matches the unique level-50 row by level and verifies arrival', t => {
+  const { command, scene, submissions } = pageFixture(t, 'van-thu');
+  for (const name of ['start', 'status', 'status', 'status']) assert.equal(command(name).active, true);
+  assert.equal(submissions(), 1);
+  scene.info.id = 20195;
+  assert.equal(command('status').arrived, true);
+});
+
+test('Vạn Thú stops for a party row, a cost field, a missing row, or an ambiguous match', async t => {
+  for (const [label, options] of Object.entries({ party: { rowGroup: 'Tổ đội' }, cost: { cost: true },
+    missing: { rowLevel: 60 }, duplicate: { duplicate: true } })) await t.test(label, fixture => {
+    fixture.mock.timers.enable({ apis: ['Date'] });
+    const { command, submissions } = pageFixture(fixture, 'van-thu', options);
+    assert.equal(command('start').active, true);
+    assert.equal(command('status').active, true);
+    let status = command('status');
+    if (status.active) {
+      fixture.mock.timers.tick(6000);
+      status = command('status');
+    }
+    assert.equal(status.active, false);
+    assert.equal(status.skipped, undefined);
+    assert.equal(submissions(), 0);
+  });
+});
+
+test('Vạn Thú never answers an unexpected entry prompt', t => {
+  const { command, showPrompt, submissions, scene } = pageFixture(t, 'van-thu');
+  for (const name of ['start', 'status', 'status', 'status']) assert.equal(command(name).active, true);
+  showPrompt();
+  scene.info.id = 20195;
+  assert.match(command('status').message, /đang hỏi xác nhận/);
+  assert.equal(submissions(), 1);
 });
 
 test('Lưỡng Nghi waits for the party and verifies only the expected arrival', t => {

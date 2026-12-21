@@ -14,8 +14,9 @@ function fixture(leavePage, { at = [133, 17], hud = 'BOSS: 8/8   Đã hạ: 1208
   const shown = () => [{}];
   const hudLine = { textContent: hud, getClientRects: shown };
   let dialogs = [];
+  let nativePrompts = [];
   // A dialog as H5's alert builds it: the text, then a row of buttons.
-  function dialog(text, labels = ['Xác nhận', 'Hủy bỏ'], visible = true) {
+  function dialog(text, labels = ['Xác nhận', 'Hủy bỏ'], visible = true, native = false) {
     const rects = () => (visible ? [{}] : []);
     const box = { textContent: text + labels.join(''), getClientRects: rects, parentElement: null };
     const row = { textContent: labels.join(''), getClientRects: rects, parentElement: box };
@@ -23,11 +24,13 @@ function fixture(leavePage, { at = [133, 17], hud = 'BOSS: 8/8   Đã hạ: 1208
     box.querySelectorAll = () => buttons;
     row.querySelectorAll = () => buttons;
     dialogs.push(...buttons);
+    if (native) nativePrompts.push(Object.assign(box, { contains: button => buttons.includes(button) }));
   }
   const scene = { info: { id: sceneId }, main: { tx: at[0], ty: at[1] }, list: monsters };
   const client = { game: { self: { id: 3 }, loading: false }, scene };
   const document = {
-    querySelectorAll: selector => (selector === '.pb-hud-line' ? [hudLine] : selector === 'button, [role="button"]' ? dialogs : []),
+    querySelectorAll: selector => selector === '.pb-hud-line' ? [hudLine] : selector === 'button, [role="button"]' ? dialogs
+      : selector.startsWith('.pb-alert,') ? nativePrompts : [],
   };
   const invoke = runInNewContext(`(${leavePage.toString()})`, {
     window: { vlcm: client, [Symbol.for('auto-mct.dungeon-reward')]: reward }, document, location: { origin, pathname: '/choi/' },
@@ -38,7 +41,7 @@ function fixture(leavePage, { at = [133, 17], hud = 'BOSS: 8/8   Đã hạ: 1208
   return {
     clicks, dialog, scene, client,
     setHud(text) { hudLine.textContent = text; },
-    clearDialogs() { dialogs = []; },
+    clearDialogs() { dialogs = []; nativePrompts = []; },
     start: () => plain(invoke('start', origin, 3, 'leave', leave)),
     status: () => plain(invoke('status', origin, 3, 'leave')),
     step(ms = 200) { time += ms; tick?.(); },
@@ -77,6 +80,32 @@ test('confirms the exact leave prompt once and waits for the next map', async ()
   t.step();
   assert.deepEqual(t.status(), { active: false, message: 'Đã qua cổng ra Tương Dương.', arrived: true });
   assert.deepEqual(t.clicks, ['Xác nhận']);
+});
+
+test('Vạn Thú confirms once on the exact gate and never accepts other prompts or a stale empty map', async () => {
+  const { leavePage } = await loadPage;
+  const leave = { ...settings, sceneId: 20195, mapName: 'Vạn thú tập kích', gate: { tx: 42, ty: 30 }, searchedEmpty: true };
+  for (const [at, question, labels, allowed] of [
+    [[42, 30], 'Đồng ý rời khỏi bản đồ?', undefined, true],
+    [[42, 31], 'Đồng ý rời khỏi bản đồ?', undefined, false],
+    [[42, 30], 'Đồng ý rời khỏi bản đồ? Phí 1 Hoa Hồng', undefined, false],
+    [[42, 30], 'Đồng ý rời khỏi bản đồ?', ['Xác nhận', 'Hủy bỏ', 'Mua'], false],
+  ]) {
+    const f = fixture(leavePage, { at, sceneId: 20195, leave, hud: 'Đã hạ: 1/2' });
+    f.dialog(question, labels, true, true);
+    f.start();
+    if (at[1] === 30 && !allowed) assert.match(f.status().message, /hộp thoại không mong đợi/);
+    f.play(16_000);
+    assert.equal(f.status().active, false);
+    assert.deepEqual(f.clicks, allowed ? ['Xác nhận'] : []);
+  }
+  const f = fixture(leavePage, { at: [42, 30], sceneId: 20195, leave, hud: '' });
+  assert.equal(f.start().active, true);
+  f.scene.list.push({ kind: 3, hp: 1 });
+  f.dialog('Đồng ý rời khỏi bản đồ?');
+  f.step();
+  assert.equal(f.status().active, false);
+  assert.deepEqual(f.clicks, []);
 });
 
 test('never confirms twice, even if the prompt stays up', async () => {

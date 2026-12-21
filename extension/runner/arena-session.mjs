@@ -445,8 +445,8 @@ export function createArenaSession({ arena, fighter, storage, team, timing = {},
         if (s.stopping) return finish(s, 'Đã hủy.');
         if (!target) return finish(s, message);
         s.target = target;
-        const { jumpToPlayers } = await loadTrainingSettings(storage);
-        s.training = { jumpToPlayers };
+        const { jumpToPlayers, pkJumpStyle } = await loadTrainingSettings(storage);
+        s.training = { jumpToPlayers, pkJumpStyle };
         finish(s, ...await run(s));
       } catch {
         if (s.page && s.target) await s.page.command(s.target, s.id, 'stop').catch(() => {});

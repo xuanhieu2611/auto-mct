@@ -525,10 +525,10 @@ test('Thích Khách takes a free turn, moves to the target\'s channel, defeats t
   assert.equal(fixture.refresh.clicks, 0);
 });
 
-test('with Tự Đánh\'s Nhảy liên tục khi PK saved on, the Thích Khách fight jumps too', async t => {
+test('Thích Khách uses Tự Đánh\'s saved jump switch and style', async t => {
   const fixture = gameFixture(t, { state: { limit: 1 }, order: { name: 'Kẻ Thù', channel: 1, map: 'Hoa Sơn', x: 40, y: 50, online: true } });
   const { storage, walker, fighter } = helpers(fixture);
-  storage.data.trainingSettings = { jumpToPlayers: true };
+  storage.data.trainingSettings = { jumpToPlayers: true, pkJumpStyle: 'retreat' };
   const session = createAssassinSession({ walker, fighter, assassin: fixture.assassin, channeler: fixture.channeler, storage });
   const timer = setInterval(() => fixture.advance(300), 20);
   t.after(() => clearInterval(timer));
@@ -536,6 +536,7 @@ test('with Tự Đánh\'s Nhảy liên tục khi PK saved on, the Thích Khách 
   assert.equal(session.snapshot().outcome, 'done', session.snapshot().message);
   assert.equal(fighter.fights.length, 1);
   assert.equal(fighter.fights[0].jumpToPlayers, true);
+  assert.equal(fighter.fights[0].pkJumpStyle, 'retreat');
   assert.equal(fighter.fights[0].revive, true, 'Tự Đánh\'s own revive setting, defaulted');
 });
 

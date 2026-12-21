@@ -19,10 +19,11 @@ export function dungeonEntryPage(command, origin, characterId, runId, settings =
   }
   if (window[key]) return report('Một thao tác vào phó bản đang chạy.');
   const { npcId, townSceneId, dungeonSceneId, rowName, arrivalName, level, group, mode, difficulty, runsHidden, lastCount } = settings;
+  const vanThu = dungeonSceneId === 20195 && level === 50;
   const countable = value => Number.isSafeInteger(value) && value >= 0;
   if (!runId || !Number.isSafeInteger(characterId) || characterId <= 0 || npcId !== 1656 || townSceneId !== 20002
     || !Number.isSafeInteger(dungeonSceneId) || dungeonSceneId === townSceneId || !Number.isSafeInteger(level) || level <= 0
-    || !rowName || !arrivalName || !['Hỗn hợp', 'Tổ đội'].includes(group) || mode !== 1 || difficulty !== 0
+    || !arrivalName || (!vanThu && (!rowName || !['Hỗn hợp', 'Tổ đội'].includes(group))) || mode !== 1 || difficulty !== 0
     || (lastCount != null && !(countable(lastCount.used) && countable(lastCount.max) && lastCount.used < lastCount.max))) {
     return report('Yêu cầu vào phó bản không hợp lệ.');
   }
@@ -40,7 +41,9 @@ export function dungeonEntryPage(command, origin, characterId, runId, settings =
   const text = node => node?.textContent?.trim();
   const button = node => node?.tagName === 'BUTTON' && !node.disabled;
   const panels = () => matches(document, '.pb-list-win');
-  const modal = () => matches(document, '.pb-alert, .pb-ask, .pb-lenh').length > 0;
+  const dungeonPrompts = '.pb-alert, .pb-ask, .pb-lenh';
+  const modal = () => matches(document, dungeonPrompts).length > 0 || (vanThu
+    && matches(document, 'dialog[open], [role="dialog"][aria-modal="true"]').length > 0);
   const ready = () => connected() && !game.loading && scene?.info?.id === townSceneId && scene.main === player
     && game.canAct === true && !player?.dead && !player?.moving && !game.route && !game.keyWalking
     && game.travelActive?.() !== true && game.auto?.state?.isStart !== true
@@ -92,11 +95,17 @@ export function dungeonEntryPage(command, origin, characterId, runId, settings =
   };
   const pending = () => ({ active: true, message });
   function dungeonRow(root) {
-    const rows = matches(root, '.pb-row').filter(row =>
-      text(row.querySelector('.pb-col-name')?.firstChild)?.normalize('NFC').toLowerCase() === rowName.toLowerCase()
-      && text(row.querySelector('.pb-col-level')) === `${level}cấp`
-      && text(row.querySelector('.pb-col-team')) === group);
+    const rows = matches(root, '.pb-row').filter(row => text(row.querySelector('.pb-col-level')) === `${level}cấp`
+      && (vanThu || (text(row.querySelector('.pb-col-name')?.firstChild)?.normalize('NFC').toLowerCase() === rowName.toLowerCase()
+        && text(row.querySelector('.pb-col-team')) === group)));
     return rows.length === 1 ? rows[0] : null;
+  }
+  // The traced native row has four columns and no cost field. Reject any other layout or group;
+  // the separate, paid PBản Lệnh path is also ruled out by the Thường / Sơ check before Vào.
+  function freeSoloRow(row) {
+    const columns = ['name', 'level', 'team', 'count'].map(name => row?.querySelector(`.pb-col-${name}`));
+    return row?.children?.length === columns.length && columns.every((col, i) => col && row.children[i] === col)
+      && !!text(columns[0].firstChild) && ['Đơn', 'Hỗn hợp'].includes(text(columns[2]));
   }
   const attempts = row => /^(\d+)\/(\d+)lần$/.exec(text(row?.querySelector('.pb-col-count')));
   function hasAttempt(row) {
@@ -107,6 +116,7 @@ export function dungeonEntryPage(command, origin, characterId, runId, settings =
     renew();
     if (!connected()) return end('Kết nối hoặc nhân vật đã thay đổi.');
     if (phase === 'sent') {
+      if (vanThu && modal()) return end('Game đang hỏi xác nhận. Hãy kiểm tra trong game.');
       const here = client.scene?.info?.id;
       if (!game.loading && here === dungeonSceneId) return end(`Đã vào ${arrivalName}.`, true, false, { count: read });
       if (!game.loading && Number.isSafeInteger(here) && here !== townSceneId) return end('Game đã chuyển sang bản đồ khác.');
@@ -119,7 +129,8 @@ export function dungeonEntryPage(command, origin, characterId, runId, settings =
     }
     if (!ready() || !near() || modal()) return end('Game đã thay đổi hoặc đang có hộp thoại. Chưa bấm Vào.');
     if (Date.now() >= deadline && phase === 'list' && one(document, '.pb-list-win') === panel) {
-      return skip(`Không thấy ${arrivalName} trong danh sách phó bản.`);
+      const reason = `Không thấy đúng một dòng ${arrivalName} trong danh sách phó bản.`;
+      return vanThu ? end(`${reason} Chưa bấm Vào.`) : skip(`Không thấy ${arrivalName} trong danh sách phó bản.`);
     }
     if (Date.now() >= deadline) return end(`Không đọc được menu ${arrivalName}. Chưa bấm Vào.`);
     if (phase === 'npc') {
@@ -137,6 +148,7 @@ export function dungeonEntryPage(command, origin, characterId, runId, settings =
     if (phase === 'list') {
       const row = dungeonRow(panel);
       if (!row) return pending();
+      if (vanThu && !freeSoloRow(row)) return end(`Không xác nhận được lượt miễn phí không cần tổ đội của ${arrivalName}. Chưa bấm Vào.`);
       const count = attempts(row);
       if (!count) return skip(`Không đọc được số lượt ${arrivalName}.`);
       read = { used: Number(count[1]), max: Number(count[2]) };
@@ -149,6 +161,7 @@ export function dungeonEntryPage(command, origin, characterId, runId, settings =
       if (!filter.classList.contains('is-on')) filter.click();
       const eligible = dungeonRow(panel);
       if (!button(eligible)) return skip(`${arrivalName} không có trong danh sách có thể vào.`);
+      if (vanThu && !freeSoloRow(eligible)) return end('Điều kiện vào Vạn Thú đã thay đổi. Chưa bấm Vào.');
       eligible.click();
       const difficultyButton = one(panel, '.pb-muc-btn');
       if (!button(difficultyButton) || one(panel, '.pb-muc-menu')) return end('Không kiểm tra được độ khó.');
@@ -161,7 +174,7 @@ export function dungeonEntryPage(command, origin, characterId, runId, settings =
     }
     const enter = one(panel, '.pb-enter-btn');
     const selected = dungeonRow(panel);
-    if (!hasAttempt(selected) || !selected.classList.contains('is-selected')
+    if (!hasAttempt(selected) || (vanThu && !freeSoloRow(selected)) || !selected.classList.contains('is-selected')
       || !one(panel, '.pb-check.is-on') || one(panel, '.pb-muc-menu')
       || text(one(panel, '.pb-mode-value:not(.pb-muc-value)')) !== 'Thường' || text(one(panel, '.pb-muc-value')) !== 'Sơ'
       || !button(enter) || text(enter) !== 'Vào') return end(`Lựa chọn ${arrivalName}, Sơ, Thường đã thay đổi. Chưa bấm Vào.`);

@@ -136,18 +136,28 @@
                 <p id="training-target-note" class="hint" hidden></p>
               </div>
 
+              <div class="row" id="training-pk-jump-style-row" hidden>
+                <label for="training-pk-jump-style">Kiểu nhảy</label>
+                <span class="sel"><select id="training-pk-jump-style" class="input">
+                  <option value="around">Quanh mục tiêu</option>
+                  <option value="retreat">Lùi giữ tầm</option>
+                </select></span>
+              </div>
               <div class="row" id="training-spare-row" hidden>
-                <span class="row-label"><label for="training-spare">Người chơi</label>
+                <span class="row-label"><span id="training-spare-label">Người chơi</span>
                   <button type="button" class="q" aria-expanded="false" aria-controls="training-spare-note" aria-label="Giải thích chừa người chơi">?</button>
                 </span>
-                <label class="sel sel-wide">
-                  <select id="training-spare" class="input" aria-describedby="training-spare-note">
-                    <option value="none" selected>Đánh tất cả</option>
-                    <option value="guild">Chừa bang hội</option>
-                    <option value="party">Chừa tổ đội</option>
-                  </select>
-                </label>
-                <p id="training-spare-note" class="hint" hidden>Người được chừa không bao giờ bị nhắm, đuổi hay đánh trả, kể cả nơi PK bị cố định ở Toàn thể như Cổ Mộ. Chế độ PK trong game vẫn áp dụng, và chiêu diện rộng vẫn có thể trúng họ.</p>
+                <div id="training-spare" class="spare-options" role="group" aria-labelledby="training-spare-label" aria-describedby="training-spare-note">
+                  <div class="chips">
+                    <label class="chip"><input type="checkbox" value="guild"><span>Chừa bang hội</span></label>
+                    <label class="chip"><input type="checkbox" value="party"><span>Chừa tổ đội</span></label>
+                    <label class="chip"><input type="checkbox" value="spouse"><span>Chừa phu thê</span></label>
+                  </div>
+                  <label for="training-spare-names">Chừa theo tên</label>
+                  <textarea id="training-spare-names" class="input" rows="3" spellcheck="false" aria-describedby="training-spare-name-format"></textarea>
+                  <p id="training-spare-name-format" class="hint">Nhập đúng tên nhân vật, mỗi tên một dòng hoặc cách nhau bằng dấu phẩy.</p>
+                </div>
+                <p id="training-spare-note" class="hint" hidden>Có thể chọn nhiều mục cùng lúc. Người khớp với bất kỳ lựa chọn hoặc tên nào sẽ không bị nhắm, đuổi hay đánh trả, kể cả ở nơi PK Toàn thể như Cổ Mộ. Nếu không đọc được thông tin đã chọn, Tự Đánh sẽ không bắt đầu hoặc sẽ ngừng nhắm người chơi. Luật PK vẫn áp dụng, và chiêu diện rộng vẫn có thể trúng người được chừa.</p>
               </div>
             </div>
 
@@ -221,7 +231,7 @@
                   <button type="button" class="q" aria-expanded="false" aria-controls="training-jump-note" aria-label="Giải thích nhảy liên tục khi PK">?</button>
                 </span>
                 <input id="training-jump" class="switch" type="checkbox" role="switch" aria-describedby="training-jump-note">
-                <p id="training-jump-note" class="hint" hidden>Trong lúc đánh người chơi, nhảy liên tục quanh họ và luôn trong tầm chiêu, gần như không đáp đất. Chiêu vẫn ra trên không. Người chơi ngoài tầm thì nhảy tới gần. Hết Thể lực thì đánh dưới đất cho tới khi đủ để nhảy lại. Cũng dùng cho Liên Đấu 3vs3 và Thích Khách.</p>
+                <p id="training-jump-note" class="hint" hidden>Trong lúc đánh người chơi, nhảy liên tục theo kiểu đã chọn, gần như không đáp đất. Chiêu vẫn ra trên không. Người chơi ngoài tầm thì nhảy tới gần. Hết Thể lực thì đánh dưới đất cho tới khi đủ để nhảy lại. Cũng dùng cho Liên Đấu 3vs3 và Thích Khách.</p>
               </div>
             </div>
 
@@ -247,9 +257,19 @@
             <div class="group">
               <h3 class="group-title">Chuyến phụ</h3>
               <div class="row">
+                <label class="row-label" for="training-exp-pill">Tự dùng Kinh Nghiệm Đơn x2</label>
+                <input id="training-exp-pill" class="switch" type="checkbox" role="switch" aria-describedby="training-exp-pill-note">
+                <p id="training-exp-pill-note" class="hint">Dùng một Kinh Nghiệm Đơn x2 có sẵn trong túi khi chưa có hiệu ứng của Kinh Nghiệm Đơn.</p>
+              </div>
+              <div class="row">
                 <label class="row-label" for="training-repair">Sửa đồ</label>
                 <input id="training-repair" class="switch" type="checkbox" role="switch" aria-describedby="training-repair-note">
-                <p id="training-repair-note" class="hint">Khi trang bị bị hỏng, dùng Sửa đặc biệt, tối đa 500.000 đồng.</p>
+                <p id="training-repair-note" class="hint">Khi trang bị bị hỏng và túi không còn Đá Mài, dùng Sửa đặc biệt, tối đa 500.000 đồng.</p>
+              </div>
+              <div class="row">
+                <label class="row-label" for="training-repair-stone">Tự dùng Đá Mài</label>
+                <input id="training-repair-stone" class="switch" type="checkbox" role="switch" aria-describedby="training-repair-stone-note">
+                <p id="training-repair-stone-note" class="hint">Dùng một Đá Mài có sẵn trong túi khi độ bền của trang bị đang mặc về 0.</p>
               </div>
               <div class="row">
                 <label class="row-label" for="training-potions">Mua thuốc</label>
@@ -343,7 +363,7 @@
           <span id="dungeon-lock" class="lock-note" hidden></span>
         </div>
         <p class="sect-sub">Thêm phó bản vào hàng chờ rồi bấm Bắt đầu, ở Tương Dương hoặc trong phó bản đầu tiên.</p>
-        <p id="dungeon-note" class="hint" hidden>Auto MCT không mua gì và chỉ vào phó bản bằng lượt Thường, độ khó Sơ. Nó chỉ tự xác nhận “Đồng ý rời khỏi bản đồ?” ở cổng sau khi đã hết quái, hoặc ở tầng 16 của Mê Cung, và ở Thiên Quan, “Vào bản đồ này cần tốn một Hoa Hồng” ở cổng sang ải sau.</p>
+        <p id="dungeon-note" class="hint" hidden>Auto MCT không mua gì và chỉ vào phó bản bằng lượt Thường, độ khó Sơ. Nó chỉ tự xác nhận “Đồng ý rời khỏi bản đồ?” ở cổng sau khi đã hết quái (Vạn Thú tính cả 4 phút không thấy quái sống), hoặc ở tầng 16 của Mê Cung, và ở Thiên Quan, “Vào bản đồ này cần tốn một Hoa Hồng” ở cổng sang ải sau.</p>
 
         <div class="field">
           <span id="dungeon-add-label" class="field-lbl">Thêm vào hàng chờ</span>
