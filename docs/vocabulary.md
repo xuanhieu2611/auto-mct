@@ -17,6 +17,7 @@ One name per idea, so the code, the docs, the panel, and what players say all po
 | Tự Đánh, our custom training | **Tự Đánh** (tab) | `combat`, `training` | auto đánh, auto train, treo máy, luyện công |
 | The game's built-in Tự Đánh | **Tự Đánh của game** | `game.auto` | auto của game |
 | Phó bản run | **Phó bản** (tab) | `dungeon` | auto phó bản, đi phó bản |
+| Level 30 phó bản, available in the queue | **Phu Tử Trận** | `phu-tu` | phó bản 30 |
 | The Phó bản queue: the player's ordered entries to run in one Start, each a phó bản added with its **+** button, the same one as often as wanted and in any order, each with its own one-shot and Hết lượt choices; progress shows as **Phó bản 3/4: Liên Trảm** and ends with **Đã chạy hết hàng chờ**. While it runs, each entry is marked **Đang chạy**, **Xong**, **Bỏ qua**, or **Đã dừng** | **Thêm vào hàng chờ** (buttons **+ Liên Trảm** and so on), **Hàng chờ**, **Xóa hết**, buttons **Đưa … lên**, **Đưa … xuống**, **Bỏ … khỏi hàng chờ** | `dungeonQueue` (saved; the older `dungeonList` is migrated once), `list`, `saveList`, `startQueue`, `queue`, `results` | chạy nhiều phó bản, đi liền nhiều phó bản, xếp hàng phó bản, đi xen kẽ |
 | Until used up: a queue entry that runs its phó bản again and again until Truyền Tống's list says no attempt is left; progress shows the pass and the attempts the list showed before it entered, as **Liên Trảm lần 2 (còn 1 lượt)** | **Hết lượt** | `untilUsedUp`, `pass`, `count` | chạy hết lượt, đi tới hết lượt, cày hết lượt |
 | Mission run: Nhiệm Vụ Ngày or Nhiệm Vụ Tuần, round after round | **Nhiệm vụ** (tab) | `mission` | auto nhiệm vụ, nv ngày, nv tuần, nhiệm vụ vòng |
@@ -32,6 +33,12 @@ One name per idea, so the code, the docs, the panel, and what players say all po
 | Raise a daily's reward level with Thưởng Phạt Lệnh: never, on the 10th and 20th rounds until Chân Long Đồng Nhân is offered, or every round to 10 | **Tăng phần thưởng**: **Không tăng**, **Lần 10, 20: tới khi có Chân Long Đồng Nhân**, **Mọi lần: lên mức 10** | `raise`: `off`, `prize`, `top` | tăng thưởng, up thưởng, up tới khi ra Chân Long |
 | Check map (developer only) | Check map | `dungeon-probe` | |
 | Walk back after a death | **Quay lại chỗ luyện**, **Dừng chuyến đi** | `walkBack`, `townOnDeath`, `walk-back`, `return-trip` | chết tự chạy về, tự về bãi |
+| Training outing: Tự Đánh pauses for one enabled activity, then resumes with the same settings | **Chuyến phụ** (status, e.g. **Đang đi sửa đồ…**) | `outing` | chạy việc phụ lúc treo |
+| Repair broken worn gear as a training outing | **Sửa đồ** | `repair` | tự sửa đồ, sửa trang bị |
+| Restock listed potions when one runs out as a training outing | **Mua thuốc** | `potions` | tự mua thuốc, hết thuốc |
+| Hunt selected world bosses as a training outing | **Săn Boss thế giới** | `bossHunt` | săn boss, boss thế giới |
+| Hunt Sóc Báu as a training outing | **Săn Sóc Báu** | `socBau` | săn sóc, đánh sóc |
+| Move to the next saved spot when too few monsters remain in range | **Đổi chỗ luyện** | `spotRotation` | đổi bãi, xoay bãi |
 | Auto-upgrade | **Tự nâng võ công** | `auto-upgrade`, `notification-upgrades` | auto nâng skill, tự up skill |
 | Manual upgrade | **Nâng thủ công** | `native-upgrade` | nâng skill tay |
 | Hide top announcements | **Ẩn thông báo đầu màn hình** | `hideBroadcasts`, `broadcast-filter` | tắt chữ vàng, tắt thông báo chạy |
@@ -67,6 +74,12 @@ One name per idea, so the code, the docs, the panel, and what players say all po
 | Loot categories | Đồng, Trang bị, Nhiệm vụ, Thuốc, Nguyên liệu, Khác | `money`, `equip`, `task`, `drug`, `material`, `other` | |
 | Equipment filter | **Lọc trang bị**: Cấp tối thiểu, Phẩm chất, Cùng môn phái hoặc không giới hạn | `minLevel`, `minQuality`, `ownSect` | |
 | Training spot, saved where the player last started Tự Đánh | **chỗ luyện** | `anchor`, `home`, `spot`, `trainingSpot` | bãi |
+| Repair outing switch | **Sửa đồ** | `repair` | tự sửa đồ |
+| Potion outing switch, potion list with a target count per potion, and spending cap in đồng per trip | **Mua thuốc**: **Thuốc**, **Số lượng**, **Tối đa mỗi chuyến** | `potions`: `enabled`, `items` (`name`, `count`), `cap` | mua thuốc, giới hạn tiền thuốc |
+| World boss outing switch and boss checklist | **Săn Boss thế giới**, **Boss** | `bossHunt`: `enabled`, `names` | chọn boss |
+| Sóc Báu outing switch | **Săn Sóc Báu** | `socBau` | săn sóc |
+| Spot rotation switch, add-current-spot button, and saved spot list | **Đổi chỗ luyện**, **Thêm chỗ này**, **Các chỗ luyện** | `spotRotation`, `spots` | thêm bãi, danh sách bãi |
+| Current training outing status, not a switch | **Chuyến phụ** (e.g. **Đang đi sửa đồ…**) | `outing` | đang đi sửa đồ |
 | Session metrics | **Thời gian**, **Đồng**, **EXP**, rate **/giờ** | `stats` | |
 
 ## Words for things
