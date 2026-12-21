@@ -8,6 +8,17 @@ export const BOSS_WINDOW_MS = 180_000;
 export const BOSS_REFRESH_MS = 30 * 60_000;
 export const BOSS_LOOT_IDLE_MS = 1200;
 export const BOSS_LOOT_MAX_MS = 20_000;
+// Sóc Báu: 13:00-13:30 and 19:00-19:30 in Vietnam (UTC+7), whatever the computer's own time zone.
+export const SOC_HOURS = Object.freeze([13, 19]);
+export const SOC_LEAD_MS = 2 * 60_000;
+export const SOC_SLOT_MS = 30 * 60_000;
+export const SOC_SCENE = 20002;
+export const SOC_NAME = 'Sóc Báu';
+export const SOC_SETTLE_MS = 1500;
+export const SOC_LOOK_MS = 4000;
+export const SOC_FIGHT_MS = 150_000;
+const VN_OFFSET_MS = 7 * 3600_000;
+const DAY_MS = 86_400_000;
 
 export const bossName = name => typeof name === 'string' ? name.normalize('NFC').trim().replace(/\s+/g, ' ') : '';
 
@@ -55,6 +66,20 @@ export function bossChannels(current, channels) {
   return valid(current) ? [...new Set([current, ...(channels ?? [1, 2, 3, 4, 5, 6, 7, 8]).filter(valid)])] : [];
 }
 
+// The Sóc Báu slot open now, or the next one. `openAt` is 2 minutes before the start; the key names the Vietnam date.
+export function socSlot(now) {
+  const today = Math.floor((now + VN_OFFSET_MS) / DAY_MS);
+  for (const day of [today, today + 1]) {
+    for (const hour of SOC_HOURS) {
+      const startAt = day * DAY_MS + hour * 3600_000 - VN_OFFSET_MS;
+      const endAt = startAt + SOC_SLOT_MS;
+      if (now < endAt) {
+        return { key: `${new Date(day * DAY_MS).toISOString().slice(0, 10)}#${hour}`, hour, openAt: startAt - SOC_LEAD_MS, startAt, endAt };
+      }
+    }
+  }
+}
+
 export const sameSpot = (a, b) => a.origin === b.origin && a.characterId === b.characterId
   && a.sceneId === b.sceneId && a.tx === b.tx && a.ty === b.ty;
 
@@ -76,6 +101,8 @@ export function nextOuting(facts, settings, now) {
     potions: settings.potions?.enabled === true && potionBuyList(settings.potions).some(({ name }) => facts.counts?.[name] === 0),
     boss: settings.bossHunt?.enabled === true && settings.bossHunt.names?.length > 0
       && Number.isFinite(facts.bossDueMs) && Math.abs(facts.bossDueMs - now) <= BOSS_WINDOW_MS,
+    socBau: settings.socBau === true && !!facts.socSlot && now >= facts.socSlot.openAt && now < facts.socSlot.endAt
+      && facts.socDone !== true,
     spot: settings.spotRotation === true && settings.spots?.length >= 2 && !settings.wholeMap && !settings.map
       && settings.targetMode !== 'playersOnly' && Number.isInteger(facts.liveInRange) && facts.liveInRange < 2
       && Number.isFinite(facts.emptySinceMs) && now - facts.emptySinceMs >= SPOT_EMPTY_MS,
@@ -84,7 +111,8 @@ export function nextOuting(facts, settings, now) {
 }
 
 export const outingStartMessage = kind => ({
-  repair: 'Đang đi sửa đồ…', potions: 'Đang đi mua thuốc…', boss: 'Đang chuẩn bị săn Boss thế giới…', spot: 'Đang đổi chỗ luyện…',
+  repair: 'Đang đi sửa đồ…', potions: 'Đang đi mua thuốc…', boss: 'Đang chuẩn bị săn Boss thế giới…',
+  socBau: 'Đang chuẩn bị săn Sóc Báu…', spot: 'Đang đổi chỗ luyện…',
 })[kind];
 
 export function outingSupply(kind, settings) {

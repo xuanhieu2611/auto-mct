@@ -115,6 +115,23 @@ test('inspects the exact live monster and nearby live players without opening a 
   assert.deepEqual(f.events, []);
 });
 
+test('with a radius, finds the nearest live monster of that name around the character', t => {
+  const f = fixture(t);
+  const { game, scene } = window.vlcm;
+  game.sceneId = 20002;
+  game.channel = { id: 3 };
+  scene.main = { id: 42, kind: 1, tx: 100, ty: 100, name: 'Ta' };
+  const soc = { id: 700, cfgId: 66, kind: 3, tx: 150, ty: 60, name: 'Sóc báu [Hiếm]', hp: 10 };
+  scene.list = [scene.main, soc, { ...soc, id: 701, tx: 199, ty: 100 }, { ...soc, id: 702, tx: 101, hp: 0 },
+    { ...soc, id: 703, tx: 201, ty: 100 }, { ...soc, id: 704, tx: 102, name: 'Sóc Báu Con' }];
+  const settings = { sceneId: 20002, name: 'Sóc Báu', radius: 99 };
+  assert.deepEqual(f.command('inspect', settings).quarry, { id: 700, cfgId: 66, name: soc.name });
+  scene.list = [scene.main, { ...soc, tx: 200 }];
+  assert.equal(f.command('inspect', settings).quarry, null);
+  assert.equal(f.command('inspect', { ...settings, radius: 100 }).message, 'Không đọc được vị trí nhân vật.');
+  assert.deepEqual(f.events, []);
+});
+
 test('does not touch an already open Hoạt động window', t => {
   const f = fixture(t);
   f.win.hidden = false;

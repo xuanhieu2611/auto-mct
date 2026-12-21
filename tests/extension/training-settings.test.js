@@ -28,7 +28,7 @@ test('saved settings round-trip', async () => {
   };
   await saveTrainingSettings(storage, settings);
   assert.deepEqual(await loadTrainingSettings(storage), {
-    ...settings, bossHunt: { enabled: false, names: [] }, loot: { ...settings.loot, categories: ['money', 'equip'] },
+    ...settings, bossHunt: { enabled: false, names: [] }, socBau: false, loot: { ...settings.loot, categories: ['money', 'equip'] },
   });
 });
 
@@ -54,6 +54,17 @@ test('boss hunts deduplicate selected names and use loot filters even if trainin
     loot: { enabled: false, categories: ['equip'], minLevel: 40, minQuality: 3, ownSect: true } });
   assert.deepEqual(started.bossHunt, { enabled: true, names: ['Khôi Khôi'] });
   assert.deepEqual(started.bossLoot, { categories: ['equip'], minLevel: 40, minQuality: 3, ownSect: true });
+  assert.equal(started.loot, null);
+});
+
+test('Sóc Báu is opt-in and loots with the loot filters even if training loot is off', async () => {
+  const { normalizeTrainingSettings, trainingStartSettings } = await load;
+  assert.equal(trainingStartSettings().socBau, false);
+  assert.equal(trainingStartSettings().bossLoot, undefined);
+  assert.equal(normalizeTrainingSettings({ socBau: 'yes' }).socBau, false);
+  const started = trainingStartSettings({ socBau: true, loot: { enabled: false, categories: ['money'] } });
+  assert.equal(started.socBau, true);
+  assert.deepEqual(started.bossLoot, { categories: ['money'], minLevel: 0, minQuality: 0, ownSect: false });
   assert.equal(started.loot, null);
 });
 

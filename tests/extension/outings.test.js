@@ -79,3 +79,45 @@ test('repair has a fixed cap and a potion trip passes every target count', async
   assert.deepEqual(outingSupply('potions', settings), { npcId: 1639, action: { op: 'buy', cap: 123_000, items } });
   assert.notEqual(potionBuyList(settings.potions)[0], items[0]);
 });
+
+test('Sóc Báu slots follow Vietnam time, open 2 minutes early, and key the Vietnam date', async () => {
+  const { socSlot } = await load;
+  // 2026-12-21 in Vietnam: 13:00 is 06:00 UTC, 19:00 is 12:00 UTC.
+  const vn = (hour, minute = 0, second = 0) => Date.UTC(2026, 11, 21, hour - 7, minute, second);
+  const afternoon = { key: '2026-12-21#13', hour: 13, openAt: vn(12, 58), startAt: vn(13), endAt: vn(13, 30) };
+  const evening = { key: '2026-12-21#19', hour: 19, openAt: vn(18, 58), startAt: vn(19), endAt: vn(19, 30) };
+  assert.deepEqual(socSlot(vn(0, 30)), afternoon);
+  assert.deepEqual(socSlot(vn(13, 29, 59)), afternoon);
+  assert.deepEqual(socSlot(vn(13, 30)), evening);
+  assert.deepEqual(socSlot(vn(19, 30)), {
+    key: '2026-12-22#13', hour: 13, openAt: vn(36, 58), startAt: vn(37), endAt: vn(37, 30),
+  });
+  // Just after midnight in Vietnam the next slot is still that day's.
+  assert.equal(socSlot(Date.UTC(2026, 11, 20, 17, 0)).key, '2026-12-21#13');
+});
+
+test('a Sóc Báu slot across a local midnight keeps one Vietnam key, and is due only while open and not done', async t => {
+  const { nextOuting, socSlot } = await load;
+  const zone = process.env.TZ;
+  t.after(() => {
+    if (zone === undefined) delete process.env.TZ;
+    else process.env.TZ = zone;
+  });
+  // In UTC+12 the 19:00 slot opens at 23:58 one day and starts at 00:00 the next.
+  process.env.TZ = 'Etc/GMT-12';
+  const openAt = Date.UTC(2026, 11, 21, 11, 58);
+  const startAt = Date.UTC(2026, 11, 21, 12, 0);
+  assert.notEqual(new Date(openAt).getDate(), new Date(startAt).getDate(), 'the slot spans a local day change');
+  const slot = socSlot(openAt);
+  assert.equal(slot.key, '2026-12-21#19');
+  assert.equal(socSlot(startAt + 60_000).key, slot.key);
+
+  const options = { socBau: true };
+  assert.equal(nextOuting({ socSlot: socSlot(openAt - 1) }, options, openAt - 1), null);
+  assert.equal(nextOuting({ socSlot: slot }, options, openAt), 'socBau');
+  assert.equal(nextOuting({ socSlot: slot }, options, slot.endAt), null);
+  assert.equal(nextOuting({ socSlot: slot, socDone: true }, options, openAt), null);
+  assert.equal(nextOuting({ socSlot: slot }, {}, openAt), null);
+  assert.equal(nextOuting({ socSlot: slot, bossDueMs: openAt }, { ...options, bossHunt: { enabled: true, names: ['B'] } }, openAt), 'boss');
+  assert.equal(nextOuting({ socSlot: slot, liveInRange: 0, emptySinceMs: 0 }, { ...options, spotRotation: true, spots: [{}, {}] }, openAt), 'socBau');
+});

@@ -36,6 +36,7 @@ export function mountCombatPanel({ document, api, session, clipboard, otherBusy,
   const bossList = document.getElementById('training-boss-list');
   const refreshBosses = document.getElementById('training-refresh-bosses');
   const bossStatus = document.getElementById('training-boss-status');
+  const socBau = document.getElementById('training-soc-bau');
   let shownBosses;
   let bossOptions = [];
   const selectedBosses = () => bossOptions.filter(option => option.checked).map(option => option.value);
@@ -127,7 +128,7 @@ export function mountCombatPanel({ document, api, session, clipboard, otherBusy,
       oneShot: oneShot.checked, elites: elites.checked, tenthKill: tenthKill.checked, jumpToPlayers: jumpToPlayers.checked, spare: spare.value,
       revive: revive.checked, walkBack: walkBack.checked, repair: repair.checked,
       spots, spotRotation: spotRotation.checked,
-      bossHunt: { enabled: bossHunt.checked, names: selectedBosses() },
+      bossHunt: { enabled: bossHunt.checked, names: selectedBosses() }, socBau: socBau.checked,
       potions: {
         enabled: potions.checked, cap: Number(potionCap.value),
         items: potionRows.map(({ name, count }) => ({ name: name.value, count: Number(count.value) })),
@@ -177,6 +178,7 @@ export function mountCombatPanel({ document, api, session, clipboard, otherBusy,
     repair.checked = saved.repair;
     bossHunt.checked = saved.bossHunt?.enabled === true;
     renderBosses(session.snapshot().bosses ?? [], saved.bossHunt?.names ?? []);
+    socBau.checked = saved.socBau === true;
     spotRotation.checked = saved.spotRotation && saved.spots.length >= 2;
     renderSpots(saved.spots);
     potions.checked = saved.potions.enabled;
@@ -216,6 +218,7 @@ export function mountCombatPanel({ document, api, session, clipboard, otherBusy,
         repair.checked && ['Sửa đồ', true],
         potions.checked && ['Mua thuốc', true],
         bossHunt.checked && selectedBosses().length > 0 && ['Săn Boss thế giới'],
+        socBau.checked && ['Săn Sóc Báu'],
         spotRotation.checked && !wholeMap.checked && fightsMonsters() && spots.length >= 2 && ['Đổi chỗ luyện'],
       ]],
     ];
@@ -254,6 +257,7 @@ export function mountCombatPanel({ document, api, session, clipboard, otherBusy,
     repair.disabled = potions.disabled = locked;
     bossHunt.disabled = refreshBosses.disabled = locked || !loaded;
     for (const option of bossOptions) option.disabled = locked || !loaded;
+    socBau.disabled = locked || !loaded;
     spotRotation.disabled = locked || !loaded || wholeMap.checked || !fightsMonsters() || spots.length < 2;
     addSpot.disabled = locked || !loaded || !!readingSpot || spots.length >= MAX_SPOTS;
     for (const button of removeSpots) button.disabled = locked || !!readingSpot;

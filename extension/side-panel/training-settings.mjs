@@ -22,6 +22,7 @@ export const DEFAULT_TRAINING_SETTINGS = Object.freeze({
   walkBack: false,
   repair: false,
   bossHunt: Object.freeze({ enabled: false, names: Object.freeze([]) }),
+  socBau: false,
   spotRotation: false,
   spots: Object.freeze([]),
   potions: Object.freeze({ enabled: false, items: Object.freeze([]), cap: 100_000 }),
@@ -72,6 +73,7 @@ export function normalizeTrainingSettings(raw) {
       enabled: settings.bossHunt?.enabled === true,
       names: [...new Set((Array.isArray(settings.bossHunt?.names) ? settings.bossHunt.names : []).map(bossName).filter(Boolean))],
     },
+    socBau: flag(settings.socBau, defaults.socBau),
     spotRotation: flag(settings.spotRotation, defaults.spotRotation),
     spots: trainingSpots(settings.spots),
     potions: {
@@ -111,8 +113,9 @@ export function trainingStartSettings(saved) {
     tenthKill: targetMode !== 'playersOnly' && settings.tenthKill,
     spare: settings.spare,
     repair: settings.repair, potions: settings.potions,
-    spots: settings.spots, spotRotation: settings.spotRotation, bossHunt: settings.bossHunt,
-    ...(settings.bossHunt.enabled && { bossLoot: {
+    spots: settings.spots, spotRotation: settings.spotRotation, bossHunt: settings.bossHunt, socBau: settings.socBau,
+    // Boss thế giới and Sóc Báu pick up their drops even with Nhặt đồ off.
+    ...((settings.bossHunt.enabled || settings.socBau) && { bossLoot: {
       categories: loot.categories.length ? loot.categories : CATEGORIES,
       minLevel: equip ? loot.minLevel : 0, minQuality: equip ? loot.minQuality : 0, ownSect: equip && loot.ownSect,
     } }),

@@ -11,6 +11,9 @@ import { createWalkBack } from './walk-back.mjs';
 // Where the last training spot is saved, in the account's own `storage.local`.
 const SPOT_KEY = 'trainingSpot';
 const BOSS_KEY = 'trainingBossCatalog';
+// The Sóc Báu slots already swept, so a restart doesn't repeat one. Only the latest few are kept.
+const SOC_KEY = 'trainingSocDone';
+const SOC_KEEP = 4;
 
 // One account's Tự Đánh and its walk back after a death, apart from any panel. It owns the saved settings,
 // the combat run with its progress, metrics, and log, the spot training started at, and the return trip
@@ -33,6 +36,12 @@ export function createTrainingSession({ combat, walker, teleport, supplier, boss
   let spotSaved = false;
   let catalogRead = false;
   let refreshing = null;
+  let socKeys = [];
+  function markSocDone(key) {
+    if (socKeys.includes(key)) return;
+    socKeys = [...socKeys, key].slice(-SOC_KEEP);
+    void Promise.resolve().then(() => storage.set({ [SOC_KEY]: socKeys })).catch(() => {});
+  }
   function rememberBosses(rows) {
     catalogRead = true;
     const bosses = bossCatalog(rows);
@@ -60,6 +69,7 @@ export function createTrainingSession({ combat, walker, teleport, supplier, boss
   const tripBusy = () => trip.getState().phase !== 'off';
   const outings = createTrainingOutings({
     supplier, walker, runner, resume, boss, channeler, combat, onBossList: rememberBosses, afterDeath: ended,
+    socDone: key => socKeys.includes(key), markSocDone,
     blocked: () => tripBusy() || otherBusy(),
     onState(outing) {
       const failedOrStopped = !outing.active && runner.getState().phase !== 'on';
@@ -112,6 +122,11 @@ export function createTrainingSession({ combat, walker, teleport, supplier, boss
 
   void Promise.resolve().then(() => storage.get(BOSS_KEY)).then(({ [BOSS_KEY]: rows }) => {
     if (!catalogRead && Array.isArray(rows)) notify({ bosses: bossCatalog(rows) });
+  }, () => {});
+
+  void Promise.resolve().then(() => storage.get(SOC_KEY)).then(({ [SOC_KEY]: keys }) => {
+    // A slot marked before the read is kept too.
+    if (Array.isArray(keys)) socKeys = [...new Set([...keys.filter(key => typeof key === 'string'), ...socKeys])].slice(-SOC_KEEP);
   }, () => {});
 
   return {

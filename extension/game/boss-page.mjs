@@ -34,17 +34,25 @@ export function bossPage(command, origin, characterId, runId, settings = {}) {
       characterName: player.name ?? game.self.name };
     if (!info.dead && prompted()) return report('Game đang mở một hộp thoại khác. Hãy đóng nó trước.');
     if (settings.sceneId !== sceneId || info.dead || info.inDungeon) return report('', { done: true, ...info });
-    if (!Array.isArray(scene.list) || ![player.tx, player.ty, settings.x, settings.y].every(Number.isInteger)) {
-      return report('Không đọc được vị trí Boss thế giới.');
+    // A world boss is looked for within 15 tiles of its listed tile; with `radius`, a monster within that many
+    // tiles of the character, as the Sóc Báu outing does.
+    const around = settings.radius !== undefined;
+    const radius = around ? settings.radius : 15;
+    const [x, y] = around ? [player.tx, player.ty] : [settings.x, settings.y];
+    if (!Array.isArray(scene.list) || ![player.tx, player.ty, x, y].every(Number.isInteger)
+      || !Number.isInteger(radius) || radius < 1 || radius > 99) {
+      return report(around ? 'Không đọc được vị trí nhân vật.' : 'Không đọc được vị trí Boss thế giới.');
     }
-    const normalized = value => typeof value === 'string' ? value.normalize('NFC').trim().replace(/\s+/g, ' ') : '';
+    // Names compare without case or bracketed parts, as the Flash bot's Sóc Báu search does.
+    const normalized = value => typeof value === 'string'
+      ? value.normalize('NFC').replace(/\[[^\]]*\]|\([^)]*\)/g, ' ').trim().replace(/\s+/g, ' ').toLowerCase() : '';
     const distance = (x, y, actor) => Math.max(Math.abs(actor.tx - x), Math.abs(actor.ty - y));
     const actor = scene.list.filter(a => a?.kind === 3 && !a.dead && !a.noHit && a.hp > 0 && a.id > 0
-      && Number.isSafeInteger(a.cfgId) && a.cfgId > 0 && normalized(a.name) === normalized(settings.name)
-      && distance(player.tx, player.ty, a) <= 15 && distance(settings.x, settings.y, a) <= 15)
-      .sort((a, b) => distance(settings.x, settings.y, a) - distance(settings.x, settings.y, b))[0];
+      && Number.isSafeInteger(a.cfgId) && a.cfgId > 0 && !!normalized(a.name) && normalized(a.name) === normalized(settings.name)
+      && distance(player.tx, player.ty, a) <= radius && distance(x, y, a) <= radius)
+      .sort((a, b) => distance(x, y, a) - distance(x, y, b))[0];
     const players = scene.list.filter(a => a?.kind === 1 && a.id !== characterId && a !== player && !a.dead && a.hp !== 0
-      && distance(actor?.tx ?? settings.x, actor?.ty ?? settings.y, a) <= 15).length;
+      && distance(actor?.tx ?? x, actor?.ty ?? y, a) <= 15).length;
     return report('', { done: true, ...info, players, quarry: actor ? { id: actor.id, cfgId: actor.cfgId, name: actor.name } : null });
   }
   if (prompted()) return report('Game đang mở một hộp thoại khác. Hãy đóng nó trước.');

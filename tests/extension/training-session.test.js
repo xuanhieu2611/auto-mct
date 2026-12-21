@@ -254,7 +254,7 @@ test('Hàng ngày walks back to the saved spot and trains there with the saved s
     wholeMap: false, range: 10, playerRange: 12, revive: true, townOnDeath: true,
     oneShot: false, elites: true, jumpToPlayers: false, tenthKill: false, spare: 'none',
     repair: false, potions: { enabled: false, items: [], cap: 100_000 },
-    spotRotation: false, spots: [], bossHunt: { enabled: false, names: [] },
+    spotRotation: false, spots: [], bossHunt: { enabled: false, names: [] }, socBau: false,
   });
   assert.equal(s.snapshot().training.phase, 'on');
   await s.stop();
@@ -495,6 +495,93 @@ test('a two-channel boss outing skips a crowd, kills and loots, and resumes at h
   await checks(t, 20);
   assert.equal(visits.length, 7, 'does not repeat the same round');
   await s.stop();
+});
+
+test('a three-channel Sóc Báu outing skips an empty and a refused channel, kills one, and resumes at home once', async t => {
+  // 13:00 in Vietnam on 2026-12-21.
+  t.mock.timers.enable({ apis: ['setTimeout', 'Date'], now: Date.UTC(2026, 11, 21, 6, 0, 0) });
+  const quarry = { id: 77, cfgId: 66, name: 'Sóc Báu' };
+  const trip = tripFixture();
+  const visits = [];
+  let current = 2;
+  let sceneId = trainingSpot.sceneId;
+  let fought = false;
+  const walk = trip.walker.command;
+  trip.walker.command = async (...args) => {
+    sceneId = args[3].sceneId;
+    visits.push(['walk', current, sceneId]);
+    return walk(...args);
+  };
+  const boss = {
+    async command(target, _, op, args) {
+      assert.equal(target.documentId, 'A');
+      assert.equal(op, 'inspect');
+      if (args) assert.deepEqual(args, { sceneId: 20002, name: 'Sóc Báu', radius: 99 });
+      return { done: true, current, sceneId, ...(args && { players: 0, quarry: current === 1 && sceneId === 20002 && !fought ? quarry : null }) };
+    },
+  };
+  const channeler = {
+    async command(_, _id, op, args) {
+      assert.equal(op, 'start');
+      if (args.op === 'list') return { done: true, channels: [1, 2, 3], current };
+      if (args.channel === 3) {
+        visits.push(['refused', 3]);
+        return { done: false, refused: true, message: 'Không đổi được sang kênh 3.' };
+      }
+      current = args.channel;
+      visits.push(['channel', current]);
+      return { done: true, current };
+    },
+  };
+  const combat = combatFixture('A');
+  const command = combat.command;
+  let fightId;
+  let lootChecks = 0;
+  combat.command = async (target, id, op, args) => {
+    if (op === 'start' && args.quarry) {
+      fightId = id;
+      visits.push(['fight', current]);
+      assert.deepEqual(args, { targetMode: 'monsters', wholeMap: false, range: 99, quarry, revive: false, townOnDeath: true,
+        loot: { categories: ['money'] } });
+      return { active: true };
+    }
+    if (id !== fightId) return command(target, id, op, args);
+    if (op === 'stop') {
+      visits.push(['stopped fight', current]);
+      return { active: false };
+    }
+    fought = true;
+    lootChecks++;
+    return { active: true, quarryDead: true, quarryPresent: true, looting: false, lootIdleMs: lootChecks * 500 };
+  };
+  const { session: s, storage } = await session({ combat, trip, boss, channeler });
+  const seen = [];
+  s.subscribe(({ outing }) => { if (outing) seen.push(outing.message); });
+  const original = { ...settings, revive: false, socBau: true, bossLoot: { categories: ['money'] } };
+  await s.start(original);
+  await checks(t, 60);
+  assert.deepEqual(visits, [['walk', 2, 20002], ['channel', 1], ['fight', 1], ['stopped fight', 1], ['refused', 3],
+    ['channel', 2], ['walk', 2, trainingSpot.sceneId]]);
+  assert.deepEqual(trip.calls[0][1], { origin, characterId: 3, sceneId: 20002, sceneName: 'Tương Dương', npcId: 1638, vipFlight: true });
+  assert.ok(trip.calls.every(([, args]) => args.vipFlight === true));
+  for (const message of ['Sóc Báu: kênh 1/3. Không thấy Sóc Báu.', 'Sóc Báu: kênh 2/3. Đang đánh Sóc Báu…',
+    'Sóc Báu: kênh 3/3. Không đổi được sang kênh 3.']) assert.ok(seen.includes(message), message);
+  assert.deepEqual(combat.calls.filter(([op]) => op === 'start').map(([, args]) => args), [original, original]);
+  assert.equal(s.snapshot().training.phase, 'on');
+  assert.deepEqual(s.snapshot().outing, { kind: 'socBau', active: false, message: 'Đã săn Sóc Báu: hạ 1 con, qua 2/3 kênh.' });
+  assert.deepEqual(storage.data.trainingSocDone, ['2026-12-21#13']);
+  await checks(t, 40);
+  assert.equal(visits.length, 7, 'does not repeat the same slot');
+
+  // A restart within the same slot reads the done key back.
+  await s.stop();
+  const again = await session({ combat: combatFixture('B'), trip: tripFixture(), boss, channeler, storage });
+  await settle();
+  await again.session.start(original);
+  await checks(t, 40);
+  assert.equal(again.trip.calls.length, 0);
+  assert.equal(again.session.snapshot().outing, null);
+  await again.session.stop();
 });
 
 test('with no saved spot, or a trip that is stopped, Hàng ngày does not train', async t => {

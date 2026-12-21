@@ -1,9 +1,10 @@
 import { DUNGEONS } from '../routines/dungeon.mjs';
 import {
   bossRound, BOSS_REFRESH_MS, BOSS_WINDOW_MS, nextOuting, nextSpot, outingStartMessage, outingSupply,
-  potionBuyList, rotationSpots, SUPPLY_POLL_MS,
+  potionBuyList, rotationSpots, socSlot, SUPPLY_POLL_MS,
 } from '../routines/outings.mjs';
 import { runBossOuting } from './boss-outing.mjs';
+import { runSocOuting } from './soc-outing.mjs';
 import { spotLabel } from '../routines/travel.mjs';
 
 // Known phó bản maps also block outings before the HUD appears (see docs/findings/pho-ban.md).
@@ -16,7 +17,9 @@ const pause = ms => new Promise(resolve => setTimeout(resolve, ms));
 const stopped = 'Đã dừng chuyến phụ.';
 
 // Watch the combat run's pinned document. Only an actual outing takes over character control.
-export function createTrainingOutings({ supplier, walker, runner, boss, channeler, combat, blocked, resume, onState, onBossList, afterDeath }) {
+// `socDone(key)` says whether a Sóc Báu slot is done for the account, and `markSocDone(key)` records it.
+export function createTrainingOutings({ supplier, walker, runner, boss, channeler, combat, blocked, resume, onState, onBossList, afterDeath,
+  socDone = () => false, markSocDone = () => {} }) {
   let watch = null;
   let outing = null;
 
@@ -76,7 +79,7 @@ export function createTrainingOutings({ supplier, walker, runner, boss, channele
     return result;
   }
 
-  async function run(kind, { target, home, settings, schedule }) {
+  async function run(kind, { target, home, settings, schedule, slot }) {
     const s = outing = { target, id: crypto.randomUUID(), cancelled: false };
     const show = message => onState({ kind, active: true, message });
     const lead = outingStartMessage(kind);
@@ -115,6 +118,15 @@ export function createTrainingOutings({ supplier, walker, runner, boss, channele
         schedule.roundAt = bossRound(reply);
         schedule.refreshAt = Date.now() + BOSS_REFRESH_MS;
         show(`${message} Đang về chỗ luyện…`);
+      } else if (kind === 'socBau') {
+        const result = await runSocOuting({ s, settings, slot, boss, channeler, walker, combat, leg, wait, show });
+        if (s.cancelled) return;
+        message = result.message;
+        // A death also ends the slot, so walk-back doesn't start the sweep over.
+        if (result.done || result.death) markSocDone(slot.key);
+        if (result.death) { death = result.death; return; }
+        if (!result.done) return;
+        show(`${message} Đang về chỗ luyện…`);
       } else {
         const { npcId, action } = outingSupply(kind, settings);
         const { origin, characterId } = target;
@@ -151,8 +163,12 @@ export function createTrainingOutings({ supplier, walker, runner, boss, channele
   function check(own, facts, suppliesOnly = false) {
     const { roundAt, huntedAt } = own.schedule;
     const bossDueMs = own.hunts && roundAt !== null && (huntedAt === null || roundAt > huntedAt + BOSS_WINDOW_MS) ? roundAt : null;
-    const kind = nextOuting({ ...facts, bossDueMs, liveInRange: own.liveInRange, emptySinceMs: own.emptySinceMs }, own.rules, Date.now());
+    const now = Date.now();
+    const slot = own.socs ? socSlot(now) : null;
+    const kind = nextOuting({ ...facts, bossDueMs, socSlot: slot, socDone: !!slot && socDone(slot.key),
+      liveInRange: own.liveInRange, emptySinceMs: own.emptySinceMs }, own.rules, now);
     if (!kind || (suppliesOnly && kind !== 'repair' && kind !== 'potions')) return false;
+    own.slot = slot;
     unwatch();
     void run(kind, own);
     return true;
@@ -164,8 +180,8 @@ export function createTrainingOutings({ supplier, walker, runner, boss, channele
     own.liveInRange = canCheck() ? liveInRange : null;
     if (Number.isInteger(own.liveInRange) && own.liveInRange < 2) {
       own.emptySinceMs ??= Date.now();
-      // Supply outings have priority. If enabled, decide from the next supply poll instead.
-      if (!own.readSupplies && !own.hunts) check(own, {});
+      // Supply and timed outings have priority. If enabled, decide from the next poll instead.
+      if (!own.readSupplies && !own.hunts && !own.socs) check(own, {});
     } else {
       own.emptySinceMs = null;
     }
@@ -180,24 +196,25 @@ export function createTrainingOutings({ supplier, walker, runner, boss, channele
       const spots = rotationSpots(settings, target);
       const rotates = spots.length >= 2 && !dungeonScenes.has(home.sceneId);
       const hunts = !!(boss && channeler && combat && settings.bossHunt?.enabled && !dungeonScenes.has(home.sceneId));
-      if (!readSupplies && !rotates && !hunts) return;
+      const socs = !!(boss && channeler && combat && settings.socBau === true && !dungeonScenes.has(home.sceneId));
+      if (!readSupplies && !rotates && !hunts && !socs) return;
       const id = crypto.randomUUID();
-      const own = watch = { id, target, home, settings, schedule, hunts,
-        rules: { ...settings, spots, spotRotation: rotates }, rotates, readSupplies };
+      const own = watch = { id, target, home, settings, schedule, hunts, socs,
+        rules: { ...settings, spots, spotRotation: rotates, socBau: socs }, rotates, readSupplies };
       observe(initial);
-      if (!readSupplies && !hunts) return;
+      if (!readSupplies && !hunts && !socs) return;
       async function poll() {
         try {
           if (!canCheck()) return;
           const facts = readSupplies ? await supplier.command(target, id, 'read', { names }).catch(() => null) : { done: true };
           if (own.cancelled || !canCheck() || !facts?.done || facts.inDungeon || facts.dead
             || (facts.sceneId ?? home.sceneId) !== home.sceneId || dungeonScenes.has(home.sceneId)) return;
-          if (hunts) {
+          if (hunts || socs) {
             if (readSupplies && check(own, facts, true)) return;
             const here = await boss.command(target, id, 'inspect').catch(() => null);
             if (own.cancelled || !canCheck() || !here?.done || here.dead || here.inDungeon || here.sceneId !== home.sceneId) return;
             const now = Date.now();
-            if (schedule.roundAt === null ? now >= schedule.refreshAt : now > schedule.roundAt + BOSS_WINDOW_MS) {
+            if (hunts && (schedule.roundAt === null ? now >= schedule.refreshAt : now > schedule.roundAt + BOSS_WINDOW_MS)) {
               const reply = await readList(own).catch(() => null);
               if (own.cancelled) return;
               schedule.roundAt = bossRound(reply);
