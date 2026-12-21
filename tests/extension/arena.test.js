@@ -422,7 +422,8 @@ function pageFixture(t, { self = 'Nhị Đệ' } = {}) {
     pk: { hasTeam: () => team.has },
     items: { store: { sort: () => { team.sorts++; } } },
   };
-  const scene = { info: { id: 20002, name: 'Tương Dương' }, main: { name: self, tx: 80, ty: 110, dead: false } };
+  const main = { id: 42, kind: 1, name: self, tx: 80, ty: 110, dead: false };
+  const scene = { info: { id: 20002, name: 'Tương Dương' }, main, chars: new Map([[42, main]]) };
   const doc = Object.assign(root, { documentElement: html, visibilityState: 'visible' });
   const globals = {
     window: { vlcm: { game, scene, bus, socket: { open: true } } }, location: { origin, pathname: '/choi/' },
@@ -455,8 +456,20 @@ function pageFixture(t, { self = 'Nhị Đệ' } = {}) {
     } }));
     return { box, buttons, field };
   };
+  // A scene actor, as the client keeps it in scene.chars under its id.
+  const actor = fields => {
+    const one = { dead: false, ...fields };
+    scene.chars.set(one.id, one);
+    return one;
+  };
+  // A match on `id` (20215 is Vân Đài, the flags map), with our name painted in our team's color.
+  const enterArena = (id = 20215, color = '#ffff00') => {
+    scene.info = { id, name: id === 20215 ? 'Vân Đài' : 'Thập Tự' };
+    main.nameStyle = { color };
+    html.classList.add('vl-arena');
+  };
   return {
-    root, html, game, scene, team, handlers, emits, command, alert,
+    root, html, game, scene, team, handlers, emits, command, alert, actor, enterArena,
     advance: ms => { clock += ms; },
   };
 }
@@ -668,4 +681,62 @@ test('a limit line saying the day is done reads as reached', async t => {
   const result = started.active ? await settle(fixture) : started;
   assert.deepEqual(result.bag, { left: 0, max: 10_000 });
   assert.equal(limitReached(result.bag), true);
+});
+
+// A flag or a Thần Phù: an NPC actor the server adds under its own id, its owner shown by the name's color.
+const arenaObject = (fixture, id, name, color, tx, ty) => fixture.actor({
+  id, kind: 2, frameMonster: true, cfgId: 9000 + id, name, nameStyle: { color }, tx, ty,
+});
+
+test('in a Vân Đài match, the read lists the flags with their owners, the Thần Phù, and only enemy players', async t => {
+  const fixture = pageFixture(t);
+  fixture.enterArena(20215, '#ffff00');
+  arenaObject(fixture, 501, 'Cờ Đông', '#ffff00', 70, 100);
+  arenaObject(fixture, 502, 'Cờ Tây', '#1e90ff', 90, 120);
+  arenaObject(fixture, 503, 'Cờ Giữa', '#ff0000', 85, 105);
+  arenaObject(fixture, 601, 'Thần Phù', '#ffffff', 82, 112);
+  fixture.actor({ id: 7, kind: 1, name: '[3] Kẻ Địch', tx: 84, ty: 110, nameStyle: { color: '#1e90ff' } });
+  fixture.actor({ id: 8, kind: 1, name: LEADER, tx: 81, ty: 110, nameStyle: { color: '#ffff00' } });
+  fixture.actor({ id: 9, kind: 1, name: 'Đã Ngã', tx: 86, ty: 110, dead: true });
+  fixture.actor({ id: 0xc0000000 + 12, kind: 2, name: 'Thương Nhân', tx: 60, ty: 60, nameStyle: { color: '#ffffff' } });
+  fixture.actor({ id: 31, kind: 3, mobType: 3, name: 'Thủ Lĩnh', hp: 5000, tx: 60, ty: 30 });
+  fixture.actor({ id: 32, kind: 3, mobType: 0, name: 'Quái', hp: 100, tx: 61, ty: 30 });
+  const cast = el('div', { classes: ['ar-cast'], parent: fixture.root });
+
+  const { facts } = fixture.command('read', { names: [LEADER, 'Nhị Đệ', 'Tam Muội'] });
+  assert.equal(facts.arena, true);
+  assert.deepEqual(facts.match, {
+    flagMap: true, side: 'yellow', at: { tx: 80, ty: 110 },
+    flags: [
+      { id: 501, name: 'Cờ Đông', tx: 70, ty: 100, owner: 'yellow', ours: true },
+      { id: 502, name: 'Cờ Tây', tx: 90, ty: 120, owner: 'blue', ours: false },
+      { id: 503, name: 'Cờ Giữa', tx: 85, ty: 105, owner: 'none', ours: false },
+    ],
+    charms: [{ id: 601, name: 'Thần Phù', tx: 82, ty: 112 }],
+    enemies: [{ id: 7, name: 'Kẻ Địch', tx: 84, ty: 110 }],
+    bosses: [{ id: 31, name: 'Thủ Lĩnh', tx: 60, ty: 30 }],
+    casting: true,
+  });
+
+  cast.shown = false;
+  const blue = fixture.command('read', {}).facts.match;
+  assert.equal(blue.casting, false);
+  assert.deepEqual(blue.enemies.map(each => each.id), [7, 8], 'with no names given, nobody is spared');
+});
+
+test('on Thập Tự the read is not the flags map, and a side the client did not paint reads as none', async t => {
+  const fixture = pageFixture(t);
+  fixture.enterArena(20222, '#ffffff');
+  const { match } = fixture.command('read', { names: [] }).facts;
+  assert.equal(match.flagMap, false);
+  assert.equal(match.side, null);
+  assert.deepEqual(match.flags, []);
+});
+
+test('outside the arena the read has no match', async t => {
+  const fixture = pageFixture(t);
+  fixture.actor({ id: 7, kind: 1, name: 'Kẻ Địch', tx: 84, ty: 110 });
+  const { facts } = fixture.command('read', { names: [LEADER] });
+  assert.equal(facts.arena, false);
+  assert.equal('match' in facts, false);
 });

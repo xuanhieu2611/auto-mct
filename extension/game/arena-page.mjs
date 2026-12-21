@@ -1,7 +1,8 @@
 // Runs in the game's main world. Keep this function self-contained for Chrome scripting.
 // Liên Đấu 3vs3 through the client's own team window (game.teamPanel), its team invite, its arena windows (opened with
 // the client's own arena:open and arena:bag-open events), and the bag's own sort. `read` reports the character and
-// where it stands in the arena. `start` runs one step, advancing only on polls:
+// where it stands in the arena; inside a match, also the flags, Thần Phù, enemy players (anyone not in `names`), and
+// bosses in sight. `start` runs one step, advancing only on polls:
 // - roster: open the team window on Nhóm, wait for the server's fresh team (team:state), and read who is in it.
 // - create: press Tạo nhóm, confirmed by a team led by this character.
 // - invite: press Thêm, type `name` in the game's own "Nhập tên người chơi muốn mời" box, and press Mời, once.
@@ -45,13 +46,52 @@ export function arenaPage(command, origin, characterId, runId, settings = {}) {
   const self = () => plain(player()?.name);
   const inArena = () => ARENA.includes(scene.info?.id) && document.documentElement.classList.contains('vl-arena');
   const confirmWin = () => shown(document, '.ar-win.ar-confirm')[0] ?? null;
+  // Inside a match: the flags and Thần Phù (scene actors the server adds as NPCs, kind 2 with frameMonster, keyed by
+  // their server id, below the 0xc0000000 of real NPCs), whose owner shows only by the name's color; our side by our own
+  // name's color, which the client paints in the team's; enemy players (anyone but `names`); and bosses (mobType 3).
+  const SIDES = { '#ffff00': 'yellow', '#1e90ff': 'blue' };
+  const OWNERS = { ...SIDES, '#ff0000': 'none' };
+  const CHARM = '#ffffff';
+  function match() {
+    const here = player();
+    const side = SIDES[here.nameStyle?.color] ?? null;
+    const spared = new Set((Array.isArray(settings?.names) ? settings.names : []).map(plain));
+    const actors = typeof scene.chars?.values === 'function' ? [...scene.chars.values()] : [];
+    const placed = actor => !!actor && Number.isSafeInteger(actor.id) && Number.isFinite(actor.tx) && Number.isFinite(actor.ty);
+    const where = actor => ({ id: actor.id, name: plain(actor.name), tx: actor.tx, ty: actor.ty });
+    const object = actor => actor.kind === 2 && actor.frameMonster === true && actor.id < 0xc0000000;
+    const flags = [];
+    const charms = [];
+    const enemies = [];
+    const bosses = [];
+    for (const actor of actors) {
+      if (!placed(actor) || actor === here) continue;
+      const color = actor.nameStyle?.color;
+      if (object(actor) && OWNERS[color]) {
+        const owner = OWNERS[color];
+        flags.push({ ...where(actor), owner, ours: owner === side });
+      } else if (object(actor) && color === CHARM) {
+        charms.push(where(actor));
+      } else if (actor.kind === 1 && !actor.dead && actor.id !== characterId && !spared.has(plain(actor.name))) {
+        enemies.push(where(actor));
+      } else if (actor.kind === 3 && actor.mobType === 3 && !actor.dead && actor.hp !== 0) {
+        bosses.push(where(actor));
+      }
+    }
+    return {
+      flagMap: scene.info?.id === 20215, side, at: { tx: here.tx, ty: here.ty }, flags, charms, enemies, bosses,
+      casting: shown(document, '.ar-cast').length > 0,
+    };
+  }
   function facts() {
     const here = player();
+    const arena = inArena();
     return {
       name: self(), server: typeof client.socket?.url === 'string' ? client.socket.url : location.origin,
       level: game.attr?.level ?? 0, sceneId: scene.info?.id ?? null, sceneName: scene.info?.name ?? '',
-      loading: game.loading === true, dead: here?.dead === true, arena: inArena(), queued: shown(document, '.ar-jing').length > 0,
+      loading: game.loading === true, dead: here?.dead === true, arena, queued: shown(document, '.ar-jing').length > 0,
       confirm: !!confirmWin(), result: shown(document, '.ar-win.ar-result').length > 0, inTeam: game.pk.hasTeam() === true,
+      ...(arena ? { match: match() } : {}),
     };
   }
   if (command === 'read') {
