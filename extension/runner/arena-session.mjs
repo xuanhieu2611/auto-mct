@@ -1,7 +1,8 @@
 import { COMBAT_LEASE_MS } from '../game/combat-page.mjs';
 import {
-  AFTER, DONE, HOURS_TEXT, MATCH, MIN_LEVEL, STOPPED, WAITING, arenaFight, arenaOpen, arenaRole, arenaSummary, formStep, gone,
-  joinStep, limitReached, mates, normalizeArenaSettings, phaseRound, readyPhase, settingsProblem, teamNames, teamPhase,
+  AFTER, DONE, EXIT_AFTER_MS, HOURS_TEXT, MATCH, MIN_LEVEL, STOPPED, WAITING, arenaFight, arenaOpen, arenaRole, arenaSummary,
+  formStep, gone, joinStep, limitReached, matchStep, mates, normalizeArenaSettings, phaseRound, readyPhase, settingsProblem,
+  skipFor, teamNames, teamPhase,
 } from '../routines/arena.mjs';
 
 // Where the player's Liên Đấu 3vs3 choices are saved, in the account's own `storage.local`.
@@ -12,21 +13,26 @@ const PAGE_LEASE_MS = 2000;
 // - mates: for the teammates to start; join: for the members to come into the team, and for a member to be invited;
 //   agree: for a member to see the leader's registration; next: for a member to hear of the leader's next round.
 // - queue: from registering to the match; quiet: a queue gone this long without a match (the icon goes a little
-//   before the arena map loads); match: one match; leave: from the match's end to being back home.
+//   before the arena map loads); match: one match; exit: from the result window showing to pressing Thoát thi đấu, if
+//   the game hasn't sent the character back by then; leave: from the match's end to being back home.
 // - startRetry and startTries: a page asking for another try, like Tự Đánh while the arena map loads.
 const TIMING = Object.freeze({
   poll: 300, look: 1000, mates: 2 * 60_000, join: 2 * 60_000, agree: 2 * 60_000, next: 5 * 60_000,
-  queue: 6 * 60_000, quiet: 30_000, match: 20 * 60_000, leave: 3 * 60_000, startRetry: 300, startTries: 20,
+  queue: 6 * 60_000, quiet: 30_000, match: 20 * 60_000, exit: EXIT_AFTER_MS, leave: 3 * 60_000, startRetry: 300,
+  startTries: 20,
 });
 // Tự Đánh may end on its own inside a match this many times and be started again.
 const FIGHT_RESTARTS = 5;
+// The status while a match objective's page step starts.
+const OBJECTIVE_TEXT = Object.freeze({ capture: 'Đang chiếm cờ…', charm: 'Đang nhặt Thần Phù…', walk: 'Đang tới chỗ boss…' });
 // A step of forming the team that leaves it exactly as it was this many times in a row isn't working.
 const SAME_STEP_LIMIT = 2;
 
 // One account's Liên Đấu 3vs3, apart from any panel. It owns the player's saved choices and the run. The three accounts
 // of a team each run it, and coordinate through `team`, the app's channel (teamOf(api)): the leader forms the game's
 // team, kicks anyone else, and presses Bắt đầu; the members accept its invite and agree to its registration; each
-// fights its matches with Tự Đánh and then reads its Túi Liên Đấu. A run ends when the arena's hours end, with Dừng khi
+// plays its matches (flags on Vân Đài, Thần Phù, the boss spot, else Tự Đánh), presses the result's Thoát thi đấu once
+// if the game doesn't send it back, and then reads its Túi Liên Đấu. A run ends when the arena's hours end, with Dừng khi
 // đủ chân khí at the day's chân khí limit, or when a teammate ends. Each page step is confirmed before the next; none is
 // retried. The snapshot's `outcome` says how the last run ended, for Hàng ngày: `done` after a match, `skipped` with
 // nothing to do now (the arena closed, the limit reached), else `stopped`. `available` is false in the extension,
@@ -116,7 +122,7 @@ export function createArenaSession({ arena, fighter, storage, team, timing = {},
     return stopped ? { ...result, stopped: true } : result;
   }
 
-  const look = async s => (await arena.command(s.target, '', 'read', {}).catch(() => ({}))).facts ?? null;
+  const look = async s => (await arena.command(s.target, '', 'read', { names: teamNames(s.settings) }).catch(() => ({}))).facts ?? null;
 
   async function read(s) {
     for (let tries = 1; !s.stopping; tries++) {
@@ -208,7 +214,9 @@ export function createArenaSession({ arena, fighter, storage, team, timing = {},
     return null;
   }
 
-  // From the registration to the end of the match, and back home.
+  // From the registration to the end of the match, and back home. In the match, matchStep picks each next objective:
+  // a capture, a pickup, or the boss walk runs as one arena page step with Tự Đánh stopped, and a failed one is passed
+  // over for a while (a failed walk for the rest of the match); otherwise Tự Đánh fights until an objective comes up.
   async function match(s) {
     publish({ phase: MATCH });
     notify({ phase: 'queue', message: 'Đang chờ ghép trận…' });
@@ -228,35 +236,95 @@ export function createArenaSession({ arena, fighter, storage, team, timing = {},
       if (Date.now() - queuedAt >= T.queue) return { end: [`Chờ ${T.queue / 60_000} phút chưa vào trận.`] };
       await pause(T.look);
     }
+    // The match: each pass reads the facts and plays the next objective, or fights with Tự Đánh until one comes up.
     const began = Date.now();
-    for (let restarts = 0; ; restarts++) {
+    const skips = new Map();
+    let walkFailed = false;
+    let resultAt = null;
+    // The match is over once its result window shows or the character has left the arena.
+    const ended = (facts) => {
+      if (facts?.arena && facts.result) resultAt ??= Date.now();
+      return !!facts && (!facts.arena || facts.result);
+    };
+    const next = (facts) => {
+      if (!facts.match) return { kind: 'fight' };
+      const step = matchStep(facts.match, s.settings, facts.sceneId, skips, Date.now());
+      return step.kind === 'walk' && walkFailed ? { kind: 'fight' } : step;
+    };
+    // Whether an objective is still there to take, read afresh.
+    const still = async (kind, target) => {
+      const facts = await look(s);
+      if (!facts?.match || ended(facts)) return false;
+      if (kind === 'capture') return facts.match.flags.some(flag => flag.id === target.id && !flag.ours);
+      if (kind === 'charm') return facts.match.charms.some(charm => charm.id === target.id);
+      return true;
+    };
+    const slow = () => ({ end: [`Trận Liên Đấu 3vs3 quá ${T.match / 60_000} phút.`] });
+    for (let restarts = 0; ;) {
+      if (s.stopping) return { end: ['Đã dừng.'] };
+      if (Date.now() - began >= T.match) return slow();
+      const facts = await look(s);
+      if (ended(facts)) break;
+      const step = facts ? next(facts) : { kind: 'wait' };
+      if (step.kind === 'wait') {
+        await pause(T.look);
+        continue;
+      }
+      if (step.kind !== 'fight') {
+        const { kind, ...target } = step;
+        notify({ phase: 'objective', message: OBJECTIVE_TEXT[kind] });
+        const result = await pageStep(s, { op: kind, ...(kind === 'walk' ? { tx: target.tx, ty: target.ty } : { id: target.id }) });
+        if (result.failed) {
+          if (kind === 'walk') walkFailed = true;
+          else skips.set(target.id, Date.now() + skipFor(kind));
+        } else if (!result.done && (s.stopping || result.stopped || result.uncertain || await still(kind, target))) {
+          // Anything but the object having gone, turned ours, or the match ending (a teammate's capture or pickup, a
+          // step the page refused a moment late) stops the run: a dialog, a changed connection, a client that can't.
+          return failed(s, result);
+        }
+        continue;
+      }
       notify({ phase: 'fight', message: 'Đang đấu…' });
       const started = await begin(fighter, s, arenaFight(s.settings));
       if (s.stopping) return { end: ['Đã dừng.'] };
-      let over = false;
+      let reason = null;
       if (started.active) {
         let readAt = 0;
-        const { reason, stopped } = await follow(fighter, s, started, async () => {
+        const followed = await follow(fighter, s, started, async () => {
           if (Date.now() - began >= T.match) return 'slow';
           if (Date.now() - readAt < T.look) return null;
           readAt = Date.now();
-          const facts = await look(s);
-          return facts && !facts.arena ? 'over' : null;
+          const now = await look(s);
+          if (ended(now)) return 'over';
+          return now && next(now).kind !== 'fight' ? 'objective' : null;
         });
-        if (stopped) return { end: ['Đã dừng. Chiêu đã xếp hàng có thể vẫn ra.'] };
-        if (reason === 'slow') return { end: [`Trận Liên Đấu 3vs3 quá ${T.match / 60_000} phút.`] };
-        over = reason === 'over';
+        if (followed.stopped) return { end: ['Đã dừng. Chiêu đã xếp hàng có thể vẫn ra.'] };
+        if (followed.reason === 'slow') return slow();
+        reason = followed.reason;
       }
-      if (!over) {
-        const facts = await look(s);
-        over = !!facts && !facts.arena;
-        if (!over && restarts >= FIGHT_RESTARTS) return { end: [started.message || 'Tự Đánh không chạy được trong trận.'] };
-        if (!over) await pause(T.look);
-      }
-      if (over) break;
+      if (reason === 'over') break;
+      // A fight ended for an objective doesn't count as Tự Đánh ending on its own.
+      if (reason === 'objective') continue;
+      if (ended(await look(s))) break;
+      if (restarts++ >= FIGHT_RESTARTS) return { end: [started.message || 'Tự Đánh không chạy được trong trận.'] };
+      await pause(T.look);
     }
     notify({ phase: 'leave', message: 'Trận đã xong. Đang chờ game đưa về…' });
     const endedAt = Date.now();
+    // Still in the arena with the result window up: press Thoát thi đấu once, T.exit after the result first showed.
+    if (resultAt !== null) {
+      for (;;) {
+        if (s.stopping) return { end: ['Đã dừng.'] };
+        const facts = await look(s);
+        if ((facts && (!facts.arena || !facts.result)) || Date.now() - endedAt >= T.leave) break;
+        if (facts && Date.now() - resultAt >= T.exit) {
+          const result = await pageStep(s, { op: 'exit' });
+          if (!result.done && !result.skip) return failed(s, result);
+          break;
+        }
+        await pause(T.look);
+      }
+    }
     for (;;) {
       if (s.stopping) return { end: ['Đã dừng.'] };
       const facts = await look(s);

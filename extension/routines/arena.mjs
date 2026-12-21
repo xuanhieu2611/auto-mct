@@ -1,10 +1,12 @@
 // Liên Đấu 3vs3: three of the player's own accounts in the desktop app play the game's cross-server 3v3 arena
 // together. One account leads: it forms the game's team with exactly the two configured members, kicks anyone else,
 // and presses Bắt đầu. The two members accept the leader's team invite and agree to the game's registration prompt.
-// In a match each fights with our Tự Đánh; after it each may take the Túi Liên Đấu's items into the bag and sort the
-// bag, and the run ends at the day's chân khí limit or when the arena's hours end. The accounts coordinate through the
-// app's team channel (app/team.mjs); the extension has no teammates, so it never runs this. Every decision here reads
-// the facts the arena page and the team channel report.
+// In a match each fights enemies near it with our Tự Đánh, captures flags on Vân Đài, and may pick up Thần Phù and walk
+// toward the boss spot on Thập Tự (matchStep); after the result it presses Thoát thi đấu once if the game hasn't sent it
+// back. After a match each may take the Túi Liên Đấu's items into the bag and sort the bag, and the run ends at the
+// day's chân khí limit or when the arena's hours end. The accounts coordinate through the app's team channel
+// (app/team.mjs); the extension has no teammates, so it never runs this. Every decision here reads the facts the arena
+// page and the team channel report.
 
 // The arena's two maps, from the client's arena plugin: Vân Đài, where the side holding more flags when time ends wins,
 // and Thập Tự, where the side with more kills wins.
