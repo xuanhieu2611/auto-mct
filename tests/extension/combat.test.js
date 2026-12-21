@@ -42,6 +42,15 @@ function fixture(combatPage, origin = 'http://localhost:3100') {
   const actorBuffs = new Map();
   const buffs = { selfId: 3, own: [], holder: id => actorBuffs.has(id) ? { list: actorBuffs.get(id) } : undefined };
   const shield = (id, ...buffIds) => actorBuffs.set(id, buffIds.map(buffId => ({ id: buffId, endAt: time + 60_000 })));
+  // How the server answers each send: 'cast' accepts it and broadcasts the Cast, which H5 emits as
+  // combat:swing naming the skill; 'fail' refuses it with skill:fail; 'none' never answers.
+  let answer = () => 'cast';
+  const sendCast = (skill, targetId) => {
+    skill.sentAt = time;
+    const reply = answer(skill);
+    if (reply === 'cast') bus.emit('combat:swing', { attackerId: 3, targetId, skill: skill.def.id, landAt: time });
+    else if (reply === 'fail') bus.emit('skill:fail', { id: skill.def.id, reason: 7 });
+  };
   const setBuff = (id, ms) => {
     buffs.own = buffs.own.filter(buff => buff.id !== id);
     buffs.own.push({ id, endAt: time + ms });
@@ -127,7 +136,7 @@ function fixture(combatPage, origin = 'http://localhost:3100') {
         if (mode !== 1 && (mode !== 0 || (flags & 4) === 0)) {
           // H5 sends non-attack skills at once with target 0, i.e. on the caster.
           attempts.push([0, skill.def.id]);
-          skill.sentAt = time;
+          sendCast(skill, 0);
           if (buffDurations.has(skill.def.id)) setBuff(skill.def.id, buffDurations.get(skill.def.id));
           return;
         }
@@ -140,7 +149,7 @@ function fixture(combatPage, origin = 'http://localhost:3100') {
           bus.emit('self:walk', { tay: false });
           pending = skill;
           chaseRoute = game.route;
-        } else skill.sentAt = time;
+        } else sendCast(skill, scene.target.id);
       },
     },
   };
@@ -258,7 +267,7 @@ function fixture(combatPage, origin = 'http://localhost:3100') {
       scene.chars.set(id, actor);
       return actor;
     },
-    arrive(tx) { player.tx = tx; pending.sentAt = time; pending = null; },
+    arrive(tx) { player.tx = tx; sendCast(pending, scene.target?.id ?? 0); pending = null; },
     // H5 casts a shot again after the server can't find its target: it holds the cast and walks closer.
     recast(skill, route) { pending = skill; this.chase(route); },
     // H5 walks a queued shot toward its target again, every 400 ms until it's in reach.
@@ -274,6 +283,7 @@ function fixture(combatPage, origin = 'http://localhost:3100') {
     },
     get halts() { return halts; },
     set random(fn) { random = fn; },
+    set answer(fn) { answer = fn; },
     saveProgress() { return invoke('status', origin, 3, 'trial'); },
     event(name, data) { listeners.get(name)?.(data); },
     equip(slot, id, overrides = {}) {
@@ -559,7 +569,7 @@ test('rotates available attack skills without waiting for damage and retains the
   assert.equal(t.command('status').casts, 4);
 });
 
-test('the rotation favors the attack that waited longest, wherever it sits on the hotbar', async () => {
+test('the rotation favors the attack cast longest ago, wherever it sits on the hotbar', async () => {
   const t = fixture((await loadPage).combatPage);
   t.game.skillBar.bar[9] = { known: { def: { id: 10, mode: 1, range: 2 }, mpCost: 0, cdEnd: 0, sentAt: -300 } };
   const monster = t.addMonster(11, 13);
@@ -573,6 +583,49 @@ test('the rotation favors the attack that waited longest, wherever it sits on th
   t.step(300);
   t.step(300);
   assert.deepEqual(t.attempts.slice(3), [[11, 10], [11, 3], [11, 1]]);
+});
+
+test('with every attack ready and none cast yet, the rotation goes by hotbar slot, not skill ID', async () => {
+  const t = fixture((await loadPage).combatPage);
+  t.game.skillBar.bar[6] = { known: { def: { id: 20, mode: 1, range: 4 }, mpCost: 0, cdEnd: 0, sentAt: -300 } };
+  t.game.skillBar.bar[8] = { known: { def: { id: 8, mode: 1, range: 4 }, mpCost: 0, cdEnd: 0, sentAt: -300 } };
+  t.addMonster(11, 13);
+  assert.equal(t.command('start').active, true);
+  for (let i = 0; i < 4; i++) t.step();
+  assert.deepEqual(t.attempts, [[11, 1], [11, 3], [11, 20], [11, 8]]);
+});
+
+// Slots 1, 3, and 10 are each cast once; 3 and 10 then cool down while slot 1 is sent again and
+// gets the given answer. Once all three are ready, returns the attack sent next.
+async function afterUnansweredCast(reply) {
+  const t = fixture((await loadPage).combatPage);
+  const later = [t.game.skillBar.bar[2].known, { def: { id: 10, mode: 1, range: 4 }, mpCost: 0, cdEnd: 0, sentAt: -300 }];
+  t.game.skillBar.bar[9] = { known: later[1] };
+  t.addMonster(11, 13);
+  assert.equal(t.command('start').active, true);
+  t.step();
+  t.step();
+  t.step();
+  assert.deepEqual(t.attempts, [[11, 1], [11, 3], [11, 10]]);
+  for (const known of later) known.cdEnd = t.game.nowMs + 400;
+  t.answer = skill => skill.def.id === 1 ? reply : 'cast';
+  t.step(300);
+  assert.deepEqual(t.attempts.at(-1), [11, 1], 'slot 1 is sent again while the others cool down');
+  t.answer = () => 'cast';
+  t.step(300);
+  return t.attempts.slice(4);
+}
+
+test('a skill the server refused keeps its turn ahead of skills accepted more recently', async () => {
+  assert.deepEqual(await afterUnansweredCast('fail'), [[11, 1]]);
+});
+
+test('a send with no answer does not count as a cast either', async () => {
+  assert.deepEqual(await afterUnansweredCast('none'), [[11, 1]]);
+});
+
+test('an accepted cast sends the skill behind the others, so the next ready one goes', async () => {
+  assert.deepEqual(await afterUnansweredCast('cast'), [[11, 3]]);
 });
 
 test('fires a ready, affordable ranged attack instead of walking for the next short-range skill', async () => {

@@ -377,8 +377,9 @@ export function combatPage(command, origin, characterId, runId, settings = {}) {
     else patrolIndex = (patrolIndex + 1) % patrolPoints.length;
   };
   const shotGraceMs = 1500;
-  // When each attack skill was last tried, so the rotation can favor the one that waited longest.
-  const lastTried = new WeakMap();
+  // When the server last accepted a cast of each skill, by skill ID, so the rotation can favor the
+  // one cast longest ago. A refused or unanswered send leaves it alone, so the skill keeps its turn.
+  const lastCast = new Map();
   let shotUntil = new WeakMap();
   let legStopping = false;
   let recheckShot = false;
@@ -510,7 +511,7 @@ export function combatPage(command, origin, characterId, runId, settings = {}) {
       bus.off('self:walk', onWalk);
       bus.off('self:jump', onJump);
       bus.off('pad:act', onPad);
-      bus.off('combat:swing', onAttacked);
+      bus.off('combat:swing', onSwing);
       bus.off('combat:hit', onAttacked);
       bus.off('self:attr', onAttr);
       bus.off('notice', onNotice);
@@ -673,6 +674,18 @@ export function combatPage(command, origin, characterId, runId, settings = {}) {
   const valid = actor => attackable(actor) && targeted(actor);
   // Outside monster mode, players who attack us take priority. game.canAttack still applies the PK rules.
   const eligible = actor => actor === aggressor ? attackable(actor) : valid(actor);
+
+  // H5 emits combat:swing for every cast the server broadcasts, our own included: the client draws
+  // even its own casts only from the server's Cast message (main.js near line 4686), which names
+  // the skill. That is the signal of an accepted cast. The Cd message isn't, since it can also list
+  // skills not cast, and a skill without a cooldown may get none. Without the game's event bus, no
+  // cast is stamped and the rotation goes by hotbar slot.
+  function onSwing(event) {
+    if (event?.attackerId === characterId && Number.isSafeInteger(event.skill) && event.skill > 0) {
+      lastCast.set(event.skill, now());
+    }
+    onAttacked(event);
+  }
 
   // H5 emits combat:swing when an attack starts and combat:hit when it lands; both name the attacker.
   // Clearing a map, a monster the phase skips, such as a boss while clearing, is fought back instead.
@@ -1065,7 +1078,6 @@ export function combatPage(command, origin, characterId, runId, settings = {}) {
   function cast(entry, at, actor = null, walk = null) {
     const { known } = entry;
     const sentAt = known.sentAt;
-    lastTried.set(known, at);
     const aim = entry.kind === 'attack' ? scene.target : null;
     // Same skill routine as the hotbar, without selecting a new default attack or using quick items.
     casting = true;
@@ -1825,9 +1837,10 @@ export function combatPage(command, origin, characterId, runId, settings = {}) {
       message = 'Đang chờ hồi MP…';
       return;
     }
-    // Of the attacks that can fire, the one tried longest ago goes next, so a skill passed over
-    // for cooldown or reach isn't sent to the back of the hotbar order. Untried skills go by slot.
-    const waited = ({ known }) => lastTried.get(known) ?? -Infinity;
+    // Of the attacks that can fire, the one cast longest ago goes next, so a skill passed over for
+    // cooldown or reach, or refused by the server, keeps its turn. Ties, such as skills not cast
+    // yet, go by hotbar slot.
+    const waited = ({ known }) => lastCast.get(known.def.id) ?? -Infinity;
     const nextInRotation = entries => entries.reduce((next, entry) => !next || waited(entry) < waited(next) ? entry : next, null);
     const action = nextInRotation(readyAttacks.filter(({ known }) => inReach(known.def, target)));
     if (!action) {
@@ -1975,7 +1988,7 @@ export function combatPage(command, origin, characterId, runId, settings = {}) {
     bus.on('self:walk', onWalk);
     bus.on('self:jump', onJump);
     bus.on('pad:act', onPad);
-    bus.on('combat:swing', onAttacked);
+    bus.on('combat:swing', onSwing);
     bus.on('combat:hit', onAttacked);
     bus.on('self:attr', onAttr);
     bus.on('notice', onNotice);
