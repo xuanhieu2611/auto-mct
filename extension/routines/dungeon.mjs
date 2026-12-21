@@ -36,6 +36,9 @@ export const DUNGEONS = Object.freeze([
     rounds: 5, bosses: 1, bossNames: Object.freeze(['Chủ Lưỡng Nghi']), bossesLast: true, oneShot: false,
     exit: TUONG_DUONG, gate: Object.freeze({ tx: 45, ty: 111 }),
   }),
+  // 16 floors walked without fighting. Each floor's two gates can lead up, back, or to the secret room, so the
+  // run learns which one goes up. Reaching floor 16 finishes it, and its gate to Tương Dương leads out.
+  Object.freeze({ id: 'me-cung', name: 'Mê Cung', level: 40, maze: true, mazeFloors: 16, oneShot: false, exit: TUONG_DUONG }),
 ]);
 
 export const dungeonById = id => DUNGEONS.find(dungeon => dungeon.id === id) ?? null;
@@ -233,4 +236,100 @@ export const crossSettings = (floor, next, paidGate = false) => ({
   sceneId: floor.sceneId, mapName: floor.mapName, gate: { ...floor.gate },
   nextSceneId: next.sceneId, nextName: next.mapName,
   ...(paidGate && { paidGate }),
+});
+
+// Mê Cung. Walked gate by gate without fighting, learning which of each floor's two gates goes up, as Autonhalam
+// does. The floor comes from the map name, "Mê Cung 3"; "Mê Cung Thần Bí" is the secret room. Every floor but 16
+// has two gates besides the open one to Tương Dương, and both name the next floor whichever way they really lead.
+
+// Once a map has loaded, the run waits this long for it to settle before reading its gates.
+export const MAZE_SETTLE_MS = 500;
+
+const squash = text => String(text ?? '').normalize('NFC').replace(/\s+/g, ' ').trim();
+const mazeFloorOf = name => {
+  const found = /^Mê Cung (\d{1,2})$/.exec(squash(name));
+  const floor = found ? Number(found[1]) : 0;
+  return floor >= 1 && floor <= 16 ? floor : 0;
+};
+
+// Where the character stands in Mê Cung: `{ floor }`, `{ secret: true }`, or null outside it.
+export function mazeRoom(sceneName) {
+  const floor = mazeFloorOf(sceneName);
+  if (floor) return { floor };
+  return /^Mê Cung Thần Bí( \d+)?$/.test(squash(sceneName)) ? { secret: true } : null;
+}
+
+// What the run remembers while it climbs: the gate (1 or 2) known to go up from a floor, the gates that led back,
+// the gate to try first on a floor with neither, and the gate just taken, judged once a normal floor loads.
+export const mazeMemory = () => ({ prefer: 1, known: {}, bad: {}, pending: null });
+
+// A gate taken from `pending.floor` goes up if it led to a higher floor. One that led to the same or a lower floor
+// is bad there, and the other is preferred from then on.
+export function learnMazeGate(memory, floor) {
+  const { pending } = memory;
+  if (!pending) return memory;
+  const known = { ...memory.known };
+  const bad = { ...memory.bad };
+  if (floor > pending.floor) {
+    known[pending.floor] = pending.gate;
+    delete bad[pending.floor];
+    return { prefer: pending.gate, known, bad, pending: null };
+  }
+  if (known[pending.floor] === pending.gate) delete known[pending.floor];
+  bad[pending.floor] = [...new Set([...(bad[pending.floor] ?? []), pending.gate])];
+  return { prefer: 3 - pending.gate, known, bad, pending: null };
+}
+
+// The gate to take from a floor: the one known to go up, else the preferred one, else the other, never a bad one.
+export function mazeChoice(memory, floor) {
+  const bad = memory.bad[floor] ?? [];
+  return [memory.known[floor], memory.prefer, 3 - memory.prefer].find(gate => (gate === 1 || gate === 2) && !bad.includes(gate)) ?? null;
+}
+
+// Open gates from the map check, each `{ tx, ty, target, targetName, open }`.
+const openGates = gates => (Array.isArray(gates) ? gates : []).filter(gate => gate?.open === true);
+const toTown = gate => gate.target === TUONG_DUONG.sceneId;
+
+// The next step from where the character stands, given the map check's `gates`: `{ gate, number }` for a floor's
+// gate 1 or 2, `{ gate, exit: true }` for floor 16's way out, `{ gate, secret: true }` for the secret room's way
+// back, or `{ stop }` with the reason. The game labels no gate by number, so gate 1 is the left one, by x then y.
+export function mazeStep(memory, room, gates) {
+  const open = openGates(gates);
+  if (room.secret) {
+    const back = open.filter(gate => !toTown(gate) && mazeFloorOf(gate.targetName));
+    return back.length === 1 ? { gate: back[0], secret: true }
+      : { stop: 'Không thấy đúng một cổng từ Mê Cung Thần Bí về Mê Cung. Đã dừng.' };
+  }
+  const here = `Mê Cung ${room.floor}`;
+  if (room.floor === 16) {
+    const out = open.filter(toTown);
+    return out.length === 1 ? { gate: out[0], exit: true } : { stop: `Không thấy cổng ra ${TUONG_DUONG.sceneName} ở ${here}. Đã dừng.` };
+  }
+  const pair = open.filter(gate => !toTown(gate)).sort((a, b) => a.tx - b.tx || a.ty - b.ty);
+  if (pair.length !== 2) return { stop: `${here} cần đúng 2 cổng đang mở, nhưng đọc được ${pair.length}. Đã dừng.` };
+  const number = mazeChoice(memory, room.floor);
+  if (!number) return { stop: `Cả hai cổng của ${here} đều dẫn lùi. Đã dừng.` };
+  return { gate: pair[number - 1], number };
+}
+
+export const mazeProgressText = (dungeon, room) =>
+  (room.secret ? 'Mê Cung Thần Bí' : `Tầng ${room.floor}/${dungeon.mazeFloors}`);
+
+// The walk onto a gate of the map the character is on.
+export const mazeGateSpot = (target, facts, gate) => ({
+  origin: target.origin, characterId: target.characterId,
+  sceneId: facts.sceneId, sceneName: facts.sceneName, tx: gate.tx, ty: gate.ty,
+});
+
+// Standing on a Mê Cung gate, the client goes through on its own. The cross page waits for any map to load after
+// the one the map check saw (`fromSeq`), since the gate's real destination isn't known.
+export const mazeCrossSettings = (facts, gate) => ({
+  sceneId: facts.sceneId, mapName: facts.sceneName, gate: { tx: gate.tx, ty: gate.ty }, maze: true, fromSeq: facts.loadSeq,
+});
+
+// Floor 16's way out. Reaching floor 16 is the whole of Mê Cung, so the leave page confirms its prompt there
+// without a clear check (`reached`), as the user approved on 2026-12-20.
+export const mazeLeaveSettings = (dungeon, facts, gate) => ({
+  sceneId: facts.sceneId, mapName: facts.sceneName, gate: { tx: gate.tx, ty: gate.ty },
+  exitSceneId: dungeon.exit.sceneId, exitName: dungeon.exit.sceneName, reached: true,
 });

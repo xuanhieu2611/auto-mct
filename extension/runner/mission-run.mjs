@@ -1,7 +1,7 @@
 import { COMBAT_LEASE_MS } from '../game/combat-page.mjs';
 import {
-  HUNT_STALL_MS, RAISES, REWARD_ITEM_ID, buySettings, huntSettings, huntTrip, nextStep, npcTrip, progressOf, progressText, rewardSettings,
-  talkSettings,
+  HUNT_STALL_MS, RAISES, REWARD_ITEM_ID, buySettings, catchSettings, huntSettings, huntTrip, nextStep, npcTrip, progressOf, progressText,
+  rewardSettings, roundClock, roundOverdue, talkSettings,
 } from '../routines/mission.mjs';
 import { WALK_RESTARTS, WALK_RESTART_MS, walkingAgain } from '../routines/travel.mjs';
 
@@ -23,20 +23,31 @@ const WAIT_MS = 1000;
 const HUNT_NEAR = 10;
 
 // Runs Nhiệm Vụ Ngày or Nhiệm Vụ Tuần round after round from one read of the game's task store at a time:
-// accept at the NPC, raise a daily's reward level when asked, hunt the objective with Tự Đánh, report to an NPC, or
-// buy the item to collect, then hand in, until the period's rounds are done or a step needs the player. Each step is confirmed from the
-// store before the next; one that isn't is never retried.
+// accept at the NPC, raise a daily's reward level when asked, hunt the objective with Tự Đánh, report to an NPC, buy
+// the item to collect, or catch the mount, then hand in, until the period's rounds are done or a step needs the
+// player. Each step is confirmed from the store before the next; one that isn't is never retried. A round that runs
+// over ROUND_LIMIT_MS ends the run.
+// The state's `outcome` says how the last run ended, for Hàng ngày: `done` with the period's rounds done, `skipped`
+// when the character can't do the mission now or a round ran out of time, else `stopped`. It is null while running.
 // `fighter` runs the leased combat page, `walker` the leased travel page, and `missioner` the mission page.
 export function createMissionRun({ fighter, walker, missioner, onState }) {
   let session = null;
-  let state = { phase: 'off', message: '', progress: '', rounds: 0 };
+  let state = { phase: 'off', message: '', progress: '', rounds: 0, outcome: null };
   const update = patch => { state = { ...state, ...patch }; onState(state); };
   const pause = ms => new Promise(resolve => setTimeout(resolve, ms));
-  function finish(s, message) {
+  // A round over its budget ends the run with that reason, whatever the step it halted reported.
+  function finish(s, message, outcome = 'stopped') {
     if (session !== s) return;
     session = null;
     const rounds = s.rounds ? `Đã trả ${s.rounds} lần. ` : '';
-    update({ phase: 'off', message: `${rounds}${message}` });
+    update({ phase: 'off', message: `${rounds}${s.late ?? message}`, outcome: s.late ? 'skipped' : outcome });
+  }
+
+  // The round ran out of time: close what a mission step may have left open, confirming nothing, and end with `late`.
+  async function overtime(s, late) {
+    s.late = late;
+    update({ phase: 'stopping', message: 'Lần này đã quá giờ. Đang đóng bảng nhiệm vụ…' });
+    await missioner.command(s.target, '', 'close', { taskId: s.mission.taskId }).catch(() => {});
   }
 
   async function begin(adapter, s, settings) {
@@ -63,12 +74,20 @@ export function createMissionRun({ fighter, walker, missioner, onState }) {
     }
   }
 
-  // Renews a running page until it ends, `check` gives a reason to end it, or Stop is pressed.
-  async function follow(adapter, s, result, check = async () => null) {
+  // Renews a running page until it ends, `check` gives a reason to end it, Stop is pressed, or the round runs out of
+  // time. A mission page step takes seconds and may be waiting on a choice it sent, so it runs to its end, and the
+  // run checks the round after it; only a `timed` one, such as Bắt, is halted when the round runs out.
+  async function follow(adapter, s, result, check = async () => null, timed = adapter !== missioner) {
     for (;;) {
       if (!result.active) {
         s.page = null;
         return { result, reason: null };
+      }
+      const late = timed ? roundOverdue(s.mission, s.clock, Date.now()) : null;
+      if (late) {
+        const halted = await halt(adapter, s, result);
+        await overtime(s, late);
+        return { result: halted, reason: null, stopped: true };
       }
       update({ message: result.message });
       const reason = await check();
@@ -96,7 +115,10 @@ export function createMissionRun({ fighter, walker, missioner, onState }) {
   async function read(s) {
     for (let tries = 1; !s.stopping; tries++) {
       const result = await missioner.command(s.target, '', 'read', { taskId: s.mission.taskId, itemId: REWARD_ITEM_ID });
-      if (!result.retry) return result;
+      if (!result.retry) {
+        s.clock = roundClock(s.clock, result.facts?.mission, Date.now());
+        return result;
+      }
       if (tries >= READ_TRIES) return { message: 'Bản đồ vẫn chưa tải xong sau 30 giây.' };
       update({ message: result.message });
       await pause(READ_POLL_MS);
@@ -105,25 +127,31 @@ export function createMissionRun({ fighter, walker, missioner, onState }) {
   }
 
   // One mission page step to its end: { done } once confirmed, else its message.
-  async function pageStep(s, settings) {
+  async function pageStep(s, settings, timed = false) {
     const started = await begin(missioner, s, settings);
     if (!started.active) return started;
-    const { result, stopped } = await follow(missioner, s, started);
+    const { result, stopped } = await follow(missioner, s, started, undefined, timed);
     return stopped ? { ...result, stopped: true } : result;
+  }
+
+  // Walks to an objective's tile unless the character is already close to it on that map: null on arrival, else why
+  // the run ends.
+  async function reach(s, objective, facts, message) {
+    const close = facts.sceneId === objective.sceneId
+      && Math.max(Math.abs(facts.tx - objective.x), Math.abs(facts.ty - objective.y)) <= HUNT_NEAR;
+    if (close) return null;
+    update({ phase: 'walk', message });
+    const walk = await trip(s, huntTrip(s.target, objective));
+    if (walk.stopped) return 'Đã dừng. Nhân vật đứng lại ở ô hiện tại.';
+    if (s.stopping) return 'Đã dừng.';
+    return walk.result.arrived ? null : walk.result.message;
   }
 
   async function hunt(s, step, facts) {
     const { objective, index } = step;
     const here = facts.mission;
-    const close = facts.sceneId === objective.sceneId
-      && Math.max(Math.abs(facts.tx - objective.x), Math.abs(facts.ty - objective.y)) <= HUNT_NEAR;
-    if (!close) {
-      update({ phase: 'walk', message: `Đang tới ${objective.sceneName}…` });
-      const walk = await trip(s, huntTrip(s.target, objective));
-      if (walk.stopped) return { message: 'Đã dừng. Nhân vật đứng lại ở ô hiện tại.' };
-      if (s.stopping) return { message: 'Đã dừng.' };
-      if (!walk.result.arrived) return { message: walk.result.message };
-    }
+    const away = await reach(s, objective, facts, `Đang tới ${objective.sceneName}…`);
+    if (away) return { message: away };
     update({ phase: 'hunt', message: `Đang tìm ${objective.name}…` });
     const started = await begin(fighter, s, huntSettings(objective, s.loot));
     if (!started.active) return { message: s.stopping ? 'Đã dừng.' : started.message };
@@ -180,7 +208,13 @@ export function createMissionRun({ fighter, walker, missioner, onState }) {
       const task = facts.mission;
       update({ progress: progressText(mission, task) });
       const step = nextStep(mission, facts, { raise: s.raise });
-      if (step.kind === 'done' || step.kind === 'stop') return finish(s, step.message);
+      if (step.kind === 'done') return finish(s, step.message, 'done');
+      if (step.kind === 'stop') return finish(s, step.message, step.skip ? 'skipped' : 'stopped');
+      const late = roundOverdue(mission, s.clock, Date.now());
+      if (late) {
+        await overtime(s, late);
+        return finish(s, late);
+      }
       const signature = JSON.stringify([step.kind, task.state, task.round, task.counts, task.bonus, facts.sceneId, facts.panel]);
       repeats = signature === last ? repeats + 1 : 0;
       last = signature;
@@ -213,6 +247,18 @@ export function createMissionRun({ fighter, walker, missioner, onState }) {
         if (!result.done) return finish(s, result.message);
         continue;
       }
+      if (step.kind === 'catch') {
+        // Follows the objective's link, its tile, then catches there. The mounts caught are remembered for this
+        // round's hand-in.
+        const away = await reach(s, step.objective, facts, `Đang tới chỗ bắt ${step.objective.name}…`);
+        if (away) return finish(s, away);
+        update({ phase: 'catch', message: `Đang tìm ${step.objective.name}…` });
+        const result = await pageStep(s, catchSettings(mission, step), true);
+        const kept = s.caught?.round === task.round ? s.caught.ids : [];
+        s.caught = { round: task.round, ids: [...kept, ...(result.caught ?? [])] };
+        if (!result.done) return finish(s, result.message);
+        continue;
+      }
       if (step.kind === 'hunt') {
         const result = await hunt(s, step, facts);
         if (!result.done) return finish(s, result.message);
@@ -227,7 +273,7 @@ export function createMissionRun({ fighter, walker, missioner, onState }) {
       if (s.stopping) return finish(s, 'Đã dừng.');
       if (!walk.result.arrived) return finish(s, walk.result.message);
       update({ phase: 'talk', message: `Đang nói chuyện với ${npc.name}…` });
-      const result = await pageStep(s, talkSettings(mission, step));
+      const result = await pageStep(s, talkSettings(mission, step, s.caught?.round === task.round ? s.caught.ids : []));
       if (!result.done) return finish(s, result.message);
       if (step.kind === 'handin') {
         s.rounds++;
@@ -244,9 +290,13 @@ export function createMissionRun({ fighter, walker, missioner, onState }) {
       if (session) return;
       const s = {
         id: crypto.randomUUID(), stopping: false, target: null, page: null, mission, loot, raise: RAISES.includes(raise) ? raise : 'off', rounds: 0,
+        // The running round's budget, and the message that ends a run whose round ran out of time.
+        clock: null, late: null,
+        // The instance IDs of the mounts Bắt caught in `round`.
+        caught: null,
       };
       session = s;
-      update({ phase: 'starting', message: 'Đang kiểm tra game…', progress: '', rounds: 0 });
+      update({ phase: 'starting', message: 'Đang kiểm tra game…', progress: '', rounds: 0, outcome: null });
       try {
         await run(s);
       } catch {

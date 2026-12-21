@@ -1,6 +1,6 @@
 # Mộng Chí Tôn Companion: developer preview
 
-The panel is in Vietnamese and has a tab per feature: **Tự Đánh**, **Phó bản**, **Nhiệm vụ**, **Võ công** (auto and manual upgrades), and **Khác** (display settings and the about box). The [vocabulary](../docs/vocabulary.md) maps each English feature name in this guide to its panel label. A source checkout also shows the developer view: controls marked with a dashed border, in English. See [developer view](../docs/development.md#developer-view).
+The panel is in Vietnamese and has a tab per feature: **Tự Đánh**, **Phó bản**, **Nhiệm vụ**, **Hàng ngày**, **Võ công** (auto and manual upgrades), and **Khác** (**Nhận quà**, **Vận tiêu**, **Thích Khách**, **Liên Đấu 3vs3** in the desktop app, display settings, and the about box). The [vocabulary](../docs/vocabulary.md) maps each English feature name in this guide to its panel label. A source checkout also shows the developer view: controls marked with a dashed border, in English. See [developer view](../docs/development.md#developer-view).
 
 The demo runs entirely in the side panel with a fake character. No offline game install, server, or build step is needed. The compatibility check and learned-skill preview are read-only. The separate real upgrade control uses the game's upgrade callback when exposed, or the existing client sender on H5 desktop. It checks the connection and skill state, not the build number. Manual upgrades require explicit approval. Notification auto-upgrade is a separate, off-by-default session.
 
@@ -61,6 +61,10 @@ Enable **Một chiêu một quái** before starting if one skill usually kills a
 
 A ready shot can interrupt a patrol without waiting for the walk to finish. When the target is safely in range from the current position and the next waypoint, the trainer can queue the shot while walking and let H5 stop and fire. It does not start another walk while that cast is queued, and halts the walk if H5 tries to chase the target instead. For shots near the edge of skill range, it stops and checks range before casting. Buffs and heals still take priority. If pickup is enabled, the walk after a shot or at the end of a patrol leg goes to a wanted drop instead of the next patrol point. Shots fire exactly as on a patrol, so only the walk's destination changes. To compare training speed, use the same spot and skills with pickup off. See the [live movement pilot](../docs/findings/training-xp.md#one-shot-movement-comparison) for EXP/min and attack casts/min at one farming spot.
 
+### Liên trảm thứ 10
+
+The game's hint says the 10th kill of each Liên trảm streak can instantly kill a small monster. **Liên trảm thứ 10** (off by default, under **Cách đánh**) tries to make that kill count. Once the streak reaches 9, 19, 29, and so on, while its bar is still on screen, the next shot goes to the normal monster with the most HP left that a ready skill can hit, instead of the usual choice. That target is kept until the count moves on. Tinh Anh, bosses, and players are never chosen for it, and a player you are fighting keeps every shot. Everything else, including the 80 ms step, is unchanged. It is hidden in **Chỉ đánh người chơi**. The rule comes from a [static trace](../docs/findings/game-client.md#liên-trảm-streak) of the client: the server decides what the 10th kill does, so whether it pays off hasn't been checked live.
+
 ### How buffs and heals work
 
 Support skills cast on yourself, ahead of the next attack, and never select a target.
@@ -80,9 +84,13 @@ Filtered pickup uses the client's item definitions and skips items it can't yet 
 
 ## Clear a phó bản
 
-**Phó bản** supports **Liên Trảm** (level 15), **Thiên Quan** (level 20), **Doanh Trại** (level 25), and **Lưỡng Nghi** (level 35). From Tương Dương, select any of them and press **Bắt đầu** to walk to Truyền Tống and request normal entry on Sơ. For Lưỡng Nghi, start as party leader with an eligible party and handle in-game party confirmations yourselves. The routine does not use a Phó Bản Lệnh. The only dialogs it confirms are the leave prompt at the gate and, in Thiên Quan, the 1 Hoa Hồng prompt at each next-stage gate. With **Hồi sinh tại chỗ** on, it also presses the phó bản's **Hồi sinh** after a death.
+**Phó bản** supports **Liên Trảm** (level 15), **Thiên Quan** (level 20), **Doanh Trại** (level 25), **Lưỡng Nghi** (level 35), and **Mê Cung** (level 40). Under **Thêm vào hàng chờ**, each **+** button adds that phó bản to the end of the **Hàng chờ** (queue). Press one twice to run that phó bản twice, or alternate them, for example Liên Trảm, Doanh Trại, Liên Trảm, Doanh Trại. Move an entry with ↑ ↓, remove one with ×, or empty the queue with **Xóa hết**. The (?) next to each **+** button says what that phó bản's run does. From Tương Dương, press **Bắt đầu** to walk to Truyền Tống and request normal entry on Sơ for the first entry. For Lưỡng Nghi, start as party leader with an eligible party and handle in-game party confirmations yourselves. The routine does not use a Phó Bản Lệnh. The only dialogs it confirms are the leave prompt at the gate (in Mê Cung, only on floor 16) and, in Thiên Quan, the 1 Hoa Hồng prompt at each next-stage gate. With **Hồi sinh tại chỗ** on, it also presses the phó bản's **Hồi sinh** after a death.
 
-Before starting, turn on **Một chiêu một quái** if one skill usually kills a normal monster. It defaults to on for Liên Trảm and off for the other dungeons. During clearing, it switches targets after each cast and can return to survivors after 1.5 seconds. Bosses and Tinh Anh are not skipped after a cast.
+**Running the queue.** Each entry runs once, as described below, and once it walks out to Tương Dương the next one starts from there. Before pressing **Vào**, the entry reads Truyền Tống's list. An entry is skipped, with a line saying why, when its row shows no attempt left (`used/max lần` with nothing left), the character is below its level, it isn't in the game's own list of phó bản the character can enter (**Hiển thị phó bản có thể vào**), or its row or attempt count can't be read. A skip closes the list window with its own close button, which sends nothing. A phó bản that stops for any other reason, such as an unexpected prompt, a boss that never comes, or **Dừng**, ends the whole queue. The panel shows the running entry as **Phó bản 3/4: Liên Trảm**, marks each entry **Đang chạy**, **Xong**, **Bỏ qua**, or **Đã dừng**, and, for a queue of more than one, lists how each one ended. The queue can't be changed while it runs. The queue, its order, and each entry's choices are saved for the account, like the Tự Đánh settings; a list saved by an earlier version becomes the queue once, each ticked phó bản as one entry in its order. You can also start inside the first phó bản of the queue. The queue run has only run in fixture tests.
+
+**Hết lượt** (until used up), off by default, makes an entry run its phó bản again and again until Truyền Tống's list says no attempt is left, then the queue moves on. The progress line shows the pass and the attempts the list showed before it entered, as **Phó bản 1/2: Liên Trảm lần 2 (còn 1 lượt)**. The entry counts as done once it has run at least once; if it had no attempt left from the start, it is skipped. The repeat is bounded by the count it reads: each pass after the first enters only if the `used` count went up since the last pass read it, with the same `max`, so a pass the game didn't count, or a count that can't be read, ends the repeat instead of entering again. A pass started inside the phó bản reads no count, so the next pass reads it at Truyền Tống. Other skips and stops work as for any entry.
+
+Before starting, turn on **Một chiêu một quái** for each entry of the queue where one skill usually kills a normal monster. A new entry takes the phó bản's default: on for Liên Trảm and off for the other dungeons. During clearing, it switches targets after each cast and can return to survivors after 1.5 seconds. Bosses and Tinh Anh are not skipped after a cast.
 
 **Giữ khoảng cách với boss** is a separate, optional switch. After sending a skill at a living boss or Tinh Anh within 2 tiles, Tự Đánh tries to walk up to 2 tiles away, avoiding gates and staying within reach of at least one affordable attack. It waits for a skill that can reach rather than walking back in for a shorter one. If there's no safe retreat, it fights from where it is. It doesn't retreat during loot trips or from a boss at 0 HP. You can use both switches in the same run. Boss spacing has been tested in fixtures, not in a live dungeon.
 
@@ -130,6 +138,16 @@ Lưỡng Nghi Trận is a party dungeon on one map: 5 rounds of **Thủ Vệ Lư
 
 The dungeon's guide says its monsters have genders and that a male and a female character should each fight their own. The routine ignores this and fights every monster, as the user chose. The rounds, HUD, boss, and gate come from one user-run clear watched live, and the routine itself has run only in fixture tests. See [phó bản findings](../docs/findings/pho-ban.md#lưỡng-nghi-level-35).
 
+### Mê Cung
+
+Mê Cung is 16 floors walked without fighting. Start inside on any floor, or tick **Mê Cung · cấp 40** and press **Bắt đầu** in Tương Dương to enter through **Truyền Tống** as for Doanh Trại; the row is expected to read Mê Cung Trận, 40 cấp, Hỗn hợp, and if it doesn't, Mê Cung is skipped. Its **Một chiêu một quái** choice is hidden, since nothing is fought.
+
+1. **Each floor** has two gates besides the open one to Tương Dương, **cổng 1** on the left and **cổng 2** on the right, and one of them leads up. Half a second after each map loads, the routine reads the gates and walks onto one with the game's own auto-travel: the gate already known to go up from that floor, else the preferred one (cổng 1 at first), else the other. Standing on it, the game itself asks to go through. Whatever map loads next judges that gate: a higher floor marks it good and preferred, the same or a lower floor marks it bad on that floor and prefers the other. If both gates of a floor have led back, it stops there. The panel shows **Tầng 5/16**.
+2. **Mê Cung Thần Bí:** a gate can lead to the secret room. The routine leaves by its gate back to a Mê Cung floor and judges the gate it took on that floor.
+3. **Floor 16:** it walks to the gate to Tương Dương. There the routine presses **Xác nhận** once on the exact **Đồng ý rời khỏi bản đồ?** prompt, with only **Xác nhận** and **Hủy bỏ**, as the user approved: reaching floor 16 is the whole run, so there is nothing else to check. It never presses again.
+
+A walk that ends off a gate, or a gate that loads nothing for 10 seconds, is walked once more, then the run stops. Any dialog at a floor gate stops it for you to answer. A death stops it; it doesn't revive. The floors, gates, and secret rooms come from the offline client data and the gate learning from Autonhalam; the run has only been tested in fixtures. See [phó bản findings](../docs/findings/pho-ban.md#mê-cung-level-40).
+
 ## Nhiệm vụ
 
 **Nhiệm vụ** runs **Nhiệm vụ ngày** (Nhiệm Vụ Ngày, 20 a day) or **Nhiệm vụ tuần** (Nhiệm Vụ Tuần, 200 a week) round after round, from anywhere the game's auto-travel reaches. Each step reads the mission from the game's own task data, not the tracker's text:
@@ -146,9 +164,63 @@ The dungeon's guide says its monsters have genders and that a male and a female 
 
 A **Thu thập** objective walks to its spot, finds the NPC there whose **Giao dịch** shop lists the item, and buys exactly the missing count at the listed price plus Tương Dương's tax, at most 20,000 đồng in all. The bag gaining the items and exactly that much đồng going confirm it. The hand-in then opens the game's **Nộp** picker; Auto MCT selects a plain copy of the item, never an upgraded or socketed one, and presses **Nộp**.
 
-It ends when the period's rounds are done. It stops, for you to finish in the game, on **Bắt** or **Mua** objectives, a hand-in that takes a mount, a death, or any step it can't confirm, which it never sends again. It buys nothing else and never uses the five-Thưởng Phạt Lệnh quick finish. Stop ends it at once; a pick or press already sent can still take effect.
+A **Bắt** objective walks to its spot and catches wild mounts of the objective's name there with the game's own interaction, the one it chose first until it is caught, else the nearest, one try at least 3.2 seconds after the last and never during the game's "Đang bắt..." bar. The objective's count rising confirms each catch. It stops when the stable is full (Chuồng ngựa đã đầy), since it never releases a mount, or after 3 minutes without a catch. The hand-in then opens the game's mount picker ("Trả nhiệm vụ thú"). Auto MCT considers only mounts of the template the mission asks for, never the one you ride or the one fighting, prefers the one it just caught, and presses **Nộp** only when that leaves exactly one; otherwise it presses **Hủy** and stops.
+
+It ends when the period's rounds are done. It stops, for you to finish in the game, on **Mua** objectives, a death, or any step it can't confirm, which it never sends again. A round still unfinished 15 minutes after it began, however much it progressed, ends the run too: Auto MCT halts the walk or Tự Đánh, cancels or closes the mission windows it opens, confirms nothing, and leaves the mission as it is. It buys nothing else and never uses the five-Thưởng Phạt Lệnh quick finish. Stop ends it at once; a pick or press already sent can still take effect.
 
 The data and each page step were checked live on three daily rounds (2026-12-19), including the 10th, where the items, Chân Long Đồng Nhân among them, went into the bag at hand-in. The run chaining them has fixture coverage only. See [mission findings](../docs/findings/missions.md).
+
+## Hàng ngày
+
+**Hàng ngày** runs several routines back to back. Under **Các bước**, turn on any of **Nhiệm vụ ngày**, **Nhiệm vụ tuần**, **Phó bản**, **Vận tiêu**, **Thích Khách**, **Liên Đấu 3vs3** (desktop app only), **Nhận quà**, and **Về chỗ luyện rồi Tự Đánh**, and pick Nhiệm vụ ngày's **Tăng phần thưởng**. The choices are saved for the account. On **Bắt đầu**, each step that is on runs in that order, exactly as it runs from its own tab, which shows its progress meanwhile:
+
+- **Nhiệm vụ ngày** and **Nhiệm vụ tuần** run the mission with your **Nhặt đồ** settings.
+- **Phó bản** runs the Phó bản tab's **Hàng chờ**, in its order and with each entry's choices, including **Hết lượt**, and with that tab's **Giữ khoảng cách với boss** and **Hồi sinh tại chỗ** switches.
+- **Vận tiêu** runs the escort with the choices saved in **Khác**: personal escorts until today's turns run out, or a guild escort if the bang chủ's invitation comes within 2 minutes.
+- **Thích Khách** runs Thích Khách with the choices saved in **Khác**, turn after turn until today's free turns, and any extras you allowed, run out.
+- **Liên Đấu 3vs3**, in the desktop app, plays the arena with the names and switches saved in **Khác**, until the hours end or, with **Dừng khi đủ chân khí hôm nay**, today's chân khí limit. The two other accounts of the team must run it too, from their own Khác tab or chain.
+- **Nhận quà** claims the free gifts, as its button in **Khác** does. It comes after the missions and phó bản so the Năng động chests they earn are claimed.
+- **Về chỗ luyện rồi Tự Đánh** walks back to the **chỗ luyện**, the spot where you last started Tự Đánh, saved for the account, through the same trip as the walk back after a death (a Cổ Mộ Mật Thất floor that asks still waits for your approval in Tự Đánh), and starts Tự Đánh there with your saved Tự Đánh settings. The chain ends once Tự Đánh runs, and Tự Đánh goes on by itself.
+
+A step that finishes moves on, and so does one with nothing to do now: a mission already done or the character's level outside it, an empty phó bản queue or every entry skipped, no escort turn, guild, or invitation, no Thích Khách turn or a target offline or out of reach, the arena closed or today's chân khí limit reached, or a mission round still unfinished after 15 minutes. A step that stops for you, such as an unexpected prompt, a death, or a step it can't confirm, ends the chain with that step's message. While the chain runs, the other tabs are locked. **Dừng** stops the step running and starts no other. The chain has only run in fixture tests.
+
+## Nhận quà
+
+**Nhận quà** in **Khác** claims the game's free daily gifts once. It opens the game's **Điểm danh** window, then **Hoạt động**'s Năng động and Phần thưởng đăng nhập và online tabs, and presses each gift button that is enabled: Tích lũy for today and each Quà tích lũy reached, báo danh and each Năng động chest reached, each weekly login gift reached, and the Hộp quà online once its countdown is over. Each gift is confirmed by the game's answer showing it claimed and its items arriving in the bag before the next. It spends nothing and confirms no dialog: another dialog on screen stops it, and so does a claim it can't confirm, which is never pressed again. The bag needs more than 1 free slot. When done it closes the windows and says how long the Hộp quà online still has to go. It moves nothing, so it can run while Tự Đánh or another routine does. It has only run in fixture tests. See [gift findings](../docs/findings/gifts.md).
+
+## Vận tiêu
+
+**Vận tiêu** in **Khác** runs the game's escort. Pick **Loại**: **Cá nhân** or **Bang hội**; for a personal escort, the **Tiêu Xa** and **Điểm đến**; the **Phần thưởng** to pick at the hand-in; and, for a personal escort, **Chỉ đi khi hòa bình**. The choices are saved for the account.
+
+- **Cá nhân:** it walks to Hàn Nã Sơn in Tương Dương (flying only when it's free), opens his escort window, picks the cart and destination, and presses **Nhận nhiệm vụ vận tiêu** once. That pays the deposit the cart shows, in đồng, which the game keeps if the escort fails or is robbed. The accept is confirmed by the trip running, one turn going, and exactly the deposit going. It leads the cart to the end NPC with the game's own route, halting whenever the cart falls behind and waiting for it at each gate, then hands in and picks the chosen reward. It goes on trip after trip until today's turns run out. With **Chỉ đi khi hòa bình**, it takes an escort only while Trạng thái hòa bình has more than 15 minutes left.
+- **Bang hội:** it waits up to 2 minutes for the bang chủ's invitation, presses **Nhận nhiệm vụ** once, follows the guild cart, and hands in once the game allows. It never starts or leads a guild escort, and never answers a prompt after the invitation.
+
+It needs a guild: a character without one is skipped. Any other dialog, a death, a failed trip, or a step it can't confirm stops it, and nothing is pressed twice. Vận tiêu controls the character, so it runs only while no other routine does. It has only run in fixture tests. See [escort findings](../docs/findings/escort.md).
+
+## Thích Khách
+
+**Thích Khách** in **Khác** runs the game's assassin missions. Each turn: it claims a reward still waiting, walks to Lục Tiểu Phụng in Tương Dương (flying only when it's free), presses his **[Thích Khách]Thích Khách Mật Lệnh(nhận)** row, and reads the target from the Thích Khách Mật Lệnh in the bag: the player's name, channel, map, and tile. It moves to that channel with the game's own channel change, walks there, reads the Mật Lệnh again since the target moves, and fights only that player with Tự Đánh, never anyone else, not even back. Deaths revive or walk back to town as your Tự Đánh settings say. Once the game marks the mission done it walks back to Lục Tiểu Phụng, hands it in with his **(giao)** row, and presses **Nhận** on **Thích Khách thành công**. It goes on until today's free turns run out, then moves back to the channel it started on.
+
+Three paid options, all off by default, are saved for the account:
+
+- **Đổi mục tiêu khi không vào được map (5 TPoint)**: when the target's map can't be reached on foot (no route, a level too low, or a map the world map doesn't know), it presses **5 tpoint tạo mới mục tiêu** in the Mật Lệnh once, confirmed by a new target and exactly 5 TPoint gone.
+- **Đổi mục tiêu khi chết quá 3 lần (5 TPoint)**: the same after more than 3 deaths on one target.
+- **Dùng thêm Thích Khách Mật Lệnh**: with the free turns used, it uses a Mật Lệnh already in the bag for another turn, up to **Số mật lệnh mỗi ngày** (1 to 8) a day, counted as soon as each is used. It never buys one.
+
+A run buys at most 3 new targets. A target offline, out of reach with its option off, not found after 8 tries, or not defeated in 3 minutes ends the run as nothing to do now; a prompt it doesn't expect, a death it doesn't revive from within 30 s, or a step it can't confirm stops it, and nothing is pressed twice. Thích Khách controls the character, so it runs only while no other routine does. It has only run in fixture tests. See [Thích Khách findings](../docs/findings/assassin.md).
+
+## Liên Đấu 3vs3
+
+**Liên Đấu 3vs3** in **Khác** plays the game's cross-server 3v3 arena with three of your accounts in the desktop app. The extension runs one account, so it doesn't show it. On each of the three accounts, fill in the same **Đội trưởng**, **Thành viên 1**, and **Thành viên 2** (character names) and press **Liên Đấu 3vs3**; each finds its role by its character's name. The choices are saved for the account.
+
+- Each opens its Túi Liên Đấu for today's limit, then waits up to 2 minutes for the other two to start.
+- The leader presses **Tạo nhóm** if it has no team, removes anyone else in its team with **Xin rời nhóm**, and invites each member once by name through **Thêm**. A member presses **Đồng ý** once on the leader's team invite. A character already in someone else's team stops: leave it yourself first.
+- With exactly the three in the team, the leader presses **Bắt đầu** in Liên Đấu 3vs3 and each member presses **Đồng ý** once on the leader's registration. Your **Bắt cặp** boxes stay as you set them.
+- In a match, each fights enemy players with Tự Đánh on the whole map, sparing the team, and lets the game revive it. With **Ưu tiên đánh Boss**, a boss comes before players. Nobody presses the exit; the game sends everyone back.
+- After each match, with **Lấy vật phẩm Túi Liên Đấu**, it moves the Túi Liên Đấu's items into the bag with the game's **Chọn nhanh** (a full bag leaves the rest), and with **Sắp xếp hành lý** it sorts the bag. It never presses **Nhận lợi ích**.
+- It plays match after match until the hours end (01:00-02:00, 09:00-12:00, 14:00-17:00, 22:30-23:30, Vietnam time) or, with **Dừng khi đủ chân khí hôm nay** (on by default), today's chân khí limit. When one account ends or stops, so do the other two. The team is left as it is.
+
+A prompt it doesn't expect, a teammate that never starts, a queue that ends without a match, or a step it can't confirm stops it, and nothing is pressed twice. It controls the character, so it runs only while no other routine of that account does. It has only run in fixture tests. See [Liên Đấu 3vs3 findings](../docs/findings/arena.md).
 
 ## Walk back after a death
 

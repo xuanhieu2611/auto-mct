@@ -10,6 +10,7 @@ export const DEFAULT_TRAINING_SETTINGS = Object.freeze({
   playerRange: 15,
   oneShot: false,
   elites: true,
+  tenthKill: false,
   jumpToPlayers: false,
   spare: 'none',
   revive: true,
@@ -31,6 +32,7 @@ export function normalizeTrainingSettings(raw) {
     playerRange: integer(settings.playerRange, 1, 100, defaults.playerRange),
     oneShot: flag(settings.oneShot, defaults.oneShot),
     elites: flag(settings.elites, defaults.elites),
+    tenthKill: flag(settings.tenthKill, defaults.tenthKill),
     jumpToPlayers: flag(settings.jumpToPlayers, defaults.jumpToPlayers),
     spare: ['none', 'guild', 'party'].includes(settings.spare) ? settings.spare : defaults.spare,
     revive: flag(settings.revive, defaults.revive),
@@ -44,6 +46,28 @@ export function normalizeTrainingSettings(raw) {
       minQuality: QUALITIES.includes(loot.minQuality) ? loot.minQuality : defaults.loot.minQuality,
       ownSect: flag(loot.ownSect, defaults.loot.ownSect),
     },
+  };
+}
+
+// What Tự Đánh's Bắt đầu sends for these saved settings, as Hàng ngày starts it, or null while the panel wouldn't let
+// them start: Nhặt đồ with no item type, or a player range below the training range.
+export function trainingStartSettings(saved) {
+  const settings = normalizeTrainingSettings(saved);
+  const { loot, targetMode } = settings;
+  if (loot.enabled && !loot.categories.length) return null;
+  if (!settings.wholeMap && targetMode === 'players' && settings.playerRange < settings.range) return null;
+  // The equipment filter applies only while Trang bị is picked up.
+  const equip = loot.categories.includes('equip');
+  return {
+    targetMode,
+    loot: loot.enabled ? {
+      categories: loot.categories, minLevel: equip ? loot.minLevel : 0, minQuality: equip ? loot.minQuality : 0, ownSect: equip && loot.ownSect,
+    } : null,
+    wholeMap: settings.wholeMap, range: settings.range, playerRange: settings.playerRange,
+    revive: settings.revive, townOnDeath: settings.walkBack,
+    oneShot: targetMode !== 'playersOnly' && settings.oneShot, elites: settings.elites, jumpToPlayers: settings.jumpToPlayers,
+    tenthKill: targetMode !== 'playersOnly' && settings.tenthKill,
+    spare: settings.spare,
   };
 }
 

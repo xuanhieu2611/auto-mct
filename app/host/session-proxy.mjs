@@ -10,9 +10,15 @@
 //   them, so a reply comes after the updates it caused.
 const SESSIONS = {
   training: { actions: ['saveSettings', 'start', 'stop', 'approveTrip', 'stopTrip'], busy: ['busy', 'trainingBusy', 'tripBusy'] },
-  dungeon: { actions: ['start', 'stop', 'check'], busy: ['busy'] },
+  dungeon: { actions: ['start', 'startQueue', 'saveList', 'stop', 'check'], busy: ['busy'] },
   mission: { actions: ['start', 'stop'], busy: ['busy'] },
   skill: { actions: ['check', 'select', 'prepare', 'approve', 'cancel', 'setAuto', 'stopAuto'], busy: ['busy'] },
+  escort: { actions: ['saveSettings', 'start', 'stop'], busy: ['busy'] },
+  assassin: { actions: ['saveSettings', 'start', 'stop'], busy: ['busy'] },
+  arena: { actions: ['saveSettings', 'start', 'stop'], busy: ['busy'] },
+  gift: { actions: ['start', 'stop'], busy: ['busy'] },
+  daily: { actions: ['saveSettings', 'start', 'stop'], busy: ['busy'] },
+  graphics: { actions: ['setOn'], busy: ['busy'] },
 };
 
 // `show({ accountId, sessions })` runs with fresh stand-ins for this showing only, once the account's every snapshot

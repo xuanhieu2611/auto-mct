@@ -7,7 +7,7 @@ One name per idea, so the code, the docs, the panel, and what players say all po
 - **Players see Vietnamese.** Every label, hint, status line, log note, and error that a player can see is in Vietnamese, in both shells. Use the labels below exactly.
 - **Everything else is English:** code, identifiers, comments, docs, commits, tests' descriptions, and how we talk about the project.
 - **Developer view stays English.** Controls only a source checkout shows (see [developer view](development.md#developer-view)) are for us, so they keep English labels and raw values.
-- **Game terms stay as the game writes them,** in both languages: đồng, chân khí, EXP, Hoa Hồng, Võ Công Đơn, Thể lực, Khinh công, Tinh Anh, PK, Trạng thái hòa bình, Về thành, Hồi sinh, Xác nhận, Hủy bỏ, bang hội, tổ đội, môn phái, and map and NPC names such as Tương Dương, Truyền Tống, and Cổ Mộ Mật Thất. English docs write them in Vietnamese too, without translating.
+- **Game terms stay as the game writes them,** in both languages: đồng, chân khí, EXP, Hoa Hồng, Võ Công Đơn, Thể lực, Khinh công, Tinh Anh, Liên trảm, PK, Trạng thái hòa bình, Về thành, Hồi sinh, Xác nhận, Hủy bỏ, bang hội, tổ đội, môn phái, and map and NPC names such as Tương Dương, Truyền Tống, and Cổ Mộ Mật Thất. English docs write them in Vietnamese too, without translating.
 - When a player reports something in their own words, find it in the "Players may say" column, then use the English name with the team and the Vietnamese label in the panel.
 
 ## Features
@@ -17,13 +17,25 @@ One name per idea, so the code, the docs, the panel, and what players say all po
 | Tự Đánh, our custom training | **Tự Đánh** (tab) | `combat`, `training` | auto đánh, auto train, treo máy, luyện công |
 | The game's built-in Tự Đánh | **Tự Đánh của game** | `game.auto` | auto của game |
 | Phó bản run | **Phó bản** (tab) | `dungeon` | auto phó bản, đi phó bản |
+| The Phó bản queue: the player's ordered entries to run in one Start, each a phó bản added with its **+** button, the same one as often as wanted and in any order, each with its own one-shot and Hết lượt choices; progress shows as **Phó bản 3/4: Liên Trảm** and ends with **Đã chạy hết hàng chờ**. While it runs, each entry is marked **Đang chạy**, **Xong**, **Bỏ qua**, or **Đã dừng** | **Thêm vào hàng chờ** (buttons **+ Liên Trảm** and so on), **Hàng chờ**, **Xóa hết**, buttons **Đưa … lên**, **Đưa … xuống**, **Bỏ … khỏi hàng chờ** | `dungeonQueue` (saved; the older `dungeonList` is migrated once), `list`, `saveList`, `startQueue`, `queue`, `results` | chạy nhiều phó bản, đi liền nhiều phó bản, xếp hàng phó bản, đi xen kẽ |
+| Until used up: a queue entry that runs its phó bản again and again until Truyền Tống's list says no attempt is left; progress shows the pass and the attempts the list showed before it entered, as **Liên Trảm lần 2 (còn 1 lượt)** | **Hết lượt** | `untilUsedUp`, `pass`, `count` | chạy hết lượt, đi tới hết lượt, cày hết lượt |
 | Mission run: Nhiệm Vụ Ngày or Nhiệm Vụ Tuần, round after round | **Nhiệm vụ** (tab) | `mission` | auto nhiệm vụ, nv ngày, nv tuần, nhiệm vụ vòng |
+| Hàng ngày, the daily chain: the steps the player turned on, run one after another; progress shows as **Bước 2/4: Phó bản** and ends with **Đã chạy hết Hàng ngày** | **Hàng ngày** (tab), **Các bước** | `daily`, `daily-session`, `dailySteps`, `dailySettings` | auto hằng ngày, làm hết việc trong ngày, treo cả ngày |
+| Hàng ngày's last step: walk back to the saved training spot and start Tự Đánh with the saved settings | **Về chỗ luyện rồi Tự Đánh**, line **Chỗ luyện**, link **Mở Tự Đánh** | `train`, `trainAtSpot`, `trainingSpot` | về bãi rồi treo |
+| Claim free gifts: open the game's Điểm danh and Hoạt động windows and press every free gift button that is enabled, once from the Khác tab or as a Hàng ngày step | **Nhận quà** (button in **Khác**, step in **Hàng ngày**) | `gift`, `gift-session`, `gift-page`, `gifts` | nhận quà, điểm danh, nhận thưởng online, nhận rương năng động |
+| Vận tiêu, escort: a personal escort taken at Hàn Nã Sơn and led to its destination, or a guild escort joined from the bang chủ's invitation and followed, then handed in for the chosen reward, from the Khác tab or as a Hàng ngày step | **Vận tiêu** (block in **Khác**, step in **Hàng ngày**) | `escort`, `escort-session`, `escort-page`, `escortSettings` | đi tiêu, áp tiêu, chạy tiêu, vận tiêu bang |
+| Vận tiêu's choices: personal or guild, the cart, the destination, the reward picked at the hand-in, and going only with Trạng thái hòa bình for more than 15 minutes | **Loại**: **Cá nhân**, **Bang hội**; **Tiêu Xa**; **Điểm đến**; **Phần thưởng**; **Chỉ đi khi hòa bình** | `mode`: `personal`, `guild`; `cart`, `destination`, `reward`, `peaceOnly` | chọn xe tiêu, chọn quà tiêu, chỉ đi lúc hòa bình |
+| Thích Khách, assassin missions: take a Thích Khách Mật Lệnh at Lục Tiểu Phụng, find the player it names on that player's channel and map, defeat them with our Tự Đánh, hand the mission in and claim the reward, turn after turn while the game still gives free turns today, from the Khác tab or as a Hàng ngày step | **Thích Khách** (block in **Khác**, step in **Hàng ngày**) | `assassin`, `assassin-session`, `assassin-page`, `assassinSettings`, `assassinExtras` | đi thích khách, ám sát, mật lệnh, nv thích khách |
+| Thích Khách's paid options, all off by default: a new target for 5 TPoint when the target's map can't be reached or after more than 3 deaths on one target, and more turns from Thích Khách Mật Lệnh already in the bag, up to a count per day | **Đổi mục tiêu khi không vào được map (5 TPoint)**, **Đổi mục tiêu khi chết quá 3 lần (5 TPoint)**, **Dùng thêm Thích Khách Mật Lệnh**, **Số mật lệnh mỗi ngày** | `rerollMap`, `rerollDeaths`, `extras`, `extraCount` | đổi mục tiêu, tạo mới mục tiêu, dùng mật lệnh, mua thêm lượt |
+| Liên Đấu 3vs3, Arena 3v3: three of the player's accounts in the desktop app form the game's team (one leads, two join) and play the cross-server 3v3 arena with our Tự Đánh, match after match, from the Khác tab or as a Hàng ngày step; the extension hides it | **Liên Đấu 3vs3** (block in **Khác**, step in **Hàng ngày**) | `arena`, `arena-session`, `arena-page`, `arenaSettings` | đánh 3vs3, đấu trường, liên đấu, treo 3v3 |
+| Liên Đấu 3vs3's choices: the three character names, each account finding its role by its own; a boss before players in a match; taking the Túi Liên Đấu's items into the bag and sorting the bag after each match; and ending at the day's chân khí limit | **Đội trưởng**, **Thành viên 1**, **Thành viên 2**, **Ưu tiên đánh Boss**, **Lấy vật phẩm Túi Liên Đấu**, **Sắp xếp hành lý**, **Dừng khi đủ chân khí hôm nay** | `leader`, `members`, `preferBoss` (`bossFirst` in Tự Đánh), `loot`, `sort`, `stopAtLimit` | nhặt túi liên đấu, dọn túi, đủ chân khí thì nghỉ |
 | Raise a daily's reward level with Thưởng Phạt Lệnh: never, on the 10th and 20th rounds until Chân Long Đồng Nhân is offered, or every round to 10 | **Tăng phần thưởng**: **Không tăng**, **Lần 10, 20: tới khi có Chân Long Đồng Nhân**, **Mọi lần: lên mức 10** | `raise`: `off`, `prize`, `top` | tăng thưởng, up thưởng, up tới khi ra Chân Long |
 | Check map (developer only) | Check map | `dungeon-probe` | |
 | Walk back after a death | **Quay lại chỗ luyện**, **Dừng chuyến đi** | `walkBack`, `townOnDeath`, `walk-back`, `return-trip` | chết tự chạy về, tự về bãi |
 | Auto-upgrade | **Tự nâng võ công** | `auto-upgrade`, `notification-upgrades` | auto nâng skill, tự up skill |
 | Manual upgrade | **Nâng thủ công** | `native-upgrade` | nâng skill tay |
 | Hide top announcements | **Ẩn thông báo đầu màn hình** | `hideBroadcasts`, `broadcast-filter` | tắt chữ vàng, tắt thông báo chạy |
+| Low graphics: the game's own lighter settings (30 frames per second, no skill effects, other players and all names hidden, no screen shake) for this game window only, off by default, kept on across reloads and put back when switched off | **Đồ họa nhẹ** (switch in **Khác**, **Hiển thị**) | `lowGraphics`, `graphics-session`, `graphics-page` | giảm đồ họa, đồ họa thấp, chế độ máy yếu, giảm lag |
 | Activity log | **Nhật ký** | `events`, `training-log` | log |
 | Running bar | **Đang chạy** | `running-bar` | |
 | Site access (extension only) | **Quyền truy cập trang game**, button **Cho phép truy cập** | H5 access, `optional_host_permissions` | |
@@ -47,13 +59,14 @@ One name per idea, so the code, the docs, the panel, and what players say all po
 | Tiles | **ô** | tiles | |
 | Elites | **Đánh Tinh Anh** | `elites` | đánh boss tên |
 | One-shot farming | **Một chiêu một quái** | `oneShot` | đánh lướt |
+| Save the 10th kill of each Liên trảm streak for the normal monster in reach with the most HP; summary **Liên trảm 10** | **Liên trảm thứ 10** | `tenthKill` | dồn chiêu thứ 10, chém thứ 10 |
 | Dungeon boss spacing | **Giữ khoảng cách với boss** | `bossSpacing` | thả diều |
 | Jump to players | **Nhảy tới người chơi** | `jumpToPlayers` | khinh công đuổi |
 | Revive in place, in Tự Đánh and Phó bản | **Hồi sinh tại chỗ** | `revive` | hồi sinh bằng hoa hồng |
 | Loot | **Nhặt đồ** | `loot` | auto nhặt |
 | Loot categories | Đồng, Trang bị, Nhiệm vụ, Thuốc, Nguyên liệu, Khác | `money`, `equip`, `task`, `drug`, `material`, `other` | |
 | Equipment filter | **Lọc trang bị**: Cấp tối thiểu, Phẩm chất, Cùng môn phái hoặc không giới hạn | `minLevel`, `minQuality`, `ownSect` | |
-| Training spot | **chỗ luyện** | `anchor`, `home` | bãi |
+| Training spot, saved where the player last started Tự Đánh | **chỗ luyện** | `anchor`, `home`, `spot`, `trainingSpot` | bãi |
 | Session metrics | **Thời gian**, **Đồng**, **EXP**, rate **/giờ** | `stats` | |
 
 ## Words for things
@@ -68,8 +81,13 @@ One name per idea, so the code, the docs, the panel, and what players say all po
 | cast, shot | chiêu | "Mỗi chiêu", "bắn chiêu". |
 | map | bản đồ | |
 | gate | cổng | |
-| floor (Doanh Trại) | tầng | |
+| floor (Doanh Trại, Mê Cung) | tầng | |
+| Mê Cung's gates | **cổng 1**, **cổng 2** | Each floor's two gates besides the one to Tương Dương. The game labels neither, so cổng 1 is the left one. One leads up; the run learns which. |
+| Mê Cung's secret room | Mê Cung Thần Bí | The game's name. A gate can lead there; its own gate leads back to a floor. |
 | Dungeon entry phase | **Đang vào phó bản** | NPC walk and entry |
+| step (Hàng ngày) | bước | One routine of the chain, such as Nhiệm vụ ngày or Phó bản. It ends done (xong), skipped (bỏ qua), or stopped, and only a stop ends the chain. |
+| skip a phó bản of the queue | bỏ qua, **Bỏ qua** | One with no attempt left (hết lượt), below its level, not in the game's list of those the character can enter, or unreadable. |
+| attempt (dungeon entry) | lượt | Truyền Tống's list counts them as `used/max lần`. |
 | stage (Thiên Quan) | ải | |
 | daily mission | Nhiệm Vụ Ngày, **Nhiệm vụ ngày** | The game's own name, task 3002, 20 a day. |
 | weekly mission | Nhiệm Vụ Tuần, **Nhiệm vụ tuần** | Task 3001, 200 a week. |
@@ -79,6 +97,18 @@ One name per idea, so the code, the docs, the panel, and what players say all po
 | accept, hand in | nhận, trả | The NPC dialog marks them `(nhận)` and `(giao)`. |
 | collect objective, buying it | Thu thập, **Đang mua** | A Thu thập item is bought at the shop (Giao dịch) of the NPC at the objective's spot. |
 | hand in an item | nộp, **Nộp** | The game's picker at a hand-in that takes an item, titled "Trả nhiệm vụ". |
+| mount | thú cưỡi | The game's word. Players also say ngựa. |
+| stable | chuồng ngựa | The mounts a character keeps, up to the game's slot count. Full is **Chuồng ngựa đã đầy**. |
+| catch objective, catching | Bắt, **Đang bắt** | A Bắt objective catches wild mounts (thú cưỡi hoang) of its name around its spot; the game's cast bar reads "Đang bắt...". Players say bắt ngựa. |
+| hand in a mount | nộp thú cưỡi, **Nộp** | The game's picker at a hand-in that takes a mount, titled "Trả nhiệm vụ thú", with Nộp, Xem tin, and Hủy. Players say nộp ngựa. |
+| sign-in window | Mỗi ngày tích lũy, Điểm danh | The game's monthly sign-in calendar, opened by the HUD's Điểm danh button. |
+| sign in for today | **Tích lũy hôm nay** | The window's Tích lũy button, once a day. |
+| sign-in milestone gift | **Quà tích lũy … ngày** | One per tab (`N ngày`) under the calendar, claimable once the month's sign-ins reach N. |
+| activity window | Hoạt động | The HUD's Hoạt động window, with the tabs Năng động and Phần thưởng đăng nhập và online. |
+| daily roll call | **Báo danh Năng động** | Năng động's top Nhận button, once a day ("Mỗi ngày báo danh, nhận được Tpoint khóa!"). |
+| activity chest | **Rương Năng động …** | Năng động's four chests, each claimable once the day's Năng động reaches its need. |
+| weekly login gift | **Quà đăng nhập … ngày** | Phần thưởng đăng nhập và online's rows "Tuần này đăng nhập N ngày". Online-time tiers go into the bag by themselves. |
+| online gift box | **Hộp quà online** | The game's timed gift box on the online tab, claimable when its countdown (`… phút … giây`) reaches 0. |
 | dungeon reward | phần thưởng phó bản | The server's "Phần thưởng phó bản đã gửi vào thư" means the run is finished. |
 | round (Lưỡng Nghi) | lượt | The HUD says Lượt. |
 | teleport | dịch chuyển | |
@@ -97,6 +127,9 @@ One name per idea, so the code, the docs, the panel, and what players say all po
 | Starting | Đang khởi động |
 | On, running | Đang chạy |
 | Stopping | Đang dừng |
+| Done | Xong |
+| Skipped | Bỏ qua |
+| Stopped | Đã dừng |
 | Off | Tắt |
 | Paused | Tạm dừng |
 | Resumed | Tiếp tục |

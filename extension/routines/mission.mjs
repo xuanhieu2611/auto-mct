@@ -18,13 +18,14 @@ export const ACCEPTABLE = 0;
 export const DOING = 1;
 export const READY = 2;
 
-// Objective kinds. Đánh bại, Tìm, and Thu thập are supported; a Thu thập item is bought from the NPC shop at the
-// objective's tile. Bắt needs a wild mount and a free stable slot, and Mua a purchase of another kind, so those are
-// left to the player.
+// Objective kinds. Đánh bại, Tìm, Thu thập, and Bắt are supported; a Thu thập item is bought from the NPC shop at the
+// objective's tile, and a Bắt mount is caught wild around it. Mua needs a purchase of another kind, so it is left to
+// the player.
 export const KILL = 1;
 export const FIND = 2;
 export const COLLECT = 3;
-const MANUAL_KINDS = new Map([[8, 'Bắt'], [9, 'Mua']]);
+export const CATCH = 8;
+const MANUAL_KINDS = new Map([[9, 'Mua']]);
 
 // The reward panel's Mức độ tops out at 10. One Tăng phần thưởng press spends one Thưởng Phạt Lệnh and can raise
 // it by more than one level (live: 1, 2, 5, 8, 9, 10).
@@ -48,9 +49,28 @@ export const HUNT_RANGE = 30;
 // out of reach.
 export const HUNT_STALL_MS = 3 * 60_000;
 
+// Bắt waits this long between catches, as Autonhalam does, and stops after this long without a catch counted.
+export const CATCH_GAP_MS = 3200;
+export const CATCH_STALL_MS = 3 * 60_000;
+
+// Each round gets this long from when its round number first appears. Walking, kills, menu clicks, and reward
+// raises inside the round don't extend it. A round over its budget ends the run and leaves the mission as it is.
+export const ROUND_LIMIT_MS = 15 * 60_000;
+
+// The running round's budget, { round, max, since }: kept while the loop record's round stays the same, and started
+// afresh at `now` when it changes. A read without the mission keeps it.
+export const roundClock = (clock, task, now) =>
+  (!task || clock?.round === task.round ? clock : { round: task.round, max: task.max, since: now });
+
+// The message that ends a run whose round is over its budget at `now`, or null.
+export function roundOverdue(mission, clock, now) {
+  if (!clock || now - clock.since < ROUND_LIMIT_MS) return null;
+  return `Lần ${clock.round + 1}/${clock.max} ${mission.name} đã quá ${ROUND_LIMIT_MS / 60_000} phút chưa xong. Đã dừng, nhiệm vụ vẫn giữ nguyên.`;
+}
+
 const objectiveLine = (objective, count) => {
   const verb = objective.kind === FIND ? 'Tìm' : objective.kind === KILL ? 'Đánh bại' : objective.kind === COLLECT ? 'Thu thập'
-    : MANUAL_KINDS.get(objective.kind) ?? 'Mục tiêu';
+    : objective.kind === CATCH ? 'Bắt' : MANUAL_KINDS.get(objective.kind) ?? 'Mục tiêu';
   return objective.kind === FIND ? `${verb} ${objective.name}` : `${verb} ${objective.name} (${count}/${objective.need})`;
 };
 
@@ -80,13 +100,15 @@ export function progressText(mission, task) {
 const npcValid = npc => Number.isSafeInteger(npc?.id) && npc.id > 0 && Number.isSafeInteger(npc.sceneId) && npc.sceneId > 0;
 
 // The next step of a run from one read of the game, as { kind, ... }:
-// - done or stop, with a message: the run ends.
+// - done or stop, with a message: the run ends. A stop with `skip` is one the character can't do now (the game doesn't
+//   offer the mission, or the character's level is outside it), which Hàng ngày passes over like a used-up phó bản.
 // - reward: the reward panel for this mission is open; raise its level as `raise` (one of RAISES) says, up to 10 or
 //   until `prize` is offered, then close it.
 // - accept, handin, or find: walk to `npc` and pick this mission in its dialog. A hand-in with `submit` hands in
-//   that item in the game's Nộp picker.
+//   that item in the game's Nộp picker, and one with `mount` a mount of that template (horseId) in its mount picker.
 // - hunt: Tự Đánh on `objective`, the objective at `index`.
 // - buy: buy `count` of the Thu thập `objective` from the shop at its tile.
+// - catch: catch the Bắt `objective`'s wild mounts around its tile until it is met.
 // - wait: every objective is met and the server hasn't marked the round ready yet.
 export function nextStep(mission, facts, { raise = 'off' } = {}) {
   const task = facts?.mission;
@@ -103,16 +125,17 @@ export function nextStep(mission, facts, { raise = 'off' } = {}) {
   if (facts.panel) return { kind: 'stop', message: 'Bảng nhiệm vụ của game đang mở cho nhiệm vụ khác. Hãy đóng nó trước.' };
   if (task.state === ACCEPTABLE || task.state === null) {
     if (task.round >= task.max) return { kind: 'done', message: `Đã xong ${task.max}/${task.max} ${mission.name} ${mission.period}.` };
-    if (task.state === null) return { kind: 'stop', message: `Game chưa cho nhận ${mission.name}.` };
-    if (facts.level < task.minLevel) return { kind: 'stop', message: `${mission.name} cần cấp ${task.minLevel}.` };
-    if (task.maxLevel > 0 && facts.level > task.maxLevel) return { kind: 'stop', message: `${mission.name} chỉ dành cho cấp ${task.maxLevel} trở xuống.` };
+    if (task.state === null) return { kind: 'stop', skip: true, message: `Game chưa cho nhận ${mission.name}.` };
+    if (facts.level < task.minLevel) return { kind: 'stop', skip: true, message: `${mission.name} cần cấp ${task.minLevel}.` };
+    if (task.maxLevel > 0 && facts.level > task.maxLevel) {
+      return { kind: 'stop', skip: true, message: `${mission.name} chỉ dành cho cấp ${task.maxLevel} trở xuống.` };
+    }
     if (!npcValid(task.acceptNpc)) return { kind: 'stop', message: `Không biết NPC nhận ${mission.name}.` };
     return { kind: 'accept', npc: task.acceptNpc };
   }
   if (task.state === READY) {
-    // A hand-in that takes a mount opens the game's own picker, which the player decides.
-    if (task.pickMount > 0) return { kind: 'stop', message: `Lần này cần nộp thú cưỡi. Hãy tự trả ${mission.name} trong game.` };
     if (!npcValid(task.endNpc)) return { kind: 'stop', message: `Không biết NPC trả ${mission.name}.` };
+    if (task.pickMount > 0) return { kind: 'handin', npc: task.endNpc, mount: task.pickMount };
     return task.pickItem > 0 ? { kind: 'handin', npc: task.endNpc, submit: task.pickItem } : { kind: 'handin', npc: task.endNpc };
   }
   if (task.state !== DOING) return { kind: 'stop', message: `${mission.name} đang ở trạng thái lạ (${task.state}).` };
@@ -121,11 +144,25 @@ export function nextStep(mission, facts, { raise = 'off' } = {}) {
   const { objective, index } = open;
   const manual = MANUAL_KINDS.get(objective.kind);
   if (manual) return { kind: 'stop', message: `Lần này là “${manual} ${objective.name}”. Auto MCT chưa làm loại này, hãy tự làm trong game.` };
-  if (objective.kind !== KILL && objective.kind !== FIND && objective.kind !== COLLECT) {
+  if (![KILL, FIND, COLLECT, CATCH].includes(objective.kind)) {
     return { kind: 'stop', message: `Không rõ mục tiêu “${objective.name}” (loại ${objective.kind}). Hãy tự làm trong game.` };
   }
-  if (!(Number.isSafeInteger(objective.sceneId) && objective.sceneId > 0 && Number.isSafeInteger(objective.id) && objective.id > 0)) {
+  // A Bắt mount is found by its name, as the client's own runner finds it, so its ID isn't needed.
+  const known = objective.kind === CATCH ? typeof objective.name === 'string' && objective.name.trim() !== ''
+    : Number.isSafeInteger(objective.id) && objective.id > 0;
+  if (!(Number.isSafeInteger(objective.sceneId) && objective.sceneId > 0 && known)) {
     return { kind: 'stop', message: `Không biết đi đâu cho “${objective.name}”.` };
+  }
+  if (objective.kind === CATCH) {
+    // The client keeps no more mounts than the stable's slots, and Auto MCT never releases one.
+    const { stable } = facts;
+    if (!(Number.isSafeInteger(stable?.count) && Number.isSafeInteger(stable.max))) {
+      return { kind: 'stop', message: 'Không đọc được chuồng thú cưỡi trong game.' };
+    }
+    if (stable.max > 0 && stable.count >= stable.max) {
+      return { kind: 'stop', message: `Chuồng ngựa đã đầy (${stable.count}/${stable.max}). Hãy thả bớt thú cưỡi rồi bắt đầu lại.` };
+    }
+    return { kind: 'catch', index, objective };
   }
   if (objective.kind === FIND) {
     return { kind: 'find', index, npc: { id: objective.id, name: objective.name, sceneId: objective.sceneId, sceneName: objective.sceneName, x: objective.x, y: objective.y } };
@@ -153,9 +190,17 @@ export const huntSettings = (objective, loot = null) => ({
   quarry: { cfgId: objective.id, name: objective.name },
 });
 
-// The mission page's settings for picking this mission in an NPC's dialog.
-export const talkSettings = (mission, step) => ({
+// The mission page's settings for picking this mission in an NPC's dialog. `caught` lists the instance IDs of the
+// mounts this round's Bắt caught, which a mount hand-in prefers.
+export const talkSettings = (mission, step, caught = []) => ({
   op: step.kind, taskId: mission.taskId, name: mission.name, npcId: step.npc.id, index: step.index, submit: step.submit ?? 0,
+  mount: step.mount ?? 0, caught,
+});
+
+// The mission page's settings for catching a Bắt objective's wild mounts on its map.
+export const catchSettings = (mission, step) => ({
+  op: 'catch', taskId: mission.taskId, index: step.index, name: step.objective.name.trim(), need: step.objective.need,
+  sceneId: step.objective.sceneId, gap: CATCH_GAP_MS, stall: CATCH_STALL_MS,
 });
 
 // The mission page's settings for buying a Thu thập objective's item at its tile.

@@ -45,7 +45,7 @@ function fakeModules() {
   const created = [];
   return {
     created,
-    dungeonById: () => null,
+    dungeonById: id => (id === 'lien-tram' ? { id } : null),
     missionById: () => null,
     RAISES: [],
     createAccountSessions(api) {
@@ -91,7 +91,11 @@ function fakeModules() {
           stopTrip() {},
         };
       });
-      const dungeon = fakeSession({ phase: 'off' }, () => ({ busy: () => false, start() {}, stop() {}, check() {} }));
+      const dungeon = fakeSession({ phase: 'off', started: null }, session => ({
+        busy: () => false, start() {}, stop() {}, check() {},
+        saveList: list => session.notify({ list }),
+        startQueue: (loot, bossSpacing, revive) => session.notify({ started: { queue: session.snapshot().list, loot, bossSpacing, revive } }),
+      }));
       const mission = fakeSession({ phase: 'off' }, () => ({ busy: () => false, start() {}, stop() {} }));
       const skill = fakeSession({ notices: 0, ended: false }, (session) => {
         let port = null;
@@ -111,7 +115,23 @@ function fakeModules() {
           check() {}, select() {}, prepare() {}, approve() {}, cancel() {},
         };
       });
-      const sessions = { training, dungeon, mission, skill };
+      const daily = fakeSession({ phase: 'off', started: null }, session => ({
+        busy: () => session.snapshot().phase !== 'off',
+        saveSettings() {},
+        start: (loot, bossSpacing, revive) => session.notify({ phase: 'on', started: { loot, bossSpacing, revive } }),
+        stop: () => session.notify({ phase: 'off' }),
+      }));
+      const gift = fakeSession({ phase: 'off' }, () => ({ busy: () => false, start() {}, stop() {} }));
+      const escort = fakeSession({ phase: 'off', settings: { mode: 'personal', cart: 'Tiêu Xa Hắc Mã', destination: 'Hoa Sơn', reward: '', peaceOnly: false } },
+        () => ({ busy: () => false, saveSettings() {}, start() {}, stop() {} }));
+      const assassin = fakeSession({ phase: 'off', settings: { rerollMap: false, rerollDeaths: false, extras: false, extraCount: 1 } },
+        () => ({ busy: () => false, saveSettings() {}, start() {}, stop() {} }));
+      const arena = fakeSession({
+        phase: 'off', available: true,
+        settings: { leader: '', members: ['', ''], preferBoss: false, loot: false, sort: false, stopAtLimit: true },
+      }, () => ({ busy: () => false, saveSettings() {}, start() {}, stop() {} }));
+      const graphics = fakeSession({ on: false, message: '' }, session => ({ busy: () => false, setOn: on => session.notify({ on }), end() {} }));
+      const sessions = { training, dungeon, mission, skill, escort, assassin, arena, gift, daily, graphics };
       created.push(sessions);
       return sessions;
     },
@@ -436,7 +456,7 @@ test('main says an account is fresh only once the panel got all its latest snaps
   update('a', 'dungeon');
   assert.equal(freshOn('b'), false);
   assert.equal(freshOn('a'), false, 'skill never came');
-  for (const session of ['training', 'dungeon', 'mission', 'skill']) update('a', session);
+  for (const session of ['training', 'dungeon', 'mission', 'skill', 'escort', 'assassin', 'arena', 'gift', 'daily', 'graphics']) update('a', session);
   assert.equal(freshOn('b'), false);
   assert.equal(freshOn('a'), true);
 
@@ -444,18 +464,59 @@ test('main says an account is fresh only once the panel got all its latest snaps
   link.show('b');
   update('a', 'skill');
   assert.equal(freshOn('a'), false);
-  for (const session of ['training', 'dungeon', 'mission', 'skill']) update('a', session);
+  for (const session of ['training', 'dungeon', 'mission', 'skill', 'escort', 'assassin', 'arena', 'gift', 'daily', 'graphics']) update('a', session);
   link.show('b');
   link.fromHost('a', { type: 'changed' });
   assert.equal(freshOn('a'), false);
   assert.ok(toPanel.every(({ type }) => type !== 'changed'), 'the notice stays in main');
 
   // A reloaded panel or a restarted host has nothing current.
-  for (const session of ['training', 'dungeon', 'mission', 'skill']) update('a', session);
+  for (const session of ['training', 'dungeon', 'mission', 'skill', 'escort', 'assassin', 'arena', 'gift', 'daily', 'graphics']) update('a', session);
   link.gone();
   link.ready();
   assert.equal(freshOn('a'), false);
-  for (const session of ['training', 'dungeon', 'mission', 'skill']) update('a', session);
+  for (const session of ['training', 'dungeon', 'mission', 'skill', 'escort', 'assassin', 'arena', 'gift', 'daily', 'graphics']) update('a', session);
   link.hostGone();
   assert.equal(freshOn('a'), false);
+});
+
+test('the panel stand-in saves the phó bản queue even after the panel moves on, and starts it only while shown', async () => {
+  const app = await setup();
+  app.addAccount('a');
+  app.addAccount('b');
+  app.panelLink.show('a');
+  await until(() => app.panel.shown?.accountId === 'a');
+  const first = app.panel.shown.sessions.dungeon;
+  const queue = [{ id: 'lien-tram', oneShot: true, untilUsedUp: true }, { id: 'lien-tram', oneShot: false, untilUsedUp: false }];
+  await first.saveList(queue);
+  await first.startQueue(null, false, true);
+  assert.deepEqual(app.state('a', 'dungeon').started, { queue, loot: null, bossSpacing: false, revive: true });
+
+  // Saving is safe on the account it was rendered for; starting needs that account still on screen.
+  app.panelLink.show('b');
+  await until(() => app.panel.shown?.accountId === 'b');
+  await first.saveList([queue[1]]);
+  assert.deepEqual(app.state('a', 'dungeon').list, [queue[1]]);
+  const { STALE_COMMAND } = await loadPanelLink;
+  await assert.rejects(first.startQueue(null, false, true), { message: STALE_COMMAND });
+  assert.deepEqual(app.state('a', 'dungeon').started.queue, queue, 'the stale start is not sent');
+});
+
+test('the panel stand-in starts Hàng ngày, shows it busy, and its Stop still goes through after the panel moves on', async () => {
+  const app = await setup();
+  app.addAccount('a');
+  app.addAccount('b');
+  app.panelLink.show('a');
+  await until(() => app.panel.shown?.accountId === 'a');
+  const { daily } = app.panel.shown.sessions;
+  const loot = { categories: ['money'] };
+  await daily.start(loot, false, true);
+  assert.deepEqual(app.state('a', 'daily').started, { loot, bossSpacing: false, revive: true });
+  await until(() => daily.busy());
+
+  app.panelLink.show('b');
+  await until(() => app.panel.shown?.accountId === 'b');
+  await daily.stop();
+  assert.equal(app.state('a', 'daily').phase, 'off');
+  await assert.rejects(daily.start(loot, false, true), /another account/);
 });

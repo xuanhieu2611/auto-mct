@@ -97,6 +97,10 @@ export function travelPage(command, origin, characterId, runId, spot = {}) {
   let arrived = false;
   // Set when the client's walk was halted by something other than the player; see finished().
   let halted = false;
+  // Set when the game has no way there on foot: no route, a level too low, an unknown map, a refused gate, or only a
+  // teleport NPC.
+  let blocked = false;
+  const blockers = new Set(['no-path', 'unreachable', 'level', 'unknown', 'refused']);
   // These are the destinations in the inspected client's own auto:bay candidate list. Restricting
   // the request to an exact candidate makes the saved map the closest possible destination.
   const flightMaps = new Set([20002, 20010, 20006, 20009, 20003, 20004, 20005, 20007, 20001, 20015, 20011, 20012, 20013, 20014, 20212]);
@@ -178,6 +182,7 @@ export function travelPage(command, origin, characterId, runId, spot = {}) {
     const event = ended;
     if (!ours(event)) {
       // With no walking route, the client may walk to an NPC that teleports there instead.
+      blocked = event.npcId > 0;
       return stop(event.npcId > 0
         ? 'Không có đường đi bộ tới bản đồ đó. Game chỉ tới một NPC dịch chuyển, và vào đó có thể tốn đồng.'
         : 'Tự tìm đường của game đã kết thúc ở một đích khác.');
@@ -189,6 +194,7 @@ export function travelPage(command, origin, characterId, runId, spot = {}) {
       // A server correction never comes from the player either.
       const gameHalted = event.reason === 'manual' && ((game.route === null && !game.keyWalking) || !playerInput);
       halted = gameHalted || event.reason === 'corrected';
+      blocked = blockers.has(event.reason);
       if (gameHalted) return stop('Game dừng nhân vật giữa đường. Đã dừng chuyến đi.');
       const detail = typeof event.detail === 'string' && event.detail ? ` ${event.detail}` : '';
       return stop(event.reason === 'refused' ? `Game từ chối một cổng dịch chuyển.${detail}` : reasons[event.reason] ?? 'Game đã dừng tự tìm đường.');
@@ -233,6 +239,7 @@ export function travelPage(command, origin, characterId, runId, spot = {}) {
     // The client's free-flight request can fall back to its ordinary walk instead.
     if (flightWaiting && started) flightWaiting = false;
     if (started && !ours(started)) {
+      blocked = true;
       return stop('Không có đường đi bộ tới bản đồ đó. Game chỉ tới một NPC dịch chuyển, và vào đó có thể tốn đồng.', true);
     }
     if (!started) {
@@ -245,7 +252,7 @@ export function travelPage(command, origin, characterId, runId, spot = {}) {
       : `Đang đi tới ${label}…`;
   }
 
-  const status = () => ({ active, message, arrived, ...(halted ? { halted } : {}), ...(active && flightWaiting ? { vipPending: true } : {}) });
+  const status = () => ({ active, message, arrived, ...(halted ? { halted } : {}), ...(blocked ? { blocked } : {}), ...(active && flightWaiting ? { vipPending: true } : {}) });
   window[key] = {
     runId, stop, status,
     renew() {

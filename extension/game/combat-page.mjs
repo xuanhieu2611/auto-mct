@@ -6,7 +6,7 @@ export function combatPage(command, origin, characterId, runId, settings = {}) {
   const {
     targetMode = 'monsters', loot = null, range = 20, playerRange = range, revive = false, oneShot = false, elites = true,
     jumpToPlayers = false, spare = 'none', leaseMs = 2000, map = null, runsHidden = false, townOnDeath = false,
-    wholeMap = false, bossSpacing = false, quarry = null,
+    wholeMap = false, bossSpacing = false, quarry = null, prey = null, bossFirst = false, tenthKill = false,
   } = settings ?? {};
   const key = Symbol.for('auto-mct.combat-run');
   const now = () => performance.now();
@@ -48,16 +48,27 @@ export function combatPage(command, origin, characterId, runId, settings = {}) {
     || typeof quarry.name !== 'string' || !quarry.name)) {
     return report('Cài đặt quái nhiệm vụ không hợp lệ.');
   }
+  // A prey, for Thích Khách: only that one player, by ID. No one else is fought, not even back.
+  if (prey !== null && (targetMode !== 'playersOnly' || map || wholeMap || !Number.isSafeInteger(prey?.id) || prey.id <= 0
+    || typeof prey.name !== 'string' || !prey.name)) {
+    return report('Cài đặt mục tiêu Thích Khách không hợp lệ.');
+  }
+  // Boss first, for Liên Đấu 3vs3: on the whole map, players and also bosses (mobType 3), a boss before any player.
+  if (typeof bossFirst !== 'boolean' || (bossFirst && (targetMode !== 'playersOnly' || !wholeMap || prey))) {
+    return report('Cài đặt Ưu tiên đánh Boss không hợp lệ.');
+  }
   if (typeof bossSpacing !== 'boolean') return report('Cài đặt Giữ khoảng cách với boss không hợp lệ.');
   if (bossSpacing && !map) return report('Giữ khoảng cách với boss chỉ dùng trong phó bản.');
   if (typeof oneShot !== 'boolean') return report('Cài đặt Một chiêu một quái không hợp lệ.');
   if (playersOnly && oneShot) return report('Một chiêu một quái chỉ dành cho quái. Hãy tắt nó để chỉ đánh người chơi.');
+  if (typeof tenthKill !== 'boolean') return report('Cài đặt Liên trảm thứ 10 không hợp lệ.');
+  if (playersOnly && tenthKill) return report('Liên trảm thứ 10 chỉ dành cho quái. Hãy tắt nó để chỉ đánh người chơi.');
   if (typeof elites !== 'boolean') return report('Cài đặt Tinh Anh không hợp lệ.');
   if (typeof jumpToPlayers !== 'boolean') return report('Cài đặt nhảy không hợp lệ.');
   if (!['none', 'guild', 'party'].includes(spare)) return report('Cài đặt chừa người chơi không hợp lệ.');
   const sparesGuild = !monstersOnly && spare === 'guild';
   const sparesParty = !monstersOnly && spare === 'party';
-  const targetLabel = quarry ? quarry.name : monstersOnly ? 'quái' : playersOnly ? 'người chơi' : 'mục tiêu';
+  const targetLabel = prey ? prey.name : quarry ? quarry.name : monstersOnly ? 'quái' : playersOnly ? 'người chơi' : 'mục tiêu';
   if (previous?.status().active) return report('Tự Đánh đang chạy trong tab này rồi.');
   const client = window.vlcm;
   const { game, scene, bus } = client ?? {};
@@ -153,6 +164,8 @@ export function combatPage(command, origin, characterId, runId, settings = {}) {
   }
   const partyReadable = () => Array.isArray(scene.pins?.get?.('team'));
   const guildReadable = () => guilds?.known === true && typeof scene.guildTags?.get === 'function';
+  // The pvemore plugin keeps the Liên trảm streak's count in game.combo.
+  if (tenthKill && !Number.isSafeInteger(game.combo?.count)) return report('Chưa đọc được Liên trảm. Hãy vào game rồi thử lại.');
   if (sparesParty && !partyReadable()) return report('Chưa đọc được danh sách tổ đội. Hãy vào game rồi thử lại.');
   if (sparesGuild && !guildReadable()) return report('Chưa đọc được danh sách bang hội. Hãy vào game rồi thử lại.');
   if (map && sceneId !== map.sceneId) return report(`Hãy vào ${map.name} trước.`);
@@ -352,6 +365,8 @@ export function combatPage(command, origin, characterId, runId, settings = {}) {
   let pausedUntil = 0;
   let pausedFor = '';
   let death = null;
+  // Deaths during the session, for a runner that counts them.
+  let deaths = 0;
   // Set when the session ends because a death took the character to another map.
   let sentToTown = false;
   const attempted = new WeakSet();
@@ -595,7 +610,10 @@ export function combatPage(command, origin, characterId, runId, settings = {}) {
   const isElite = actor => isMonster(actor) && (actor.mobType === 2 || bossNames.has(actor.name));
   const spacingBoss = actor => bossSpacing && !!actor && actor.hp > 0 && isElite(actor);
   // On a map being cleared, every other monster counts as normal, whatever its mobType.
-  const targeted = actor => quarry ? isMonster(actor) && actor.cfgId === quarry.cfgId
+  const isBoss = actor => isMonster(actor) && actor.mobType === 3;
+  const targeted = actor => prey ? isPlayer(actor) && actor.id === prey.id
+    : quarry ? isMonster(actor) && actor.cfgId === quarry.cfgId
+    : bossFirst && isBoss(actor) ? true
     : playersOnly ? isPlayer(actor)
     : isElite(actor) ? (map ? map.elites : elites)
     : map ? map.normals && isMonster(actor)
@@ -613,7 +631,7 @@ export function combatPage(command, origin, characterId, runId, settings = {}) {
     if (event?.targetId !== characterId || event.attackerId === characterId) return;
     const actor = scene.chars.get(event.attackerId);
     if (actor && isPlayer(actor)) peaceSkips.delete(actor.id);
-    if ((monstersOnly && !map) || attackable(aggressor)) return;
+    if ((monstersOnly && !map) || prey || attackable(aggressor)) return;
     if (map?.bossesLast && actor && isElite(actor)) {
       stop(`${actor.name || 'Một boss'} đã tấn công trước lượt của nó. Tự Đánh đã dừng.`);
       return;
@@ -739,6 +757,29 @@ export function combatPage(command, origin, characterId, runId, settings = {}) {
   const huntChase = () => !!queued?.aim && hotbar.pending() && hunted(queued.aim) && valid(queued.aim);
   const reach = (x, y) => Math.max(Math.abs(x - anchorX), Math.abs(y - anchorY));
 
+  // Liên trảm thứ 10. The game's hint says the 10th kill of each 10-kill streak can finish any small monster
+  // (小怪) at once. With 9 of the 10 made and the streak still running, the next shot goes to the normal
+  // monster (mobType 0) a ready attack can hit with the most HP left, and stays on it while the count holds.
+  // The client hides the streak's bar (.pve-combo) once its time runs out, but leaves game.combo as it was.
+  // Some monsters' HP comes in units the client multiplies by scene.mobHpK to show it, as on the target bar.
+  let tenthSaved = null;
+  const hpLeft = actor => actor.hp * (scene.mobHpK?.get?.(actor.cfgId) || 1);
+  const streakRunning = () => [...document.querySelectorAll('.pve-combo')].some(el => !el.classList?.contains('hidden'));
+  const small = actor => isMonster(actor) && actor.mobType === 0 && !isElite(actor) && finite(actor.hp, 1);
+  function tenthKillTarget(canHitNow, reachable) {
+    const count = game.combo?.count;
+    if (!Number.isSafeInteger(count) || count % 10 !== 9 || !streakRunning()) {
+      tenthSaved = null;
+      return null;
+    }
+    const fits = actor => small(actor) && valid(actor) && reachable(actor) && canHitNow(actor);
+    if (tenthSaved?.count === count && fits(tenthSaved.actor)) return tenthSaved.actor;
+    let toughest = null;
+    for (const actor of scene.list) if (fits(actor) && (!toughest || hpLeft(actor) > hpLeft(toughest))) toughest = actor;
+    tenthSaved = toughest && { actor: toughest, count };
+    return toughest;
+  }
+
   function pick(at, readyAttacks) {
     const canHitNow = actor => readyAttacks.some(({ known }) => inReach(known.def, actor));
     if (aggressor && (!looting() || canHitNow(aggressor))) return aggressor;
@@ -750,6 +791,18 @@ export function combatPage(command, origin, characterId, runId, settings = {}) {
     const outside = !inArea(player.tx, player.ty);
     const canChase = actor => !looting() && (hunted(actor) || (!outside && (!oneShot || !isMonster(actor))));
     const current = valid(target) && reachable(target) ? target : null;
+    // Boss first: keep a boss being fought, else take the nearest one before any player.
+    if (bossFirst) {
+      if (current && isBoss(current)) return current;
+      let boss = null;
+      let closestBoss = Infinity;
+      for (const actor of scene.list) {
+        if (!isBoss(actor) || !valid(actor) || !reachable(actor) || !canChase(actor)) continue;
+        const d = distance(player.tx, player.ty, actor);
+        if (d < closestBoss) { boss = actor; closestBoss = d; }
+      }
+      if (boss) return boss;
+    }
     // Players first: any player within the player range outranks every monster, Tinh Anh included.
     // Keep the current one, then take the nearest a ready attack can hit, then the nearest to approach.
     if (playersFirst) {
@@ -765,6 +818,11 @@ export function combatPage(command, origin, characterId, runId, settings = {}) {
         if (d < closestRivalInRange && canHitNow(actor)) { rivalInRange = actor; closestRivalInRange = d; }
       }
       if (rivalInRange || rival) return rivalInRange ?? rival;
+    }
+    // Liên trảm thứ 10 comes before a Tinh Anh, which gets its shots back after, but never takes a player's.
+    if (tenthKill && !(current && !isMonster(current) && canHitNow(current))) {
+      const tenth = tenthKillTarget(canHitNow, reachable);
+      if (tenth) return tenth;
     }
     // A Tinh Anh that a ready attack can hit takes over from normal monsters and keeps every shot until
     // it dies or leaves reach, so its large HP pool isn't left half-done. A player target is kept.
@@ -1395,6 +1453,7 @@ export function combatPage(command, origin, characterId, runId, settings = {}) {
   // same settings, wherever the game stands the character up and whoever chose Hồi sinh.
   function handleDeath() {
     if (!death) {
+      deaths++;
       note('Nhân vật đã chết.');
       releasePickup();
       death = { requested: false, manual: false, town: false };
@@ -1752,7 +1811,7 @@ export function combatPage(command, origin, characterId, runId, settings = {}) {
   }
 
   const status = () => ({
-    active, message, casts, sentToTown, events: events.map(event => ({ ...event })),
+    active, message, casts, sentToTown, deaths, events: events.map(event => ({ ...event })),
     stats: {
       ms: (stats.endedAt ?? now()) - stats.startedAt, copper: stats.copper, exp: stats.exp,
     },

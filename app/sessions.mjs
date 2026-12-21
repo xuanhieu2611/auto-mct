@@ -10,10 +10,12 @@
 //   sent only for the account the panel shows, { type: 'changed' }, sent once when an account the panel showed changes
 //   out of its sight, or { type: 'reply', id, error }, sent for any account.
 // Each account has its own Chrome stand-in, port IDs, and sessions, so nothing waits on another account. Which
-// account the panel shows changes only what is sent, never what runs.
+// account the panel shows changes only what is sent, never what runs. Accounts that work together, such as an Arena
+// 3v3 team, read and wait for each other's published state through app/team.mjs, as `api.host.team`.
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { createChromeApi } from './host/chrome-api.mjs';
+import { createTeam } from './team.mjs';
 
 // The shared code the host runs, from the extension's folder, which a packaged app keeps outside its archive.
 export async function loadSessionModules(extensionRoot) {
@@ -33,7 +35,18 @@ const settingsArg = (value) => {
 };
 
 // What a panel may ask of each session, with its arguments checked. Nothing here takes script text.
-function commandsFor({ training, dungeon, mission, skill }, { dungeonById, missionById, RAISES }) {
+function commandsFor({ training, dungeon, mission, skill, escort, assassin, arena, gift, daily, graphics }, { dungeonById, missionById, RAISES }) {
+  const dungeonArg = (id) => {
+    const chosen = dungeonById(String(id));
+    if (!chosen) throw new Error(`Unknown dungeon ${id}`);
+    return chosen;
+  };
+  const dungeonRunArgs = (loot, oneShot, bossSpacing, revive) => {
+    if (loot !== null && loot !== undefined) settingsArg(loot);
+    if (oneShot !== undefined && typeof oneShot !== 'boolean') throw new Error('Invalid dungeon one-shot setting');
+    if (bossSpacing !== undefined && typeof bossSpacing !== 'boolean') throw new Error('Invalid dungeon boss spacing setting');
+    if (revive !== undefined && typeof revive !== 'boolean') throw new Error('Invalid dungeon revive setting');
+  };
   return {
     training: {
       saveSettings: settings => training.saveSettings(settingsArg(settings)),
@@ -45,13 +58,24 @@ function commandsFor({ training, dungeon, mission, skill }, { dungeonById, missi
     dungeon: {
       // A phó bản by its ID. `loot` is null with Nhặt đồ off, or undefined while it can't start.
       start(dungeonId, loot, oneShot, bossSpacing, revive) {
-        const chosen = dungeonById(String(dungeonId));
-        if (!chosen) throw new Error(`Unknown dungeon ${dungeonId}`);
-        if (loot !== null && loot !== undefined) settingsArg(loot);
-        if (oneShot !== undefined && typeof oneShot !== 'boolean') throw new Error('Invalid dungeon one-shot setting');
-        if (bossSpacing !== undefined && typeof bossSpacing !== 'boolean') throw new Error('Invalid dungeon boss spacing setting');
-        if (revive !== undefined && typeof revive !== 'boolean') throw new Error('Invalid dungeon revive setting');
+        const chosen = dungeonArg(dungeonId);
+        dungeonRunArgs(loot, oneShot, bossSpacing, revive);
         return dungeon.start(chosen, loot, oneShot, bossSpacing, revive);
+      },
+      // The account's saved queue, with one loot filter, spacing, and revive choice. The session reads the queue itself.
+      startQueue(loot, bossSpacing, revive) {
+        dungeonRunArgs(loot, undefined, bossSpacing, revive);
+        return dungeon.startQueue(loot, bossSpacing, revive);
+      },
+      // The player's saved queue, each entry `{ id, oneShot, untilUsedUp }`. The session keeps only known phó bản, up
+      // to its limit.
+      saveList(list) {
+        if (!Array.isArray(list) || !list.every(plainObject)) throw new Error('Expected a dungeon queue.');
+        for (const { oneShot, untilUsedUp } of list) {
+          if (oneShot !== undefined && typeof oneShot !== 'boolean') throw new Error('Invalid dungeon one-shot setting');
+          if (untilUsedUp !== undefined && typeof untilUsedUp !== 'boolean') throw new Error('Invalid dungeon until-used-up setting');
+        }
+        return dungeon.saveList(list);
       },
       stop: () => dungeon.stop(),
       check: () => dungeon.check(),
@@ -66,6 +90,44 @@ function commandsFor({ training, dungeon, mission, skill }, { dungeonById, missi
         return mission.start(chosen, loot, raise);
       },
       stop: () => mission.stop(),
+    },
+    escort: {
+      // The player's Vận tiêu choices. The session keeps only known choices.
+      saveSettings: settings => escort.saveSettings(settingsArg(settings)),
+      start: () => escort.start(),
+      stop: () => escort.stop(),
+    },
+    assassin: {
+      // The player's Thích Khách choices. The session keeps only known choices.
+      saveSettings: settings => assassin.saveSettings(settingsArg(settings)),
+      start: () => assassin.start(),
+      stop: () => assassin.stop(),
+    },
+    arena: {
+      // The player's Liên Đấu 3vs3 choices. The session keeps only known choices.
+      saveSettings: settings => arena.saveSettings(settingsArg(settings)),
+      start: () => arena.start(),
+      stop: () => arena.stop(),
+    },
+    gift: {
+      start: () => gift.start(),
+      stop: () => gift.stop(),
+    },
+    graphics: {
+      setOn(on) {
+        if (typeof on !== 'boolean') throw new Error('Invalid low graphics setting');
+        return graphics.setOn(on);
+      },
+    },
+    daily: {
+      // The player's steps and Tăng phần thưởng choice. The session keeps only known steps and choices.
+      saveSettings: settings => daily.saveSettings(settingsArg(settings)),
+      // `loot` is null with Nhặt đồ off, or undefined while it can't start; the rest are the Phó bản tab's switches.
+      start(loot, bossSpacing, revive) {
+        dungeonRunArgs(loot, undefined, bossSpacing, revive);
+        return daily.start(loot, bossSpacing, revive);
+      },
+      stop: () => daily.stop(),
     },
     skill: {
       check: includeSkills => skill.check(includeSkills === true),
@@ -85,12 +147,20 @@ const BUSY = {
   dungeon: session => ({ busy: session.busy() }),
   mission: session => ({ busy: session.busy() }),
   skill: session => ({ busy: session.busy() }),
+  escort: session => ({ busy: session.busy() }),
+  assassin: session => ({ busy: session.busy() }),
+  arena: session => ({ busy: session.busy() }),
+  gift: session => ({ busy: session.busy() }),
+  daily: session => ({ busy: session.busy() }),
+  // Đồ họa nhẹ never controls the character, so it has nothing to lock.
+  graphics: () => ({}),
 };
 
 // What the extension's panel does when it closes: stop every routine of the account and drop a quote nobody can approve.
-// An upgrade already sent finishes and is verified under its own rules.
-function stopAll({ training, dungeon, mission, skill }) {
-  for (const stop of [training.stop, training.stopTrip, dungeon.stop, mission.stop, skill.stopAuto]) {
+// An upgrade already sent finishes and is verified under its own rules. Hàng ngày stops first, so it starts no step after
+// the one that stops. Đồ họa nhẹ is a setting, not a routine, so it stays on.
+function stopAll({ training, dungeon, mission, skill, escort, assassin, arena, gift, daily }) {
+  for (const stop of [daily.stop, training.stop, training.stopTrip, dungeon.stop, mission.stop, escort.stop, assassin.stop, arena.stop, gift.stop, skill.stopAuto]) {
     Promise.resolve().then(stop).catch(() => {});
   }
   const { plan, upgrading } = skill.snapshot();
@@ -99,6 +169,7 @@ function stopAll({ training, dungeon, mission, skill }) {
 
 export function createSessionHost({ modules, post, version = '' }) {
   const accounts = new Map();
+  const team = createTeam();
   // The account the panel shows, or null. Only its sessions' updates go out, so hidden accounts cost main nothing.
   let shown = null;
   // Calls to main waiting for a reply, by a call ID unique across accounts.
@@ -134,6 +205,7 @@ export function createSessionHost({ modules, post, version = '' }) {
   function open(accountId, tabId) {
     if (accounts.has(accountId)) return;
     let onPort = () => {};
+    const member = team.join(accountId);
     const bridge = {
       tabId,
       version,
@@ -146,6 +218,7 @@ export function createSessionHost({ modules, post, version = '' }) {
       onPort: (listener) => { onPort = listener; },
       storageGet: (area, keys) => call(accountId, 'storageGet', area, keys),
       storageSet: (area, items) => call(accountId, 'storageSet', area, items),
+      team: member,
     };
     const sessions = modules.createAccountSessions(createChromeApi(bridge));
     const detach = Object.keys(BUSY).map(name => sessions[name].subscribe(() => update(accountId, name, sessions[name])));
@@ -153,6 +226,7 @@ export function createSessionHost({ modules, post, version = '' }) {
       sessions,
       commands: commandsFor(sessions, modules),
       port: event => onPort(event),
+      member,
       detach,
       // The panel has nothing of an account it hasn't shown.
       stale: true,
@@ -206,13 +280,16 @@ export function createSessionHost({ modules, post, version = '' }) {
           shown = null;
           for (const { sessions } of accounts.values()) stopAll(sessions);
           return;
-        // The account was removed. Its game view is already gone, so its routines end with their page.
+        // The account was removed. Its game view is already gone, so its routines end with their page, and its
+        // teammates read it as unavailable.
         case 'close':
           if (!entry) return;
           accounts.delete(message.accountId);
           if (shown === message.accountId) shown = null;
+          entry.member.leave();
           for (const off of entry.detach) off();
           stopAll(entry.sessions);
+          void entry.sessions.graphics.end();
           return;
       }
     },

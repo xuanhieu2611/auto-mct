@@ -1,6 +1,6 @@
 # Product direction
 
-Auto MCT is a personal companion to the original browser game, not a replacement client or a fleet manager. It runs as a Chrome extension and, for a few of the user's own accounts left training for hours, as a [desktop app](architecture.md#desktop-app). Keep three ways of playing in mind:
+Auto MCT is a personal companion to the original browser game, not a replacement client. It runs as a Chrome extension and, for the player's own accounts left training or running their day for hours, as a [desktop app](architecture.md#desktop-app). Keep three ways of playing in mind:
 
 - **Play:** Stay in control. Read-only tools can show what is ready.
 - **Assist:** Approve a specific action, like one skill upgrade, without navigating the in-game menus.
@@ -15,7 +15,7 @@ The **Nhiệm vụ** tab runs Nhiệm Vụ Ngày and Nhiệm Vụ Tuần from th
 1. A Thu thập round run by the panel itself, to see the buy step and the Nộp picker on its own pages.
 2. A weekly round live, including its reward panel closing at the current level.
 3. A milestone hand-in with a full bag: whether the server refuses it or mails the items.
-4. Bắt, once a live sample shows what catching a wild mount costs and how stable slots are checked.
+4. A Bắt round live: the catch, the stable count, and the mount picker's Nộp, which have fixture coverage only. The user doesn't want a cost check for catching (2026-12-20).
 
 Legacy PvE training remains a reference until there is a fixture and a clear handoff rule.
 
@@ -27,7 +27,26 @@ The user plays for a couple of hours a day and leaves two or three accounts trai
 2. Skill notices and the broadcast filter in the app. Built and passing fixture tests and an isolated Electron fixture; supervise the first real training notice in the app and record the result.
 3. Logging back in through the game's saved login, once its flow is traced and the rule is in `AGENTS.md`.
 
-A custom game client and managing many accounts remain out of scope.
+Running 10-20 accounts is now a goal, for players who leave that many training or running their day. It needs low graphics, a measurement of what each account costs, and routines that run unattended for hours. A custom game client remains out of scope.
+
+## Daily chain and new activities
+
+A friend's Windows auto, [Autonhalam](findings/autonhalam.md), drives the same client but covers more of a player's day. We bring over its game knowledge, not its mechanisms: our own Tự Đánh still fights, and routines act only through the client's own functions and confirm only the exact prompts in `AGENTS.md`. The features, in order:
+
+1. **A 15-minute budget per mission round.** A stuck round closes only panels the routine recognises, confirms nothing, and ends the mission run.
+2. **Bắt and the mount hand-in in missions,** so those rounds no longer stop.
+3. **A phó bản queue:** add dungeons in any order, the same one as often as wanted; one Start runs them in turn, skipping any used up or locked by Truyền Tống's `used/max` count. An entry with **Hết lượt** repeats until that count says no attempt is left.
+4. **Mê Cung,** walked floor by floor by learning which gate goes up, with no fighting.
+5. **A daily chain:** a new tab and per-account session that runs, each only if enabled, the daily missions, the weekly missions, the phó bản queue, and the activities below, then walks back to the saved training spot and starts Tự Đánh.
+6. **Free gift claiming** from the sign-in and activity windows, as a chain step and a one-off button.
+7. **Vận tiêu,** personal or guild, with the chosen cart, destination, and reward.
+8. **Thích Khách,** with opt-in paid rerolls and extra Thích Khách Mật Lệnh from the bag, off by default.
+9. **A coordination channel between app accounts,** so one account can read its teammates' state.
+10. **Arena 3v3,** desktop app only, since three accounts must cooperate.
+11. **A low-graphics setting,** off by default, measured before it is called a win. **Đồ họa nhẹ** is built and passes fixture tests; it leaves Độ nét hình ảnh alone because changing it saves to the server. The [measurement](development.md#low-graphics-measurement) is still to run with the user.
+12. **Saving the 10th Liên trảm kill for the toughest small monster,** an opt-in Tự Đánh switch. **Liên trảm thứ 10** is built from a [static trace](findings/game-client.md#liên-trảm-streak) and passes fixture tests; the live check with the user is still to do.
+
+Not yet: scheduled runs, Ăn cưới, automatic Xung Mạch, mount training, Đông Quy Vô Tận and event farming, and any login automation.
 
 ## Sharing with other people
 

@@ -8,18 +8,19 @@ const elder = { id: 1724, name: 'Trưởng Lão', sceneId: 20002, sceneName: 'T�
 const assassin = { kind: 1, id: 1830, need: 20, name: 'Thích Khách Tầm Thù', sceneId: 20015, sceneName: 'Hoa Sơn', x: 100, y: 41 };
 
 // A stand-in game for the three pages: the mission page reads and changes the store, the travel page moves the
-// character, and Tự Đánh kills `perStatus` of the objective monster per status check.
-function fixture({ max = 2, round = 0, perStatus = 5, talk = null, objective = assassin } = {}) {
+// character, and Tự Đánh kills `perStatus` of the objective monster per status check, or one every `killEveryMs`.
+function fixture({ max = 2, round = 0, perStatus = 5, killEveryMs = 0, talk = null, objective = assassin } = {}) {
   const target = { origin, characterId: 42, tabId: 1, documentId: 'doc' };
   const game = { sceneId: 20002, tx: 88, ty: 72, panel: 0, items: 65, state: 0, counts: [], round, max, bonus: 0 };
   const calls = [];
   const facts = () => ({
     sceneId: game.sceneId, sceneName: '', tx: game.tx, ty: game.ty, level: 90, dead: false, panel: game.panel, items: game.items,
+    stable: { count: 2, max: 5 },
     mission: {
       taskId: 3002, type: 3, name: 'Nhiệm Vụ Ngày', minLevel: 20, maxLevel: 150, state: game.state, counts: [...game.counts],
       objectives: game.state === 0 ? [] : [objective], acceptNpc: elder, endNpc: elder,
       round: game.round, max: game.max, bonus: game.bonus, active: game.state !== 0,
-      pickItem: objective.kind === 3 && game.state !== 0 ? objective.id : 0, pickMount: 0,
+      pickItem: objective.kind === 3 && game.state !== 0 ? objective.id : 0, pickMount: objective.kind === 8 && game.state !== 0 ? 7 : 0,
     },
   });
   let pending = null;
@@ -27,14 +28,25 @@ function fixture({ max = 2, round = 0, perStatus = 5, talk = null, objective = a
     prepare: async () => ({ target }),
     async command(_target, _id, command, settings) {
       if (command === 'read') return { active: false, message: '', facts: facts() };
+      if (command === 'close') {
+        calls.push(['close', settings]);
+        return { active: false, message: '', closed: [] };
+      }
       if (command === 'start') {
         calls.push([settings.op, settings]);
         pending = settings;
         return { active: true, message: 'Đang nói chuyện…' };
       }
-      if (command === 'stop') return { active: false, message: 'Đã dừng.' };
+      if (command === 'stop') {
+        calls.push(['page-stop']);
+        return { active: false, message: 'Đã dừng.' };
+      }
       const op = pending.op;
       if (talk) return talk(op, game);
+      if (op === 'catch') {
+        Object.assign(game, { state: 2, counts: [pending.need] });
+        return { active: false, done: true, caught: [55], message: 'catch ok' };
+      }
       if (op === 'accept') Object.assign(game, { state: 1, counts: [0], bonus: 1, panel: 3002 });
       if (op === 'reward') Object.assign(game, { panel: 0, bonus: pending.raise ? 10 : game.bonus, items: game.items - (pending.raise ? 5 : 0) });
       if (op === 'buy') Object.assign(game, { state: 2, counts: [pending.count] });
@@ -55,17 +67,24 @@ function fixture({ max = 2, round = 0, perStatus = 5, talk = null, objective = a
       return { active: false, arrived: true, message: 'Đã tới.' };
     },
   };
+  let killedAt = 0;
   const fighter = {
     async command(_target, _id, command, settings) {
       if (command === 'start') {
         calls.push(['fight', settings]);
+        killedAt = Date.now();
         return { active: true, message: 'Đang tìm Thích Khách Tầm Thù…' };
       }
       if (command === 'stop') {
         calls.push(['fight-stop']);
         return { active: false, message: 'Đã dừng.' };
       }
-      game.counts = [Math.min(assassin.need, game.counts[0] + perStatus)];
+      let kills = perStatus;
+      if (killEveryMs) {
+        kills = Math.floor((Date.now() - killedAt) / killEveryMs);
+        killedAt += kills * killEveryMs;
+      }
+      game.counts = [Math.min(assassin.need, game.counts[0] + kills)];
       if (game.counts[0] >= assassin.need) game.state = 2;
       return { active: true, message: 'Đang đánh…' };
     },
@@ -87,6 +106,7 @@ test('a daily goes round after round: accept, raise to 10, hunt only the objecti
   void session.start(missionById('daily'), null, 'top');
   await until(t, () => session.snapshot().phase === 'off');
   assert.equal(session.snapshot().message, 'Đã trả 2 lần. Đã xong 2/2 Nhiệm Vụ Ngày hôm nay.');
+  assert.equal(session.snapshot().outcome, 'done', 'Hàng ngày moves on');
   assert.equal(game.round, 2);
   assert.deepEqual(calls.map(([kind]) => kind), ['walk', 'accept', 'reward', 'walk', 'fight', 'fight-stop', 'walk', 'handin', 'walk', 'accept', 'reward', 'walk', 'fight', 'fight-stop', 'walk', 'handin']);
   const [, reward] = calls.find(([kind]) => kind === 'reward');
@@ -141,6 +161,7 @@ test('a pick the game doesn’t confirm stops the run and is not tried again', a
   void session.start(missionById('daily'), null, 'off');
   await until(t, () => session.snapshot().phase === 'off');
   assert.match(session.snapshot().message, /chưa xác nhận được/);
+  assert.equal(session.snapshot().outcome, 'stopped', 'Hàng ngày stops');
   assert.equal(calls.filter(([kind]) => kind === 'accept').length, 1);
 });
 
@@ -154,6 +175,45 @@ test('a hunt with no kills for 3 minutes stops Tự Đánh and the run', async t
   assert.equal(calls.at(-1)[0], 'fight-stop');
 });
 
+test('a round past 15 minutes ends the run, though kills kept coming, and closes panels without confirming', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout', 'Date'] });
+  // One kill a minute: 20 would take 20 minutes, and no 3-minute stall ever comes.
+  const { session, calls, game } = fixture({ killEveryMs: 60_000 });
+  void session.start(missionById('daily'), null, 'off');
+  await until(t, () => session.snapshot().phase === 'off', 2400);
+  assert.equal(session.snapshot().message, 'Lần 1/2 Nhiệm Vụ Ngày đã quá 15 phút chưa xong. Đã dừng, nhiệm vụ vẫn giữ nguyên.');
+  assert.equal(session.snapshot().outcome, 'skipped', 'Hàng ngày moves on');
+  assert.ok(game.counts[0] >= 14 && game.counts[0] < 20, `counted ${game.counts[0]}`);
+  assert.equal(game.state, 1);
+  assert.deepEqual(calls.map(([kind]) => kind), ['walk', 'accept', 'reward', 'walk', 'fight', 'fight-stop', 'close']);
+  assert.deepEqual(calls.at(-1)[1], { taskId: 3002 });
+  assert.equal(session.busy(), false);
+});
+
+test('each round gets its own 15 minutes', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout', 'Date'] });
+  // One kill every 40 s: each round takes over 13 minutes, the two together over 26.
+  const { session, calls } = fixture({ killEveryMs: 40_000 });
+  void session.start(missionById('daily'), null, 'off');
+  await until(t, () => session.snapshot().phase === 'off', 4000);
+  assert.equal(session.snapshot().message, 'Đã trả 2 lần. Đã xong 2/2 Nhiệm Vụ Ngày hôm nay.');
+  assert.equal(calls.filter(([kind]) => kind === 'close').length, 0);
+});
+
+test('a mission page step runs to its end, then a round over its budget ends the run', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout', 'Date'] });
+  const { session, calls } = fixture({ talk: (op, game) => {
+    if (op === 'reward' && Date.now() < 16 * 60_000) return { active: true, message: 'Đang xem bảng nhiệm vụ…' };
+    if (op === 'accept') Object.assign(game, { state: 1, counts: [0], bonus: 1, panel: 3002 });
+    if (op === 'reward') game.panel = 0;
+    return { active: false, done: true, message: `${op} ok` };
+  } });
+  void session.start(missionById('daily'), null, 'off');
+  await until(t, () => session.snapshot().phase === 'off', 2400);
+  assert.match(session.snapshot().message, /^Lần 1\/2 Nhiệm Vụ Ngày đã quá 15 phút/);
+  assert.deepEqual(calls.map(([kind]) => kind), ['walk', 'accept', 'reward', 'close']);
+});
+
 test('Stop during a hunt halts Tự Đánh and ends the run', async t => {
   t.mock.timers.enable({ apis: ['setTimeout', 'Date'] });
   const { session, calls } = fixture({ perStatus: 1 });
@@ -162,6 +222,7 @@ test('Stop during a hunt halts Tự Đánh and ends the run', async t => {
   session.stop();
   await until(t, () => session.snapshot().phase === 'off');
   assert.match(session.snapshot().message, /Đã dừng/);
+  assert.equal(session.snapshot().outcome, 'stopped');
   assert.equal(calls.at(-1)[0], 'fight-stop');
   assert.equal(session.busy(), false);
 });
@@ -172,4 +233,33 @@ test('a run needs the Tự Đánh loot setting to be readable', () => {
   assert.equal(session.busy(), false);
   assert.match(session.snapshot().message, /Nhặt đồ/);
   assert.deepEqual(calls, []);
+});
+
+// A Bắt round: one Ngựa Hoang caught around its tile, then handed in as template 7.
+const mare = { kind: 8, id: 0, need: 1, name: 'Ngựa Hoang', sceneId: 20015, sceneName: 'Hoa Sơn', x: 60, y: 80 };
+
+test('a Bắt round walks to the objective’s tile, catches there, and hands in the mount it caught', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout', 'Date'] });
+  const { session, calls } = fixture({ max: 1, objective: mare });
+  void session.start(missionById('daily'), null, 'off');
+  await until(t, () => session.snapshot().phase === 'off');
+  assert.equal(session.snapshot().message, 'Đã trả 1 lần. Đã xong 1/1 Nhiệm Vụ Ngày hôm nay.');
+  assert.deepEqual(calls.map(([kind]) => kind), ['walk', 'accept', 'reward', 'walk', 'catch', 'walk', 'handin']);
+  assert.deepEqual([calls[3][1].sceneId, calls[3][1].tx, calls[3][1].ty], [20015, 60, 80]);
+  assert.deepEqual([calls[4][1].name, calls[4][1].need, calls[4][1].sceneId], ['Ngựa Hoang', 1, 20015]);
+  assert.deepEqual([calls[6][1].mount, calls[6][1].caught], [7, [55]]);
+});
+
+test('a Bắt step still catching when the round runs out of time is halted, and panels close without confirming', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout', 'Date'] });
+  const { session, calls } = fixture({ objective: mare, talk: (op, game) => {
+    if (op === 'catch') return { active: true, message: 'Đang bắt Ngựa Hoang (0/1)…' };
+    if (op === 'accept') Object.assign(game, { state: 1, counts: [0], bonus: 1, panel: 3002 });
+    if (op === 'reward') game.panel = 0;
+    return { active: false, done: true, message: `${op} ok` };
+  } });
+  void session.start(missionById('daily'), null, 'off');
+  await until(t, () => session.snapshot().phase === 'off', 2400);
+  assert.match(session.snapshot().message, /^Lần 1\/2 Nhiệm Vụ Ngày đã quá 15 phút/);
+  assert.deepEqual(calls.map(([kind]) => kind), ['walk', 'accept', 'reward', 'walk', 'catch', 'page-stop', 'close']);
 });

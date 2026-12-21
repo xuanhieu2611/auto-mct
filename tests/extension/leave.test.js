@@ -217,3 +217,32 @@ test('leaves the last floor of a chain without a kill count only with no monster
   assert.match(plainFinal.start().message, /mọi quái trong Thiên Quan 13 đã chết/, 'only when the runner asks for it');
   assert.equal(fixture(leavePage, { ...final, leave: { ...leave, emptyMap: 'yes' } }).start().message, 'Cài đặt rời bản đồ không hợp lệ.');
 });
+
+test('Mê Cung confirms the exact leave prompt once on floor 16, with nothing to clear, and only at its gate', async () => {
+  const { leavePage } = await loadPage;
+  const leave = { sceneId: 20191, mapName: 'Mê Cung 16', gate: { tx: 78, ty: 80 }, exitSceneId: 20002, exitName: 'Tương Dương', reached: true };
+  const floor16 = { at: [78, 80], sceneId: 20191, hud: '', leave, monsters: [{ kind: 3, name: 'Chuột', hp: 50, dead: false }] };
+  const t = fixture(leavePage, floor16);
+  assert.equal(t.start().message, 'Đang chờ hộp thoại rời bản đồ ở cổng…');
+  t.dialog('Đồng ý rời khỏi bản đồ?');
+  t.step();
+  assert.deepEqual(t.clicks, ['Xác nhận']);
+  t.play(5000);
+  assert.deepEqual(t.clicks, ['Xác nhận'], 'never twice, even with the prompt still up');
+  t.scene.info.id = 20002;
+  t.step();
+  assert.deepEqual(t.status(), { active: false, message: 'Đã qua cổng ra Tương Dương.', arrived: true });
+
+  const other = fixture(leavePage, floor16);
+  other.dialog('Đồng ý rời khỏi Mê Cung?');
+  other.start();
+  other.play(5000);
+  assert.deepEqual(other.clicks, [], 'any other prompt is left alone');
+  const away = fixture(leavePage, { ...floor16, at: [60, 60] });
+  away.dialog('Đồng ý rời khỏi bản đồ?');
+  assert.equal(away.start().message, 'Không ở cổng của Mê Cung 16. Không rời.');
+  assert.deepEqual(away.clicks, []);
+  const floor15 = fixture(leavePage, { ...floor16, sceneId: 20190 });
+  assert.equal(floor15.start().message, 'Không ở Mê Cung 16. Không có gì để rời.');
+  assert.equal(fixture(leavePage, { ...floor16, leave: { ...leave, emptyMap: true } }).start().message, 'Cài đặt rời bản đồ không hợp lệ.');
+});

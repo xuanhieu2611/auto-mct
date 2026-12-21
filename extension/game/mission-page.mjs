@@ -4,14 +4,21 @@
 // leave an action behind:
 // - accept, handin, find: pick the mission in the open NPC's dialog, the row the client marks (nhận), (giao), or
 //   (đối thoại), as the client's own mission runner does, and confirm it from the server's task:result and the store.
-//   A hand-in with `submit` hands in a plain one of that item in the game's Nộp picker.
+//   A hand-in with `submit` hands in a plain one of that item in the game's Nộp picker, and one with `mount` one
+//   mount of that template (horseId) in the game's mount picker, preferring one of `caught`, the instance IDs this
+//   round's Bắt caught.
 // - buy: buy `count` of item `itemId` from the shop of an NPC standing at the objective's tile (`x`, `y`), opened
 //   with its Giao dịch row, at the listed price plus the city's tax, at most `limit` đồng in all, confirmed by the
 //   bag and the đồng spent.
+// - catch: catch the Bắt objective `index`'s wild mounts named `name` on map `sceneId` with the client's own
+//   interact, at most one try every `gap` ms, until the objective's count reaches `need`. Each catch is confirmed by
+//   that count rising; `stall` ms without one, a full stable, or a death ends it. It reports the new mounts' IDs.
 // - reward: on the game's reward panel, press Tăng phần thưởng and confirm its Thưởng Phạt Lệnh prompt until the
 //   level reaches `top` or, with a `prize`, the items offered include it (only with `raise`), checking each press
 //   spent exactly one, then close the panel.
 // Nothing is retried: a click whose result isn't confirmed ends the step as uncertain.
+// `close`, after a round ran out of time, closes what a step may have left open: the Thưởng Phạt Lệnh prompt and the
+// Nộp picker with their Hủy, this mission's reward panel, the shop, and the NPC dialog. It confirms nothing.
 export function missionPage(command, origin, characterId, runId, settings = {}) {
   const report = (message, extra = {}) => ({ active: false, message, ...extra });
   if (location.origin !== origin || !['/choi', '/choi/'].includes(location.pathname)) return report('Trang game đã thay đổi.');
@@ -21,7 +28,7 @@ export function missionPage(command, origin, characterId, runId, settings = {}) 
     if (run?.id !== runId) return report('Không còn thao tác nhiệm vụ.');
     return command === 'stop' ? run.stop() : run.poll();
   }
-  if (command !== 'read' && command !== 'start') return report('Lệnh không hợp lệ.');
+  if (!['read', 'start', 'close'].includes(command)) return report('Lệnh không hợp lệ.');
   const client = window.vlcm;
   const { game, scene, bus } = client ?? {};
   const tasks = game?.tasks;
@@ -64,24 +71,69 @@ export function missionPage(command, origin, characterId, runId, settings = {}) 
     };
   }
   const panelTask = () => (cyc?.isOpen === true ? cyc.taskId : 0);
+  // The mounts the character keeps, as game.mounts lists them, or null.
+  const mounts = game.mounts;
+  const stableList = () => {
+    const list = typeof mounts?.list === 'function' ? mounts.list() : null;
+    return Array.isArray(list) ? list : null;
+  };
+  const stable = () => {
+    const list = stableList();
+    const max = typeof mounts?.maxSlot === 'function' ? mounts.maxSlot() : null;
+    return list && Number.isSafeInteger(max) ? { count: list.length, max } : null;
+  };
   function facts() {
     return {
       sceneId: scene.info?.id ?? null, sceneName: scene.info?.name ?? '', tx: scene.main?.tx, ty: scene.main?.ty, level: game.attr?.level ?? 0,
       dead: scene.main?.dead === true, panel: panelTask(), items: Number.isSafeInteger(settings.itemId) ? itemCount(settings.itemId) : null,
-      mission: mission(),
+      stable: stable(), mission: mission(),
     };
   }
   if (command === 'read') {
     if (game.loading || !scene.main) return report('Bản đồ đang tải…', { retry: true });
     return report('', { facts: facts() });
   }
-
   if (window[key]) return report('Một thao tác nhiệm vụ đang chạy.');
-  const { op, name, npcId, index, raise, top, itemId, prize = null, submit = 0, count, x, y, limit, runsHidden } = settings;
+  if (command === 'close') {
+    // The prompt and the picker sit above the panel, so they go first. Their Hủy and the client's close functions
+    // only hide the windows; none of them sends anything.
+    const closed = [];
+    for (const [selector, button, label] of [['.lt-tip', '.lt-tip-cancel', 'hộp tăng phần thưởng'], ['.lt-submit', '.lt-submit-cancel', 'hộp nộp']]) {
+      for (const box of shown(document, selector)) {
+        const cancel = box.querySelector(button);
+        if (!visible(cancel) || text(cancel) !== 'Hủy') continue;
+        cancel.click();
+        closed.push(label);
+      }
+    }
+    if (cyc?.isOpen === true && cyc.taskId === taskId && typeof cyc.close === 'function') {
+      cyc.close();
+      closed.push('bảng nhiệm vụ');
+    }
+    const shop = game.items?.store;
+    if (shop?.shop && typeof shop.closeShop === 'function') {
+      shop.closeShop();
+      closed.push('cửa hàng');
+    }
+    if (tasks.dialog.isOpen === true && typeof tasks.dialog.close === 'function') {
+      tasks.dialog.close();
+      closed.push('hộp thoại NPC');
+    }
+    return report(closed.length ? `Đã đóng ${closed.join(', ')}.` : '', { closed });
+  }
+
+  const {
+    op, name, npcId, index, raise, top, itemId, prize = null, submit = 0, mount = 0, caught = [], count, x, y, limit, need, sceneId, gap, stall,
+    runsHidden,
+  } = settings;
   const talking = ['accept', 'handin', 'find'].includes(op);
   const buying = op === 'buy';
-  if (!(talking || buying || op === 'reward')
-    || (talking && (typeof name !== 'string' || !name || !Number.isSafeInteger(npcId) || npcId <= 0 || !Number.isSafeInteger(submit) || submit < 0))
+  const catching = op === 'catch';
+  if (!(talking || buying || catching || op === 'reward')
+    || (talking && (typeof name !== 'string' || !name || !Number.isSafeInteger(npcId) || npcId <= 0 || !Number.isSafeInteger(submit) || submit < 0
+      || !Number.isSafeInteger(mount) || mount < 0 || (submit > 0 && mount > 0) || !Array.isArray(caught) || !caught.every(Number.isSafeInteger)))
+    || (catching && (typeof name !== 'string' || !name || !Number.isSafeInteger(index) || index < 0 || !Number.isSafeInteger(need) || need < 1
+      || !Number.isSafeInteger(sceneId) || sceneId <= 0 || !Number.isSafeInteger(gap) || gap <= 0 || !Number.isSafeInteger(stall) || stall <= 0))
     || (buying && (typeof name !== 'string' || !name || !Number.isSafeInteger(itemId) || itemId <= 0 || !Number.isSafeInteger(count)
       || count < 1 || count > 99 || !Number.isSafeInteger(x) || !Number.isSafeInteger(y) || !Number.isSafeInteger(limit) || limit <= 0))
     || (op === 'find' && !Number.isSafeInteger(index))
@@ -114,6 +166,14 @@ export function missionPage(command, origin, characterId, runId, settings = {}) 
   let seller = null;
   let tried = 0;
   let bought = null;
+  let picking = null;
+  let rode = null;
+  let quarry = null;
+  let triedAt = 0;
+  let tries = 0;
+  let counted = 0;
+  let countedAt = 0;
+  const kept = new Set((stableList() ?? []).map(held => held.id));
   const results = [];
   const onResult = event => {
     if (event?.taskId === taskId) results.push({ act: event.act, ok: event.ok === true, npcId: event.npcId });
@@ -173,12 +233,15 @@ export function missionPage(command, origin, characterId, runId, settings = {}) 
         : now.state === 2 || (now.counts[index] ?? 0) > (before.counts[index] ?? 0));
     const given = !handed || (itemCount(submit) ?? handed.have) < handed.have;
     if (answered && changed && given) {
-      return end(op === 'handin' ? `Đã trả ${name} lần ${now.round}/${now.max}.` : `Đã ${verb.toLowerCase()} ${name}.`, { done: true });
+      return end(op === 'handin' ? `Đã trả ${name} lần ${now.round}/${now.max}.${rode ? ` Đã nộp ${rode.name}.` : ''}` : `Đã ${verb.toLowerCase()} ${name}.`, { done: true });
     }
     const pickers = shown(document, '.lt-submit');
     if (pickers.length) {
-      if (op !== 'handin' || !submit || handed) return end('Game đang hỏi nộp vật phẩm hoặc thú cưỡi. Hãy tự chọn trong game.', { uncertain: true });
-      return hand(pickers);
+      if (op === 'handin' && mount && !rode) return handMount(pickers);
+      if (op === 'handin' && submit && !handed) return hand(pickers);
+      // A mount picker back after its Nộp is closed, never pressed again.
+      if (rode) cancelAll(pickers);
+      return end('Game đang hỏi nộp vật phẩm hoặc thú cưỡi. Hãy tự chọn trong game.', { uncertain: true });
     }
     // A talk can take a few pages, which the client's own runner turns with the dialog's next button.
     if (ownDialog() && dialog.next && nexts < 5 && visible(dialog.underEl)) {
@@ -187,6 +250,110 @@ export function missionPage(command, origin, characterId, runId, settings = {}) 
       return pending();
     }
     if (Date.now() >= deadline) return end(`Đã chọn ${name} nhưng chưa xác nhận được. Hãy kiểm tra trong game.`, { uncertain: true });
+    return pending();
+  }
+
+  const cancelAll = boxes => {
+    for (const box of boxes) {
+      const cancel = box.querySelector('.lt-submit-cancel');
+      if (visible(cancel) && text(cancel) === 'Hủy') cancel.click();
+    }
+  };
+  // The mount picker lists the stable's mounts of the loop's template (horseId), each row's data-mount its instance
+  // ID, the first selected. Only one that isn't ridden or fighting and can be released is handed in, preferring one
+  // this round caught, and only when that leaves exactly one.
+  const level = held => `${held.grade}cấp`;
+  function rideOf(row, list) {
+    if (row.dataset?.mount !== undefined) return list.find(held => held.id === Number(row.dataset.mount)) ?? null;
+    // A row without its ID is matched by its exact name and level, and only when that names one mount.
+    const named = list.filter(held => held.name?.trim() === text(row.querySelector('.lt-ride-name'))
+      && level(held) === text(row.querySelector('.lt-ride-level')));
+    return named.length === 1 ? named[0] : undefined;
+  }
+  function handMount(pickers) {
+    const box = pickers[0];
+    const ok = box.querySelector('.lt-submit-ok');
+    const cancel = box.querySelector('.lt-submit-cancel');
+    const buttons = shown(box, '.lt-btn2').map(text).sort();
+    const exact = pickers.length === 1 && box.classList.contains('lt-submit-ride') && text(box.querySelector('.lt-submit-title')) === 'Trả nhiệm vụ thú'
+      && visible(ok) && text(ok) === 'Nộp' && visible(cancel) && text(cancel) === 'Hủy' && JSON.stringify(buttons) === JSON.stringify(['Hủy', 'Nộp', 'Xem tin']);
+    const quit = reason => {
+      if (visible(cancel)) cancel.click();
+      return end(reason);
+    };
+    if (!exact) return quit('Hộp nộp thú cưỡi khác thường nên đã bấm Hủy.');
+    const rows = shown(box, '.lt-ride-row');
+    if (picking) {
+      // The client marks the chosen row is-select; Nộp goes only with that one row marked.
+      const marked = rows.filter(row => row.classList.contains('is-select'));
+      if (marked.length !== 1 || marked[0] !== picking.row || ok.disabled) {
+        return Date.now() >= deadline ? quit(`Không chọn được ${picking.held.name} để nộp.`) : pending();
+      }
+      rode = picking.held;
+      after(8000);
+      message = `Đã nộp ${rode.name}. Đang chờ game xác nhận…`;
+      ok.click();
+      return pending();
+    }
+    const list = stableList();
+    const ride = typeof mounts?.rideId === 'function' ? mounts.rideId() : null;
+    const fight = typeof game.mountFight?.id === 'function' ? game.mountFight.id() : null;
+    if (!list || !Number.isSafeInteger(ride) || !Number.isSafeInteger(fight)) return quit('Không đọc được chuồng thú cưỡi nên đã bấm Hủy.');
+    const matched = rows.map(row => ({ row, held: rideOf(row, list) }));
+    if (matched.some(({ held }) => held === undefined)) return quit('Hộp nộp có thú cưỡi không phân biệt được nên đã bấm Hủy.');
+    const fits = matched.filter(({ held }) => held && held.horseId === mount && held.id !== ride && held.id !== fight && held.canRelease !== false);
+    const fresh = fits.filter(({ held }) => caught.includes(held.id));
+    const choices = fresh.length ? fresh : fits;
+    if (choices.length !== 1) {
+      return quit(choices.length ? `Có ${choices.length} thú cưỡi có thể nộp, không biết chọn con nào. Hãy tự trả ${name} trong game.`
+        : `Không có thú cưỡi hợp lệ để nộp. Hãy tự trả ${name} trong game.`);
+    }
+    picking = choices[0];
+    after(3000);
+    message = `Đang chọn ${picking.held.name} để nộp…`;
+    if (!picking.row.classList.contains('is-select')) picking.row.click();
+    return pending();
+  }
+
+  // Bắt: wild mounts are monsters (kind 3) whose cfgId the client lists in game.mounts.wild, and game.interact
+  // walks within 3 tiles of one and asks the server to catch it, which casts "Đang bắt..." (.mount-cast).
+  const newMounts = () => (stableList() ?? []).filter(held => !kept.has(held.id)).map(held => held.id);
+  const countNow = () => Math.max(0, mission()?.counts[index] ?? 0);
+  function capture() {
+    if (client.scene !== scene || scene.main !== player || scene.info?.id !== sceneId) return end('Bản đồ đã đổi. Đã dừng bắt.', { caught: newMounts() });
+    if (player.dead) return end('Nhân vật đã chết. Hãy hồi sinh rồi bắt đầu lại.', { caught: newMounts() });
+    const now = mission();
+    if (!now) return end('Không đọc được nhiệm vụ.', { caught: newMounts() });
+    const have = countNow();
+    if (now.state !== 1 || have >= need) return end(`Đã bắt đủ ${name} (${Math.min(have, need)}/${need}).`, { done: true, caught: newMounts() });
+    if (have > counted) {
+      counted = have;
+      countedAt = Date.now();
+    }
+    const held = stable();
+    if (!held) return end('Không đọc được chuồng thú cưỡi.', { caught: newMounts() });
+    if (held.max > 0 && held.count >= held.max) {
+      return end(`Chuồng ngựa đã đầy (${held.count}/${held.max}). Hãy thả bớt thú cưỡi rồi bắt đầu lại.`, { caught: newMounts() });
+    }
+    if (Date.now() - countedAt >= stall) {
+      return end(`Không bắt thêm được ${name} trong ${Math.round(stall / 60_000)} phút.`, { caught: newMounts() });
+    }
+    if (modal()) return end('Game đang mở một hộp thoại khác. Đã dừng bắt.', { caught: newMounts() });
+    message = `Đang bắt ${name} (${have}/${need})…`;
+    if (player.moving || shown(document, '.mount-cast').length || Date.now() - triedAt < gap) return pending();
+    const wild = [...(scene.chars?.values?.() ?? [])]
+      .filter(actor => actor?.kind === 3 && !actor.dead && mounts.wild(actor.cfgId) && actor.name?.replace(/\s+/g, ' ').trim() === name);
+    const target = wild.find(actor => actor.id === quarry)
+      ?? wild.sort((a, b) => apart(a, player.tx, player.ty) - apart(b, player.tx, player.ty))[0];
+    if (!target) {
+      message = `Chưa thấy ${name} quanh đây. Đang chờ…`;
+      return pending();
+    }
+    quarry = target.id;
+    triedAt = Date.now();
+    tries++;
+    try { game.interact(target); }
+    catch { return end(`Không bắt được ${name}.`, { caught: newMounts() }); }
     return pending();
   }
 
@@ -387,7 +554,7 @@ export function missionPage(command, origin, characterId, runId, settings = {}) 
   function poll() {
     renew();
     if (!tied()) return end('Kết nối hoặc nhân vật đã thay đổi.');
-    return talking ? talk() : buying ? buy() : reward();
+    return talking ? talk() : buying ? buy() : catching ? capture() : reward();
   }
 
   if (talking) {
@@ -408,6 +575,16 @@ export function missionPage(command, origin, characterId, runId, settings = {}) 
     if (!sellers.length) return report(`Không thấy ai bán ${name} ở đây. Hãy tự mua.`);
     phase = 'talk';
     message = `Đang tìm người bán ${name}…`;
+  } else if (catching) {
+    if (scene.info?.id !== sceneId) return report(`Hãy tới chỗ bắt ${name} trước.`);
+    if (modal()) return report('Game đang mở một hộp thoại khác. Hãy đóng nó trước.');
+    if (typeof game.interact !== 'function' || typeof mounts?.wild !== 'function' || !stable()) {
+      return report('Phiên bản game này không cho bắt thú cưỡi.');
+    }
+    counted = countNow();
+    countedAt = Date.now();
+    phase = 'catching';
+    message = `Đang tìm ${name}…`;
   } else {
     if (!box()) return report('Bảng nhiệm vụ của game không mở.');
     phase = 'check';
@@ -415,7 +592,8 @@ export function missionPage(command, origin, characterId, runId, settings = {}) 
   }
   window[key] = {
     id: runId, poll,
-    stop: () => end(['sent', 'raising', 'buying'].includes(phase) ? 'Đã dừng. Lựa chọn đã gửi có thể vẫn diễn ra.' : 'Đã dừng.'),
+    stop: () => (catching ? end(tries ? 'Đã dừng. Lần bắt đã gửi có thể vẫn diễn ra.' : 'Đã dừng.', { caught: newMounts() })
+      : end(['sent', 'raising', 'buying'].includes(phase) ? 'Đã dừng. Lựa chọn đã gửi có thể vẫn diễn ra.' : 'Đã dừng.')),
   };
   renew();
   bus.on('task:result', onResult);

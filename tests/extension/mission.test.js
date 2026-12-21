@@ -1,8 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  BUY_LIMIT, HUNT_RANGE, MISSIONS, REWARD_ITEM_ID, TOP_REWARD, buySettings, huntSettings, missionById, nextStep, npcTrip, progressText,
-  rewardSettings, talkSettings,
+  BUY_LIMIT, CATCH_GAP_MS, CATCH_STALL_MS, HUNT_RANGE, MISSIONS, REWARD_ITEM_ID, ROUND_LIMIT_MS, TOP_REWARD, buySettings, catchSettings,
+  huntSettings, missionById, nextStep, npcTrip, progressText, rewardSettings, roundClock, roundOverdue, talkSettings,
 } from '../../extension/routines/mission.mjs';
 
 const daily = missionById('daily');
@@ -70,15 +70,40 @@ test('the period’s last round ends the run as done', () => {
   assert.equal(nextStep(daily, facts({ mission: { state: null } })).kind, 'stop');
 });
 
-test('objectives and hand-ins Auto MCT doesn’t do are left to the player', () => {
-  for (const kind of [8, 9, 42]) {
+test('objectives Auto MCT doesn’t do are left to the player', () => {
+  for (const kind of [9, 42]) {
     const step = nextStep(daily, doing([0], { objectives: [{ ...assassin, kind, name: 'Bì Giáp' }] }));
     assert.equal(step.kind, 'stop');
     assert.match(step.message, /tự làm trong game/);
   }
-  const step = nextStep(daily, facts({ mission: { state: 2, pickMount: 7 } }));
-  assert.equal(step.kind, 'stop');
-  assert.match(step.message, /nộp thú cưỡi/);
+});
+
+// A Bắt objective as the client describes it: kind 8, a name, and the tile its link walks to. Its hand-in takes a
+// mount of template (horseId) 7.
+const horse = { kind: 8, id: 0, need: 1, name: 'Ngựa Hoang', sceneId: 20015, sceneName: 'Hoa Sơn', x: 60, y: 80 };
+const stable = (count, max = 5) => ({ stable: { count, max } });
+
+test('a Bắt objective catches at its tile while the stable has room, then hands the mount in', () => {
+  const step = nextStep(daily, { ...doing([0], { objectives: [horse], pickMount: 7 }), ...stable(2) });
+  assert.deepEqual(step, { kind: 'catch', index: 0, objective: horse });
+  assert.deepEqual(catchSettings(daily, step), {
+    op: 'catch', taskId: 3002, index: 0, name: 'Ngựa Hoang', need: 1, sceneId: 20015, gap: CATCH_GAP_MS, stall: CATCH_STALL_MS,
+  });
+  assert.equal(CATCH_GAP_MS, 3200);
+  assert.match(progressText(daily, doing([0], { objectives: [horse] }).mission), /Bắt Ngựa Hoang \(0\/1\)/);
+
+  const handin = nextStep(daily, facts({ mission: { state: 2, counts: [1], objectives: [horse], pickMount: 7 } }));
+  assert.deepEqual(handin, { kind: 'handin', npc: elder, mount: 7 });
+  assert.deepEqual(talkSettings(daily, handin, [55]), { op: 'handin', taskId: 3002, name: 'Nhiệm Vụ Ngày', npcId: 1724, index: undefined, submit: 0, mount: 7, caught: [55] });
+});
+
+test('a full or unreadable stable stops a Bắt round before catching', () => {
+  const full = nextStep(daily, { ...doing([0], { objectives: [horse] }), ...stable(5) });
+  assert.equal(full.kind, 'stop');
+  assert.match(full.message, /Chuồng ngựa đã đầy \(5\/5\)/);
+  assert.match(nextStep(daily, doing([0], { objectives: [horse] })).message, /Không đọc được chuồng/);
+  assert.equal(nextStep(daily, { ...doing([0], { objectives: [{ ...horse, name: ' ' }] }), ...stable(0) }).kind, 'stop');
+  assert.equal(nextStep(daily, { ...doing([0], { objectives: [{ ...horse, sceneId: 0 }] }), ...stable(0) }).kind, 'stop');
 });
 
 // The live daily's 11th round of 2026-12-19: one Yết Chi Khấu, sold by Lưu Tư Vũ at that tile in Tương Dương.
@@ -107,7 +132,11 @@ test('a Tìm objective walks to that NPC and reports there', () => {
 test('levels, deaths, and a store that doesn’t match stop the run', () => {
   assert.match(nextStep(daily, facts({ level: 10 })).message, /cần cấp 20/);
   assert.match(nextStep(daily, facts({ level: 151 })).message, /cấp 150 trở xuống/);
+  // A level outside the mission is one Hàng ngày passes over; a death needs the player.
+  assert.equal(nextStep(daily, facts({ level: 10 })).skip, true);
+  assert.equal(nextStep(daily, facts({ level: 151 })).skip, true);
   assert.match(nextStep(daily, facts({ dead: true })).message, /hồi sinh/);
+  assert.equal(nextStep(daily, facts({ dead: true })).skip, undefined);
   assert.equal(nextStep(daily, facts({ mission: { type: 5 } })).kind, 'stop');
   assert.equal(nextStep(daily, { mission: null }).kind, 'stop');
   assert.equal(nextStep(daily, doing([0], { objectives: [{ ...assassin, sceneId: 0 }] })).kind, 'stop');
@@ -126,7 +155,26 @@ test('settings for the pages: free flight, only the objective monster, and exact
   assert.deepEqual(hunt.quarry, { cfgId: 1830, name: 'Thích Khách Tầm Thù' });
   assert.equal(hunt.range, HUNT_RANGE);
   assert.equal(hunt.targetMode, 'monsters');
-  assert.deepEqual(talkSettings(daily, { kind: 'accept', npc: elder }), { op: 'accept', taskId: 3002, name: 'Nhiệm Vụ Ngày', npcId: 1724, index: undefined, submit: 0 });
+  assert.deepEqual(talkSettings(daily, { kind: 'accept', npc: elder }), {
+    op: 'accept', taskId: 3002, name: 'Nhiệm Vụ Ngày', npcId: 1724, index: undefined, submit: 0, mount: 0, caught: [],
+  });
   assert.deepEqual(rewardSettings(daily, { raise: true, prize: null }), { op: 'reward', taskId: 3002, raise: true, top: 10, itemId: 1014, prize: null });
   assert.deepEqual(rewardSettings(daily, { raise: true, prize: daily.prize }).prize, { id: 1215, name: 'Chân Long Đồng Nhân' });
+});
+
+test('each round gets 15 minutes from when its round number first appears, whatever happens inside it', () => {
+  assert.equal(ROUND_LIMIT_MS, 15 * 60_000);
+  const first = doing([0]).mission;
+  const clock = roundClock(null, first, 1000);
+  assert.deepEqual(clock, { round: 0, max: 20, since: 1000 });
+  // Kills, a raised level, and a read without the mission keep the budget.
+  assert.equal(roundClock(clock, { ...first, counts: [12], bonus: 10, state: 2 }, 500_000), clock);
+  assert.equal(roundClock(clock, null, 600_000), clock);
+  assert.equal(roundOverdue(daily, clock, 1000 + ROUND_LIMIT_MS - 1), null);
+  assert.equal(roundOverdue(daily, clock, 1000 + ROUND_LIMIT_MS), 'Lần 1/20 Nhiệm Vụ Ngày đã quá 15 phút chưa xong. Đã dừng, nhiệm vụ vẫn giữ nguyên.');
+  assert.equal(roundOverdue(daily, null, 1000 + ROUND_LIMIT_MS), null);
+  // The next round starts its own budget.
+  const next = roundClock(clock, { ...first, round: 1 }, 800_000);
+  assert.deepEqual(next, { round: 1, max: 20, since: 800_000 });
+  assert.equal(roundOverdue(daily, next, 1000 + ROUND_LIMIT_MS), null);
 });

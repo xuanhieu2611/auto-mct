@@ -3,6 +3,10 @@
 // still next to an open gate, H5 itself sends the one request to go through; this page sends nothing.
 // An unexpected dialog stops it. At a paid Thiên Quan gate, as the user approved, it presses Xác nhận
 // once on the exact 1 Hoa Hồng prompt, then waits for the expected next stage. It never presses again.
+// A Mê Cung gate (`maze`) can lead up, back, or to the secret room, so it waits for any map load after the one the
+// runner saw (`fromSeq`, the client's load count) and reports `arrived`; the runner reads where. It answers no
+// prompt there, and stops if the character dies. A gate that did nothing, or a walk that ended off the gate, is
+// reported `stuck`, so the runner may walk to it once more.
 export function crossPage(command, origin, characterId, runId, settings = {}) {
   const key = Symbol.for('auto-mct.cross-run');
   const now = () => performance.now();
@@ -17,12 +21,15 @@ export function crossPage(command, origin, characterId, runId, settings = {}) {
   }
   if (command !== 'start') return report('Lệnh qua cổng không hợp lệ.');
 
-  const { sceneId, mapName, gate, nextSceneId, nextName, paidGate = false } = settings ?? {};
+  const { sceneId, mapName, gate, paidGate = false, maze = false, fromSeq } = settings ?? {};
+  const { nextSceneId, nextName = maze ? 'bản đồ sau' : undefined } = settings ?? {};
   const tile = value => Number.isSafeInteger(value) && value >= 0 && value <= 32767;
-  if (!Number.isSafeInteger(sceneId) || !tile(gate?.tx) || !tile(gate?.ty) || !Number.isSafeInteger(nextSceneId)
-    || typeof mapName !== 'string' || typeof nextName !== 'string' || typeof paidGate !== 'boolean') {
+  if (!Number.isSafeInteger(sceneId) || !tile(gate?.tx) || !tile(gate?.ty) || typeof mapName !== 'string'
+    || typeof nextName !== 'string' || typeof paidGate !== 'boolean' || typeof maze !== 'boolean'
+    || (maze ? paidGate || nextSceneId !== undefined || !Number.isSafeInteger(fromSeq) : !Number.isSafeInteger(nextSceneId))) {
     return report('Cài đặt qua cổng không hợp lệ.');
   }
+  const stuck = message => ({ ...report(message), ...(maze && { stuck: true }) });
   const client = window.vlcm;
   const { game, scene } = client ?? {};
   const player = scene?.main;
@@ -30,8 +37,12 @@ export function crossPage(command, origin, characterId, runId, settings = {}) {
   if (game.loading) return { ...report(`Đang chờ ${nextName} tải xong…`), retry: true };
   if (!player || game.loading) return report('Hãy vào game và chờ bản đồ tải xong.');
   if (previous?.status().active) return report('Đang chờ ở cổng rồi.');
-  if (scene.info?.id === nextSceneId) return report(`Đã ở ${nextName} rồi.`, true);
+  // A map loaded since the runner looked: the walk already took the character through.
+  const loaded = () => maze && game.loadSeq !== fromSeq;
+  if (loaded()) return report(`Đã qua cổng của ${mapName}.`, true);
+  if (!maze && scene.info?.id === nextSceneId) return report(`Đã ở ${nextName} rồi.`, true);
   if (scene.info?.id !== sceneId) return report(`Không ở ${mapName}.`);
+  if (maze && player.dead) return report('Nhân vật đã chết. Đã dừng.');
   // H5 asks to go through within 1 tile. A paid Thiên Quan prompt was still visible 2 tiles away.
   const atGate = (range = 1) => Math.max(Math.abs(player.tx - gate.tx), Math.abs(player.ty - gate.ty)) <= range;
 
@@ -72,11 +83,14 @@ export function crossPage(command, origin, characterId, runId, settings = {}) {
     return null;
   }
 
-  if (!atGate() && !(paidGate && atGate(2) && prompt() === paidPrompt)) return report(`Không ở cổng của ${mapName}.`);
-  // H5 marks each gate closed or open from the server's gate list.
-  const gateOpen = () => (Array.isArray(scene.info.trans) ? scene.info.trans : [])
-    .find(t => t?.x === gate.tx && t.y === gate.ty)?.closed === false;
-  if (!gateOpen()) return report(`Cổng sang ${nextName} chưa mở.`);
+  if (!atGate() && !(paidGate && atGate(2) && prompt() === paidPrompt)) return stuck(`Không ở cổng của ${mapName}.`);
+  // H5 marks each gate closed or open from the server's gate list. A Mê Cung gate is open unless that list
+  // closes it, as Autonhalam reads it, since its floors open without a fight.
+  const gateOpen = () => {
+    const entry = (Array.isArray(scene.info.trans) ? scene.info.trans : []).find(t => t?.x === gate.tx && t.y === gate.ty);
+    return maze ? !!entry && entry.closed !== true : entry?.closed === false;
+  };
+  if (!gateOpen()) return report(maze ? `Cổng ở (${gate.tx}, ${gate.ty}) của ${mapName} chưa mở.` : `Cổng sang ${nextName} chưa mở.`);
 
   const crossMs = 10_000;
   const loadMs = 30_000;
@@ -87,15 +101,17 @@ export function crossPage(command, origin, characterId, runId, settings = {}) {
   let expires = began + leaseMs;
   let active = true;
   let arrived = false;
-  let message = `Đang qua cổng sang ${nextName}…`;
+  let message = maze ? `Đang qua cổng của ${mapName}…` : `Đang qua cổng sang ${nextName}…`;
   let confirmedAt = null;
   let loadingAt = null;
+  let stuckAt = false;
   let timer;
 
-  function stop(reason) {
+  function stop(reason, gateStuck = false) {
     if (!active) return;
     active = false;
     message = reason;
+    stuckAt = maze && gateStuck;
     clearInterval(timer);
   }
 
@@ -104,20 +120,25 @@ export function crossPage(command, origin, characterId, runId, settings = {}) {
     if (at >= expires) return stop('Bảng điều khiển đã ngắt. Đã dừng.');
     if (window.vlcm !== client || game.self?.id !== characterId) return stop('Game hoặc nhân vật đã thay đổi. Đã dừng.');
     const here = client.scene?.info?.id;
-    if (here === nextSceneId && !game.loading) {
+    if (maze && loaded() && !game.loading && Number.isSafeInteger(here)) {
+      arrived = true;
+      return stop(`Đã qua cổng của ${mapName}.`);
+    }
+    if (maze && !loaded() && client.scene?.main?.dead) return stop('Nhân vật đã chết. Đã dừng.');
+    if (!maze && here === nextSceneId && !game.loading) {
       arrived = true;
       return stop(`Đã qua ${nextName}.`);
     }
-    if (Number.isSafeInteger(here) && here !== sceneId && here !== nextSceneId && !game.loading) {
+    if (!maze && Number.isSafeInteger(here) && here !== sceneId && here !== nextSceneId && !game.loading) {
       return stop(`Đã qua cổng, nhưng không tới ${nextName}.`);
     }
-    if (client.scene !== scene || game.loading) {
+    if (client.scene !== scene || game.loading || loaded()) {
       loadingAt ??= at;
       if (at - loadingAt >= loadMs) stop(`Bản đồ sau vẫn chưa tải xong sau ${loadMs / 1000} giây.`);
       return;
     }
     loadingAt = null;
-    if (!atGate(paidGate ? 2 : 1)) return stop(`Đã rời khỏi cổng của ${mapName}.`);
+    if (!atGate(paidGate ? 2 : 1)) return stop(`Đã rời khỏi cổng của ${mapName}.`, true);
     const asked = prompt();
     if (confirmedAt !== null) {
       // The prompt can take a moment to close. One that stays, or comes back, is left to the player.
@@ -140,11 +161,11 @@ export function crossPage(command, origin, characterId, runId, settings = {}) {
       button.click();
       return;
     }
-    if (!atGate()) return stop(`Đã rời khỏi cổng của ${mapName}.`);
-    if (at - began >= crossMs) return stop(`Vẫn ở ${mapName} ${crossMs / 1000} giây sau khi tới cổng đã mở.`);
+    if (!atGate()) return stop(`Đã rời khỏi cổng của ${mapName}.`, true);
+    if (at - began >= crossMs) return stop(`Vẫn ở ${mapName} ${crossMs / 1000} giây sau khi tới cổng đã mở.`, true);
   }
 
-  const status = () => ({ active, message, arrived });
+  const status = () => ({ active, message, arrived, ...(stuckAt && { stuck: true }) });
   window[key] = {
     runId, stop, status,
     renew() {

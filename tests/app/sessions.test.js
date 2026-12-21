@@ -45,9 +45,11 @@ function fakeSession(initial, methods = {}) {
 // sessions in the order they were opened, so tests can read an account's progress whether or not it is shown.
 function fakeModules() {
   const created = [];
+  const apis = [];
   return {
     created,
-    dungeonById: id => (id === 'lien-tram' ? { id } : null),
+    apis,
+    dungeonById: id => (['lien-tram', 'thien-quan'].includes(id) ? { id } : null),
     missionById: id => (id === 'daily' ? { id } : null),
     RAISES: ['off', 'prize', 'top'],
     createAccountSessions(api) {
@@ -87,6 +89,8 @@ function fakeModules() {
       });
       const dungeon = fakeSession({ phase: 'off', started: null }, session => ({
         start: (chosen, loot, oneShot, bossSpacing, revive) => session.notify({ started: { id: chosen.id, loot, oneShot, bossSpacing, revive } }),
+        startQueue: (loot, bossSpacing, revive) => session.notify({ started: { queue: session.snapshot().list ?? [], loot, bossSpacing, revive } }),
+        saveList: list => session.notify({ list }),
         stop() {},
         check() {},
       }));
@@ -111,8 +115,37 @@ function fakeModules() {
           check() {}, select() {}, prepare() {}, approve() {}, cancel() {},
         };
       });
-      const sessions = { training, dungeon, mission, skill };
+      const daily = fakeSession({ phase: 'off', started: null, settings: null, stops: 0 }, session => ({
+        saveSettings: settings => session.notify({ settings }),
+        start: (loot, bossSpacing, revive) => session.notify({ started: { loot, bossSpacing, revive } }),
+        stop: () => session.notify({ stops: session.snapshot().stops + 1 }),
+      }));
+      const gift = fakeSession({ phase: 'off', starts: 0, stops: 0 }, session => ({
+        start: () => session.notify({ starts: session.snapshot().starts + 1 }),
+        stop: () => session.notify({ stops: session.snapshot().stops + 1 }),
+      }));
+      const escort = fakeSession({ phase: 'off', starts: 0, stops: 0, settings: null }, session => ({
+        saveSettings: settings => session.notify({ settings }),
+        start: () => session.notify({ starts: session.snapshot().starts + 1 }),
+        stop: () => session.notify({ stops: session.snapshot().stops + 1 }),
+      }));
+      const assassin = fakeSession({ phase: 'off', starts: 0, stops: 0, settings: null }, session => ({
+        saveSettings: settings => session.notify({ settings }),
+        start: () => session.notify({ starts: session.snapshot().starts + 1 }),
+        stop: () => session.notify({ stops: session.snapshot().stops + 1 }),
+      }));
+      const arena = fakeSession({ phase: 'off', starts: 0, stops: 0, settings: null }, session => ({
+        saveSettings: settings => session.notify({ settings }),
+        start: () => session.notify({ starts: session.snapshot().starts + 1 }),
+        stop: () => session.notify({ stops: session.snapshot().stops + 1 }),
+      }));
+      const graphics = fakeSession({ on: false, message: '', ends: 0 }, session => ({
+        setOn: on => session.notify({ on }),
+        end: () => session.notify({ ends: session.snapshot().ends + 1 }),
+      }));
+      const sessions = { training, dungeon, mission, skill, escort, assassin, arena, gift, daily, graphics };
       created.push(sessions);
+      apis.push(api);
       return sessions;
     },
   };
@@ -169,6 +202,7 @@ async function setup(modules = fakeModules()) {
     panels.set(accountId, []);
     host.receive({ type: 'open', accountId, tabId: nextTabId++ });
     views.sessions = modules.created?.at(-1);
+    views.api = modules.apis?.at(-1);
     opened.push({ host, accountId });
     return views;
   }
@@ -203,7 +237,7 @@ test('only the account the panel shows has its updates sent, and replies go out 
   assert.deepEqual([...app.panels.values()].flat(), []);
   app.host.receive({ type: 'attach', accountId: 'a' });
   await settle();
-  assert.deepEqual(app.panels.get('a').map(({ session }) => session), ['training', 'dungeon', 'mission', 'skill']);
+  assert.deepEqual(app.panels.get('a').map(({ session }) => session), ['training', 'dungeon', 'mission', 'skill', 'escort', 'assassin', 'arena', 'gift', 'daily', 'graphics']);
   assert.deepEqual(app.latest('a', 'training').busy, { busy: false, trainingBusy: false, tripBusy: false });
   app.command('a', 'training', 'start', [{}]);
   app.command('b', 'training', 'start', [{}]);
@@ -305,6 +339,32 @@ test('removing an account stops only its work', async () => {
   assert.equal(app.panels.get('a').length, sentToA);
 });
 
+test('accounts read each other\'s published state, and removing one leaves it unavailable without stopping the other', async () => {
+  const app = await setup();
+  const a = app.addAccount('a');
+  const b = app.addAccount('b');
+  const { teamOf } = await import('../../extension/runner/team.mjs');
+  const teamA = teamOf(a.api);
+  const teamB = teamOf(b.api);
+  assert.equal(teamA.available, true);
+  teamA.publish({ name: 'Lan', server: 'S1', map: 'Tương Dương', party: 7, phase: 'leading' });
+  teamB.publish({ name: 'Minh', server: 'S1', map: 'Tương Dương', party: 7, phase: 'joined' });
+  assert.equal(teamA.read('Minh').phase, 'joined');
+  assert.equal(teamB.read('Lan').phase, 'leading');
+  // The panel shows b, and its commands still go to the account they name.
+  app.host.receive({ type: 'attach', accountId: 'b' });
+  app.command('a', 'training', 'start', [{}]);
+  app.command('b', 'training', 'start', [{}]);
+  await until(() => ticks(app, 'a') >= 2 && ticks(app, 'b') >= 2);
+  const gone = teamB.wait('Lan', state => state === null, { timeoutMs: 5000 });
+  app.removeAccount('a');
+  assert.deepEqual(await gone, { state: null });
+  assert.equal(teamB.read('Lan'), null);
+  const bBefore = ticks(app, 'b');
+  await until(() => ticks(app, 'b') >= bBefore + 10);
+  assert.equal(app.state('b', 'training').phase, 'on');
+});
+
 test('losing the panel stops every account\'s routines, and nothing starts again', async () => {
   const app = await setup();
   app.addAccount('a');
@@ -399,11 +459,175 @@ test('the real sessions build for an account and their snapshots cross a process
   app.addAccount('a');
   app.host.receive({ type: 'attach', accountId: 'a' });
   await settle();
-  for (const session of ['training', 'dungeon', 'mission', 'skill']) assert.ok(app.latest('a', session).snapshot, session);
+  for (const session of ['training', 'dungeon', 'mission', 'skill', 'escort', 'assassin', 'arena', 'gift', 'daily', 'graphics']) assert.ok(app.latest('a', session).snapshot, session);
   assert.equal(app.latest('a', 'dungeon').busy.busy, false);
   const unknown = app.command('a', 'dungeon', 'start', ['nowhere', null]);
   const script = app.command('a', 'skill', 'eval', ['1']);
   await settle();
   assert.match(app.replyTo('a', unknown).error, /Unknown dungeon/);
   assert.match(app.replyTo('a', script).error, /Unknown command/);
+});
+
+test('the phó bản queue is saved and started through the relay, and malformed choices are refused', async () => {
+  const app = await setup();
+  app.addAccount('a');
+  const refused = [
+    app.command('a', 'dungeon', 'saveList', ['lien-tram']),
+    app.command('a', 'dungeon', 'saveList', [['lien-tram']]),
+    app.command('a', 'dungeon', 'saveList', [[{ id: 'lien-tram', oneShot: 'yes' }]]),
+    app.command('a', 'dungeon', 'saveList', [[{ id: 'lien-tram', untilUsedUp: 1 }]]),
+    app.command('a', 'dungeon', 'startQueue', ['loot']),
+    app.command('a', 'dungeon', 'startQueue', [null, 'true']),
+    app.command('a', 'dungeon', 'startQueue', [null, false, 'true']),
+    app.command('a', 'dungeon', 'startList', [[{ id: 'lien-tram' }], null]),
+  ];
+  await settle();
+  for (const id of refused) assert.ok(app.replyTo('a', id)?.error, `command ${id} was not refused`);
+  assert.match(app.replyTo('a', refused.at(-1)).error, /Unknown command/, 'the panel starts only the saved queue');
+  assert.equal(app.state('a', 'dungeon').started, null, 'nothing is started');
+  assert.equal(app.state('a', 'dungeon').list, undefined, 'nothing is saved');
+
+  // Duplicates and Hết lượt go through; the session itself keeps only known phó bản.
+  const queue = [
+    { id: 'lien-tram', oneShot: true, untilUsedUp: true },
+    { id: 'thien-quan', oneShot: false, untilUsedUp: false },
+    { id: 'lien-tram', oneShot: false },
+  ];
+  const saved = app.command('a', 'dungeon', 'saveList', [queue]);
+  const loot = { categories: ['money'] };
+  const accepted = app.command('a', 'dungeon', 'startQueue', [loot, true, false]);
+  await settle();
+  assert.deepEqual(app.replyTo('a', saved), { type: 'reply', id: saved });
+  assert.deepEqual(app.replyTo('a', accepted), { type: 'reply', id: accepted });
+  assert.deepEqual(app.state('a', 'dungeon').started, { queue, loot, bossSpacing: true, revive: false });
+});
+
+test('Hàng ngày is relayed with plain choices, its busy state reaches the panel, and losing the panel stops it first', async () => {
+  const app = await setup();
+  app.addAccount('a');
+  app.host.receive({ type: 'attach', accountId: 'a' });
+  const refused = [
+    app.command('a', 'daily', 'start', ['loot']),
+    app.command('a', 'daily', 'start', [null, 'true']),
+    app.command('a', 'daily', 'start', [null, false, 'false']),
+    app.command('a', 'daily', 'saveSettings', ['daily']),
+    app.command('a', 'daily', 'eval', ['1']),
+  ];
+  await settle();
+  for (const id of refused) assert.ok(app.replyTo('a', id)?.error, `command ${id} was not refused`);
+  assert.equal(app.state('a', 'daily').started, null);
+
+  const loot = { categories: ['money'] };
+  const settings = { on: { daily: true, train: true }, raise: 'top' };
+  const saved = app.command('a', 'daily', 'saveSettings', [settings]);
+  const started = app.command('a', 'daily', 'start', [loot, true, false]);
+  await settle();
+  assert.deepEqual(app.replyTo('a', saved), { type: 'reply', id: saved });
+  assert.deepEqual(app.replyTo('a', started), { type: 'reply', id: started });
+  assert.deepEqual(app.state('a', 'daily').settings, settings);
+  assert.deepEqual(app.state('a', 'daily').started, { loot, bossSpacing: true, revive: false });
+  assert.deepEqual(app.latest('a', 'daily').busy, { busy: false });
+  assert.deepEqual(app.latest('a', 'daily').snapshot.started, { loot, bossSpacing: true, revive: false });
+
+  app.host.receive({ type: 'panel-gone' });
+  await settle();
+  assert.equal(app.state('a', 'daily').stops, 1);
+});
+
+test('Vận tiêu is relayed with plain choices, its busy state reaches the panel, and losing the panel stops it', async () => {
+  const app = await setup();
+  app.addAccount('a');
+  app.host.receive({ type: 'attach', accountId: 'a' });
+  const refused = app.command('a', 'escort', 'saveSettings', ['personal']);
+  const saved = app.command('a', 'escort', 'saveSettings', [{ mode: 'guild', reward: 'Bồ Đề Đơn' }]);
+  const started = app.command('a', 'escort', 'start', []);
+  await settle();
+  assert.ok(app.replyTo('a', refused)?.error);
+  assert.deepEqual(app.replyTo('a', saved), { type: 'reply', id: saved });
+  assert.deepEqual(app.replyTo('a', started), { type: 'reply', id: started });
+  assert.deepEqual(app.state('a', 'escort').settings, { mode: 'guild', reward: 'Bồ Đề Đơn' });
+  assert.equal(app.state('a', 'escort').starts, 1);
+  assert.deepEqual(app.latest('a', 'escort').busy, { busy: false });
+
+  app.host.receive({ type: 'panel-gone' });
+  await settle();
+  assert.equal(app.state('a', 'escort').stops, 1);
+});
+
+test('Thích Khách is relayed with plain choices, its busy state reaches the panel, and losing the panel stops it', async () => {
+  const app = await setup();
+  app.addAccount('a');
+  app.host.receive({ type: 'attach', accountId: 'a' });
+  const refused = app.command('a', 'assassin', 'saveSettings', [true]);
+  const saved = app.command('a', 'assassin', 'saveSettings', [{ rerollMap: true, extras: true, extraCount: 3 }]);
+  const started = app.command('a', 'assassin', 'start', []);
+  await settle();
+  assert.ok(app.replyTo('a', refused)?.error);
+  assert.deepEqual(app.replyTo('a', saved), { type: 'reply', id: saved });
+  assert.deepEqual(app.replyTo('a', started), { type: 'reply', id: started });
+  assert.deepEqual(app.state('a', 'assassin').settings, { rerollMap: true, extras: true, extraCount: 3 });
+  assert.equal(app.state('a', 'assassin').starts, 1);
+  assert.deepEqual(app.latest('a', 'assassin').busy, { busy: false });
+
+  app.host.receive({ type: 'panel-gone' });
+  await settle();
+  assert.equal(app.state('a', 'assassin').stops, 1);
+});
+
+test('Liên Đấu 3vs3 is relayed with plain choices, its busy state reaches the panel, and losing the panel stops it', async () => {
+  const app = await setup();
+  app.addAccount('a');
+  app.host.receive({ type: 'attach', accountId: 'a' });
+  const refused = app.command('a', 'arena', 'saveSettings', ['Lão Đại']);
+  const choices = { leader: 'Lão Đại', members: ['Nhị Đệ', 'Tam Muội'], loot: true };
+  const saved = app.command('a', 'arena', 'saveSettings', [choices]);
+  const started = app.command('a', 'arena', 'start', []);
+  await settle();
+  assert.ok(app.replyTo('a', refused)?.error);
+  assert.deepEqual(app.replyTo('a', saved), { type: 'reply', id: saved });
+  assert.deepEqual(app.replyTo('a', started), { type: 'reply', id: started });
+  assert.deepEqual(app.state('a', 'arena').settings, choices);
+  assert.equal(app.state('a', 'arena').starts, 1);
+  assert.deepEqual(app.latest('a', 'arena').busy, { busy: false });
+
+  app.host.receive({ type: 'panel-gone' });
+  await settle();
+  assert.equal(app.state('a', 'arena').stops, 1);
+});
+
+test('Nhận quà is relayed, its busy state reaches the panel, and losing the panel stops it', async () => {
+  const app = await setup();
+  app.addAccount('a');
+  app.host.receive({ type: 'attach', accountId: 'a' });
+  const refused = app.command('a', 'gift', 'eval', ['1']);
+  const started = app.command('a', 'gift', 'start', []);
+  await settle();
+  assert.ok(app.replyTo('a', refused)?.error);
+  assert.deepEqual(app.replyTo('a', started), { type: 'reply', id: started });
+  assert.equal(app.state('a', 'gift').starts, 1);
+  assert.deepEqual(app.latest('a', 'gift').busy, { busy: false });
+  assert.equal(app.latest('a', 'gift').snapshot.starts, 1);
+
+  app.host.receive({ type: 'panel-gone' });
+  await settle();
+  assert.equal(app.state('a', 'gift').stops, 1);
+});
+
+test('Đồ họa nhẹ is relayed with a checked switch, stays on without the panel, and ends with its account', async () => {
+  const app = await setup();
+  const { sessions } = app.addAccount('a');
+  app.host.receive({ type: 'attach', accountId: 'a' });
+  const refused = app.command('a', 'graphics', 'setOn', ['yes']);
+  const turned = app.command('a', 'graphics', 'setOn', [true]);
+  await settle();
+  assert.ok(app.replyTo('a', refused)?.error);
+  assert.deepEqual(app.replyTo('a', turned), { type: 'reply', id: turned });
+  assert.equal(app.latest('a', 'graphics').snapshot.on, true);
+
+  app.host.receive({ type: 'panel-gone' });
+  await settle();
+  assert.equal(app.state('a', 'graphics').ends, 0, 'losing the panel leaves the setting on');
+  app.removeAccount('a');
+  await settle();
+  assert.equal(sessions.graphics.snapshot().ends, 1);
 });
