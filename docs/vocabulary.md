@@ -15,6 +15,7 @@ One name per idea, so the code, the docs, the panel, and what players say all po
 | English name (docs, code talk) | Panel label | Code | Players may say |
 | --- | --- | --- | --- |
 | Tự Đánh, our custom training | **Tự Đánh** (tab) | `combat`, `training` | auto đánh, auto train, treo máy, luyện công |
+| Tự PK, our player-fighting mode, apart from training: it fights only players, around the start or over the whole map, and hunts where players were last seen. Liên Đấu 3vs3 and Thích Khách fight with it | **Tự PK** (tab **PK**) | `pk`, `pk-session`, `pk-panel`, `pkSettings` | auto PK, treo PK, đánh người, chỉ đánh người chơi |
 | The game's built-in Tự Đánh | **Tự Đánh của game** | `game.auto` | auto của game |
 | Phó bản run | **Phó bản** (tab) | `dungeon` | auto phó bản, đi phó bản |
 | Level 30 phó bản, available in the queue | **Phu Tử Trận** | `phu-tu` | phó bản 30 |
@@ -61,7 +62,6 @@ One name per idea, so the code, the docs, the panel, and what players say all po
 | Any target | **Mọi mục tiêu** | `all` | |
 | Players first | **Ưu tiên người chơi** | `players` | giữ bãi, đuổi người |
 | Intercept named characters | **Chặn nhân vật theo tên** | `interceptName` | ưu tiên người cụ thể |
-| Players only | **Chỉ đánh người chơi** | `playersOnly` | auto PK |
 | Spare players | **Chừa người chơi** | `spare` | |
 | Spare guildmates | **Chừa bang hội** | `spare.guild` | |
 | Spare party members | **Chừa tổ đội** | `spare.party` | |
@@ -76,7 +76,7 @@ One name per idea, so the code, the docs, the panel, and what players say all po
 | One-shot farming | **Một chiêu một quái** | `oneShot` | đánh lướt |
 | Save the 10th kill of each Liên trảm streak for the normal monster in reach with the most HP; summary **Liên trảm 10** | **Liên trảm thứ 10** | `tenthKill` | dồn chiêu thứ 10, chém thứ 10 |
 | Dungeon boss spacing | **Giữ khoảng cách với boss** | `bossSpacing` | thả diều |
-| Keep jumping in fights with players; also applies to Liên Đấu 3vs3 and Thích Khách | **Nhảy liên tục khi PK** | `jumpToPlayers` | khinh công đuổi, nhảy né |
+| Keep jumping in fights with players while training. Tự PK has its own switch with the same label | **Nhảy liên tục khi PK** | `jumpToPlayers` | khinh công đuổi, nhảy né |
 | Choose how to jump in player fights | **Kiểu nhảy** | `pkJumpStyle` | |
 | Jump around the target, the default style | **Quanh mục tiêu** | `around` | |
 | Jump away from the target while staying in skill reach | **Lùi giữ tầm** | `retreat` | |
@@ -94,6 +94,19 @@ One name per idea, so the code, the docs, the panel, and what players say all po
 | Spot rotation switch, add-current-spot button, and saved spot list | **Đổi chỗ luyện**, **Thêm chỗ này**, **Các chỗ luyện**, **Bỏ** (remove a spot) | `spotRotation`, `spots` | thêm bãi, danh sách bãi |
 | Current training outing status, not a switch | **Chuyến phụ** (e.g. **Đang đi sửa đồ…**) | `outing` | đang đi sửa đồ |
 | Session metrics | **Thời gian**, **Đồng**, **EXP**, rate **/giờ** | `stats` | |
+
+## Tự PK settings
+
+Tự PK reuses Tự Đánh's labels where the idea is the same. Its choices are saved apart from Tự Đánh's.
+
+| English name | Panel label | Code | Players may say |
+| --- | --- | --- | --- |
+| Area: tiles around the start, or the whole map (on by default) | **Phạm vi** (ô), **Toàn bản đồ** | `range`, `wholeMap` | cả map |
+| Keep jumping in fights; also applies to Liên Đấu 3vs3 and Thích Khách | **Nhảy liên tục khi PK**, **Kiểu nhảy**: **Quanh mục tiêu**, **Lùi giữ tầm** | `jumpToPlayers`, `pkJumpStyle` | khinh công đuổi, nhảy né |
+| Spare players, as in Tự Đánh (Chừa tổ đội on by default) | **Chừa bang hội**, **Chừa tổ đội**, **Chừa phu thê**, **Chừa theo tên** | `spare` | |
+| Hunting with no player in sight, status lines | **Đang tới chỗ vừa thấy người chơi…**, **Đang ra giữa bản đồ tìm người chơi…**, **Đang quét bản đồ tìm người chơi…** | `hunt` | đi tìm người |
+| A refusal in a Liên Đấu 3vs3 match, log note | **… đang ở Trạng thái hòa bình. Đánh người khác hoặc chờ 5 giây.** | `peaceSkips` | |
+| In a match, with no one else to fight, waiting on the spot for a shield to end, status line | **Đang chờ … hết Trạng thái hòa bình…** | `pkWaitFor` | đứng chờ hết bảo vệ |
 
 ## Words for things
 

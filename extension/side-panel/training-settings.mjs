@@ -2,7 +2,9 @@
 import { bossName, sameSpot } from '../routines/outings.mjs';
 import { makeSpot } from '../routines/travel.mjs';
 
-const KEY = 'trainingSettings';
+// Where they are saved, in the account's own `storage.local`. Tự PK seeds its own settings from them once.
+export const TRAINING_SETTINGS_KEY = 'trainingSettings';
+const KEY = TRAINING_SETTINGS_KEY;
 const CATEGORIES = ['money', 'equip', 'task', 'drug', 'material', 'other'];
 const QUALITIES = [0, 2, 3, 4];
 export const MAX_POTIONS = 5;
@@ -61,6 +63,18 @@ export function spareNames(raw) {
   return [...new Set(names.filter(name => typeof name === 'string').map(name => name.trim()).filter(Boolean))];
 }
 
+// Whom to spare in player fights: guildmates, party members, the spouse, and exact names. A legacy single choice
+// ('guild' or 'party') still counts. `party` applies when the saved choice says nothing about party members.
+export function spareChoice(raw, party = false) {
+  if (typeof raw === 'string') return { guild: raw === 'guild', party: raw === 'party', spouse: false, names: [] };
+  return {
+    guild: raw?.guild === true,
+    party: typeof raw?.party === 'boolean' ? raw.party : party,
+    spouse: raw?.spouse === true,
+    names: spareNames(raw?.names),
+  };
+}
+
 export function formatInterceptNames(raw) {
   return spareNames(typeof raw === 'string' ? raw.normalize('NFC') : '').join(', ');
 }
@@ -70,7 +84,8 @@ export function normalizeTrainingSettings(raw) {
   const settings = raw && typeof raw === 'object' ? raw : {};
   const loot = settings.loot && typeof settings.loot === 'object' ? settings.loot : {};
   return {
-    targetMode: ['monsters', 'all', 'players', 'playersOnly'].includes(settings.targetMode) ? settings.targetMode : defaults.targetMode,
+    // Chỉ đánh người chơi moved to Tự PK, so a saved one trains on monsters.
+    targetMode: ['monsters', 'all', 'players'].includes(settings.targetMode) ? settings.targetMode : defaults.targetMode,
     wholeMap: flag(settings.wholeMap, defaults.wholeMap),
     range: integer(settings.range, 1, 100, defaults.range),
     playerRange: integer(settings.playerRange, 1, 100, defaults.playerRange),
@@ -80,12 +95,7 @@ export function normalizeTrainingSettings(raw) {
     jumpToPlayers: flag(settings.jumpToPlayers, defaults.jumpToPlayers),
     pkJumpStyle: settings.pkJumpStyle === 'retreat' ? 'retreat' : defaults.pkJumpStyle,
     interceptName: formatInterceptNames(settings.interceptName),
-    spare: {
-      guild: settings.spare === 'guild' || settings.spare?.guild === true,
-      party: settings.spare === 'party' || settings.spare?.party === true,
-      spouse: settings.spare?.spouse === true,
-      names: spareNames(settings.spare?.names),
-    },
+    spare: spareChoice(settings.spare),
     revive: flag(settings.revive, defaults.revive),
     walkBack: flag(settings.walkBack, defaults.walkBack),
     repair: flag(settings.repair, defaults.repair),
@@ -131,10 +141,10 @@ export function trainingStartSettings(saved) {
     } : null,
     wholeMap: settings.wholeMap, range: settings.range, playerRange: settings.playerRange,
     revive: settings.revive, townOnDeath: settings.walkBack,
-    oneShot: targetMode !== 'playersOnly' && settings.oneShot, elites: settings.elites, jumpToPlayers: settings.jumpToPlayers,
+    oneShot: settings.oneShot, elites: settings.elites, jumpToPlayers: settings.jumpToPlayers,
     pkJumpStyle: settings.pkJumpStyle,
     ...(settings.interceptName && { interceptName: settings.interceptName }),
-    tenthKill: targetMode !== 'playersOnly' && settings.tenthKill,
+    tenthKill: settings.tenthKill,
     spare: settings.spare,
     repair: settings.repair, repairStone: settings.repairStone, expPill: settings.expPill, potions: settings.potions,
     spots: settings.spots, spotRotation: settings.spotRotation, bossHunt: settings.bossHunt, socBau: settings.socBau,

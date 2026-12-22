@@ -1,5 +1,8 @@
 import { sameSpot } from '../routines/outings.mjs';
 import { spotLabel } from '../routines/travel.mjs';
+import {
+  mountCombatLog, renderSummaryGrid, reportHeading, setHidden, setText, summaryLines, summaryParts,
+} from './combat-view.mjs';
 import { DEFAULT_TRAINING_SETTINGS, MAX_POTIONS, MAX_SPOTS, formatInterceptNames, spareNames, trainingStartSettings } from './training-settings.mjs';
 
 // Shows a training session (runner/training-session.mjs) and passes the player's actions to it.
@@ -20,11 +23,8 @@ export function mountCombatPanel({ document, api, session, clipboard, otherBusy,
   const range = document.getElementById('training-range');
   const playerRow = document.getElementById('training-player-range-row');
   const playerRange = document.getElementById('training-player-range');
-  const oneShotRow = document.getElementById('training-one-shot-row');
   const oneShot = document.getElementById('training-one-shot');
-  const elitesRow = document.getElementById('training-elites-row');
   const elites = document.getElementById('training-elites');
-  const tenthKillRow = document.getElementById('training-tenth-kill-row');
   const tenthKill = document.getElementById('training-tenth-kill');
   const jumpRow = document.getElementById('training-jump-row');
   const jumpToPlayers = document.getElementById('training-jump');
@@ -112,12 +112,7 @@ export function mountCombatPanel({ document, api, session, clipboard, otherBusy,
   const statTime = document.getElementById('training-stat-time');
   const statCopper = document.getElementById('training-stat-copper');
   const statExp = document.getElementById('training-stat-exp');
-  const log = document.getElementById('training-log');
-  const logList = document.getElementById('training-events');
-  const latest = document.getElementById('training-latest');
-  const noteCount = document.getElementById('training-note-count');
-  const copyLog = document.getElementById('copy-training-log');
-  const copyStatus = document.getElementById('copy-training-status');
+  const log = mountCombatLog({ document, name: 'training', clipboard, describe: reportLines });
   const badge = document.getElementById('training-state');
   let loaded = false;
   let lastSaved = DEFAULT_TRAINING_SETTINGS;
@@ -127,8 +122,6 @@ export function mountCombatPanel({ document, api, session, clipboard, otherBusy,
   let detach = () => {};
   const busy = () => session.trainingBusy();
   const categories = () => lootOptions.filter(option => option.checked).map(option => option.value);
-  // Tinh Anh, one-shot farming, and Liên trảm thứ 10 are about monsters, which Chỉ đánh người chơi never targets.
-  const fightsMonsters = () => targetMode.value !== 'playersOnly';
   function readSettings() {
     return {
       targetMode: targetMode.value, interceptName: interceptName.value, wholeMap: wholeMap.checked,
@@ -223,9 +216,9 @@ export function mountCombatPanel({ document, api, session, clipboard, otherBusy,
         targetMode.value === 'players' && [`người chơi ${playerRange.value || '?'} ô`],
       ]],
       ['fight', 'Cách đánh', [
-        fightsMonsters() && elites.checked && ['Tinh Anh'],
-        fightsMonsters() && oneShot.checked && ['Một chiêu'],
-        fightsMonsters() && tenthKill.checked && ['Liên trảm 10'],
+        elites.checked && ['Tinh Anh'],
+        oneShot.checked && ['Một chiêu'],
+        tenthKill.checked && ['Liên trảm 10'],
       ]],
       ['loot', 'Nhặt đồ', [lootToggle.checked && [lootLabel(), !categories().length]]],
       ['death', 'Khi chết', [
@@ -241,7 +234,7 @@ export function mountCombatPanel({ document, api, session, clipboard, otherBusy,
         potions.checked && ['Mua thuốc', true],
         bossHunt.checked && selectedBosses().length > 0 && ['Săn Boss thế giới'],
         socBau.checked && ['Săn Sóc Báu'],
-        spotRotation.checked && !wholeMap.checked && fightsMonsters() && spots.length >= 2 && ['Đổi chỗ luyện'],
+        spotRotation.checked && !wholeMap.checked && spots.length >= 2 && ['Đổi chỗ luyện'],
       ]],
       ['pk', 'Người chơi', [
         watchedNames && [`Chặn ${watchedNames}`],
@@ -252,37 +245,21 @@ export function mountCombatPanel({ document, api, session, clipboard, otherBusy,
     ];
     return groups.map(([fold, label, parts]) => ({ fold, label, parts: parts.filter(Boolean) }));
   }
-  // The collapsed card and the copied log list only the groups with something on, each as [label, parts].
-  const summaryRows = () => summaryGroups().filter(({ parts }) => parts.length).map(({ label, parts }) => [label, parts]);
+  // Each group as [label, parts]. The collapsed card and the copied log list only those with something on.
+  const summaryRows = groups => groups.map(({ label, parts }) => [label, parts]);
   const foldSums = Object.fromEntries(['fight', 'loot', 'death', 'items', 'outings', 'pk']
     .map(fold => [fold, document.getElementById(`training-fold-${fold}-sum`)]));
-  function summaryParts(parts) {
-    const value = document.createElement('span');
-    value.className = 'summary-parts';
-    value.append(...parts.map(([text, strong]) => {
-      const part = document.createElement('span');
-      part.textContent = text;
-      if (strong) part.className = 'strong';
-      return part;
-    }));
-    return value;
-  }
   let shownSummary = null;
   function renderSummary() {
     const groups = summaryGroups();
     const key = JSON.stringify(groups);
     if (key === shownSummary) return;
     shownSummary = key;
-    summary.replaceChildren(...groups.filter(({ parts }) => parts.length).flatMap(({ label, parts }) => {
-      const key = document.createElement('span');
-      key.className = 'sum-key';
-      key.textContent = label;
-      return [key, summaryParts(parts)];
-    }));
+    renderSummaryGrid(summary, summaryRows(groups));
     // Each fold's heading says what inside it is on, or Tắt, so a closed fold hides nothing that spends or hits players.
     for (const { fold, parts } of groups) {
       if (!fold) continue;
-      foldSums[fold].replaceChildren(parts.length ? summaryParts(parts) : 'Tắt');
+      foldSums[fold].replaceChildren(parts.length ? summaryParts(document, parts) : 'Tắt');
       foldSums[fold].toggleAttribute('data-off', !parts.length);
     }
   }
@@ -309,7 +286,7 @@ export function mountCombatPanel({ document, api, session, clipboard, otherBusy,
     bossPicker.hidden = !bossHunt.checked;
     for (const option of bossOptions) option.disabled = locked || !loaded;
     socBau.disabled = locked || !loaded;
-    spotRotation.disabled = locked || !loaded || wholeMap.checked || !fightsMonsters() || spots.length < 2;
+    spotRotation.disabled = locked || !loaded || wholeMap.checked || spots.length < 2;
     addSpot.disabled = locked || !loaded || !!readingSpot || spots.length >= MAX_SPOTS;
     for (const button of removeSpots) button.disabled = locked || !!readingSpot;
     potionEditor.hidden = !potions.checked;
@@ -324,7 +301,6 @@ export function mountCombatPanel({ document, api, session, clipboard, otherBusy,
     spareRow.hidden = jumpRow.hidden && !formatInterceptNames(interceptName.value);
     pkJumpStyleRow.hidden = jumpRow.hidden || !jumpToPlayers.checked;
     pkJumpStyle.disabled = locked || pkJumpStyleRow.hidden;
-    elitesRow.hidden = oneShotRow.hidden = tenthKillRow.hidden = !fightsMonsters();
     playerRange.min = range.validity.valid ? range.value : 1;
     start.disabled = locked || !loaded || !!readingSpot || (lootToggle.checked && !selected.length);
     const note = targetMode.selectedOptions[0].dataset.note;
@@ -367,7 +343,7 @@ export function mountCombatPanel({ document, api, session, clipboard, otherBusy,
     if (message !== status.textContent) status.textContent = message;
     // Outside outings, a running session speaks through its log.
     status.hidden = !showOuting && (phase === 'starting' || phase === 'on');
-    renderEvents(events ?? []);
+    log.render(events ?? []);
     renderStats(stats);
     start.hidden = busy();
     stop.hidden = !busy();
@@ -376,50 +352,10 @@ export function mountCombatPanel({ document, api, session, clipboard, otherBusy,
     if ((focused === start && start.hidden) || (focused === stop && (stop.hidden || stop.disabled))) (status.hidden ? stop : status).focus();
     onChange();
   }
-  // Hidden until something besides the start and end of a session is noted, then headed by the
-  // newest note. Inside, newest first, so the reason a session ended sits at the top. The rows are built
-  // only while the log is open, and again only when the entries they show changed; Copy uses `shownEvents`.
-  function renderEvents(events) {
-    shownEvents = events;
-    const notes = events.filter(event => !event.session);
-    setHidden(log, !notes.length);
-    if (log.hidden && log.open) log.open = false;
-    const newest = notes.at(-1);
-    setText(latest, newest ? eventText(newest) : '');
-    setText(noteCount, `${notes.length} ghi chú`);
-    if (log.open) renderRows();
-  }
-  // Status replies carry fresh copies, so entries are compared by what they say.
-  const sameEvents = (a, b) => a.length === b.length
-    && a.every((event, index) => event.at === b[index].at && event.text === b[index].text && event.count === b[index].count);
-  let rowEvents = null;
-  function renderRows() {
-    if (rowEvents && sameEvents(rowEvents, shownEvents)) return;
-    rowEvents = shownEvents;
-    logList.replaceChildren(...shownEvents.toReversed().map(({ at, text, count }) => {
-      const item = document.createElement('li');
-      const time = document.createElement('time');
-      const when = new Date(at);
-      time.dateTime = when.toISOString();
-      time.textContent = clock(when);
-      const line = document.createElement('span');
-      line.textContent = eventText({ text, count });
-      item.append(time, line);
-      return item;
-    }));
-  }
   // Totals with per-hour rates. Đồng is the net change, and EXP is a percentage of a level.
   const copper = new Intl.NumberFormat('vi', { notation: 'compact', maximumSignificantDigits: 3, signDisplay: 'exceptZero' });
   const percent = new Intl.NumberFormat('vi', { minimumFractionDigits: 2, maximumFractionDigits: 2, signDisplay: 'exceptZero' });
-  const clock = when => when.toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: false });
-  let shownEvents = [];
   let shownStats = null;
-  const setText = (node, text) => {
-    if (node.textContent !== text) node.textContent = text;
-  };
-  const setHidden = (node, hidden) => {
-    if (node.hidden !== hidden) node.hidden = hidden;
-  };
   function duration(ms) {
     const seconds = Math.floor(ms / 1000);
     const hours = Math.floor(seconds / 3600);
@@ -456,22 +392,18 @@ export function mountCombatPanel({ document, api, session, clipboard, otherBusy,
     showCopper(copperText(stats));
     showExp(expText(stats));
   }
-  const eventText = ({ text, count }) => count > 1 ? `${text} (×${count})` : text;
-  // Plain text a player can paste into a message to report a problem: the version, settings, metrics,
-  // and every note, oldest first.
-  function logReport() {
-    const version = api.runtime?.getManifest?.().version;
+  // What a copied log says above its notes: the version, settings, metrics, and status.
+  function reportLines() {
     const lines = [
-      [`Auto MCT${version ? ` ${version}` : ''}`, api.host ? 'ứng dụng' : 'tiện ích Chrome', new Date().toLocaleString('vi-VN', { hour12: false })].join(' · '),
-      ...summaryRows().map(([label, parts]) => `${label}: ${parts.map(([text]) => text).join(', ')}`),
+      reportHeading(api),
+      ...summaryLines(summaryRows(summaryGroups())),
     ];
     if (shownStats) {
       const both = ({ total, rate }) => rate ? `${total} (${rate})` : total;
       lines.push(`Thời gian ${duration(shownStats.ms)} · Đồng ${both(copperText(shownStats))} · EXP ${both(expText(shownStats))}`);
     }
     if (status.textContent) lines.push(`Trạng thái: ${status.textContent}`);
-    lines.push('', ...shownEvents.map(event => `${clock(new Date(event.at))}  ${eventText(event)}`));
-    return lines.join('\n');
+    return lines;
   }
   function changed() {
     sync();
@@ -563,21 +495,6 @@ export function mountCombatPanel({ document, api, session, clipboard, otherBusy,
   settings.addEventListener('change', changed);
   settings.addEventListener('input', changed);
   stop.addEventListener('click', () => void session.stop());
-  // The rows are ready before the log opens, so it never opens on old ones.
-  log.querySelector('summary')?.addEventListener('click', () => {
-    if (!log.open) renderRows();
-  });
-  log.addEventListener('toggle', () => {
-    if (log.open) renderRows();
-  });
-  copyLog.addEventListener('click', async () => {
-    try {
-      await clipboard.writeText(logReport());
-      copyStatus.textContent = 'Đã sao chép.';
-    } catch {
-      copyStatus.textContent = 'Không sao chép được. Bạn có thể bôi đen và sao chép nhật ký bằng tay.';
-    }
-  });
   // Nothing typed, opened, or copied for the account shown before carries over. Until the new account's saved
   // settings load, the controls show the defaults and Start stays off.
   function show(next, nextApi = api) {
@@ -591,8 +508,7 @@ export function mountCombatPanel({ document, api, session, clipboard, otherBusy,
     spotNote();
     if (switching) {
       settings.open = true;
-      log.open = false;
-      copyStatus.textContent = '';
+      log.reset();
       if (!session.snapshot().settings) applySettings(DEFAULT_TRAINING_SETTINGS);
     }
     detach = session.subscribe(update);

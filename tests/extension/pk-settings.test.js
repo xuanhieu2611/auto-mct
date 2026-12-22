@@ -1,0 +1,110 @@
+const test = require('node:test');
+const assert = require('node:assert/strict');
+
+const load = import('../../extension/side-panel/pk-settings.mjs');
+
+function memoryStorage(initial = {}) {
+  const data = { ...initial };
+  const writes = [];
+  return {
+    data,
+    writes,
+    async get(key) { return key in data ? { [key]: data[key] } : {}; },
+    async set(values) {
+      writes.push(values);
+      Object.assign(data, values);
+    },
+  };
+}
+
+test('Tự PK defaults to the whole map, 20 tiles, no jumping, and sparing the party', async () => {
+  const { DEFAULT_PK_SETTINGS, normalizePkSettings } = await load;
+  assert.deepEqual(normalizePkSettings(), {
+    wholeMap: true, range: 20, jumpToPlayers: false, pkJumpStyle: 'around', spare: { guild: false, party: true, spouse: false, names: [] },
+  });
+  assert.deepEqual(normalizePkSettings(), DEFAULT_PK_SETTINGS);
+});
+
+test('malformed values fall back field by field, and names split as in Tự Đánh', async () => {
+  const { DEFAULT_PK_SETTINGS, normalizePkSettings } = await load;
+  assert.deepEqual(normalizePkSettings({ wholeMap: 'no', range: 101, jumpToPlayers: 1, pkJumpStyle: 'up', spare: 7 }), DEFAULT_PK_SETTINGS);
+  assert.equal(normalizePkSettings({ range: 0 }).range, 20);
+  assert.equal(normalizePkSettings({ range: 2.5 }).range, 20);
+  assert.equal(normalizePkSettings({ range: 100 }).range, 100);
+  assert.deepEqual(normalizePkSettings({ spare: { guild: true, party: false, spouse: true, names: ' Một, Hai  Chữ\nMột ' } }).spare,
+    { guild: true, party: false, spouse: true, names: ['Một', 'Hai  Chữ'] });
+  assert.deepEqual(normalizePkSettings({ spare: { guild: true } }).spare, { guild: true, party: true, spouse: false, names: [] },
+    'a choice that says nothing of the party spares it');
+  assert.deepEqual(normalizePkSettings({ spare: 'guild' }).spare, { guild: true, party: false, spouse: false, names: [] });
+});
+
+test('Bắt đầu sends players only, never monsters, drops, or a revive, with the saved area, jump, and spare choices', async () => {
+  const { pkStartSettings } = await load;
+  const spare = { guild: true, party: false, spouse: false, names: ['Bạn'] };
+  assert.deepEqual(pkStartSettings({ wholeMap: false, range: 12, jumpToPlayers: true, pkJumpStyle: 'retreat', spare }), {
+    targetMode: 'playersOnly', wholeMap: false, range: 12, playerRange: 12, loot: null, revive: false, townOnDeath: false,
+    oneShot: false, elites: true, tenthKill: false, jumpToPlayers: true, pkJumpStyle: 'retreat', spare,
+  });
+  assert.deepEqual(pkStartSettings(), {
+    targetMode: 'playersOnly', wholeMap: true, range: 20, playerRange: 20, loot: null, revive: false, townOnDeath: false,
+    oneShot: false, elites: true, tenthKill: false, jumpToPlayers: false, pkJumpStyle: 'around',
+    spare: { guild: false, party: true, spouse: false, names: [] },
+  });
+});
+
+test('saved settings round-trip, normalized', async () => {
+  const { loadPkSettings, savePkSettings } = await load;
+  const storage = memoryStorage();
+  const settings = { wholeMap: false, range: 35, jumpToPlayers: true, pkJumpStyle: 'retreat', spare: { guild: true, party: false, spouse: true, names: ['A'] } };
+  await savePkSettings(storage, { ...settings, extra: true });
+  assert.deepEqual(storage.data.pkSettings, settings);
+  assert.deepEqual(await loadPkSettings(storage), settings);
+});
+
+test('an account without Tự PK settings is seeded once from Tự Đánh\'s, and the seed is saved', async () => {
+  const { loadPkSettings } = await load;
+  const training = {
+    targetMode: 'playersOnly', wholeMap: true, range: 30, playerRange: 40, jumpToPlayers: true, pkJumpStyle: 'retreat',
+    spare: { guild: true, party: false, spouse: true, names: ['Bạn'] }, loot: { enabled: true }, revive: true,
+  };
+  const storage = memoryStorage({ trainingSettings: training });
+  const seeded = {
+    wholeMap: true, range: 30, jumpToPlayers: true, pkJumpStyle: 'retreat', spare: { guild: true, party: false, spouse: true, names: ['Bạn'] },
+  };
+  assert.deepEqual(await loadPkSettings(storage), seeded);
+  assert.deepEqual(storage.data.pkSettings, seeded);
+  // Later changes to Tự Đánh's settings don't reach Tự PK's.
+  storage.data.trainingSettings = { ...training, range: 5, jumpToPlayers: false };
+  assert.deepEqual(await loadPkSettings(storage), seeded);
+  assert.equal(storage.writes.length, 1);
+});
+
+test('the seed keeps Toàn bản đồ on unless Tự Đánh fought players only with it off, and old spare choices carry over', async () => {
+  const { loadPkSettings } = await load;
+  const seed = async training => loadPkSettings(memoryStorage({ trainingSettings: training }));
+  assert.equal((await seed({ targetMode: 'playersOnly', range: 15 })).wholeMap, true);
+  assert.equal((await seed({ targetMode: 'playersOnly', wholeMap: false, range: 15 })).wholeMap, false);
+  assert.equal((await seed({ targetMode: 'playersOnly', wholeMap: false })).range, 20);
+  // A training area in a monster mode says nothing about PK.
+  assert.equal((await seed({ targetMode: 'monsters', wholeMap: false })).wholeMap, true);
+  assert.deepEqual((await seed({ spare: 'guild' })).spare, { guild: true, party: false, spouse: false, names: [] });
+  assert.equal((await seed({ spare: { guild: false, party: false, spouse: false, names: [] } })).spare.party, false);
+  // With neither saved, the defaults are saved.
+  const empty = memoryStorage();
+  const { DEFAULT_PK_SETTINGS } = await load;
+  assert.deepEqual(await loadPkSettings(empty), DEFAULT_PK_SETTINGS);
+  assert.deepEqual(empty.data.pkSettings, DEFAULT_PK_SETTINGS);
+});
+
+test('a storage failure still loads the defaults, and a failed seed save is tried again next time', async () => {
+  const { loadPkSettings, DEFAULT_PK_SETTINGS } = await load;
+  assert.deepEqual(await loadPkSettings({ async get() { throw new Error('unavailable'); } }), DEFAULT_PK_SETTINGS);
+  const storage = memoryStorage({ trainingSettings: { range: 9 } });
+  const set = storage.set;
+  storage.set = async () => { throw new Error('full'); };
+  assert.equal((await loadPkSettings(storage)).range, 9);
+  assert.equal(storage.data.pkSettings, undefined);
+  storage.set = set;
+  assert.equal((await loadPkSettings(storage)).range, 9);
+  assert.equal(storage.data.pkSettings.range, 9);
+});

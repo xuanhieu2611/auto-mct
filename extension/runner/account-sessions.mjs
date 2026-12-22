@@ -27,12 +27,13 @@ import { createEscortSession } from './escort-session.mjs';
 import { createGiftSession } from './gift-session.mjs';
 import { createGraphicsSession } from './graphics-session.mjs';
 import { createMissionSession } from './mission-session.mjs';
+import { createPkSession } from './pk-session.mjs';
 import { createSkillSession } from './skill-session.mjs';
 import { teamOf } from './team.mjs';
 import { createTrainingSession } from './training-session.mjs';
 
 // One account's routine sessions, built on that account's `api`: Võ công, Phó bản, Nhiệm vụ, Vận tiêu, Thích Khách, Liên Đấu 3vs3
-// (only in the desktop app, whose accounts have teammates), Nhận quà, Tự Đánh with its walk back after a death, Hàng ngày, which
+// (only in the desktop app, whose accounts have teammates), Nhận quà, Tự Đánh with its walk back after a death, Tự PK, Hàng ngày, which
 // runs the others one after another, and Đồ họa nhẹ, which keeps the game's low graphics values on while switched on. The
 // extension's panel builds them itself; the desktop app builds one set per account in its session host, apart from any panel.
 export function createAccountSessions(api) {
@@ -64,7 +65,13 @@ export function createAccountSessions(api) {
   const gift = createGiftSession({ gifter: createPageAdapter(api, giftPage) });
   // Đồ họa nhẹ changes only how this game window draws, so it runs beside everything else.
   const graphics = createGraphicsSession({ page: createPageAdapter(api, graphicsPage), storage: api.storage.local });
-  const characterBusy = () => skill.busy() || dungeon.busy() || mission.busy() || escort.busy() || assassin.busy() || arena.busy();
+  // Tự PK fights with the same engine as Tự Đánh, so neither starts while the other runs. It asks only while it is off
+  // itself, so its own part of `characterBusy` is false then.
+  const pk = createPkSession({
+    combat: createCombatAdapter(api), storage: api.storage.local,
+    otherBusy: () => characterBusy() || training.busy() || daily.busy(),
+  });
+  const characterBusy = () => skill.busy() || pk.busy() || dungeon.busy() || mission.busy() || escort.busy() || assassin.busy() || arena.busy();
   const training = createTrainingSession({
     combat: createCombatAdapter(api),
     walker: createPageAdapter(api, travelPage),
@@ -78,7 +85,7 @@ export function createAccountSessions(api) {
   const daily = createDailySession({
     steps: dailySteps({ mission, dungeon, escort, assassin, arena, gift, training }),
     storage: api.storage.local,
-    otherBusy: () => skill.busy() || training.busy() || dungeon.busy() || mission.busy() || escort.busy() || assassin.busy() || arena.busy(),
+    otherBusy: () => characterBusy() || training.busy(),
   });
-  return { training, dungeon, mission, skill, escort, assassin, arena, gift, daily, graphics };
+  return { training, pk, dungeon, mission, skill, escort, assassin, arena, gift, daily, graphics };
 }
