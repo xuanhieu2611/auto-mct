@@ -13,6 +13,8 @@ export function mountCombatPanel({ document, api, session, clipboard, otherBusy,
   const settings = document.getElementById('training-settings');
   const summary = document.getElementById('training-summary');
   const targetMode = document.getElementById('training-target-mode');
+  const interceptRow = document.getElementById('training-intercept-row');
+  const interceptName = document.getElementById('training-intercept-name');
   const targetNote = document.getElementById('training-target-note');
   const wholeMap = document.getElementById('training-whole-map');
   const rangeRow = document.getElementById('training-range-row');
@@ -129,7 +131,8 @@ export function mountCombatPanel({ document, api, session, clipboard, otherBusy,
   const fightsMonsters = () => targetMode.value !== 'playersOnly';
   function readSettings() {
     return {
-      targetMode: targetMode.value, wholeMap: wholeMap.checked, range: Number(range.value), playerRange: Number(playerRange.value),
+      targetMode: targetMode.value, interceptName: interceptName.value, wholeMap: wholeMap.checked,
+      range: Number(range.value), playerRange: Number(playerRange.value),
       oneShot: oneShot.checked, elites: elites.checked, tenthKill: tenthKill.checked, jumpToPlayers: jumpToPlayers.checked,
       pkJumpStyle: pkJumpStyle.value,
       spare: { ...Object.fromEntries(spareOptions.map(option => [option.value, option.checked])), names: spareNames(spareNamesInput.value) },
@@ -172,6 +175,7 @@ export function mountCombatPanel({ document, api, session, clipboard, otherBusy,
   function applySettings(saved) {
     lastSaved = saved;
     targetMode.value = saved.targetMode;
+    interceptName.value = saved.interceptName;
     wholeMap.checked = saved.wholeMap;
     range.value = saved.range;
     playerRange.value = saved.playerRange;
@@ -212,6 +216,7 @@ export function mountCombatPanel({ document, api, session, clipboard, otherBusy,
     const rows = [
       ['Mục tiêu', [
         [targetMode.selectedOptions[0].textContent, hitsPlayers],
+        hitsPlayers && interceptName.value.trim() && [`Chặn ${interceptName.value.trim()}`],
         ...spareOptions.filter(option => hitsPlayers && option.checked).map(option => [option.nextElementSibling.textContent]),
         hitsPlayers && spareNames(spareNamesInput.value).length > 0 && ['Chừa theo tên'],
         hitsPlayers && jumpToPlayers.checked && [pkJumpStyle.value === 'retreat' ? 'Lùi giữ tầm' : 'Nhảy'],
@@ -267,7 +272,7 @@ export function mountCombatPanel({ document, api, session, clipboard, otherBusy,
     lootFilters.disabled = lootFilters.hidden || locked;
     lootNote.hidden = selected.length > 0;
     revive.disabled = walkBack.disabled = lootToggle.disabled = targetMode.disabled = wholeMap.disabled = range.disabled = playerRange.disabled = locked;
-    oneShot.disabled = elites.disabled = tenthKill.disabled = jumpToPlayers.disabled = locked;
+    oneShot.disabled = elites.disabled = tenthKill.disabled = jumpToPlayers.disabled = interceptName.disabled = locked;
     for (const option of spareOptions) option.disabled = locked;
     spareNamesInput.disabled = locked;
     repair.disabled = repairStone.disabled = expPill.disabled = potions.disabled = locked;
@@ -285,7 +290,7 @@ export function mountCombatPanel({ document, api, session, clipboard, otherBusy,
     }
     rangeRow.hidden = wholeMap.checked;
     playerRow.hidden = wholeMap.checked || targetMode.value !== 'players';
-    jumpRow.hidden = spareRow.hidden = targetMode.value === 'monsters';
+    interceptRow.hidden = jumpRow.hidden = spareRow.hidden = targetMode.value === 'monsters';
     pkJumpStyleRow.hidden = jumpRow.hidden || !jumpToPlayers.checked;
     pkJumpStyle.disabled = locked || pkJumpStyleRow.hidden;
     elitesRow.hidden = oneShotRow.hidden = tenthKillRow.hidden = !fightsMonsters();

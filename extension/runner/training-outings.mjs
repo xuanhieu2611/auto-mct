@@ -159,7 +159,7 @@ export function createTrainingOutings({ supplier, walker, runner, boss, channele
     }
   }
 
-  const canCheck = () => !outing && !blocked() && runner.getState().phase === 'on';
+  const canCheck = () => !outing && !watch?.intercepting && !blocked() && runner.getState().phase === 'on';
   function check(own, facts, suppliesOnly = false) {
     const { roundAt, huntedAt } = own.schedule;
     const bossDueMs = own.hunts && roundAt !== null && (huntedAt === null || roundAt > huntedAt + BOSS_WINDOW_MS) ? roundAt : null;
@@ -174,9 +174,11 @@ export function createTrainingOutings({ supplier, walker, runner, boss, channele
     return true;
   }
 
-  function observe({ liveInRange }) {
+  function observe({ liveInRange, intercepting }) {
     const own = watch;
-    if (!own?.rotates) return;
+    if (!own) return;
+    own.intercepting = intercepting === true;
+    if (!own.rotates) return;
     own.liveInRange = canCheck() ? liveInRange : null;
     if (Number.isInteger(own.liveInRange) && own.liveInRange < 2) {
       own.emptySinceMs ??= Date.now();

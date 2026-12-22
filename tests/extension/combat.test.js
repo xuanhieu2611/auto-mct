@@ -298,6 +298,80 @@ function fixture(combatPage, origin = 'http://localhost:3100') {
 
 const loadPage = import('../../extension/game/combat-page.mjs');
 
+test('named PK intercept leaves normal training, chases outside its range, and keeps jumping while the corpse is visible', async () => {
+  const t = fixture((await loadPage).combatPage);
+  const monster = t.addMonster(10, 11);
+  assert.equal(t.startWith({ targetMode: 'players', range: 6, playerRange: 8, interceptName: 'Đối Thủ' }).active, true);
+  t.step();
+  assert.equal(t.scene.target, monster);
+  const rival = t.addMonster(20, 32, 10, { kind: 1, name: 'Đối Thủ' });
+  t.step(350);
+  assert.equal(t.scene.target, rival);
+  assert.ok(t.jumps.at(-1)[0] > 18, 'intercept jumps past both training boundaries even with general PK jumping off');
+  t.game.jump.land();
+  t.step(550);
+  assert.ok(t.attempts.some(([id]) => id === rival.id));
+
+  rival.hp = 0;
+  if (t.game.jump.flight) t.game.jump.land();
+  const jumps = t.jumps.length;
+  const attacks = t.attempts.length;
+  t.step(550);
+  assert.match(t.saveProgress().message, /chờ Đối Thủ hồi sinh/);
+  assert.equal(t.scene.target, null);
+  assert.ok(t.jumps.length > jumps);
+  t.game.jump.land();
+  t.step(550);
+  assert.ok(t.jumps.length > jumps + 1);
+  assert.equal(t.attempts.length, attacks, 'neither the corpse nor another target is attacked');
+
+  t.scene.chars.delete(rival.id); // A stale scene.list entry must not hold the intercept open.
+  t.game.jump.land();
+  t.step(550);
+  assert.match(t.saveProgress().message, /quay về phạm vi luyện/);
+  t.walk();
+  t.step();
+  assert.equal(t.saveProgress().intercepting, false);
+});
+
+test('named PK intercept wins over retaliation but respects exact names, spares, and revive protection', async () => {
+  const t = fixture((await loadPage).combatPage);
+  const other = t.addMonster(10, 11, 10, { kind: 1, name: 'đối Thủ' });
+  const rival = t.addMonster(20, 12, 10, { kind: 1, name: 'Đối Thủ' });
+  t.shield(rival.id, 80001);
+  t.startWith({ targetMode: 'players', range: 6, playerRange: 8, interceptName: 'Đối Thủ' });
+  t.step();
+  assert.equal(t.scene.target, other);
+  assert.equal(t.saveProgress().intercepting, false);
+  t.bus.emit('combat:hit', { attackerId: other.id, targetId: 3 });
+  t.shield(rival.id);
+  t.step(80);
+  assert.equal(t.scene.target, rival);
+  rival.dead = true;
+  t.step(80);
+  assert.equal(t.saveProgress().intercepting, true);
+  rival.dead = false;
+  t.step(80);
+  assert.equal(t.scene.target, rival, 'an attackable revive re-engages');
+  rival.dead = true;
+  t.step(80);
+  rival.dead = false;
+  t.shield(rival.id, 80001);
+  t.step(80);
+  assert.equal(t.saveProgress().intercepting, false);
+  assert.equal(t.scene.target, other, 'a protected revive resumes normal targeting');
+
+  for (const spare of [{ names: [rival.name] }, { party: true }]) {
+    t.command('stop');
+    t.scene.pins.set('team', [rival.id]);
+    t.shield(rival.id);
+    t.startWith({ targetMode: 'all', interceptName: rival.name, spare });
+    t.step();
+    assert.equal(t.saveProgress().intercepting, false);
+    assert.equal(t.scene.target, other);
+  }
+});
+
 function moneyFloorFixture(combatPage, sceneId = 20062) {
   const f = fixture(combatPage);
   const gate = { x: 86, y: 29, closed: true };

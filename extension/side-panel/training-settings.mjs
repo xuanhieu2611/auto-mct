@@ -18,6 +18,7 @@ export const DEFAULT_TRAINING_SETTINGS = Object.freeze({
   tenthKill: false,
   jumpToPlayers: false,
   pkJumpStyle: 'around',
+  interceptName: '',
   spare: Object.freeze({ guild: false, party: false, spouse: false, names: Object.freeze([]) }),
   revive: true,
   walkBack: false,
@@ -74,6 +75,8 @@ export function normalizeTrainingSettings(raw) {
     tenthKill: flag(settings.tenthKill, defaults.tenthKill),
     jumpToPlayers: flag(settings.jumpToPlayers, defaults.jumpToPlayers),
     pkJumpStyle: settings.pkJumpStyle === 'retreat' ? 'retreat' : defaults.pkJumpStyle,
+    interceptName: typeof settings.interceptName === 'string' && !/[\r\n]/.test(settings.interceptName)
+      ? settings.interceptName.normalize('NFC').trim() : '',
     spare: {
       guild: settings.spare === 'guild' || settings.spare?.guild === true,
       party: settings.spare === 'party' || settings.spare?.party === true,
@@ -127,6 +130,7 @@ export function trainingStartSettings(saved) {
     revive: settings.revive, townOnDeath: settings.walkBack,
     oneShot: targetMode !== 'playersOnly' && settings.oneShot, elites: settings.elites, jumpToPlayers: settings.jumpToPlayers,
     pkJumpStyle: settings.pkJumpStyle,
+    ...(targetMode !== 'monsters' && settings.interceptName && { interceptName: settings.interceptName }),
     tenthKill: targetMode !== 'playersOnly' && settings.tenthKill,
     spare: settings.spare,
     repair: settings.repair, repairStone: settings.repairStone, expPill: settings.expPill, potions: settings.potions,

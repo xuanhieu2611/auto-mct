@@ -5,7 +5,7 @@ export const COMBAT_LEASE_MS = 75_000;
 export function combatPage(command, origin, characterId, runId, settings = {}) {
   const {
     targetMode = 'monsters', loot = null, range = 20, playerRange = range, revive = false, oneShot: requestedOneShot = false, elites = true,
-    jumpToPlayers = false, pkJumpStyle = 'around', spare = 'none', leaseMs = 2000, map = null, runsHidden = false, townOnDeath = false,
+    jumpToPlayers = false, pkJumpStyle = 'around', interceptName = '', spare = 'none', leaseMs = 2000, map = null, runsHidden = false, townOnDeath = false,
     nativeMoneyFloor = false, wholeMap = false, bossSpacing = false, quarry = null, prey = null, bossFirst = false, tenthKill = false, singleTarget = false, expPill = false, repairStone = false,
   } = settings ?? {};
   const key = Symbol.for('auto-mct.combat-run');
@@ -50,6 +50,11 @@ export function combatPage(command, origin, characterId, runId, settings = {}) {
   // The game's own Tự Đánh range box (afkRangeCount) stops at 99.
   if (!anywhere && (!Number.isSafeInteger(range) || range < 1 || range > 100)) return report('Hãy chọn phạm vi từ 1 đến 100 ô.');
   const monstersOnly = targetMode === 'monsters';
+  if (typeof interceptName !== 'string' || /[\r\n]/.test(interceptName)
+    || (interceptName && (!interceptName.trim() || monstersOnly || prey || bossFirst))) {
+    return report('Tên nhân vật cần chặn không hợp lệ.');
+  }
+  const watchedName = interceptName.normalize('NFC').trim();
   const playersFirst = targetMode === 'players';
   // Players only never targets or fights back a monster. Area attacks can still hit them.
   const playersOnly = targetMode === 'playersOnly';
@@ -203,10 +208,10 @@ export function combatPage(command, origin, characterId, runId, settings = {}) {
     return report('Chưa đọc được kích thước bản đồ.');
   }
   // H5's Khinh công plugin (game.jump), the same calls its jump button and treo máy use.
-  // Monster-only training never targets a player, so it never jumps.
   const jumps = jumpToPlayers && !monstersOnly;
+  const pkLeaps = jumps || !!watchedName;
   const leaper = game.jump;
-  if (jumps && (typeof leaper?.tryJump !== 'function' || typeof leaper.preview !== 'function'
+  if (pkLeaps && (typeof leaper?.tryJump !== 'function' || typeof leaper.preview !== 'function'
     || typeof leaper.isFlying !== 'function')) {
     return report('Phiên bản game này không cho nhảy.');
   }
@@ -348,6 +353,7 @@ export function combatPage(command, origin, characterId, runId, settings = {}) {
   if (lastExp) stats.exp = 0;
   if (lastCopper !== null) stats.copper = 0;
   let target = null;
+  let intercept = null, interceptId = null, interceptDead = false, interceptReturning = false;
   let queued = null;
   let casting = false;
   let movingSince = null;
@@ -699,12 +705,34 @@ export function combatPage(command, origin, characterId, runId, settings = {}) {
     }
     return on;
   }
-  const attackable = actor => !!actor && actor !== player && Number.isSafeInteger(actor.id)
+  const chaseLimit = actor => (actor === intercept ? Infinity : hunted(actor) ? huntRadius : radius);
+  const attackable = (actor, ignoreRange = false) => !!actor && actor !== player && Number.isSafeInteger(actor.id)
     && actor.id > 0 && actor.id !== characterId && !(isPlayer(actor) && (spared(actor) || peaceful(actor)))
     && !actor.dead && !actor.noHit && (finite(actor.hp, 1) || downed(actor))
     && finite(actor.tx) && finite(actor.ty) && scene.chars.get(actor.id) === actor
-    && distance(anchorX, anchorY, actor) <= (hunted(actor) ? huntRadius : radius)
+    && (ignoreRange || distance(anchorX, anchorY, actor) <= chaseLimit(actor))
     && !(isPlayer(actor) && shielded(actor)) && game.canAttack(actor);
+
+  function updateIntercept() {
+    if (!watchedName) return;
+    // Match the exact character name to acquire, then use its ID for as long as it stays in sight.
+    let actor = interceptId === null ? scene.list.find(other => other && isPlayer(other)
+      && typeof other.name === 'string' && other.name.normalize('NFC') === watchedName && attackable(other, true))
+      : scene.chars.get(interceptId);
+    if (actor && (!isPlayer(actor) || !finite(actor.tx) || !finite(actor.ty) || spared(actor))) actor = null;
+    const dead = !!actor && (actor.dead || actor.hp === 0);
+    const next = actor && (dead || attackable(actor, true)) ? actor : null;
+    // Keep tracking a visible revive, even if it is temporarily protected. Never aim at a corpse.
+    interceptId = actor?.id ?? null;
+    if (next === intercept && dead === interceptDead) return;
+    if ((approach || leg || pickup) && !hotbar.pending() && (player.moving || game.route)) game.haltHere();
+    releasePickup();
+    approach = leg = spacingShot = target = null;
+    dropsLeft = lootExcursion = false;
+    interceptReturning = !next && !inArea(player.tx, player.ty);
+    intercept = next;
+    interceptDead = dead;
+  }
   // A killed boss can stay at 0 HP, alive and attackable in the client, during a countdown before it
   // goes. Live in Liên Trảm, it lasted about 10 seconds, and the user reports that hits on it then
   // drop more items. On a map being cleared, it stays a target for up to this long.
@@ -874,12 +902,12 @@ export function combatPage(command, origin, characterId, runId, settings = {}) {
 
   // Picking up a drop or walking back into the area. Like a patrol, a loot trip only takes shots
   // it can fire from where it is; it never approaches or chases.
-  const looting = () => !!pickup || lootExcursion || dropsLeft;
+  const looting = () => !intercept && (!!pickup || lootExcursion || dropsLeft);
   // With jumping on, a fight with a player stays in the air to dodge their skills, so drops wait
   // until it is over. A pickup already under way still finishes.
   const dueling = () => jumps && !!target && isPlayer(target) && valid(target);
   // How far from the starting tile the character may stand right now.
-  const outerLimit = () => Math.max(huntOut ? huntRadius : radius, lootExcursion ? pickupRadius : radius, strayLimit);
+  const outerLimit = () => intercept ? Infinity : Math.max(huntOut ? huntRadius : radius, lootExcursion ? pickupRadius : radius, strayLimit);
   // H5 walks a queued shot toward its target. Toward a player Tự Đánh would hunt, that walk is a hunt too.
   const huntChase = () => !!queued?.aim && hotbar.pending() && hunted(queued.aim) && valid(queued.aim);
   const reach = (x, y) => Math.max(Math.abs(x - anchorX), Math.abs(y - anchorY));
@@ -1258,7 +1286,7 @@ export function combatPage(command, origin, characterId, runId, settings = {}) {
     message = `Đang tới gần ${actor.name || targetLabel}…`;
     if (approach?.actor === actor && player.moving
       && (at < approach.at + 400 || (approach.tx === actor.tx && approach.ty === actor.ty))) return;
-    const route = routeTo(actor, def, hunted(actor) ? huntRadius : radius);
+    const route = routeTo(actor, def, chaseLimit(actor));
     if (route && route.length < 4 && player.moving) return;
     if (!route || route.length < 4) {
       blocked.set(actor, at + 3000);
@@ -1287,22 +1315,23 @@ export function combatPage(command, origin, characterId, runId, settings = {}) {
   // Returns true while a jump is sent or waiting for the
   // character to settle, and false to walk or fight from the ground instead: no Thể lực, a map
   // without jumping, a refused jump, a landing outside the area, or nothing gained.
-  function leapAt(actor, at) {
-    if (!jumps || !isPlayer(actor) || looting() || leg || leap || hotbar.pending() || game.canAct !== true
+  function leapAt(actor, at, waitingForRevive = false) {
+    if ((!jumps && actor !== intercept) || !isPlayer(actor) || looting() || leg || leap || hotbar.pending() || game.canAct !== true
       || at < jumpAfter) return false;
     const { state } = leaper;
     const cost = finite(leaper.cost, 1) ? leaper.cost : 20;
     if (state && (state.permit !== true || (state.free !== true && !(state.pp >= cost)))) return false;
     const reaches = skills().filter(({ known }) => known.mpCost <= model.mp && finite(known.def.range, 1))
       .map(({ known }) => known.def.range);
-    if (!reaches.length) return false;
-    const inner = Math.max(Math.min(...reaches) - 2, 1);
-    const limit = hunted(actor) ? huntRadius : radius;
+    if (!waitingForRevive && !reaches.length) return false;
+    const inner = waitingForRevive ? 3 : Math.max(Math.min(...reaches) - 2, 1);
+    const limit = chaseLimit(actor);
     const dx = player.tx - actor.tx;
     const dy = player.ty - actor.ty;
     const gap = Math.hypot(dx, dy);
     // Back off only from nearby players, leaving at least two affordable ranged attacks in reach.
-    const ranged = pkJumpStyle === 'retreat' ? reaches.filter(range => range > 2).sort((a, b) => b - a) : [];
+    const ranged = !waitingForRevive && pkJumpStyle === 'retreat'
+      ? reaches.filter(range => range > 2).sort((a, b) => b - a) : [];
     const retreatReach = Math.min(ranged[1] ?? 0, 20);
     const away = gap > 0 && gap <= 12 && gap < retreatReach - 0.5;
     const circle = retreatReach || inner;
@@ -1356,7 +1385,7 @@ export function combatPage(command, origin, characterId, runId, settings = {}) {
       if (!choices.length) return false;
       landing = choices[Math.floor(Math.random() * choices.length)];
     }
-    if (toward) message = `Đang nhảy tới ${actor.name || targetLabel}…`;
+    if (toward && !waitingForRevive) message = `Đang nhảy tới ${actor.name || targetLabel}…`;
     if (player.moving || game.route) {
       game.haltHere();
       approach = null;
@@ -1600,6 +1629,7 @@ export function combatPage(command, origin, characterId, runId, settings = {}) {
 
   // Only pickup walks, player hunts, and their return may leave the area. H5 halts at the current tile.
   function keepInArea(at) {
+    if (intercept) return false;
     if (!player.moving || !isTileRoute(game.route)) return false;
     if (routeInArea(game.route) || (huntOut && routeInArea(game.route, huntRadius))
       || (strayLimit && routeInArea(game.route, strayLimit))) return false;
@@ -1801,8 +1831,9 @@ export function combatPage(command, origin, characterId, runId, settings = {}) {
     else if (game.keyWalking) pause('bạn tự di chuyển', false);
     const airborne = !!leap && inFlight(at);
     if (!active) return;
-    if (!leap && (player.jumping || (jumps && leaper.isFlying(player)))) pause('có cú nhảy không do Tự Đánh', false);
+    if (!leap && (player.jumping || (pkLeaps && leaper.isFlying(player)))) pause('có cú nhảy không do Tự Đánh', false);
     if (paused(at)) return;
+    updateIntercept();
     if (retreat) {
       const { route, actor, until } = retreat;
       if (game.route === route) {
@@ -1872,7 +1903,7 @@ export function combatPage(command, origin, characterId, runId, settings = {}) {
     keepInArea(at);
     if (!active) return;
     pickupBusy(at);
-    dropsLeft = !!loot && !pickup && ground.want === 0 && !dueling() && !!pickDrop();
+    dropsLeft = !intercept && !interceptReturning && !!loot && !pickup && ground.want === 0 && !dueling() && !!pickDrop();
     if (lootExcursion && !pickup && inArea(player.tx, player.ty)) lootExcursion = false;
     if (huntOut && inArea(player.tx, player.ty) && !approach?.out && !leap && !huntChase()) huntOut = false;
     if (inArea(player.tx, player.ty)) strayLimit = returnStalls = 0;
@@ -1901,6 +1932,18 @@ export function combatPage(command, origin, characterId, runId, settings = {}) {
         return cast(boost, at);
       }
     }
+    if (interceptDead) {
+      if (scene.target === intercept) game.setTarget(null);
+      message = `Đang chờ ${watchedName} hồi sinh…`;
+      if (!airborne) leapAt(intercept, at, true);
+      return;
+    }
+    if (interceptReturning) {
+      if (airborne) return;
+      if (!inArea(player.tx, player.ty)) return returnToArea(at);
+      interceptReturning = false;
+      if (leg) haltLeg();
+    }
     const equipped = skills();
     // A retreat waits for the shot to be sent and for the character to be free to walk.
     if (spacingShot && !moving && !airborne) {
@@ -1909,7 +1952,7 @@ export function combatPage(command, origin, characterId, runId, settings = {}) {
       if (stepBack(actor, equipped.filter(({ known }) => known.mpCost <= model.mp), at)) return;
     }
     // Standing still never patrols, so a wanted drop goes first. The walk still fires like a leg.
-    if (!oneShot && !moving && !airborne && startPickup(at)) return;
+    if (!intercept && !oneShot && !moving && !airborne && startPickup(at)) return;
 
     if (aggressor && (!attackable(aggressor) || blocked.get(aggressor) > at)) aggressor = null;
     if (!equipped.length) {
@@ -1923,7 +1966,11 @@ export function combatPage(command, origin, characterId, runId, settings = {}) {
     }
     const affordable = equipped.filter(({ known }) => known.mpCost <= model.mp);
     const readyAttacks = affordable.filter(ready);
-    target = pick(at, readyAttacks);
+    if (intercept && blocked.get(intercept) > at) {
+      message = `Đang thử lại đường tới ${watchedName}…`;
+      return;
+    }
+    target = intercept ?? pick(at, readyAttacks);
     if (!target && airborne) return;
     if (!target) {
       if (approach && player.moving) game.haltHere();
@@ -1981,7 +2028,7 @@ export function combatPage(command, origin, characterId, runId, settings = {}) {
         return;
       }
       // A gap with no immediate shot goes to a wanted drop before any approach.
-      if (!moving && startPickup(at)) return;
+      if (!intercept && !moving && startPickup(at)) return;
       // Don't walk straight back to use a shorter skill. Hold position while a skill that can
       // reach cools down, and only approach if the boss is out of reach and a shot is ready.
       if (spacingBoss(target) && (!readyAttacks.length || affordable.some(({ known }) => inReach(known.def, target)))) {
@@ -2089,6 +2136,7 @@ export function combatPage(command, origin, characterId, runId, settings = {}) {
     ...(nativeStopPending && { nativeStopPending: waitingForNativeStop() }),
     ...(nativeRestoreFailed && { nativeRestoreFailed }),
     ...(!anywhere && { liveInRange: liveInRange() }),
+    ...(watchedName && { intercepting: !!intercept || interceptReturning }),
     ...(quarry?.id !== undefined && {
       quarryDead: !!quarryActor && (quarryActor.dead || quarryActor.hp === 0),
       quarryPresent: !!quarryActor && scene.list.includes(quarryActor),

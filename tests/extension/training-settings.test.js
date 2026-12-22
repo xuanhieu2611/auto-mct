@@ -22,7 +22,7 @@ test('saved settings round-trip', async () => {
   const storage = memoryStorage();
   const settings = {
     targetMode: 'all', wholeMap: true, range: 35, playerRange: 50, oneShot: true, elites: false, tenthKill: true, jumpToPlayers: true, pkJumpStyle: 'retreat',
-    spare: { guild: true, party: true, spouse: false, names: ['Hai  Chữ'] },
+    interceptName: 'Đối Thủ', spare: { guild: true, party: true, spouse: false, names: ['Hai  Chữ'] },
     revive: false, walkBack: true, repair: true, repairStone: true, expPill: true, spotRotation: false, spots: [],
     potions: { enabled: true, cap: 250_000, items: [{ name: 'Ninh Hoàn', count: 100 }] },
     loot: { enabled: true, categories: ['equip', 'money'], minLevel: 40, minQuality: 3, ownSect: true },
@@ -31,6 +31,13 @@ test('saved settings round-trip', async () => {
   assert.deepEqual(await loadTrainingSettings(storage), {
     ...settings, bossHunt: { enabled: false, names: [] }, socBau: false, loot: { ...settings.loot, categories: ['money', 'equip'] },
   });
+});
+
+test('only a single exact intercept name starts in a player mode', async () => {
+  const { trainingStartSettings } = await load;
+  assert.equal(trainingStartSettings({ targetMode: 'all', interceptName: '  Đối Thủ  ' }).interceptName, 'Đối Thủ');
+  assert.equal(trainingStartSettings({ targetMode: 'all', interceptName: 'Một\nHai' }).interceptName, undefined);
+  assert.equal(trainingStartSettings({ targetMode: 'monsters', interceptName: 'Đối Thủ' }).interceptName, undefined);
 });
 
 test('missing and invalid PK jump styles use Quanh mục tiêu', async () => {
