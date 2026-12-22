@@ -307,6 +307,23 @@ export function combatPage(command, origin, characterId, runId, settings = {}) {
   // 20060–20069 and 20110–20119). Training can't run through those jumps. Returns the setting's name.
   const assist = game.trochien?.general;
   const doanhTrai = (sceneId >= 20060 && sceneId <= 20069) || (sceneId >= 20110 && sceneId <= 20119);
+  // During Doanh Trại clearing only, dismiss the known leave prompt without interrupting combat.
+  // The gate handoff is separate, so this never answers the planned exit prompt there.
+  const dismissedCampPrompts = new WeakSet();
+  const dialogWords = value => String(value ?? '').normalize('NFC').replace(/\s+/g, ' ').trim();
+  function dismissCampLeavePrompt() {
+    if (!map || !doanhTrai || player.dead) return;
+    const alerts = [...document.querySelectorAll('.pb-alert')].filter(isVisible);
+    if (alerts.length !== 1) return;
+    const [box] = alerts;
+    if (dismissedCampPrompts.has(box) || !/^Đồng ý rời khỏi bản đồ\?\s*Xác nhận\s*Hủy bỏ$/.test(dialogWords(box.textContent))) return;
+    const buttons = [...box.querySelectorAll('button, [role="button"]')].filter(isVisible);
+    const cancel = buttons.find(button => dialogWords(button.textContent) === 'Hủy bỏ');
+    if (buttons.length !== 2 || !buttons.some(button => dialogWords(button.textContent) === 'Xác nhận')
+      || !cancel || cancel.disabled || cancel.getAttribute?.('aria-disabled') === 'true') return;
+    dismissedCampPrompts.add(box);
+    cancel.click();
+  }
   function autoJump() {
     if (typeof assist?.on !== 'function') return '';
     if (assist.on(1)) return 'Tự động nhảy (F4)';
@@ -1789,6 +1806,7 @@ export function combatPage(command, origin, characterId, runId, settings = {}) {
       note(waiting);
       return;
     }
+    dismissCampLeavePrompt();
     const jumper = autoJump();
     if (jumper) {
       if (native) return stop(`Hãy tắt ${jumper} của game trước.`);

@@ -3807,6 +3807,43 @@ test('the sweep keeps away from the gates, where standing still would ask to go 
   assert.deepEqual(t.routes[0].slice(-2), [22, 22]);
 });
 
+test('Doanh Trại clicks only Hủy bỏ once per leave prompt and keeps fighting', async () => {
+  const t = fixture((await loadPage).combatPage);
+  t.game.sceneId = 20119;
+  t.addMonster(11, 11);
+  let confirms = 0;
+  let cancels = 0;
+  const visible = () => [{}];
+  const buttons = [
+    { textContent: 'Xác nhận', getClientRects: visible, click() { confirms++; } },
+    { textContent: 'Hủy bỏ', getClientRects: visible, click() { cancels++; } },
+  ];
+  const prompt = {
+    textContent: 'Đồng ý rời khỏi bản đồ?Xác nhậnHủy bỏ',
+    getClientRects: visible, querySelectorAll: () => buttons,
+  };
+  let alerts = [];
+  t.dom.querySelectorAll = selector => selector === '.pb-alert' ? alerts : [];
+  assert.equal(t.startMap({ sceneId: 20119 }).active, true);
+  alerts = [{ ...prompt, textContent: 'Dùng 1 Hoa Hồng?Xác nhậnHủy bỏ' }];
+  t.step();
+  assert.equal(cancels, 0);
+  alerts = [prompt];
+  t.step();
+  t.step();
+  assert.equal(cancels, 1, 'does not click the same prompt again');
+  alerts = [{ ...prompt }];
+  t.step();
+  assert.equal(cancels, 2, 'a new leave prompt is dismissed');
+  assert.equal(confirms, 0);
+  assert.equal(t.command('status').active, true);
+  assert.ok(t.attempts.length > 0);
+  t.command('stop');
+  alerts = [{ ...prompt }];
+  t.step();
+  assert.equal(cancels, 2, 'does not answer after clearing stops');
+});
+
 test('map clearing given its next gate reports whether the server has opened it', async () => {
   const { combatPage } = await loadPage;
   let t = fixture(combatPage);
