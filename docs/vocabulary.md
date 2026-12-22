@@ -114,7 +114,7 @@ One name per idea, so the code, the docs, the panel, and what players say all po
 | Doanh Trại money floors | tầng 5 và 15 | Use **Tự Đánh của game**, **Nhặt tiền** only, **phạm vi 99**. |
 | Mê Cung's gates | **cổng 1**, **cổng 2** | Each floor's two gates besides the one to Tương Dương. The game labels neither, so cổng 1 is the left one. One leads up; the run learns which. |
 | Mê Cung's secret room | Mê Cung Thần Bí | The game's name. A gate can lead there; its own gate leads back to a floor. |
-| Mê Cung floor-16 reward | phần thưởng tầng 16 | Experience claimed from the NPC before leaving; this is status text, not an NPC menu label. |
+| Mê Cung floor-16 reward | phần thưởng tầng 16 | The run checks for an XP or level gain before leaving. The success status **Đã ghi nhận kinh nghiệm ở tầng 16** reports the gain without attributing it to the NPC. |
 | Dungeon entry phase | **Đang vào phó bản** | NPC walk and entry |
 | step (Hàng ngày) | bước | One routine of the chain, such as Nhiệm vụ ngày or Phó bản. It ends done (xong), skipped (bỏ qua), or stopped, and only a stop ends the chain. |
 | skip a phó bản of the queue | bỏ qua, **Bỏ qua** | One with no attempt left (hết lượt), below its level, not in the game's list of those the character can enter, or unreadable. |

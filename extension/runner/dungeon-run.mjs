@@ -392,6 +392,7 @@ export function createDungeonRun({ fighter, walker, leaver, prober, crosser, ent
   async function runMaze(s, dungeon) {
     const { target } = s;
     let memory = mazeMemory();
+    let previousFloor = null;
     for (let first = true; ; first = false) {
       await pause(MAZE_SETTLE_MS);
       if (s.stopping) return quit('Đã dừng.');
@@ -419,7 +420,10 @@ export function createDungeonRun({ fighter, walker, leaver, prober, crosser, ent
         const approach = await trip(walker, s, mazeGateSpot(target, facts, MAZE_REWARD_SPOT));
         if (approach.stopped || s.stopping) return quit('Đã dừng.');
         if (!approach.result.arrived) return quit(approach.result.message);
-        const reward = await trip(mazeReward, s, { loadSeq: facts.loadSeq });
+        // Count XP that arrives during the transition or walk to the NPC, not just after the menu action.
+        const before = previousFloor?.sceneId === 20190 && Number.isSafeInteger(previousFloor.loadSeq)
+          && facts.loadSeq === previousFloor.loadSeq + 1 ? previousFloor.experience : null;
+        const reward = await trip(mazeReward, s, { loadSeq: facts.loadSeq, experience: before ?? facts.experience ?? null });
         if (reward.stopped || s.stopping) return quit(reward.result.message);
         if (!reward.result.claimed) return quit(reward.result.message);
         update({ phase: 'exit', message: `${reward.result.message} Đang đi ra ${dungeon.exit.sceneName}…` });
@@ -444,7 +448,10 @@ export function createDungeonRun({ fighter, walker, leaver, prober, crosser, ent
         const cross = await trip(crosser, s, mazeCrossSettings(facts, step.gate));
         if (cross.stopped) return quit('Đã dừng. Game có thể vẫn đưa bạn qua cổng.');
         if (s.stopping) return quit('Đã dừng.');
-        if (cross.result.arrived) break;
+        if (cross.result.arrived) {
+          previousFloor = facts;
+          break;
+        }
         const reason = `${walk.result.arrived ? '' : `${walk.result.message} `}${cross.result.message}`;
         if (!cross.result.stuck) return quit(reason);
         if (step.secret) {

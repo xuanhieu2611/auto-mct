@@ -39,7 +39,7 @@ async function fixture(t, { menu = [rewardOption()], sceneId = 20191 } = {}) {
       else delete globalThis[key];
     }
   });
-  return { game, state, bus, calls, command: (command, loadSeq = 2) => mazeRewardPage(command, origin, 3, 'maze', { loadSeq }) };
+  return { game, state, bus, calls, command: (command, loadSeq = 2, experience) => mazeRewardPage(command, origin, 3, 'maze', { loadSeq, experience }) };
 }
 
 test('floor 16 uses the matching native NPC action once and waits for experience', async t => {
@@ -51,6 +51,17 @@ test('floor 16 uses the matching native NPC action once and waits for experience
   f.game.attr.exp++;
   assert.equal(f.command('status').claimed, true);
   assert.equal(f.bus.listenerCount('npc:menu-open'), 0);
+});
+
+test('floor 16 accepts an earlier XP gain or level-up without requiring a second gain after the NPC action', async t => {
+  const f = await fixture(t);
+  for (const experience of [{ level: 90, exp: 399 }, { level: 89, exp: 900 }]) {
+    f.calls.length = 0;
+    assert.equal(f.command('start', 2, experience).active, true);
+    assert.equal(f.command('status').active, true);
+    assert.equal(f.command('status').claimed, true);
+    assert.deepEqual(f.calls, [['interact', 1740], ['function', 1740, 24]]);
+  }
 });
 
 test('floor 16 does not choose an ambiguous option or use a stale map load', async t => {

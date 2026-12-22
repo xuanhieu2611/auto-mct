@@ -1,6 +1,6 @@
 // On floor 16 only, select the H5 client's own maze reward function from the NPC's menu.
 // No direct game requests, no dialog confirmation, and no retry after choosing the function.
-export function mazeRewardPage(command, origin, characterId, runId, { loadSeq, runsHidden } = {}) {
+export function mazeRewardPage(command, origin, characterId, runId, { loadSeq, experience, runsHidden } = {}) {
   const key = Symbol.for('auto-mct.maze-reward');
   const report = (message, claimed = false) => ({ active: false, message, claimed });
   const pending = message => ({ active: true, message });
@@ -63,7 +63,7 @@ export function mazeRewardPage(command, origin, characterId, runId, { loadSeq, r
     if (!sameFloor() || dialog()) return end('Game đã thay đổi hoặc đang có hộp thoại. Hãy kiểm tra phần thưởng tầng 16.');
     if (sent) {
       if (readable() && (game.attr.level > level || (game.attr.level === level && game.attr.exp > exp))) {
-        return end('Đã nhận phần thưởng tầng 16.', true);
+        return end('Đã ghi nhận kinh nghiệm ở tầng 16.', true);
       }
       return Date.now() >= deadline ? end('Chưa xác nhận được phần thưởng tầng 16. Hãy kiểm tra NPC trong game.') : pending(verifying);
     }
@@ -72,7 +72,7 @@ export function mazeRewardPage(command, origin, characterId, runId, { loadSeq, r
     }
     if (!choice) return pending('Đang nói chuyện với NPC tầng 16…');
     detach();
-    ({ exp, level } = game.attr);
+    ({ exp, level } = Number.isFinite(experience?.exp) && Number.isSafeInteger(experience?.level) ? experience : game.attr);
     sent = true;
     deadline = Date.now() + 5000;
     try { bus.emit('npc:function', choice); }

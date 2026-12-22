@@ -1146,7 +1146,8 @@ test('Mê Cung claims the floor 16 reward before walking out and confirming leav
   const { dungeonById } = await loadRoutine;
   const { createDungeonRun } = await loadRunner;
   const f = runFixture({
-    scenes: [mazeFloor(15, 1), mazeFloor(15, 1), mazeFloor(16, 2)],
+    scenes: [mazeFloor(15, 1), mazeFloor(15, 1, { experience: { level: 90, exp: 400 } }),
+      mazeFloor(16, 2, { experience: { level: 90, exp: 450 } })],
     leaves: [{ active: true, arrived: false, message: 'Đang chờ hộp thoại rời bản đồ ở cổng…' }],
     leaveStatuses: [{ active: false, arrived: true, message: 'Đã qua cổng ra Tương Dương.' }],
   });
@@ -1156,7 +1157,7 @@ test('Mê Cung claims the floor 16 reward before walking out and confirming leav
   assert.deepEqual(walkedTo(f.calls), [[20190, 40, 26], [20191, 84, 64], [20191, 78, 80]]);
   assert.deepEqual(f.calls.filter(([who, command]) => command === 'start').map(([who]) => who),
     ['walk', 'cross', 'walk', 'reward', 'walk', 'leave']);
-  assert.deepEqual(f.calls.find(([who]) => who === 'reward')[2], { loadSeq: 2 });
+  assert.deepEqual(f.calls.find(([who]) => who === 'reward')[2], { loadSeq: 2, experience: { level: 90, exp: 400 } });
   assert.deepEqual(named(f.calls, 'leave'), ['start', 'status']);
   assert.deepEqual(f.calls.find(([w, name]) => w === 'leave' && name === 'start')[2],
     { sceneId: 20191, mapName: 'Mê Cung 16', gate: { tx: 78, ty: 80 }, exitSceneId: 20002, exitName: 'Tương Dương', reached: true });
@@ -1167,12 +1168,13 @@ test('Mê Cung stays on floor 16 when the reward cannot be verified', async t =>
   t.mock.timers.enable({ apis: ['setTimeout'] });
   const { dungeonById } = await loadRoutine;
   const { createDungeonRun } = await loadRunner;
-  const f = runFixture({ scenes: [mazeFloor(16, 1)], reward: { active: false, claimed: false, message: 'Reward not verified.' } });
+  const f = runFixture({ scenes: [mazeFloor(16, 1, { experience: { level: 90, exp: 400 } })], reward: { active: false, claimed: false, message: 'Reward not verified.' } });
   const running = createDungeonRun(f).start(dungeonById('me-cung'));
   await drive(t, running);
   await running;
   assert.deepEqual(walkedTo(f.calls), [[20191, 84, 64]]);
   assert.deepEqual(named(f.calls, 'reward'), ['start']);
+  assert.deepEqual(f.calls.find(([who]) => who === 'reward')[2], { loadSeq: 1, experience: { level: 90, exp: 400 } });
   assert.deepEqual(named(f.calls, 'leave'), []);
   assert.equal(f.states.at(-1).message, 'Reward not verified.');
 });

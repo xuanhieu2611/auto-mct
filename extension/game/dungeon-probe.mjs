@@ -123,6 +123,8 @@ export function dungeonProbe(command, origin, characterId, _runId, settings = {}
         exitGate: townGates.length === 1 ? { tx: townGates[0].x, ty: townGates[0].y } : null,
       }),
       ...(maze && { loadSeq: Number.isSafeInteger(game.loadSeq) ? game.loadSeq : null, dead: player.dead === true, gates }),
+      ...((sceneId === 20190 || sceneId === 20191) && Number.isFinite(game.attr?.exp) && Number.isSafeInteger(game.attr?.level)
+        && { experience: { exp: game.attr.exp, level: game.attr.level } }),
       monsters: [...groups.values()].sort((a, b) => b.alive - a.alive),
       bosses: bosses.sort((a, b) => a.away - b.away).slice(0, 4),
       ...(sceneId === 20176 && {
