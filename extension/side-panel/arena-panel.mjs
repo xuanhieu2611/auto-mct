@@ -1,12 +1,13 @@
 // Shows a Liên Đấu 3vs3 session (runner/arena-session.mjs) in the Khác tab and passes the player's actions to it.
-// Every change of a choice is saved to the session at once. The block shows only where the session has teammates, in
-// the desktop app; the extension hides it. Liên Đấu 3vs3 moves the character, so it starts only while no other routine
-// controls it; `holder` names the one that does. `show(session)` shows another account's session.
+// Every change of a choice is saved to the session at once: Làm đội trưởng (`lead`, on for exactly one of the three
+// accounts) and the match and bag switches. No names are typed; the session learns its teammates from the accounts
+// running it in the app. The block shows only where the session has teammates, in the desktop app; the extension hides
+// it. Liên Đấu 3vs3 moves the character, so it starts only while no other routine controls it; `holder` names the one
+// that does. `show(session)` shows another account's session.
 export function mountArenaPanel({ document, session, otherBusy, holder, onChange }) {
   const byId = id => document.getElementById(id);
   const block = byId('arena-block');
-  const leader = byId('arena-leader');
-  const members = [byId('arena-member-1'), byId('arena-member-2')];
+  const lead = byId('arena-lead');
   const preferBoss = byId('arena-prefer-boss');
   const charms = byId('arena-charms');
   const loot = byId('arena-loot');
@@ -16,8 +17,7 @@ export function mountArenaPanel({ document, session, otherBusy, holder, onChange
   const stop = byId('stop-arena');
   const status = byId('arena-status');
   const lockNote = byId('arena-lock');
-  const names = [leader, ...members];
-  const controls = [...names, preferBoss, charms, loot, sort, stopAtLimit];
+  const controls = [lead, preferBoss, charms, loot, sort, stopAtLimit];
   let detach = () => {};
 
   function sync() {
@@ -31,10 +31,7 @@ export function mountArenaPanel({ document, session, otherBusy, holder, onChange
   }
   function render({ phase, message, settings, available }) {
     block.hidden = !available;
-    const focused = document.activeElement;
-    // A name being typed stays as typed until it is saved.
-    if (focused !== leader) leader.value = settings.leader;
-    members.forEach((input, index) => { if (focused !== input) input.value = settings.members[index]; });
+    lead.checked = settings.lead;
     preferBoss.checked = settings.preferBoss;
     charms.checked = settings.charms;
     loot.checked = settings.loot;
@@ -45,13 +42,14 @@ export function mountArenaPanel({ document, session, otherBusy, holder, onChange
     stop.hidden = phase === 'off';
     stop.disabled = phase === 'stopping';
     sync();
+    const focused = document.activeElement;
     if ((focused === start && start.hidden) || (focused === stop && (stop.hidden || stop.disabled))) status.focus();
     onChange();
   }
   const save = () => {
     void session.saveSettings({
-      leader: leader.value, members: members.map(input => input.value), preferBoss: preferBoss.checked, charms: charms.checked,
-      loot: loot.checked, sort: sort.checked, stopAtLimit: stopAtLimit.checked,
+      lead: lead.checked, preferBoss: preferBoss.checked, charms: charms.checked, loot: loot.checked, sort: sort.checked,
+      stopAtLimit: stopAtLimit.checked,
     });
   };
   for (const control of controls) control.addEventListener('change', save);

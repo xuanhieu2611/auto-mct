@@ -101,15 +101,72 @@ test('a wait ends with the last state when its time runs out or it is stopped', 
 
 test('only known fields with short plain values are published, and an account joins once', async () => {
   const { createTeam, TEAM_FIELDS } = await loadTeam;
-  assert.deepEqual(TEAM_FIELDS, ['name', 'server', 'map', 'party', 'phase']);
+  assert.deepEqual(TEAM_FIELDS, ['name', 'server', 'map', 'party', 'role', 'phase']);
   const team = createTeam();
   const a = team.join('a');
   assert.throws(() => a.publish({ password: 'x' }), /Unknown team field/);
+  // A role is only a leader, a member, or none.
+  assert.throws(() => a.publish({ role: 'boss' }), /Invalid team role/);
+  assert.throws(() => a.publish({ role: 1 }), /Invalid team role/);
+  a.publish({ role: 'leader' });
+  a.publish({ role: 'member' });
+  a.publish({ role: null });
   assert.throws(() => a.publish({ phase: { step: 1 } }), /Invalid team phase/);
   assert.throws(() => a.publish({ party: Number.NaN }), /Invalid team party/);
   assert.throws(() => a.publish({ map: 'x'.repeat(101) }), /Invalid team map/);
   assert.throws(() => a.publish('Lan'), /Expected team state/);
   assert.throws(() => team.join('a'), /already joined/);
+});
+
+test('others lists every other named account on our server, and a wait on them resolves once its test holds', async () => {
+  const { createTeam } = await loadTeam;
+  const team = createTeam();
+  const a = team.join('a');
+  const b = team.join('b');
+  const c = team.join('c');
+  const d = team.join('d');
+  a.publish({ name: 'Lan', server: 'S1', role: 'leader', phase: 'wait' });
+  assert.deepEqual(a.others(), [], 'an account without a name is not listed');
+  b.publish({ name: 'Minh', server: 'S1', role: 'member', phase: 'wait' });
+  c.publish({ name: 'Hoa', server: 'S2', phase: 'wait' });
+  assert.deepEqual(a.others(), [{ name: 'Minh', server: 'S1', role: 'member', phase: 'wait' }]);
+  assert.ok(Object.isFrozen(a.others()));
+  assert.ok(Object.isFrozen(a.others()[0]));
+  assert.deepEqual(b.others().map(state => state.name), ['Lan']);
+  // Two accounts with one name are both listed, unlike read, so a routine can tell.
+  d.publish({ name: 'Minh', server: 'S1' });
+  assert.deepEqual(a.others().map(state => state.name), ['Minh', 'Minh']);
+  assert.equal(a.read('Minh'), null);
+  d.leave();
+
+  const heard = [];
+  const off = a.subscribeOthers(list => heard.push(list.map(state => `${state.name}:${state.phase}`)));
+  const two = a.waitOthers(list => list.filter(state => state.phase === 'ready').length === 2, { timeoutMs: 1000 });
+  b.publish({ phase: 'ready' });
+  assert.deepEqual(heard, [], 'the publisher never waits for a teammate\'s listener');
+  await settle();
+  c.publish({ server: 'S1', phase: 'ready' });
+  const { others } = await two;
+  assert.deepEqual(others.map(state => state.name), ['Minh', 'Hoa']);
+  assert.deepEqual(heard, [['Minh:ready'], ['Minh:ready', 'Hoa:ready']]);
+  // A publish that leaves the list as it was, here our own, is not a change.
+  a.publish({ phase: 'form' });
+  await settle();
+  assert.equal(heard.length, 2);
+  off();
+  b.leave();
+  await settle();
+  assert.equal(heard.length, 2);
+  assert.deepEqual(a.others().map(state => state.name), ['Hoa']);
+
+  assert.deepEqual(await a.waitOthers(list => list.length > 5, { timeoutMs: 10 }), { others: a.others(), timedOut: true });
+  const stop = new AbortController();
+  const waiting = a.waitOthers(() => false, { signal: stop.signal });
+  stop.abort();
+  assert.deepEqual(await waiting, { others: a.others(), stopped: true });
+  // A member that left finds nobody.
+  a.leave();
+  assert.deepEqual(a.others(), []);
 });
 
 test('the extension\'s stand-in never has a teammate', async () => {
@@ -127,6 +184,14 @@ test('the extension\'s stand-in never has a teammate', async () => {
   const waiting = team.wait('Lan', () => false, { signal: stop.signal });
   stop.abort();
   assert.deepEqual(await waiting, { state: null, stopped: true });
+  assert.deepEqual(team.others(), []);
+  team.subscribeOthers(() => assert.fail('no teammate ever changes'))();
+  assert.deepEqual(await team.waitOthers(list => list.length === 2, { timeoutMs: 5 }), { others: [], timedOut: true });
+  assert.deepEqual(await team.waitOthers(list => list.length === 0), { others: [] });
+  const later = new AbortController();
+  const nobody = team.waitOthers(() => false, { signal: later.signal });
+  later.abort();
+  assert.deepEqual(await nobody, { others: [], stopped: true });
 });
 
 test('the session host\'s Chrome stand-in carries the account\'s member, and a panel\'s does not', async () => {

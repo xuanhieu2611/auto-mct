@@ -607,8 +607,8 @@ test('Liên Đấu 3vs3 is relayed with plain choices, its busy state reaches th
   const app = await setup();
   app.addAccount('a');
   app.host.receive({ type: 'attach', accountId: 'a' });
-  const refused = app.command('a', 'arena', 'saveSettings', ['Lão Đại']);
-  const choices = { leader: 'Lão Đại', members: ['Nhị Đệ', 'Tam Muội'], loot: true };
+  const refused = app.command('a', 'arena', 'saveSettings', [true]);
+  const choices = { lead: true, loot: true };
   const saved = app.command('a', 'arena', 'saveSettings', [choices]);
   const started = app.command('a', 'arena', 'start', []);
   await settle();

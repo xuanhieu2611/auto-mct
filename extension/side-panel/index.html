@@ -847,19 +847,14 @@
             <button type="button" id="start-arena" class="btn btn-ghost btn-small">Liên Đấu 3vs3</button>
             <button type="button" id="stop-arena" class="btn btn-stop btn-small" hidden><span class="i-stop" aria-hidden="true"></span>Dừng</button>
           </div>
-          <p id="arena-note" class="hint" hidden>Điền cùng ba tên nhân vật ở cả ba tài khoản rồi bấm bắt đầu ở cả ba. Mỗi tài khoản tự biết vai của mình theo tên nhân vật. Đội trưởng bấm Tạo nhóm nếu chưa có nhóm, mời người khác ra khỏi nhóm, mời hai thành viên, rồi bấm Bắt đầu trong Liên Đấu 3vs3. Thành viên bấm Đồng ý một lần với lời mời vào nhóm của đội trưởng và một lần với lời báo danh của đội trưởng. Trong trận, mỗi tài khoản đánh đối thủ bằng Tự Đánh trên cả bản đồ và chờ game tự hồi sinh. Sau trận, có thể lấy vật phẩm Túi Liên Đấu vào hành lý và sắp xếp hành lý. Chỉ chạy trong giờ mở: 01:00-02:00, 09:00-12:00, 14:00-17:00 và 22:30-23:30. Đang ở nhóm của người khác thì Auto MCT không tự rời nhóm.</p>
+          <p id="arena-note" class="hint" hidden>Bấm Liên Đấu 3vs3 ở cả ba tài khoản trong ứng dụng và bật Làm đội trưởng ở đúng một tài khoản. Không cần điền tên: ba tài khoản tự báo tên nhân vật cho nhau qua ứng dụng và chờ nhau tối đa 2 phút. Đội trưởng bấm Tạo nhóm nếu chưa có nhóm, đưa người khác ra khỏi nhóm, mời hai tài khoản kia, rồi bấm Bắt đầu trong Liên Đấu 3vs3. Hai tài khoản kia bấm Đồng ý một lần với lời mời vào nhóm và một lần với lời báo danh của đội trưởng. Bắt đầu lúc nào cũng được: đã có nhóm, đang chờ ghép trận hay đang trong trận thì Auto MCT làm tiếp từ đó. Trong trận, mỗi tài khoản đánh đối thủ bằng Tự Đánh trên cả bản đồ và chờ game tự hồi sinh. Sau trận, có thể lấy vật phẩm Túi Liên Đấu vào hành lý và sắp xếp hành lý. Chỉ chạy trong giờ mở: 01:00-02:00, 09:00-12:00, 14:00-17:00 và 22:30-23:30. Đang ở nhóm của người khác thì Auto MCT không tự rời nhóm.</p>
           <span id="arena-lock" class="lock-note" hidden></span>
-          <div class="field">
-            <label class="field-lbl" for="arena-leader">Đội trưởng</label>
-            <input id="arena-leader" class="input" type="text" maxlength="40" autocomplete="off" spellcheck="false">
-          </div>
-          <div class="field">
-            <label class="field-lbl" for="arena-member-1">Thành viên 1</label>
-            <input id="arena-member-1" class="input" type="text" maxlength="40" autocomplete="off" spellcheck="false">
-          </div>
-          <div class="field">
-            <label class="field-lbl" for="arena-member-2">Thành viên 2</label>
-            <input id="arena-member-2" class="input" type="text" maxlength="40" autocomplete="off" spellcheck="false">
+          <div class="row">
+            <span class="row-label"><label for="arena-lead">Làm đội trưởng</label>
+              <button type="button" class="q" aria-expanded="false" aria-controls="arena-lead-note" aria-label="Giải thích làm đội trưởng">?</button>
+            </span>
+            <input id="arena-lead" class="switch" type="checkbox" role="switch" aria-describedby="arena-lead-note">
+            <p id="arena-lead-note" class="hint" hidden>Bật ở đúng một trong ba tài khoản. Tài khoản này lập nhóm, mời hai tài khoản kia và bấm Bắt đầu. Hai tài khoản kia để tắt và đồng ý lời mời vào nhóm cùng lời báo danh của tài khoản này. Hai tài khoản cùng bật, không tài khoản nào bật, hoặc hơn ba tài khoản cùng chạy thì Liên Đấu 3vs3 dừng và báo lý do.</p>
           </div>
           <div class="row">
             <span class="row-label"><label for="arena-prefer-boss">Ưu tiên đánh Boss</label>

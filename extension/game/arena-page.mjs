@@ -1,8 +1,8 @@
 // Runs in the game's main world. Keep this function self-contained for Chrome scripting.
 // Liên Đấu 3vs3 through the client's own team window (game.teamPanel), its team invite, its arena windows (opened with
 // the client's own arena:open and arena:bag-open events), and the bag's own sort. `read` reports the character and
-// where it stands in the arena; inside a match, also the flags, Thần Phù, enemy players (anyone not in `names`), and
-// bosses in sight. `start` runs one step, advancing only on polls:
+// where it stands in the arena; inside a match, also the flags, Thần Phù, enemy players (anyone not in `names` or the
+// game's party list), and bosses in sight. `start` runs one step, advancing only on polls:
 // - roster: open the team window on Nhóm, wait for the server's fresh team (team:state), and read who is in it.
 // - create: press Tạo nhóm, confirmed by a team led by this character.
 // - invite: press Thêm, type `name` in the game's own "Nhập tên người chơi muốn mời" box, and press Mời, once.
@@ -66,6 +66,9 @@ export function arenaPage(command, origin, characterId, runId, settings = {}) {
     const here = player();
     const side = SIDES[here.nameStyle?.color] ?? null;
     const spared = new Set((Array.isArray(settings?.names) ? settings.names : []).map(plain));
+    // The game's own party list (H5 pins party IDs), so a teammate isn't an enemy even before its account runs this.
+    const pinned = scene.pins?.get?.('team');
+    const party = new Set(Array.isArray(pinned) ? pinned : []);
     const actors = typeof scene.chars?.values === 'function' ? [...scene.chars.values()] : [];
     const placed = actor => !!actor && Number.isSafeInteger(actor.id) && Number.isFinite(actor.tx) && Number.isFinite(actor.ty);
     const where = actor => ({ id: actor.id, name: plain(actor.name), tx: actor.tx, ty: actor.ty });
@@ -82,7 +85,8 @@ export function arenaPage(command, origin, characterId, runId, settings = {}) {
         flags.push({ ...where(actor), owner, ours: owner === side });
       } else if (object(actor) && color === CHARM) {
         charms.push(where(actor));
-      } else if (actor.kind === 1 && !actor.dead && actor.id !== characterId && !spared.has(plain(actor.name))) {
+      } else if (actor.kind === 1 && !actor.dead && actor.id !== characterId && !spared.has(plain(actor.name))
+        && !party.has(actor.id)) {
         enemies.push(where(actor));
       } else if (actor.kind === 3 && actor.mobType === 3 && !actor.dead && actor.hp !== 0) {
         bosses.push(where(actor));

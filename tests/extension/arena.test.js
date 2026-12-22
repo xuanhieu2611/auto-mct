@@ -4,8 +4,8 @@ import { createRequire } from 'node:module';
 import { createTeam } from '../../app/team.mjs';
 import { arenaPage } from '../../extension/game/arena-page.mjs';
 import {
-  arenaFight, arenaOpen, arenaRole, CHARM_SKIP_MS, FLAG_SKIP_MS, formStep, joinStep, limitReached, matchStep, normalizeArenaSettings,
-  phaseRound, plainName, settingsProblem, skipFor, THAP_TU, VAN_DAI,
+  arenaFight, arenaOpen, arenaTeam, CHARM_SKIP_MS, FLAG_SKIP_MS, formStep, joinStep, limitReached, matchStep,
+  normalizeArenaSettings, phaseRound, plainName, running, skipFor, THAP_TU, VAN_DAI,
 } from '../../extension/routines/arena.mjs';
 import { createArenaSession } from '../../extension/runner/arena-session.mjs';
 import { dailySteps } from '../../extension/runner/daily-session.mjs';
@@ -16,26 +16,52 @@ const { createDocument } = createRequire(import.meta.url)('../fake-dom.js');
 const origin = 'https://h5.mongchiton.vn';
 const LEADER = 'Lão Đại';
 const MEMBERS = ['Nhị Đệ', 'Tam Muội'];
-const CHOICES = { leader: LEADER, members: MEMBERS };
+const TEAM = { leader: LEADER, members: MEMBERS };
 // 10:00 in Vietnam, inside the arena's hours.
 const OPEN = Date.UTC(2026, 11, 20, 3, 0);
 
-test('the choices are normalized, and each account finds its role by its character name', () => {
-  const settings = normalizeArenaSettings({ leader: ' [12] Lão Đại ', members: ['Nhị Đệ', 7], loot: 'yes', stopAtLimit: false });
-  assert.deepEqual(settings, {
-    leader: LEADER, members: ['Nhị Đệ', ''], preferBoss: false, charms: true, loot: false, sort: false, stopAtLimit: false,
+test('the choices are normalized to Làm đội trưởng and the switches, and old saved names are dropped', () => {
+  const settings = normalizeArenaSettings({ leader: LEADER, members: MEMBERS, lead: 'yes', loot: 'yes', stopAtLimit: false });
+  assert.deepEqual(settings, { lead: false, preferBoss: false, charms: true, loot: false, sort: false, stopAtLimit: false });
+  assert.deepEqual(normalizeArenaSettings(null), {
+    lead: false, preferBoss: false, charms: true, loot: false, sort: false, stopAtLimit: true,
   });
-  assert.equal(normalizeArenaSettings(null).stopAtLimit, true);
-  assert.equal(normalizeArenaSettings(null).charms, true);
+  assert.equal(normalizeArenaSettings({ lead: true }).lead, true);
   assert.equal(normalizeArenaSettings({ charms: false }).charms, false);
-  assert.match(settingsProblem(settings), /điền tên/);
-  assert.match(settingsProblem(normalizeArenaSettings({ leader: LEADER, members: [LEADER, 'B'] })), /khác nhau/);
-  const full = normalizeArenaSettings(CHOICES);
-  assert.equal(settingsProblem(full), '');
-  assert.equal(arenaRole(full, LEADER), 'leader');
-  assert.equal(arenaRole(full, 'Tam Muội'), 'member');
-  assert.equal(arenaRole(full, 'Người Khác'), null);
   assert.equal(plainName('[3] Nhị Đệ'), 'Nhị Đệ');
+});
+
+test('the team is the three accounts running Liên Đấu 3vs3, exactly one of them leading', () => {
+  const state = (name, role, phase = 'wait') => ({ name, server: 'S1', role, phase });
+  const me = { name: 'Tam Muội', role: 'member' };
+  // Every account finds the same team, the members in name order.
+  assert.deepEqual(arenaTeam(me, [state(LEADER, 'leader'), state('Nhị Đệ', 'member', 'match')]),
+    { kind: 'ready', team: TEAM });
+  assert.deepEqual(arenaTeam({ name: LEADER, role: 'leader' }, [state('Tam Muội', 'member'), state('Nhị Đệ', 'member')]),
+    { kind: 'ready', team: TEAM });
+  // Waiting: what is missing, said both ways.
+  assert.deepEqual(arenaTeam(me, [state(LEADER, 'leader')]), {
+    kind: 'wait', message: 'Đang chờ thêm 1 tài khoản bấm Liên Đấu 3vs3…', missing: 'còn thiếu 1 tài khoản bấm Liên Đấu 3vs3',
+  });
+  assert.deepEqual(arenaTeam(me, []), {
+    kind: 'wait', message: 'Đang chờ thêm 2 tài khoản bấm Liên Đấu 3vs3, chưa có tài khoản nào bật Làm đội trưởng…',
+    missing: 'còn thiếu 2 tài khoản bấm Liên Đấu 3vs3 và chưa có tài khoản nào bật Làm đội trưởng',
+  });
+  assert.deepEqual(arenaTeam(me, [state('Nhị Đệ', 'member'), state('Kẻ Lạ', 'member')]), {
+    kind: 'wait', message: 'Chưa có tài khoản nào bật Làm đội trưởng…', missing: 'chưa có tài khoản nào bật Làm đội trưởng',
+  });
+  // Only accounts running it count: not one that ended, stopped, or has no role.
+  const idle = [state('A', 'leader', 'done'), state('B', 'member', 'stopped'), state('C', null), { name: 'D', phase: 'wait' }];
+  assert.deepEqual(idle.map(running), [false, false, false, false]);
+  assert.equal(arenaTeam(me, idle).kind, 'wait');
+  // Stops: two leaders, four running, or one character twice.
+  assert.deepEqual(arenaTeam({ name: 'Nhị Đệ', role: 'leader' }, [state(LEADER, 'leader'), state('Tam Muội', 'member')]),
+    { kind: 'stop', message: 'Có hai tài khoản bật Làm đội trưởng: Lão Đại, Nhị Đệ.' });
+  assert.deepEqual(arenaTeam(me, [state(LEADER, 'leader'), state('Nhị Đệ', 'member'), state('Kẻ Lạ', 'member')]), {
+    kind: 'stop', message: 'Có bốn tài khoản đang chạy Liên Đấu 3vs3: Kẻ Lạ, Lão Đại, Nhị Đệ, Tam Muội. Một đội chỉ có ba tài khoản.',
+  });
+  assert.deepEqual(arenaTeam(me, [state(LEADER, 'leader'), state('Tam Muội', null, 'done')]),
+    { kind: 'stop', message: 'Có hai tài khoản cùng nhân vật Tam Muội. Hãy chỉ mở mỗi nhân vật một lần.' });
 });
 
 // A match's facts as the arena page reads them, standing at (50, 50) with nothing around.
@@ -106,7 +132,7 @@ test('the arena is open only in its hours, Vietnam time', () => {
 });
 
 test('the leader creates the team, kicks an outsider, invites each member once, and stops in someone else\'s team', () => {
-  const settings = normalizeArenaSettings(CHOICES);
+  const settings = TEAM;
   const roster = (leader, members) => ({ inTeam: true, leader, members });
   assert.deepEqual(formStep(settings, LEADER, { inTeam: false, leader: null, members: [] }), { kind: 'create' });
   assert.deepEqual(formStep(settings, LEADER, roster(LEADER, [LEADER, 'Kẻ Lạ', 'Nhị Đệ'])), { kind: 'kick', name: 'Kẻ Lạ' });
@@ -134,15 +160,29 @@ test('the leader creates the team, kicks an outsider, invites each member once, 
 // once Tự Đánh has run a few renewals and `until(w)` holds. With `result`, its result window then stays up until each
 // account presses Thoát thi đấu (`exit` says how that press ends); otherwise everyone goes home at once. A capture of a
 // flag in `failOnce` fails on each account's first try. `advance(ms)`, when set, moves the clock on each renewal.
+// With `formed` the game's team is already the three; `inMatch` lists who is already in a match (the team formed); with
+// `registered` the leader already pressed Bắt đầu (the team formed), so each member sees the registration prompt.
+// `onRegister` and `onMatchEnd`, when set, run as Bắt đầu is pressed and as everyone goes home.
 function arenaWorld({
-  outsider = true, limit = 10_000, perMatch = 5_000, items = 2, map = THAP_TU, flags = [], charms = [], enemies = [],
-  at = { tx: 60, ty: 30 }, until = () => true, result = false, exit = 'done', failOnce = [],
+  outsider = true, formed = false, inMatch = null, registered = false, limit = 10_000, perMatch = 5_000, items = 2,
+  map = THAP_TU, flags = [], charms = [], enemies = [], at = { tx: 60, ty: 30 }, until = () => true, result = false,
+  exit = 'done', failOnce = [],
 } = {}) {
+  const full = formed || !!inMatch || registered;
   const w = {
-    team: outsider ? { leader: LEADER, members: [LEADER, 'Kẻ Lạ'] } : null,
-    invited: new Set(), agreed: new Set(), registered: false, queued: false, arena: false, ticks: 0, matches: 0,
+    team: full ? { leader: LEADER, members: [LEADER, ...MEMBERS] } : outsider ? { leader: LEADER, members: [LEADER, 'Kẻ Lạ'] } : null,
+    invited: new Set(), agreed: new Set(), registered, queued: false, arena: false, ticks: 0, matches: 0,
     bags: {}, ops: [], fights: [], objectives: [], results: [], game: null, at: {}, failed: new Set(),
   };
+  // The queue found a match, and everyone (but those `away`) is taken to the arena.
+  const enter = (away = []) => {
+    Object.assign(w, { queued: false, registered: false, arena: true, ticks: 0, agreed: new Set(), invited: new Set() });
+    w.game = {
+      flags: flags.map(flag => ({ ...flag })), charms: charms.map(charm => ({ ...charm })), result: false, left: new Set(away),
+    };
+    for (const each of [LEADER, ...MEMBERS]) w.at[each] = { ...at };
+  };
+  if (inMatch) enter([LEADER, ...MEMBERS].filter(name => !inMatch.includes(name)));
   for (const name of [LEADER, ...MEMBERS]) w.bags[name] = { left: limit, max: limit, items };
   const inTeam = name => !!w.team?.members.includes(name);
   const goHome = () => {
@@ -190,7 +230,10 @@ function arenaWorld({
           return late ? fail(`Chưa thấy lời mời vào nhóm của ${settings.leader}.`) : { active: true, message: 'Đang chờ lời mời…' };
         case 'register':
           // Bắt đầu is pressed once, on the step's first poll.
-          if (!step.sent) w.registered = true;
+          if (!step.sent) {
+            w.registered = true;
+            w.onRegister?.();
+          }
           step.sent = true;
           if (w.queued || here(name)) return done('Đã báo danh Liên Đấu 3vs3.');
           return late ? fail('Đã bấm Bắt đầu nhưng game chưa xếp hàng.') : { active: true, message: 'Đang chờ…' };
@@ -240,18 +283,14 @@ function arenaWorld({
       }
     }
     const facts = () => {
-      // The queue finds a match at once, and everyone is taken to the arena.
-      if (w.queued) {
-        Object.assign(w, { queued: false, registered: false, arena: true, ticks: 0, agreed: new Set(), invited: new Set() });
-        w.game = {
-          flags: flags.map(flag => ({ ...flag })), charms: charms.map(charm => ({ ...charm })), result: false, left: new Set(),
-        };
-        for (const each of [LEADER, ...MEMBERS]) w.at[each] = { ...at };
-      }
+      // The queue finds a match at once.
+      if (w.queued) enter();
       const arena = here(name);
+      // A member of the team sees the leader's registration until it agrees.
+      const confirm = w.registered && !w.queued && !arena && inTeam(name) && name !== w.team.leader && !w.agreed.has(name);
       return {
         name, server: 'ws://s1', level: 60, sceneId: arena ? map : 20002, sceneName: arena ? 'Đấu trường' : 'Tương Dương',
-        loading: false, dead: false, arena, queued: w.queued, confirm: false, result: arena && w.game.result, inTeam: inTeam(name),
+        loading: false, dead: false, arena, queued: w.queued, confirm, result: arena && w.game.result, inTeam: inTeam(name),
         ...(arena ? {
           match: {
             flagMap: map === VAN_DAI, side: 'yellow', at: { ...w.at[name] },
@@ -300,8 +339,8 @@ function arenaWorld({
 }
 
 const TIMING = {
-  poll: 2, look: 2, mates: 600, join: 1500, agree: 1500, next: 3000, queue: 3000, quiet: 500, match: 3000, leave: 1000,
-  startRetry: 2, startTries: 5,
+  poll: 2, look: 2, mates: 600, prompt: 300, join: 1500, agree: 1500, next: 3000, queue: 3000, quiet: 500, match: 3000,
+  leave: 1000, startRetry: 2, startTries: 5,
 };
 function memoryStorage(data = {}) {
   return {
@@ -310,14 +349,15 @@ function memoryStorage(data = {}) {
     set: async (items) => { Object.assign(data, items); },
   };
 }
-// One account's session on the world and the team channel, with the team's names and `choices` saved, and any other
-// `saved` storage entries, such as its Tự PK settings.
-async function accountSession(world, channel, id, name, choices = {}, timing = {}, saved = {}) {
+// One account's session on the world and the team channel, with Làm đội trưởng on for LEADER, `choices` saved, and any
+// other `saved` storage entries, such as its Tự PK settings. `session.member` is its account's member of the channel.
+async function accountSession(world, channel, id, name, choices = {}, timing = {}, saved = {}, clock = () => OPEN) {
   const { arena, fighter } = world.account(name);
-  const storage = memoryStorage({ arenaSettings: { ...CHOICES, ...choices }, ...saved });
-  const session = createArenaSession({ arena, fighter, storage, team: channel.join(id), timing: { ...TIMING, ...timing }, clock: () => OPEN });
+  const storage = memoryStorage({ arenaSettings: { lead: name === LEADER, ...choices }, ...saved });
+  const member = channel.join(id);
+  const session = createArenaSession({ arena, fighter, storage, team: member, timing: { ...TIMING, ...timing }, clock });
   await new Promise(resolve => setImmediate(resolve));
-  return session;
+  return Object.assign(session, { member });
 }
 // The three accounts' runs on the world, to their end.
 async function playTeam(world, choices = {}, timing = {}) {
@@ -347,6 +387,7 @@ test('three accounts form the team, kick an outsider, queue, fight, loot, and st
   }
   assert.equal(leader.snapshot().role, 'leader');
   assert.equal(second.snapshot().role, 'member');
+  for (const session of [leader, second, third]) assert.deepEqual(session.snapshot().team, TEAM);
   assert.equal(world.matches, 2);
   assert.deepEqual(world.team, { leader: LEADER, members: [LEADER, ...MEMBERS] });
   const ops = (who, op) => world.ops.filter(([name, kind]) => name === who && kind === op);
@@ -365,13 +406,13 @@ test('three accounts form the team, kick an outsider, queue, fight, loot, and st
     assert.equal(ops(name, 'bag').length, 3, name);
   }
   assert.deepEqual(world.fights.map(([name]) => name).sort(), [LEADER, LEADER, ...MEMBERS, ...MEMBERS].sort());
-  assert.deepEqual(world.fights[0][1], arenaFight(normalizeArenaSettings({ ...CHOICES, ...choices }), { jumpToPlayers: false }));
+  assert.deepEqual(world.fights[0][1], arenaFight(normalizeArenaSettings(choices), { jumpToPlayers: false }));
   assert.equal(world.fights[0][1].jumpToPlayers, false);
   assert.equal(world.fights[0][1].bossFirst, true);
   assert.equal(world.fights[0][1].spare, 'party');
   assert.equal(world.fights[0][1].wholeMap, true);
-  // Each published that it ended, so none waits for another.
-  assert.equal(channel.join('d').read(LEADER)?.phase, 'done');
+  // Each published that it ended, so none waits for another, and runs Liên Đấu 3vs3 no more.
+  assert.deepEqual(channel.join('d').read(LEADER), { name: LEADER, server: 'ws://s1', map: 'Tương Dương', party: null, role: null, phase: 'done' });
 });
 
 test('fights in a match use each account\'s saved Tự PK jump switch and style, not Tự Đánh\'s', async () => {
@@ -414,18 +455,113 @@ test('with no team yet the leader creates one; the day\'s limit already reached 
   assert.deepEqual(world.ops.slice(before).map(([, op]) => op), ['bag', 'bag', 'bag']);
 });
 
-test('a member that never starts stops the leader, which invites and registers nothing', async () => {
+test('with a third account never started, the two stop after the wait, saying what is missing, and press nothing', async () => {
   const world = arenaWorld();
   const channel = createTeam();
   const leader = await accountSession(world, channel, 'a', LEADER);
   const second = await accountSession(world, channel, 'b', MEMBERS[0]);
+  const statuses = [];
+  second.subscribe(snap => statuses.push(snap.message));
   await Promise.all([leader.start(), second.start()]);
   for (const session of [leader, second]) {
     assert.equal(session.snapshot().outcome, 'stopped');
-    assert.equal(session.snapshot().message, 'Không thấy Tam Muội chạy Liên Đấu 3vs3 trong ứng dụng.');
+    assert.equal(session.snapshot().team, null);
   }
+  assert.equal(leader.snapshot().message, 'Chờ 0.01 phút mà còn thiếu 1 tài khoản bấm Liên Đấu 3vs3.');
+  // The member's time runs out a moment later, after the leader stopped.
+  assert.match(second.snapshot().message, /^Chờ 0\.01 phút mà còn thiếu (1|2) tài khoản bấm Liên Đấu 3vs3/);
+  assert.ok(statuses.includes('Đang chờ thêm 1 tài khoản bấm Liên Đấu 3vs3…'));
   assert.deepEqual(world.ops.map(([, op]) => op), ['bag', 'bag']);
   assert.equal(world.matches, 0);
+});
+
+// Choices that skip the Túi Liên Đấu, for accounts beyond the world's three.
+const NO_BAG = { stopAtLimit: false };
+
+test('two accounts with Làm đội trưởng on stop every account, which presses nothing', async () => {
+  const world = arenaWorld();
+  const channel = createTeam();
+  const sessions = [
+    await accountSession(world, channel, 'a', LEADER, NO_BAG),
+    await accountSession(world, channel, 'b', MEMBERS[0], { ...NO_BAG, lead: true }),
+    await accountSession(world, channel, 'c', MEMBERS[1], NO_BAG),
+  ];
+  await Promise.all(sessions.map(session => session.start()));
+  for (const session of sessions) {
+    assert.equal(session.snapshot().outcome, 'stopped');
+    assert.equal(session.snapshot().message, 'Có hai tài khoản bật Làm đội trưởng: Lão Đại, Nhị Đệ.');
+  }
+  assert.deepEqual(world.ops, []);
+});
+
+test('with no account leading, the three wait and then stop, saying no one has Làm đội trưởng on', async () => {
+  const world = arenaWorld();
+  const channel = createTeam();
+  const sessions = [];
+  for (const [id, name] of [['a', LEADER], ['b', MEMBERS[0]], ['c', MEMBERS[1]]]) {
+    sessions.push(await accountSession(world, channel, id, name, { ...NO_BAG, lead: false }));
+  }
+  const statuses = [];
+  sessions[0].subscribe(snap => statuses.push(snap.message));
+  await Promise.all(sessions.map(session => session.start()));
+  assert.ok(statuses.includes('Chưa có tài khoản nào bật Làm đội trưởng…'));
+  for (const session of sessions) {
+    assert.equal(session.snapshot().outcome, 'stopped');
+    assert.match(session.snapshot().message, /^Chờ 0\.01 phút mà (còn thiếu \d tài khoản bấm Liên Đấu 3vs3 và )?chưa có tài khoản nào bật Làm đội trưởng\.$/);
+  }
+  assert.deepEqual(world.ops, []);
+});
+
+test('four accounts running Liên Đấu 3vs3 stop, since a team has three', async () => {
+  const world = arenaWorld();
+  const channel = createTeam();
+  const sessions = [];
+  for (const [id, name] of [['a', LEADER], ['b', MEMBERS[0]], ['c', MEMBERS[1]], ['d', 'Tứ Đệ']]) {
+    sessions.push(await accountSession(world, channel, id, name, NO_BAG));
+  }
+  await Promise.all(sessions.map(session => session.start()));
+  for (const session of sessions) {
+    assert.equal(session.snapshot().outcome, 'stopped');
+    assert.equal(session.snapshot().message,
+      'Có bốn tài khoản đang chạy Liên Đấu 3vs3: Lão Đại, Nhị Đệ, Tam Muội, Tứ Đệ. Một đội chỉ có ba tài khoản.');
+  }
+  assert.deepEqual(world.ops, []);
+});
+
+test('once the team is found it is fixed: a fourth account starting later stops alone, and the three go on', async () => {
+  const world = arenaWorld();
+  const channel = createTeam();
+  const sessions = [];
+  for (const [id, name] of [['a', LEADER], ['b', MEMBERS[0]], ['c', MEMBERS[1]]]) sessions.push(await accountSession(world, channel, id, name));
+  const late = await accountSession(world, channel, 'd', 'Tứ Đệ', NO_BAG);
+  let lateRun = null;
+  world.onMatchEnd = () => { lateRun ??= late.start(); };
+  await Promise.all(sessions.map(session => session.start()));
+  await lateRun;
+  assert.match(late.snapshot().message, /^Có bốn tài khoản đang chạy Liên Đấu 3vs3: Lão Đại, Nhị Đệ, Tam Muội, Tứ Đệ\./);
+  for (const session of sessions) {
+    assert.equal(session.snapshot().outcome, 'done', session.snapshot().message);
+    assert.equal(session.snapshot().matches, 2);
+    assert.deepEqual(session.snapshot().team, TEAM);
+  }
+  assert.equal(world.ops.some(([name]) => name === 'Tứ Đệ'), false);
+});
+
+test('a teammate removed from the app after the team is found ends the others\' runs', async () => {
+  const world = arenaWorld({ limit: 1_000_000 });
+  const channel = createTeam();
+  const sessions = [];
+  for (const [id, name] of [['a', LEADER], ['b', MEMBERS[0]], ['c', MEMBERS[1]]]) sessions.push(await accountSession(world, channel, id, name));
+  const [leader, second, third] = sessions;
+  world.onMatchEnd = () => third.member.leave();
+  await Promise.all(sessions.map(session => session.start()));
+  assert.equal(leader.snapshot().outcome, 'stopped');
+  assert.equal(leader.snapshot().message, 'Không thấy Tam Muội chạy Liên Đấu 3vs3 trong ứng dụng.');
+  assert.equal(second.snapshot().outcome, 'stopped');
+  assert.equal(second.snapshot().message, 'Lão Đại đã dừng Liên Đấu 3vs3.');
+  assert.equal(third.snapshot().outcome, 'stopped');
+  assert.equal(world.matches, 1);
+  assert.equal(world.ops.filter(([, op]) => op === 'register').length, 1);
 });
 
 test('a member stopped after a match ends its teammates\' runs without registering again', async () => {
@@ -449,13 +585,120 @@ test('outside the arena\'s hours, a run ends as nothing to do now', async () => 
   const world = arenaWorld();
   const { arena, fighter } = world.account(LEADER);
   const session = createArenaSession({
-    arena, fighter, storage: memoryStorage({ arenaSettings: CHOICES }), team: createTeam().join('a'), timing: TIMING,
+    arena, fighter, storage: memoryStorage({ arenaSettings: { lead: true } }), team: createTeam().join('a'), timing: TIMING,
     clock: () => Date.UTC(2026, 11, 20, 6, 0),
   });
   await new Promise(resolve => setImmediate(resolve));
   await session.start();
   assert.equal(session.snapshot().outcome, 'skipped');
   assert.match(session.snapshot().message, /chỉ mở 01:00-02:00/);
+  assert.deepEqual(world.ops, []);
+});
+
+// ---- Starting at any point -----------------------------------------------------------------------------------------
+
+const opsOf = (world, who, op) => world.ops.filter(([name, kind]) => name === who && kind === op);
+
+test('three accounts started inside a match play it first, then find the team and play the next round', async () => {
+  const world = arenaWorld({ inMatch: [LEADER, ...MEMBERS] });
+  const sessions = await playTeam(world);
+  for (const session of sessions) {
+    assert.equal(session.snapshot().outcome, 'done', session.snapshot().message);
+    assert.equal(session.snapshot().matches, 2);
+    assert.deepEqual(session.snapshot().team, TEAM);
+  }
+  assert.equal(world.matches, 2);
+  // Only the second match was registered.
+  assert.equal(opsOf(world, LEADER, 'register').length, 1);
+  for (const member of MEMBERS) assert.equal(opsOf(world, member, 'agree').length, 1, member);
+});
+
+test('a run started in a match plays it even outside the arena\'s hours, without teammates, then ends as closed', async () => {
+  const world = arenaWorld({ inMatch: [LEADER] });
+  const session = await accountSession(world, createTeam(), 'a', LEADER, {}, {}, {}, () => Date.UTC(2026, 11, 20, 6, 0));
+  await session.start();
+  assert.equal(session.snapshot().outcome, 'done', session.snapshot().message);
+  assert.equal(session.snapshot().message, `Đã đấu 1 trận Liên Đấu 3vs3. Liên Đấu 3vs3 chỉ mở 01:00-02:00, 09:00-12:00, 14:00-17:00 và 22:30-23:30.`);
+  assert.equal(world.matches, 1);
+  assert.deepEqual(world.ops.map(([, op]) => op), ['bag']);
+  assert.equal(world.fights.length, 1);
+});
+
+test('a leader started in a match and members started after it join up for the next round', async () => {
+  const world = arenaWorld({ inMatch: [LEADER] });
+  const channel = createTeam();
+  const leader = await accountSession(world, channel, 'a', LEADER);
+  const members = [await accountSession(world, channel, 'b', MEMBERS[0]), await accountSession(world, channel, 'c', MEMBERS[1])];
+  let started = null;
+  world.onMatchEnd = () => { started ??= Promise.all(members.map(session => session.start())); };
+  await leader.start();
+  await started;
+  assert.equal(leader.snapshot().outcome, 'done', leader.snapshot().message);
+  assert.equal(leader.snapshot().matches, 2);
+  for (const session of members) {
+    assert.equal(session.snapshot().outcome, 'done', session.snapshot().message);
+    assert.equal(session.snapshot().matches, 1);
+  }
+  assert.equal(world.matches, 2);
+  assert.equal(opsOf(world, LEADER, 'register').length, 1);
+});
+
+test('a leader started fresh waits for members still in a match, and they answer its round once back', async () => {
+  const world = arenaWorld({ inMatch: MEMBERS });
+  const statuses = [];
+  const channel = createTeam();
+  const sessions = [];
+  for (const [id, name] of [['a', LEADER], ['b', MEMBERS[0]], ['c', MEMBERS[1]]]) sessions.push(await accountSession(world, channel, id, name));
+  sessions[0].subscribe(snap => statuses.push(snap.message));
+  await Promise.all(sessions.map(session => session.start()));
+  assert.equal(sessions[0].snapshot().outcome, 'done', sessions[0].snapshot().message);
+  assert.equal(sessions[0].snapshot().matches, 1);
+  for (const session of sessions.slice(1)) {
+    assert.equal(session.snapshot().outcome, 'done', session.snapshot().message);
+    assert.equal(session.snapshot().matches, 2);
+  }
+  assert.ok(statuses.includes('Đang chờ Nhị Đệ sẵn sàng…'));
+  assert.equal(world.matches, 2);
+  assert.equal(opsOf(world, LEADER, 'register').length, 1);
+});
+
+test('a member started with the leader\'s registration showing finds the team and agrees once', async () => {
+  const world = arenaWorld({ formed: true, limit: 5_000 });
+  const channel = createTeam();
+  const leader = await accountSession(world, channel, 'a', LEADER);
+  const second = await accountSession(world, channel, 'b', MEMBERS[0]);
+  const third = await accountSession(world, channel, 'c', MEMBERS[1]);
+  // Tam Muội's earlier run, which answered round 1 and is gone once Bắt đầu is pressed.
+  const earlier = channel.join('c-earlier');
+  earlier.publish({ name: MEMBERS[1], server: 'ws://s1', role: 'member', phase: 'wait' });
+  earlier.subscribe(LEADER, (state) => {
+    const round = phaseRound(state?.phase, 'team');
+    if (round) earlier.publish({ phase: `ready:${round}` });
+  });
+  let thirdRun = null;
+  world.onRegister = () => {
+    earlier.leave();
+    thirdRun = third.start();
+  };
+  await Promise.all([leader.start(), second.start()]);
+  await thirdRun;
+  for (const session of [leader, second, third]) {
+    assert.equal(session.snapshot().outcome, 'done', session.snapshot().message);
+    assert.equal(session.snapshot().message, 'Đã đấu 1 trận Liên Đấu 3vs3. Đã nhận đủ chân khí Liên Đấu 3vs3 hôm nay.');
+  }
+  assert.deepEqual(world.ops.filter(([name]) => name === MEMBERS[1]).map(([, op]) => op), ['agree', 'bag']);
+  assert.equal(world.matches, 1);
+});
+
+test('a member started with a registration showing and no leader running presses nothing', async () => {
+  const world = arenaWorld({ registered: true });
+  const session = await accountSession(world, createTeam(), 'c', MEMBERS[1], {}, { prompt: 50, queue: 300 });
+  const statuses = [];
+  session.subscribe(snap => statuses.push(snap.message));
+  await session.start();
+  assert.equal(session.snapshot().outcome, 'stopped');
+  assert.match(session.snapshot().message, /chưa vào trận\.$/);
+  assert.ok(statuses.includes('Chưa thấy đủ đội trong ứng dụng. Auto MCT không bấm lời báo danh; hãy tự chọn trong game.'));
   assert.deepEqual(world.ops, []);
 });
 
@@ -586,23 +829,23 @@ test('the extension has no Liên Đấu 3vs3: the session is unavailable, the ch
   assert.equal(panel(appSession).hidden, false);
 });
 
-test('the panel saves the names and switches as typed', async () => {
+test('the panel saves Làm đội trưởng and the switches as set', async () => {
   const document = createDocument();
   const storage = memoryStorage();
   const world = arenaWorld();
   const { arena, fighter } = world.account(LEADER);
   const session = createArenaSession({ arena, fighter, storage, team: createTeam().join('a') });
   mountArenaPanel({ document, session, otherBusy: () => false, holder: () => null, onChange() {} });
-  document.getElementById('arena-leader').value = LEADER;
-  document.getElementById('arena-member-1').value = 'Nhị Đệ';
-  document.getElementById('arena-member-2').value = 'Tam Muội';
+  assert.equal(document.getElementById('arena-lead').checked, false);
+  document.getElementById('arena-lead').checked = true;
   document.getElementById('arena-loot').checked = true;
   document.getElementById('arena-loot').dispatchEvent({ type: 'change' });
   await new Promise(resolve => setImmediate(resolve));
   assert.equal(document.getElementById('arena-charms').checked, true);
   assert.deepEqual(storage.data.arenaSettings, {
-    leader: LEADER, members: MEMBERS, preferBoss: false, charms: true, loot: true, sort: false, stopAtLimit: true,
+    lead: true, preferBoss: false, charms: true, loot: true, sort: false, stopAtLimit: true,
   });
+  assert.equal(session.snapshot().settings.lead, true);
   document.getElementById('arena-charms').checked = false;
   document.getElementById('arena-charms').dispatchEvent({ type: 'change' });
   await new Promise(resolve => setImmediate(resolve));
@@ -983,6 +1226,15 @@ test('in a Vân Đài match, the read lists the flags with their owners, the Th�
   const blue = fixture.command('read', {}).facts.match;
   assert.equal(blue.casting, false);
   assert.deepEqual(blue.enemies.map(each => each.id), [7, 8], 'with no names given, nobody is spared');
+});
+
+test('in a match, a player on the game\'s party list is not an enemy even when no names are given', async t => {
+  const fixture = pageFixture(t);
+  fixture.enterArena(20215, '#ffff00');
+  fixture.actor({ id: 7, kind: 1, name: 'Kẻ Địch', tx: 84, ty: 110 });
+  fixture.actor({ id: 8, kind: 1, name: 'Đồng Đội', tx: 81, ty: 110 });
+  fixture.scene.pins = new Map([['team', [42, 8]]]);
+  assert.deepEqual(fixture.command('read', {}).facts.match.enemies.map(each => each.id), [7]);
 });
 
 test('on Thập Tự the read is not the flags map, and a side the client did not paint reads as none', async t => {

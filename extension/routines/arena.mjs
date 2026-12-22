@@ -1,12 +1,12 @@
 // Liên Đấu 3vs3: three of the player's own accounts in the desktop app play the game's cross-server 3v3 arena
-// together. One account leads: it forms the game's team with exactly the two configured members, kicks anyone else,
-// and presses Bắt đầu. The two members accept the leader's team invite and agree to the game's registration prompt.
-// In a match each fights enemies near it with our Tự Đánh, captures flags on Vân Đài, and may pick up Thần Phù and walk
-// toward the boss spot on Thập Tự (matchStep); after the result it presses Thoát thi đấu once if the game hasn't sent it
-// back. After a match each may take the Túi Liên Đấu's items into the bag and sort the bag, and the run ends at the
-// day's chân khí limit or when the arena's hours end. The accounts coordinate through the app's team channel
-// (app/team.mjs); the extension has no teammates, so it never runs this. Every decision here reads the facts the arena
-// page and the team channel report.
+// together. The team is the three accounts running Liên Đấu 3vs3 in the app at once; the one with Làm đội trưởng on
+// leads (arenaTeam). It forms the game's team with exactly the other two, kicks anyone else, and presses Bắt đầu. The
+// two members accept the leader's team invite and agree to the game's registration prompt. In a match each fights
+// enemies near it with our Tự Đánh, captures flags on Vân Đài, and may pick up Thần Phù and walk toward the boss spot on
+// Thập Tự (matchStep); after the result it presses Thoát thi đấu once if the game hasn't sent it back. After a match
+// each may take the Túi Liên Đấu's items into the bag and sort the bag, and the run ends at the day's chân khí limit or
+// when the arena's hours end. The accounts coordinate through the app's team channel (app/team.mjs); the extension has
+// no teammates, so it never runs this. Every decision here reads the facts the arena page and the team channel report.
 
 // The arena's two maps, from the client's arena plugin: Vân Đài, where the side holding more flags when time ends wins,
 // and Thập Tự, where the side with more kills wins.
@@ -18,12 +18,13 @@ export const MIN_LEVEL = 20;
 // The arena's daily hours in Vietnam's time (UTC+7), as minutes from midnight, from the game's own guide:
 // 01:00-02:00, 09:00-12:00, 14:00-17:00, and 22:30-23:30.
 export const HOURS = Object.freeze([[60, 120], [540, 720], [840, 1020], [1350, 1410]]);
-// Names are at most this long in the panel.
-export const NAME_MAX = 40;
 
-// Phases each account publishes on the team channel. `team:N` is the leader's word that the team is exactly the three
-// for round N; `ready:N` is a member's word that it waits for round N's registration prompt.
+// Phases each account publishes on the team channel, with its `role` ('leader' or 'member'). `form` is the leader's
+// word that it is forming the game's team; `team:N` its word that the team is exactly the three for round N; `ready:N`
+// a member's word that it waits for round N's registration prompt. The leader's rounds only go up, even across its runs,
+// so a member that started later, or kept running while the leader started again, never mistakes an old round.
 export const WAITING = 'wait';
+export const FORMING = 'form';
 export const MATCH = 'match';
 export const AFTER = 'after';
 export const DONE = 'done';
@@ -37,19 +38,21 @@ export function phaseRound(phase, kind) {
 }
 // A teammate that ended, or left the app, can't play another match.
 export const gone = state => !state || state.phase === DONE || state.phase === STOPPED;
+// Whether an account's published state says it runs Liên Đấu 3vs3 now.
+export const running = state => !!state && (state.role === 'leader' || state.role === 'member')
+  && typeof state.phase === 'string' && !gone(state);
+// A teammate in a match or reading its Túi Liên Đấu may take a while before it answers.
+export const playing = state => state?.phase === MATCH || state?.phase === AFTER;
 
 // A character name as the game shows it, without a cross-server "[n] " tag.
 export const plainName = name => String(name ?? '').trim().replace(/^\[\d+\]\s*/, '').trim();
-const nameArg = value => (typeof value === 'string' ? plainName(value).slice(0, NAME_MAX) : '');
 
-// The player's choices, saved per account: the leader's and the two members' character names, and the switches.
-// Every account of the team can hold the same choices: each finds its own role by its character's name.
+// The player's choices, saved per account: Làm đội trưởng (`lead`), on for exactly one account of the team, and the
+// switches. Names aren't saved: the team is the accounts running Liên Đấu 3vs3 at once.
 export function normalizeArenaSettings(raw) {
   const settings = raw && typeof raw === 'object' ? raw : {};
-  const members = Array.isArray(settings.members) ? settings.members : [];
   return {
-    leader: nameArg(settings.leader),
-    members: [nameArg(members[0]), nameArg(members[1])],
+    lead: settings.lead === true,
     preferBoss: settings.preferBoss === true,
     charms: settings.charms !== false,
     loot: settings.loot === true,
@@ -58,25 +61,42 @@ export function normalizeArenaSettings(raw) {
   };
 }
 
-// Why the names can't form a team, or ''.
-export function settingsProblem(settings) {
-  const names = [settings.leader, ...settings.members];
-  if (names.some(name => !name)) return 'Hãy điền tên đội trưởng và hai thành viên.';
-  if (new Set(names).size !== 3) return 'Tên đội trưởng và hai thành viên phải khác nhau.';
-  return '';
-}
+const COUNT_WORDS = ['không', 'một', 'hai', 'ba', 'bốn', 'năm', 'sáu'];
+const countWord = count => COUNT_WORDS[count] ?? String(count);
 
-// This account's role, by its character's name: 'leader', 'member', or null when the team doesn't name it.
-export function arenaRole(settings, self) {
-  if (self && self === settings.leader) return 'leader';
-  if (self && settings.members.includes(self)) return 'member';
-  return null;
+// The team, from this account (`self`: { name, role }) and the other accounts' states on the channel (`others`), of
+// which those `running` count. One of:
+// - ready: `team` is { leader, members }, the members in name order, so every account finds the same team.
+// - wait: not yet; `message` says what is awaited, and `missing` what is still missing, for a timeout's message.
+// - stop: more than three running, more than one leader, or two accounts with one character name.
+export function arenaTeam(self, others) {
+  const runners = [self, ...others.filter(running)];
+  const names = runners.map(state => state.name);
+  const all = [self.name, ...others.map(state => state.name)];
+  const twice = names.find(name => all.filter(each => each === name).length > 1);
+  if (twice) return { kind: 'stop', message: `Có hai tài khoản cùng nhân vật ${twice}. Hãy chỉ mở mỗi nhân vật một lần.` };
+  if (runners.length > 3) {
+    return {
+      kind: 'stop',
+      message: `Có ${countWord(runners.length)} tài khoản đang chạy Liên Đấu 3vs3: ${[...names].sort().join(', ')}. Một đội chỉ có ba tài khoản.`,
+    };
+  }
+  const leaders = runners.filter(state => state.role === 'leader').map(state => state.name).sort();
+  if (leaders.length > 1) return { kind: 'stop', message: `Có ${countWord(leaders.length)} tài khoản bật Làm đội trưởng: ${leaders.join(', ')}.` };
+  const short = 3 - runners.length;
+  if (!short && leaders.length) {
+    const members = runners.filter(state => state.role === 'member').map(state => state.name).sort();
+    return { kind: 'ready', team: { leader: leaders[0], members } };
+  }
+  const noLeader = 'chưa có tài khoản nào bật Làm đội trưởng';
+  if (!short) return { kind: 'wait', message: 'Chưa có tài khoản nào bật Làm đội trưởng…', missing: noLeader };
+  const accounts = `${short} tài khoản bấm Liên Đấu 3vs3`;
+  if (leaders.length) return { kind: 'wait', message: `Đang chờ thêm ${accounts}…`, missing: `còn thiếu ${accounts}` };
+  return { kind: 'wait', message: `Đang chờ thêm ${accounts}, ${noLeader}…`, missing: `còn thiếu ${accounts} và ${noLeader}` };
 }
 
 // The team's three names, the leader first.
-export const teamNames = settings => [settings.leader, ...settings.members];
-// The other two accounts of the team, as this one waits for them.
-export const mates = (settings, self) => teamNames(settings).filter(name => name !== self);
+export const teamNames = team => [team.leader, ...team.members];
 
 // Minutes from midnight in Vietnam's time.
 const vnMinutes = now => {
@@ -87,7 +107,7 @@ const vnMinutes = now => {
 export const arenaOpen = now => HOURS.some(([from, to]) => vnMinutes(now) >= from && vnMinutes(now) < to);
 export const HOURS_TEXT = '01:00-02:00, 09:00-12:00, 14:00-17:00 và 22:30-23:30';
 
-// The leader's next step toward a team of exactly the three, from the team window as the arena page read it
+// The leader's next step toward a team of exactly the three (`team`: { leader, members }), from the team window as the arena page read it
 // (`roster`: { inTeam, leader, members: [names] }) and the names it already invited this round. One of:
 // - create: no team yet; press Tạo nhóm.
 // - kick: `name` isn't one of the three; remove them.
@@ -95,24 +115,24 @@ export const HOURS_TEXT = '01:00-02:00, 09:00-12:00, 14:00-17:00 và 22:30-23:30
 // - wait: every missing member was invited; read the team again.
 // - ready: the team is exactly the three, led by this account.
 // - stop: the account is in someone else's team, which it won't leave on its own.
-export function formStep(settings, self, roster, invited = []) {
+export function formStep(team, self, roster, invited = []) {
   if (!roster.inTeam) return { kind: 'create' };
   if (roster.leader !== self) {
     return { kind: 'stop', message: `${self} đang ở nhóm của ${roster.leader || 'người khác'}. Hãy rời nhóm đó rồi bắt đầu lại.` };
   }
-  const names = teamNames(settings);
+  const names = teamNames(team);
   const outsider = roster.members.find(name => !names.includes(name));
   if (outsider) return { kind: 'kick', name: outsider };
-  const missing = settings.members.filter(name => !roster.members.includes(name));
+  const missing = team.members.filter(name => !roster.members.includes(name));
   if (!missing.length) return { kind: 'ready' };
   const next = missing.find(name => !invited.includes(name));
   return next ? { kind: 'invite', name: next } : { kind: 'wait', missing };
 }
 
 // A member's next step: in the leader's team already, needing an invite, or in a team it won't leave on its own.
-export function joinStep(settings, self, roster) {
+export function joinStep(team, self, roster) {
   if (!roster.inTeam) return { kind: 'join' };
-  if (roster.leader === settings.leader && roster.members.includes(self)) return { kind: 'joined' };
+  if (roster.leader === team.leader && roster.members.includes(self)) return { kind: 'joined' };
   return { kind: 'stop', message: `${self} đang ở nhóm của ${roster.leader || 'người khác'}. Hãy rời nhóm đó rồi bắt đầu lại.` };
 }
 
