@@ -216,7 +216,7 @@ export const catchSettings = (mission, step) => ({
 
 // The mission page's settings for buying a Thu thập objective's item at its tile.
 export const buySettings = (mission, step) => ({
-  op: 'buy', taskId: mission.taskId, itemId: step.objective.id, name: step.objective.name, count: step.count,
+  op: 'buy', taskId: mission.taskId, index: step.index, itemId: step.objective.id, name: step.objective.name, count: step.count,
   x: step.objective.x, y: step.objective.y, limit: BUY_LIMIT,
 });
 

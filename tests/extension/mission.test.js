@@ -137,7 +137,7 @@ test('a Thu thập objective buys what is still missing at its tile, then hands 
   assert.deepEqual(buy, { kind: 'buy', index: 0, objective: ring, count: 1 });
   assert.deepEqual(nextStep(daily, doing([1], { objectives: [{ ...ring, need: 3 }] })).count, 2);
   assert.deepEqual(buySettings(daily, buy), {
-    op: 'buy', taskId: 3002, itemId: 110201, name: 'Yết Chi Khấu', count: 1, x: 146, y: 107, limit: BUY_LIMIT,
+    op: 'buy', taskId: 3002, index: 0, itemId: 110201, name: 'Yết Chi Khấu', count: 1, x: 146, y: 107, limit: BUY_LIMIT,
   });
   const handin = nextStep(daily, facts({ mission: { state: 2, counts: [1], objectives: [ring], pickItem: 110201 } }));
   assert.deepEqual(handin, { kind: 'handin', npc: elder, submit: 110201 });

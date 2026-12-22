@@ -149,7 +149,8 @@ export function missionPage(command, origin, characterId, runId, settings = {}) 
     || (catching && (typeof name !== 'string' || !name || !Number.isSafeInteger(index) || index < 0 || !Number.isSafeInteger(need) || need < 1
       || !Number.isSafeInteger(sceneId) || sceneId <= 0 || !Number.isSafeInteger(gap) || gap <= 0 || !Number.isSafeInteger(stall) || stall <= 0))
     || (buying && (typeof name !== 'string' || !name || !Number.isSafeInteger(itemId) || itemId <= 0 || !Number.isSafeInteger(count)
-      || count < 1 || count > 99 || !Number.isSafeInteger(x) || !Number.isSafeInteger(y) || !Number.isSafeInteger(limit) || limit <= 0))
+      || count < 1 || count > 99 || !Number.isSafeInteger(index) || index < 0 || !Number.isSafeInteger(x) || !Number.isSafeInteger(y)
+      || !Number.isSafeInteger(limit) || limit <= 0))
     || (op === 'find' && !Number.isSafeInteger(index))
     || (op === 'reward' && (typeof raise !== 'boolean' || !Number.isSafeInteger(top) || !Number.isSafeInteger(itemId)
       || (prize !== null && !(Number.isSafeInteger(prize?.id) && prize.id > 0 && typeof prize.name === 'string' && prize.name))))) {
@@ -414,6 +415,8 @@ export function missionPage(command, origin, characterId, runId, settings = {}) 
   // Thu thập: the seller is an NPC standing at the objective's tile whose Giao dịch row opens a shop listing the item.
   // Shops in Tương Dương add the city's tax, as the client's own buy prompt does.
   const TAX_CITY = 20002;
+  // How long a purchase the bag confirmed may wait for the server to count it toward the objective.
+  const COUNT_WAIT_MS = 10_000;
   const apart = (actor, tx, ty) => Math.max(Math.abs(actor.tx - tx), Math.abs(actor.ty - ty));
   const sellers = buying ? [...(scene.chars?.values?.() ?? [])]
     .filter(actor => actor?.kind === 2 && apart(actor, x, y) <= 6 && apart(actor, player.tx, player.ty) <= 4)
@@ -478,13 +481,29 @@ export function missionPage(command, origin, characterId, runId, settings = {}) 
       bag.buy(itemId, count);
       return pending();
     }
+    // Counting: the server counts the objective in its own task update, which can come after the bag's. Until it
+    // does, the mission reads as before the purchase, so the step waits for it rather than leave the run to buy again.
+    if (phase === 'counting') {
+      const now = mission();
+      if (now && (now.state !== 1 || (now.counts[index] ?? 0) > (before.counts[index] ?? 0))) {
+        return end(`Đã mua ${count} ${name} của ${sellerName()}, ${bought.spent} đồng.`, { done: true, spent: bought.spent });
+      }
+      if (Date.now() >= deadline) {
+        return end(`Đã mua ${count} ${name}, ${bought.spent} đồng, nhưng nhiệm vụ chưa tính. Hãy kiểm tra trong game.`, { uncertain: true });
+      }
+      return pending();
+    }
     // Buying: the bag gains the items and exactly the total goes.
     const have = itemCount(itemId) ?? 0;
     if (have >= bought.have + count) {
       const spent = bought.copper - bag.copper;
       bag.closeShop();
       if (spent !== bought.total) return end(`Đã mua ${count} ${name} nhưng tốn ${spent} đồng thay vì ${bought.total}. Đã dừng.`, { uncertain: true });
-      return end(`Đã mua ${count} ${name} của ${sellerName()}, ${spent} đồng.`, { done: true, spent });
+      bought.spent = spent;
+      phase = 'counting';
+      after(COUNT_WAIT_MS);
+      message = `Đã mua ${count} ${name}. Đang chờ nhiệm vụ tính…`;
+      return buy();
     }
     if (Date.now() >= deadline) return end(`Chưa xác nhận được lần mua ${name}. Hãy kiểm tra trong game.`, { uncertain: true });
     return pending();

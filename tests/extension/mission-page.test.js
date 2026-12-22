@@ -29,11 +29,11 @@ function node(textContent = '', { click = () => {}, shown = true, classes = [], 
 // the picker lists every mount, not only the template's, and `bare` drops the rows' data-mount. `wild` are wild mounts
 // on the map, and `catches` says whether each catch succeeds, in order. `canAbandon` is the task's flag, `drop` how
 // the server answers an abandon (`count` the round, `keep` it uncounted, `refuse`, or `none`), and `askLines` the
-// abandon prompt's lines.
+// abandon prompt's lines. `lag` is how long after the bag the server's task update counts a purchase, or null for never.
 function fixture(t, {
   levels = [2, 5, 8, 9, 10], items = 65, answer = true, offers = null, late = 800, pickItem = 0, ring = null, price = 500,
   pickMount = 0, herd = [], maxSlot = 5, ride = 0, fight = 0, nop = true, allRows = false, bare = false, rideTitle = 'Trả nhiệm vụ thú',
-  wild = [], catches = [], canAbandon = true, drop = 'count',
+  wild = [], catches = [], canAbandon = true, drop = 'count', lag = 0,
   askLines = ['Xác định bỏ nhiệm vụ?', 'Nhiệm Vụ Ngày', 'Sau khi hủy bỏ nhiệm vụ tuần hoàn sẽ không nhận được phần thưởng cuối cùng!!!'],
 } = {}) {
   t.mock.timers.enable({ apis: ['Date', 'setTimeout'], now: 1_000_000 });
@@ -66,8 +66,11 @@ function fixture(t, {
       setTimeout(() => {
         slots.set(208, { slot: 208, id, count: n, quality: 1, stars: [], opts: [], gems: [], innate: 0, ascend: 0 });
         bag.copper -= n * price + Math.floor(n * price * 0.1);
-        task.counts = [n];
-        task.state = 2;
+        if (lag === null) return;
+        setTimeout(() => {
+          task.counts = [n];
+          task.state = 2;
+        }, lag);
       }, 300);
     },
   };
@@ -433,7 +436,7 @@ test('a press that doesn’t raise the level ends uncertain without pressing aga
   assert.equal(f.counts.items, 64);
 });
 
-const ring = { op: 'buy', itemId: 110201, name: 'Yết Chi Khấu', count: 1, x: 146, y: 107, limit: 20_000 };
+const ring = { op: 'buy', index: 0, itemId: 110201, name: 'Yết Chi Khấu', count: 1, x: 146, y: 107, limit: 20_000 };
 const atRing = f => {
   Object.assign(f.player, { tx: 146, ty: 107 });
   Object.assign(f.task, { state: 1, counts: [0] });
@@ -448,6 +451,31 @@ test('a Thu thập item is bought from the NPC at its tile, at the listed price 
   assert.deepEqual(f.counts.asked, [1640]);
   assert.deepEqual(f.counts.bought, [[1640, 110201, 1]]);
   assert.equal(f.bag.shop, null);
+});
+
+test('a purchase waits for the server to count it toward the objective before it is done', t => {
+  const f = fixture(t, { lag: 1500 });
+  atRing(f);
+  let result = f.run('start', ring);
+  for (let i = 0; i < 4; i++) {
+    f.tick(500);
+    result = f.run('status');
+  }
+  assert.equal(result.active, true);
+  assert.match(result.message, /Đang chờ nhiệm vụ tính/);
+  result = f.finish(result);
+  assert.deepEqual([result.done, result.spent], [true, 550]);
+  assert.deepEqual([f.task.state, f.task.counts], [2, [1]]);
+});
+
+test('a purchase the objective never counts stops the run instead of buying again', t => {
+  const f = fixture(t, { lag: null });
+  atRing(f);
+  const result = f.finish(f.run('start', ring));
+  assert.equal(result.done, undefined);
+  assert.equal(result.uncertain, true);
+  assert.match(result.message, /Đã mua 1 Yết Chi Khấu, 550 đồng, nhưng nhiệm vụ chưa tính/);
+  assert.deepEqual(f.counts.bought, [[1640, 110201, 1]]);
 });
 
 test('an NPC at the tile without a shop is passed over for one that sells the item', t => {
