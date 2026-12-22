@@ -518,17 +518,18 @@ test('Thích Khách takes a free turn, moves to the target\'s channel, defeats t
   assert.deepEqual(fighter.fights[0].prey, { id: 700, name: 'Kẻ Thù' });
   assert.equal(fighter.fights[0].targetMode, 'playersOnly');
   assert.equal(fighter.fights[0].revive, true, 'Tự Đánh\'s own revive setting');
-  assert.equal(fighter.fights[0].jumpToPlayers, false, 'Tự Đánh\'s jump switch, never saved');
+  assert.equal(fighter.fights[0].jumpToPlayers, false, 'Tự PK\'s jump switch, never saved');
   assert.deepEqual(fixture.emits.filter(([name]) => name === 'channel:change').map(([, event]) => event.id), [2, 1]);
   assert.equal(fixture.game.channel.id, 1);
   assert.equal(fixture.claimBtn.clicks, 1);
   assert.equal(fixture.refresh.clicks, 0);
 });
 
-test('Thích Khách uses Tự Đánh\'s saved jump switch and style', async t => {
+test('Thích Khách jumps as Tự PK\'s saved switch and style say, and revives as Tự Đánh\'s', async t => {
   const fixture = gameFixture(t, { state: { limit: 1 }, order: { name: 'Kẻ Thù', channel: 1, map: 'Hoa Sơn', x: 40, y: 50, online: true } });
   const { storage, walker, fighter } = helpers(fixture);
-  storage.data.trainingSettings = { jumpToPlayers: true, pkJumpStyle: 'retreat' };
+  storage.data.pkSettings = { jumpToPlayers: true, pkJumpStyle: 'retreat' };
+  storage.data.trainingSettings = { jumpToPlayers: false, pkJumpStyle: 'around', walkBack: true };
   const session = createAssassinSession({ walker, fighter, assassin: fixture.assassin, channeler: fixture.channeler, storage });
   const timer = setInterval(() => fixture.advance(300), 20);
   t.after(() => clearInterval(timer));
@@ -538,6 +539,7 @@ test('Thích Khách uses Tự Đánh\'s saved jump switch and style', async t =>
   assert.equal(fighter.fights[0].jumpToPlayers, true);
   assert.equal(fighter.fights[0].pkJumpStyle, 'retreat');
   assert.equal(fighter.fights[0].revive, true, 'Tự Đánh\'s own revive setting, defaulted');
+  assert.equal(fighter.fights[0].townOnDeath, true, 'Tự Đánh\'s own walk back setting');
 });
 
 test('with Đổi mục tiêu khi không vào được map off, an unreachable map ends skipped without spending', async t => {

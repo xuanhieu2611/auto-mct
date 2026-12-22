@@ -112,9 +112,11 @@ test('spot rotation defaults off and keeps ten distinct valid tiles in order', a
   assert.equal(trainingStartSettings(saved).spotRotation, true);
 });
 
-test('players-only mode is a saved target mode', async () => {
-  const { normalizeTrainingSettings } = await load;
-  assert.equal(normalizeTrainingSettings({ targetMode: 'playersOnly' }).targetMode, 'playersOnly');
+test('a saved Chỉ đánh người chơi, which moved to Tự PK, trains on monsters', async () => {
+  const { normalizeTrainingSettings, trainingStartSettings } = await load;
+  for (const targetMode of ['monsters', 'all', 'players']) assert.equal(normalizeTrainingSettings({ targetMode }).targetMode, targetMode);
+  assert.equal(normalizeTrainingSettings({ targetMode: 'playersOnly' }).targetMode, 'monsters');
+  assert.equal(trainingStartSettings({ targetMode: 'playersOnly', jumpToPlayers: true }).targetMode, 'monsters');
 });
 
 test('malformed values fall back field by field', async () => {
@@ -148,12 +150,13 @@ test('a storage failure still loads the defaults', async () => {
 test('saved settings give what Bắt đầu sends, or nothing while the panel would not start them', async () => {
   const { trainingStartSettings } = await load;
   const started = trainingStartSettings({
-    targetMode: 'playersOnly', oneShot: true, tenthKill: true, walkBack: true, revive: false,
+    targetMode: 'all', oneShot: true, tenthKill: true, walkBack: true, revive: false,
     loot: { enabled: true, categories: ['equip', 'money'], minLevel: 30, minQuality: 3, ownSect: true },
   });
-  assert.equal(started.oneShot, false, 'Chỉ đánh người chơi never one-shots monsters');
-  assert.equal(started.tenthKill, false, 'nor saves a Liên trảm kill');
-  assert.equal(trainingStartSettings({ tenthKill: true }).tenthKill, true);
+  assert.equal(started.targetMode, 'all');
+  assert.equal(started.oneShot, true);
+  assert.equal(started.tenthKill, true);
+  assert.equal(trainingStartSettings().tenthKill, false);
   assert.equal(started.townOnDeath, true);
   assert.equal(started.revive, false);
   assert.deepEqual(started.loot, { categories: ['money', 'equip'], minLevel: 30, minQuality: 3, ownSect: true });

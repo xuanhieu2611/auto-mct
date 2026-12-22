@@ -12,6 +12,7 @@ import { mountDungeonPanel } from './dungeon-panel.mjs';
 import { mountEscortPanel } from './escort-panel.mjs';
 import { mountGiftPanel } from './gift-panel.mjs';
 import { mountMissionPanel } from './mission-panel.mjs';
+import { mountPkPanel } from './pk-panel.mjs';
 import { mountSkillPanel } from './skill-panel.mjs';
 import { mountTravelPanel } from './travel-panel.mjs';
 import { mountUi } from './ui.mjs';
@@ -28,13 +29,17 @@ function mountPanel({ api, sessions }) {
   // The section heading of another running routine, or null, so a locked section can name it.
   function runningElsewhere(self) {
     // Hàng ngày runs the others, so it holds them while it runs.
-    const id = [['daily', 'daily-heading'], ['training', 'training-heading'], ['dungeon', 'dungeon-heading'], ['mission', 'mission-heading'], ['escort', 'escort-heading'], ['assassin', 'assassin-heading'], ['arena', 'arena-heading']]
+    const id = [['daily', 'daily-heading'], ['training', 'training-heading'], ['pk', 'pk-heading'], ['dungeon', 'dungeon-heading'], ['mission', 'mission-heading'], ['escort', 'escort-heading'], ['assassin', 'assassin-heading'], ['arena', 'arena-heading']]
       .find(([name]) => name !== self && current[name].busy())?.[1];
     return id ? document.getElementById(id) : null;
   }
-  // Training, phó bản, missions, Vận tiêu, Thích Khách, Liên Đấu 3vs3, Hàng ngày, trips, and manual upgrades all control the character, so only one
-  // runs at a time. Hàng ngày counts as running while any of its steps does.
+  // Training, Tự PK, phó bản, missions, Vận tiêu, Thích Khách, Liên Đấu 3vs3, Hàng ngày, trips, and manual upgrades all
+  // control the character, so only one runs at a time. Hàng ngày counts as running while any of its steps does.
+  // `othersBusy(self)` says one of them other than `self` runs.
+  const othersBusy = self => () => ['skill', 'training', 'pk', 'dungeon', 'mission', 'escort', 'assassin', 'arena', 'daily']
+    .some(name => name !== self && current[name].busy());
   let training;
+  let pk;
   let dungeon;
   let mission;
   let escort;
@@ -43,20 +48,26 @@ function mountPanel({ api, sessions }) {
   let daily;
   const skill = mountSkillPanel({
     document, session: current.skill,
-    trainingBusy: () => current.training.busy() || current.dungeon.busy() || current.mission.busy() || current.escort.busy() || current.assassin.busy() || current.arena.busy() || current.daily.busy(),
-    onControlsChanged: () => { training?.sync(); dungeon?.sync(); mission?.sync(); escort?.sync(); assassin?.sync(); arena?.sync(); daily?.sync(); },
+    trainingBusy: othersBusy('skill'),
+    onControlsChanged: () => { training?.sync(); pk?.sync(); dungeon?.sync(); mission?.sync(); escort?.sync(); assassin?.sync(); arena?.sync(); daily?.sync(); },
   });
   training = mountCombatPanel({
     document, api, session: current.training, clipboard: navigator.clipboard,
-    otherBusy: () => current.skill.busy() || current.dungeon.busy() || current.mission.busy() || current.escort.busy() || current.assassin.busy() || current.arena.busy() || current.daily.busy(),
+    otherBusy: othersBusy('training'),
     onChange: skill.sync,
     onLootChanged: () => { dungeon?.sync(); mission?.sync(); daily?.sync(); },
+  });
+  pk = mountPkPanel({
+    document, api, session: current.pk, clipboard: navigator.clipboard,
+    otherBusy: othersBusy('pk'),
+    holder: () => runningElsewhere('pk'),
+    onChange: skill.sync,
   });
   dungeon = mountDungeonPanel({
     document, session: current.dungeon,
     loot: training.loot,
     lootLabel: training.lootLabel,
-    otherBusy: () => current.skill.busy() || current.training.busy() || current.mission.busy() || current.escort.busy() || current.assassin.busy() || current.arena.busy() || current.daily.busy(),
+    otherBusy: othersBusy('dungeon'),
     holder: () => runningElsewhere('dungeon'),
     onChange: skill.sync,
   });
@@ -64,7 +75,7 @@ function mountPanel({ api, sessions }) {
     document, session: current.mission,
     loot: training.loot,
     lootLabel: training.lootLabel,
-    otherBusy: () => current.skill.busy() || current.training.busy() || current.dungeon.busy() || current.escort.busy() || current.assassin.busy() || current.arena.busy() || current.daily.busy(),
+    otherBusy: othersBusy('mission'),
     holder: () => runningElsewhere('mission'),
     onChange: skill.sync,
   });
@@ -78,25 +89,25 @@ function mountPanel({ api, sessions }) {
       const spot = current.training.snapshot()?.spot;
       return spot ? spotLabel(spot) : 'Chưa có. Bắt đầu Tự Đánh ở chỗ luyện một lần.';
     },
-    otherBusy: () => current.skill.busy() || current.training.busy() || current.dungeon.busy() || current.mission.busy() || current.escort.busy() || current.assassin.busy() || current.arena.busy(),
+    otherBusy: othersBusy('daily'),
     holder: () => runningElsewhere('daily'),
     onChange: skill.sync,
   });
   escort = mountEscortPanel({
     document, session: current.escort,
-    otherBusy: () => current.skill.busy() || current.training.busy() || current.dungeon.busy() || current.mission.busy() || current.assassin.busy() || current.arena.busy() || current.daily.busy(),
+    otherBusy: othersBusy('escort'),
     holder: () => runningElsewhere('escort'),
     onChange: skill.sync,
   });
   assassin = mountAssassinPanel({
     document, session: current.assassin,
-    otherBusy: () => current.skill.busy() || current.training.busy() || current.dungeon.busy() || current.mission.busy() || current.escort.busy() || current.arena.busy() || current.daily.busy(),
+    otherBusy: othersBusy('assassin'),
     holder: () => runningElsewhere('assassin'),
     onChange: skill.sync,
   });
   arena = mountArenaPanel({
     document, session: current.arena,
-    otherBusy: () => current.skill.busy() || current.training.busy() || current.dungeon.busy() || current.mission.busy() || current.escort.busy() || current.assassin.busy() || current.daily.busy(),
+    otherBusy: othersBusy('arena'),
     holder: () => runningElsewhere('arena'),
     onChange: skill.sync,
   });
@@ -115,6 +126,7 @@ function mountPanel({ api, sessions }) {
     showAccess(nextApi);
     skill.show(next.skill);
     training.show(next.training, nextApi);
+    pk.show(next.pk, nextApi);
     dungeon.show(next.dungeon);
     mission.show(next.mission);
     escort.show(next.escort);
@@ -156,6 +168,7 @@ if (chrome.host?.showAccounts) {
     sessions.daily.stop();
     sessions.skill.stopAuto();
     void sessions.training.stop();
+    void sessions.pk.stop();
     sessions.dungeon.stop();
     sessions.mission.stop();
     sessions.escort.stop();

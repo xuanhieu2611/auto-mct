@@ -35,7 +35,7 @@ const settingsArg = (value) => {
 };
 
 // What a panel may ask of each session, with its arguments checked. Nothing here takes script text.
-function commandsFor({ training, dungeon, mission, skill, escort, assassin, arena, gift, daily, graphics }, { dungeonById, missionById, RAISES }) {
+function commandsFor({ training, pk, dungeon, mission, skill, escort, assassin, arena, gift, daily, graphics }, { dungeonById, missionById, RAISES }) {
   const dungeonArg = (id) => {
     const chosen = dungeonById(String(id));
     if (!chosen) throw new Error(`Unknown dungeon ${id}`);
@@ -56,6 +56,12 @@ function commandsFor({ training, dungeon, mission, skill, escort, assassin, aren
       stop: () => training.stop(),
       approveTrip: () => training.approveTrip(),
       stopTrip: () => training.stopTrip(),
+    },
+    pk: {
+      // The player's Tự PK settings. The session keeps only known settings, and starts with the saved ones.
+      saveSettings: settings => pk.saveSettings(settingsArg(settings)),
+      start: () => pk.start(),
+      stop: () => pk.stop(),
     },
     dungeon: {
       // A phó bản by its ID. `loot` is null with Nhặt đồ off, or undefined while it can't start.
@@ -146,6 +152,7 @@ function commandsFor({ training, dungeon, mission, skill, escort, assassin, aren
 // What a panel needs to lock its controls, read from the session itself so there is one source of truth.
 const BUSY = {
   training: session => ({ busy: session.busy(), trainingBusy: session.trainingBusy(), tripBusy: session.tripBusy() }),
+  pk: session => ({ busy: session.busy() }),
   dungeon: session => ({ busy: session.busy() }),
   mission: session => ({ busy: session.busy() }),
   skill: session => ({ busy: session.busy() }),
@@ -161,8 +168,8 @@ const BUSY = {
 // What the extension's panel does when it closes: stop every routine of the account and drop a quote nobody can approve.
 // An upgrade already sent finishes and is verified under its own rules. Hàng ngày stops first, so it starts no step after
 // the one that stops. Đồ họa nhẹ is a setting, not a routine, so it stays on.
-function stopAll({ training, dungeon, mission, skill, escort, assassin, arena, gift, daily }) {
-  for (const stop of [daily.stop, training.stop, training.stopTrip, dungeon.stop, mission.stop, escort.stop, assassin.stop, arena.stop, gift.stop, skill.stopAuto]) {
+function stopAll({ training, pk, dungeon, mission, skill, escort, assassin, arena, gift, daily }) {
+  for (const stop of [daily.stop, training.stop, training.stopTrip, pk.stop, dungeon.stop, mission.stop, escort.stop, assassin.stop, arena.stop, gift.stop, skill.stopAuto]) {
     Promise.resolve().then(stop).catch(() => {});
   }
   const { plan, upgrading } = skill.snapshot();

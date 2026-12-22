@@ -122,6 +122,12 @@ function fakeModules() {
         stop: () => session.notify({ phase: 'off' }),
       }));
       const gift = fakeSession({ phase: 'off' }, () => ({ busy: () => false, start() {}, stop() {} }));
+      const pk = fakeSession({ phase: 'off', settings: { wholeMap: true, range: 20 } }, session => ({
+        busy: () => session.snapshot().phase !== 'off',
+        saveSettings: settings => session.notify({ settings }),
+        start: () => session.notify({ phase: 'on' }),
+        stop: () => session.notify({ phase: 'off' }),
+      }));
       const escort = fakeSession({ phase: 'off', settings: { mode: 'personal', cart: 'Tiêu Xa Hắc Mã', destination: 'Hoa Sơn', reward: '', peaceOnly: false } },
         () => ({ busy: () => false, saveSettings() {}, start() {}, stop() {} }));
       const assassin = fakeSession({ phase: 'off', settings: { rerollMap: false, rerollDeaths: false, extras: false, extraCount: 1 } },
@@ -131,7 +137,7 @@ function fakeModules() {
         settings: { leader: '', members: ['', ''], preferBoss: false, charms: true, loot: false, sort: false, stopAtLimit: true },
       }, () => ({ busy: () => false, saveSettings() {}, start() {}, stop() {} }));
       const graphics = fakeSession({ on: false, message: '' }, session => ({ busy: () => false, setOn: on => session.notify({ on }), end() {} }));
-      const sessions = { training, dungeon, mission, skill, escort, assassin, arena, gift, daily, graphics };
+      const sessions = { training, pk, dungeon, mission, skill, escort, assassin, arena, gift, daily, graphics };
       created.push(sessions);
       return sessions;
     },
@@ -456,7 +462,7 @@ test('main says an account is fresh only once the panel got all its latest snaps
   update('a', 'dungeon');
   assert.equal(freshOn('b'), false);
   assert.equal(freshOn('a'), false, 'skill never came');
-  for (const session of ['training', 'dungeon', 'mission', 'skill', 'escort', 'assassin', 'arena', 'gift', 'daily', 'graphics']) update('a', session);
+  for (const session of ['training', 'pk', 'dungeon', 'mission', 'skill', 'escort', 'assassin', 'arena', 'gift', 'daily', 'graphics']) update('a', session);
   assert.equal(freshOn('b'), false);
   assert.equal(freshOn('a'), true);
 
@@ -464,18 +470,18 @@ test('main says an account is fresh only once the panel got all its latest snaps
   link.show('b');
   update('a', 'skill');
   assert.equal(freshOn('a'), false);
-  for (const session of ['training', 'dungeon', 'mission', 'skill', 'escort', 'assassin', 'arena', 'gift', 'daily', 'graphics']) update('a', session);
+  for (const session of ['training', 'pk', 'dungeon', 'mission', 'skill', 'escort', 'assassin', 'arena', 'gift', 'daily', 'graphics']) update('a', session);
   link.show('b');
   link.fromHost('a', { type: 'changed' });
   assert.equal(freshOn('a'), false);
   assert.ok(toPanel.every(({ type }) => type !== 'changed'), 'the notice stays in main');
 
   // A reloaded panel or a restarted host has nothing current.
-  for (const session of ['training', 'dungeon', 'mission', 'skill', 'escort', 'assassin', 'arena', 'gift', 'daily', 'graphics']) update('a', session);
+  for (const session of ['training', 'pk', 'dungeon', 'mission', 'skill', 'escort', 'assassin', 'arena', 'gift', 'daily', 'graphics']) update('a', session);
   link.gone();
   link.ready();
   assert.equal(freshOn('a'), false);
-  for (const session of ['training', 'dungeon', 'mission', 'skill', 'escort', 'assassin', 'arena', 'gift', 'daily', 'graphics']) update('a', session);
+  for (const session of ['training', 'pk', 'dungeon', 'mission', 'skill', 'escort', 'assassin', 'arena', 'gift', 'daily', 'graphics']) update('a', session);
   link.hostGone();
   assert.equal(freshOn('a'), false);
 });
@@ -519,4 +525,26 @@ test('the panel stand-in starts Hàng ngày, shows it busy, and its Stop still g
   await daily.stop();
   assert.equal(app.state('a', 'daily').phase, 'off');
   await assert.rejects(daily.start(loot, false, true), /another account/);
+});
+
+test('the panel stand-in starts Tự PK and shows it busy; its settings and Stop still go through after the panel moves on', async () => {
+  const app = await setup();
+  app.addAccount('a');
+  app.addAccount('b');
+  app.panelLink.show('a');
+  await until(() => app.panel.shown?.accountId === 'a');
+  const { pk } = app.panel.shown.sessions;
+  assert.deepEqual(pk.snapshot().settings, { wholeMap: true, range: 20 });
+  await pk.start();
+  await until(() => pk.busy());
+  assert.equal(app.state('a', 'pk').phase, 'on');
+
+  app.panelLink.show('b');
+  await until(() => app.panel.shown?.accountId === 'b');
+  await pk.saveSettings({ wholeMap: false, range: 9 });
+  assert.deepEqual(app.state('a', 'pk').settings, { wholeMap: false, range: 9 });
+  await pk.stop();
+  assert.equal(app.state('a', 'pk').phase, 'off');
+  await assert.rejects(pk.start(), /another account/);
+  assert.equal(app.state('a', 'pk').phase, 'off', 'the stale start is not sent');
 });
