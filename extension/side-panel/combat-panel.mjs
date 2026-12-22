@@ -42,6 +42,7 @@ export function mountCombatPanel({ document, api, session, clipboard, otherBusy,
   const bossList = document.getElementById('training-boss-list');
   const refreshBosses = document.getElementById('training-refresh-bosses');
   const bossStatus = document.getElementById('training-boss-status');
+  const bossPicker = document.getElementById('training-boss-picker');
   const socBau = document.getElementById('training-soc-bau');
   let shownBosses;
   let bossOptions = [];
@@ -209,61 +210,87 @@ export function mountCombatPanel({ document, api, session, clipboard, otherBusy,
     lootQuality.dispatchEvent(new Event('change', { bubbles: true }));
   }
   // Only what is on, so a saved setting that spends items or can hit players is never out of sight.
-  // Each row is [label, parts], and each part [text, strong].
-  function summaryRows() {
+  // One group per fold of the settings, in the same order, plus the basics above the folds. Each group is
+  // { fold, label, parts }, and each part [text, strong]: strong marks what spends items or can hit players.
+  function summaryGroups() {
     const hitsPlayers = targetMode.value !== 'monsters';
     const watchedNames = formatInterceptNames(interceptName.value);
     const canSpare = hitsPlayers || !!watchedNames;
-    const rows = [
-      ['Mục tiêu', [
-        [targetMode.selectedOptions[0].textContent, hitsPlayers],
-        watchedNames && [`Chặn ${watchedNames}`],
-        ...spareOptions.filter(option => canSpare && option.checked).map(option => [option.nextElementSibling.textContent]),
-        canSpare && spareNames(spareNamesInput.value).length > 0 && ['Chừa theo tên'],
-        hitsPlayers && jumpToPlayers.checked && [pkJumpStyle.value === 'retreat' ? 'Lùi giữ tầm' : 'Nhảy'],
-      ]],
-      ['Phạm vi', wholeMap.checked ? [['Toàn bản đồ']] : [
+    const groups = [
+      [null, 'Mục tiêu', [[targetMode.selectedOptions[0].textContent, hitsPlayers]]],
+      [null, 'Phạm vi', wholeMap.checked ? [['Toàn bản đồ']] : [
         [`${range.value || '?'} ô`],
         targetMode.value === 'players' && [`người chơi ${playerRange.value || '?'} ô`],
       ]],
-      ['Thêm', [
+      ['fight', 'Cách đánh', [
         fightsMonsters() && elites.checked && ['Tinh Anh'],
         fightsMonsters() && oneShot.checked && ['Một chiêu'],
         fightsMonsters() && tenthKill.checked && ['Liên trảm 10'],
-        lootToggle.checked && ['Nhặt đồ', !categories().length],
+      ]],
+      ['loot', 'Nhặt đồ', [lootToggle.checked && [lootLabel(), !categories().length]]],
+      ['death', 'Khi chết', [
         revive.checked && ['Hồi sinh', true],
         walkBack.checked && ['Quay lại'],
+      ]],
+      ['items', 'Dùng đồ', [
+        expPill.checked && ['Kinh Nghiệm Đơn x2', true],
+        repairStone.checked && ['Đá Mài', true],
+      ]],
+      ['outings', 'Chuyến phụ', [
         repair.checked && ['Sửa đồ', true],
-        repairStone.checked && ['Tự dùng Đá Mài', true],
-        expPill.checked && ['Tự dùng Kinh Nghiệm Đơn x2', true],
         potions.checked && ['Mua thuốc', true],
         bossHunt.checked && selectedBosses().length > 0 && ['Săn Boss thế giới'],
         socBau.checked && ['Săn Sóc Báu'],
         spotRotation.checked && !wholeMap.checked && fightsMonsters() && spots.length >= 2 && ['Đổi chỗ luyện'],
       ]],
+      ['pk', 'Người chơi', [
+        watchedNames && [`Chặn ${watchedNames}`],
+        ...spareOptions.filter(option => canSpare && option.checked).map(option => [option.nextElementSibling.textContent]),
+        canSpare && spareNames(spareNamesInput.value).length > 0 && ['Chừa theo tên'],
+        hitsPlayers && jumpToPlayers.checked && [pkJumpStyle.value === 'retreat' ? 'Lùi giữ tầm' : 'Nhảy'],
+      ]],
     ];
-    return rows.map(([label, items]) => [label, items.filter(Boolean)]).filter(([, parts]) => parts.length);
+    return groups.map(([fold, label, parts]) => ({ fold, label, parts: parts.filter(Boolean) }));
+  }
+  // The collapsed card and the copied log list only the groups with something on, each as [label, parts].
+  const summaryRows = () => summaryGroups().filter(({ parts }) => parts.length).map(({ label, parts }) => [label, parts]);
+  const foldSums = Object.fromEntries(['fight', 'loot', 'death', 'items', 'outings', 'pk']
+    .map(fold => [fold, document.getElementById(`training-fold-${fold}-sum`)]));
+  function summaryParts(parts) {
+    const value = document.createElement('span');
+    value.className = 'summary-parts';
+    value.append(...parts.map(([text, strong]) => {
+      const part = document.createElement('span');
+      part.textContent = text;
+      if (strong) part.className = 'strong';
+      return part;
+    }));
+    return value;
   }
   let shownSummary = null;
   function renderSummary() {
-    const rows = summaryRows();
-    const key = JSON.stringify(rows);
+    const groups = summaryGroups();
+    const key = JSON.stringify(groups);
     if (key === shownSummary) return;
     shownSummary = key;
-    summary.replaceChildren(...rows.flatMap(([label, parts]) => {
+    summary.replaceChildren(...groups.filter(({ parts }) => parts.length).flatMap(({ label, parts }) => {
       const key = document.createElement('span');
       key.className = 'sum-key';
       key.textContent = label;
-      const value = document.createElement('span');
-      value.className = 'summary-parts';
-      value.append(...parts.map(([text, strong]) => {
-        const part = document.createElement('span');
-        part.textContent = text;
-        if (strong) part.className = 'strong';
-        return part;
-      }));
-      return [key, value];
+      return [key, summaryParts(parts)];
     }));
+    // Each fold's heading says what inside it is on, or Tắt, so a closed fold hides nothing that spends or hits players.
+    for (const { fold, parts } of groups) {
+      if (!fold) continue;
+      foldSums[fold].replaceChildren(parts.length ? summaryParts(parts) : 'Tắt');
+      foldSums[fold].toggleAttribute('data-off', !parts.length);
+    }
+  }
+  // Opens the fold, and the settings card around it, that holds an element.
+  function reveal(element) {
+    settings.open = true;
+    const fold = element.closest?.('.fold');
+    if (fold) fold.open = true;
   }
   function sync() {
     const locked = session.busy() || otherBusy();
@@ -278,6 +305,8 @@ export function mountCombatPanel({ document, api, session, clipboard, otherBusy,
     spareNamesInput.disabled = locked;
     repair.disabled = repairStone.disabled = expPill.disabled = potions.disabled = locked;
     bossHunt.disabled = refreshBosses.disabled = locked || !loaded;
+    // The boss checklist only matters, and only shows, while Săn Boss thế giới is on.
+    bossPicker.hidden = !bossHunt.checked;
     for (const option of bossOptions) option.disabled = locked || !loaded;
     socBau.disabled = locked || !loaded;
     spotRotation.disabled = locked || !loaded || wholeMap.checked || !fightsMonsters() || spots.length < 2;
@@ -313,7 +342,7 @@ export function mountCombatPanel({ document, api, session, clipboard, otherBusy,
       loaded = true;
       sync();
       // Loot with no item type can't start, and the reason is inside the settings.
-      if (lootToggle.checked && !categories().length) settings.open = true;
+      if (lootToggle.checked && !categories().length) reveal(lootToggle);
     }
     if (snap.bosses && JSON.stringify(snap.bosses) !== JSON.stringify(shownBosses)) renderBosses(snap.bosses, selectedBosses());
     if (bossStatus.textContent !== (snap.bossMessage ?? '')) bossStatus.textContent = snap.bossMessage ?? '';
@@ -522,7 +551,7 @@ export function mountCombatPanel({ document, api, session, clipboard, otherBusy,
       lootToggle.checked && !equipFilters.disabled && lootLevel, ...(potions.checked ? potionInputs() : [])]
       .find(input => input && !input.checkValidity());
     if (invalid) {
-      settings.open = true;
+      reveal(invalid);
       invalid.reportValidity();
       return;
     }

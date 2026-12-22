@@ -191,6 +191,31 @@ test('PK jump style is only shown with jumping on and saves the choice for the n
   assert.equal(style.disabled, true);
 });
 
+test('each settings fold heading names what inside it is on, marks spending, and says Tắt otherwise', async () => {
+  const snap = await snapshotWith({ phase: 'off' });
+  Object.assign(snap.settings, { revive: true, walkBack: false, repair: true, expPill: false, repairStone: false });
+  snap.settings.bossHunt = { enabled: true, names: [] };
+  const session = fakeSession(snap);
+  const { byId } = await mount(session);
+  const parts = fold => byId(`training-fold-${fold}-sum`).children[0]?.children.map(part => [part.textContent, part.className === 'strong']);
+  assert.deepEqual(parts('death'), [['Hồi sinh', true]]);
+  // Săn Boss thế giới with no boss chosen does nothing, so it doesn't count as on, and its checklist shows.
+  assert.deepEqual(parts('outings'), [['Sửa đồ', true]]);
+  assert.equal(byId('training-boss-picker').hidden, false);
+  assert.equal(byId('training-fold-items-sum').textContent, 'Tắt');
+  assert.equal(byId('training-fold-items-sum').getAttribute('data-off'), '');
+  assert.equal(byId('training-fold-loot-sum').textContent, 'Tắt');
+
+  byId('training-exp-pill').checked = true;
+  byId('training-boss-hunt').checked = false;
+  byId('training-settings').dispatchEvent({ type: 'change' });
+  assert.deepEqual(parts('items'), [['Kinh Nghiệm Đơn x2', true]]);
+  assert.equal(byId('training-fold-items-sum').getAttribute('data-off'), null);
+  assert.equal(byId('training-boss-picker').hidden, true);
+  // The collapsed card lists the same groups by name.
+  assert.match(byId('training-summary').textContent, /Khi chếtHồi sinh.*Dùng đồKinh Nghiệm Đơn x2.*Chuyến phụSửa đồ/);
+});
+
 test('an outing keeps Stop visible while combat is paused and reports its result', async () => {
   const session = fakeSession(await snapshotWith({}));
   const { byId } = await mount(session);

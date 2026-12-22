@@ -34,7 +34,7 @@ One name per idea, so the code, the docs, the panel, and what players say all po
 | Raise a daily's reward level with Thưởng Phạt Lệnh: never, on the 10th and 20th rounds until Chân Long Đồng Nhân is offered, or every round to 10 | **Tăng phần thưởng**: **Không tăng**, **Lần 10, 20: tới khi có Chân Long Đồng Nhân**, **Mọi lần: lên mức 10** | `raise`: `off`, `prize`, `top` | tăng thưởng, up thưởng, up tới khi ra Chân Long |
 | Check map (developer only) | Check map | `dungeon-probe` | |
 | Walk back after a death | **Quay lại chỗ luyện**, **Dừng chuyến đi** | `walkBack`, `townOnDeath`, `walk-back`, `return-trip` | chết tự chạy về, tự về bãi |
-| Training outing: Tự Đánh pauses for one enabled activity, then resumes with the same settings | **Chuyến phụ** (status, e.g. **Đang đi sửa đồ…**) | `outing` | chạy việc phụ lúc treo |
+| Training outing: Tự Đánh pauses for one enabled activity, then resumes with the same settings | **Chuyến phụ** (the settings fold, and the status, e.g. **Đang đi sửa đồ…**) | `outing` | chạy việc phụ lúc treo |
 | Repair broken worn gear as a training outing | **Sửa đồ** | `repair` | tự sửa đồ, sửa trang bị |
 | Restock listed potions when one runs out as a training outing | **Mua thuốc** | `potions` | tự mua thuốc, hết thuốc |
 | Hunt selected world bosses as a training outing | **Săn Boss thế giới** | `bossHunt` | săn boss, boss thế giới |
@@ -55,13 +55,14 @@ One name per idea, so the code, the docs, the panel, and what players say all po
 
 | English name | Panel label | Code | Players may say |
 | --- | --- | --- | --- |
+| The settings folds: the basics (target and area) stay open above them, and each fold's heading gives a plain description and what inside it is on, or **Tắt**. The collapsed card and the copied log name each group by its short label | **Cách đánh**, **Nhặt đồ**, **Khi chết**, **Dùng đồ trong túi** (short **Dùng đồ**), **Chuyến phụ**, **Người chơi (PK)** (short **Người chơi**) | `training-fold-*`, `summaryGroups` | |
 | Target mode | **Mục tiêu** | `targetMode` | |
 | Monsters only | **Chỉ đánh quái** | `monsters` | |
 | Any target | **Mọi mục tiêu** | `all` | |
 | Players first | **Ưu tiên người chơi** | `players` | giữ bãi, đuổi người |
 | Intercept named characters | **Chặn nhân vật theo tên** | `interceptName` | ưu tiên người cụ thể |
 | Players only | **Chỉ đánh người chơi** | `playersOnly` | auto PK |
-| Spare players | **Người chơi** | `spare` | |
+| Spare players | **Chừa người chơi** | `spare` | |
 | Spare guildmates | **Chừa bang hội** | `spare.guild` | |
 | Spare party members | **Chừa tổ đội** | `spare.party` | |
 | Spare spouse | **Chừa phu thê** | `spare.spouse` | |
