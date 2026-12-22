@@ -130,7 +130,7 @@ export function trainingStartSettings(saved) {
     revive: settings.revive, townOnDeath: settings.walkBack,
     oneShot: targetMode !== 'playersOnly' && settings.oneShot, elites: settings.elites, jumpToPlayers: settings.jumpToPlayers,
     pkJumpStyle: settings.pkJumpStyle,
-    ...(targetMode !== 'monsters' && settings.interceptName && { interceptName: settings.interceptName }),
+    ...(settings.interceptName && { interceptName: settings.interceptName }),
     tenthKill: targetMode !== 'playersOnly' && settings.tenthKill,
     spare: settings.spare,
     repair: settings.repair, repairStone: settings.repairStone, expPill: settings.expPill, potions: settings.potions,

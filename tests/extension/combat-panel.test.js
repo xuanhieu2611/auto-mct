@@ -142,9 +142,9 @@ test('player spare controls restore, save, and start together and lock while tra
   assert.ok([...options, names].every(input => input.disabled));
 });
 
-test('the named intercept control saves the name and hides in monster mode', async () => {
+test('the named intercept control is visible and saves the name in monster mode', async () => {
   const snap = await snapshotWith({ phase: 'off' });
-  Object.assign(snap.settings, { targetMode: 'players', playerRange: 25, interceptName: 'Đối Thủ' });
+  Object.assign(snap.settings, { targetMode: 'monsters', interceptName: 'Đối Thủ' });
   const session = fakeSession(snap);
   const saves = [], starts = [];
   session.saveSettings = async settings => saves.push(settings.interceptName);
@@ -159,11 +159,9 @@ test('the named intercept control saves the name and hides in monster mode', asy
   byId('start-training').click();
   assert.equal(saves.at(-1), 'Tên Mới');
   assert.deepEqual(starts, ['Tên Mới']);
+  assert.match(byId('training-summary').textContent, /Chặn Tên Mới/);
   session.reply({ phase: 'on' });
   assert.equal(name.disabled, true);
-  byId('training-target-mode').value = 'monsters';
-  byId('training-settings').dispatchEvent({ type: 'change' });
-  assert.equal(row.hidden, true);
 });
 
 test('PK jump style is only shown with jumping on and saves the choice for the next fight', async () => {

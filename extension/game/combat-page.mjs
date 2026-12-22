@@ -51,7 +51,7 @@ export function combatPage(command, origin, characterId, runId, settings = {}) {
   if (!anywhere && (!Number.isSafeInteger(range) || range < 1 || range > 100)) return report('Hãy chọn phạm vi từ 1 đến 100 ô.');
   const monstersOnly = targetMode === 'monsters';
   if (typeof interceptName !== 'string' || /[\r\n]/.test(interceptName)
-    || (interceptName && (!interceptName.trim() || monstersOnly || prey || bossFirst))) {
+    || (interceptName && (!interceptName.trim() || (monstersOnly && map) || prey || bossFirst))) {
     return report('Tên nhân vật cần chặn không hợp lệ.');
   }
   const watchedName = interceptName.normalize('NFC').trim();
@@ -95,10 +95,11 @@ export function combatPage(command, origin, characterId, runId, settings = {}) {
       : !['guild', 'party', 'spouse'].includes(key) || typeof value !== 'boolean')) {
     return report('Cài đặt chừa người chơi không hợp lệ.');
   }
-  const sparesGuild = !monstersOnly && spareRules.guild === true;
-  const sparesParty = !monstersOnly && spareRules.party === true;
-  const sparesSpouse = !monstersOnly && spareRules.spouse === true;
-  const sparedNames = new Set(monstersOnly ? [] : (spareRules.names ?? []).map(name => name.trim()).filter(Boolean));
+  const canTargetPlayers = !monstersOnly || !!watchedName;
+  const sparesGuild = canTargetPlayers && spareRules.guild === true;
+  const sparesParty = canTargetPlayers && spareRules.party === true;
+  const sparesSpouse = canTargetPlayers && spareRules.spouse === true;
+  const sparedNames = new Set(canTargetPlayers ? (spareRules.names ?? []).map(name => name.trim()).filter(Boolean) : []);
   const targetLabel = prey ? prey.name : quarry ? quarry.name : monstersOnly ? 'quái' : playersOnly ? 'người chơi' : 'mục tiêu';
   if (previous?.status().active) return report('Tự Đánh đang chạy trong tab này rồi.');
   const client = window.vlcm;
@@ -762,8 +763,9 @@ export function combatPage(command, origin, characterId, runId, settings = {}) {
     : map ? map.normals && isMonster(actor)
     : !monstersOnly || (isMonster(actor) && actor.mobType === 0);
   const valid = actor => attackable(actor) && targeted(actor);
-  // Outside monster mode, players who attack us take priority. game.canAttack still applies the PK rules.
-  const eligible = actor => actor === aggressor ? attackable(actor) : valid(actor);
+  // The named intercept bypasses normal target selection, but not PK rules or protections.
+  // Outside monster mode, players who attack us can also bypass normal target selection.
+  const eligible = actor => attackable(actor) && (actor === intercept || actor === aggressor || targeted(actor));
 
   // H5 emits combat:swing for every cast the server broadcasts, our own included: the client draws
   // even its own casts only from the server's Cast message (main.js near line 4686), which names

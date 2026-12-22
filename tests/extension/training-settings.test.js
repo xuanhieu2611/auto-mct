@@ -37,7 +37,7 @@ test('only a single exact intercept name starts in a player mode', async () => {
   const { trainingStartSettings } = await load;
   assert.equal(trainingStartSettings({ targetMode: 'all', interceptName: '  Đối Thủ  ' }).interceptName, 'Đối Thủ');
   assert.equal(trainingStartSettings({ targetMode: 'all', interceptName: 'Một\nHai' }).interceptName, undefined);
-  assert.equal(trainingStartSettings({ targetMode: 'monsters', interceptName: 'Đối Thủ' }).interceptName, undefined);
+  assert.equal(trainingStartSettings({ targetMode: 'monsters', interceptName: 'Đối Thủ' }).interceptName, 'Đối Thủ');
 });
 
 test('missing and invalid PK jump styles use Quanh mục tiêu', async () => {

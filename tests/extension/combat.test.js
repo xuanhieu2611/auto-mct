@@ -334,6 +334,35 @@ test('named PK intercept leaves normal training, chases outside its range, and k
   assert.equal(t.saveProgress().intercepting, false);
 });
 
+test('monster mode fights only the named player, then goes back to monsters', async () => {
+  const t = fixture((await loadPage).combatPage);
+  const monster = t.addMonster(10, 12);
+  const other = t.addMonster(11, 11, 10, { kind: 1, name: 'đối Thủ' });
+  const rival = t.addMonster(20, 11, 10, { kind: 1, name: 'Đối Thủ' });
+  t.shield(rival.id, 80001);
+  assert.equal(t.startWith({ targetMode: 'monsters', interceptName: rival.name }).active, true);
+  t.bus.emit('combat:hit', { attackerId: other.id, targetId: 3 });
+  t.step();
+  assert.equal(t.scene.target, monster);
+
+  t.shield(rival.id);
+  t.step(550);
+  assert.equal(t.scene.target, rival);
+  assert.ok(t.attempts.some(([id]) => id === rival.id));
+
+  if (t.game.jump.flight) t.game.jump.land();
+  t.scene.chars.delete(rival.id);
+  t.step(550);
+  assert.equal(t.scene.target, monster);
+  assert.ok(!t.attempts.some(([id]) => id === other.id));
+
+  t.command('stop');
+  t.scene.chars.set(rival.id, rival);
+  assert.equal(t.startWith({ targetMode: 'monsters', interceptName: rival.name, spare: { names: [rival.name] } }).active, true);
+  t.step();
+  assert.equal(t.scene.target, monster, 'the named player can still be spared');
+});
+
 test('named PK intercept wins over retaliation but respects exact names, spares, and revive protection', async () => {
   const t = fixture((await loadPage).combatPage);
   const other = t.addMonster(10, 11, 10, { kind: 1, name: 'đối Thủ' });

@@ -13,7 +13,6 @@ export function mountCombatPanel({ document, api, session, clipboard, otherBusy,
   const settings = document.getElementById('training-settings');
   const summary = document.getElementById('training-summary');
   const targetMode = document.getElementById('training-target-mode');
-  const interceptRow = document.getElementById('training-intercept-row');
   const interceptName = document.getElementById('training-intercept-name');
   const targetNote = document.getElementById('training-target-note');
   const wholeMap = document.getElementById('training-whole-map');
@@ -213,12 +212,14 @@ export function mountCombatPanel({ document, api, session, clipboard, otherBusy,
   // Each row is [label, parts], and each part [text, strong].
   function summaryRows() {
     const hitsPlayers = targetMode.value !== 'monsters';
+    const watchedName = interceptName.value.trim();
+    const canSpare = hitsPlayers || !!watchedName;
     const rows = [
       ['Mục tiêu', [
         [targetMode.selectedOptions[0].textContent, hitsPlayers],
-        hitsPlayers && interceptName.value.trim() && [`Chặn ${interceptName.value.trim()}`],
-        ...spareOptions.filter(option => hitsPlayers && option.checked).map(option => [option.nextElementSibling.textContent]),
-        hitsPlayers && spareNames(spareNamesInput.value).length > 0 && ['Chừa theo tên'],
+        watchedName && [`Chặn ${watchedName}`],
+        ...spareOptions.filter(option => canSpare && option.checked).map(option => [option.nextElementSibling.textContent]),
+        canSpare && spareNames(spareNamesInput.value).length > 0 && ['Chừa theo tên'],
         hitsPlayers && jumpToPlayers.checked && [pkJumpStyle.value === 'retreat' ? 'Lùi giữ tầm' : 'Nhảy'],
       ]],
       ['Phạm vi', wholeMap.checked ? [['Toàn bản đồ']] : [
@@ -290,7 +291,8 @@ export function mountCombatPanel({ document, api, session, clipboard, otherBusy,
     }
     rangeRow.hidden = wholeMap.checked;
     playerRow.hidden = wholeMap.checked || targetMode.value !== 'players';
-    interceptRow.hidden = jumpRow.hidden = spareRow.hidden = targetMode.value === 'monsters';
+    jumpRow.hidden = targetMode.value === 'monsters';
+    spareRow.hidden = jumpRow.hidden && !interceptName.value.trim();
     pkJumpStyleRow.hidden = jumpRow.hidden || !jumpToPlayers.checked;
     pkJumpStyle.disabled = locked || pkJumpStyleRow.hidden;
     elitesRow.hidden = oneShotRow.hidden = tenthKillRow.hidden = !fightsMonsters();
