@@ -205,12 +205,17 @@ export const leaveSettings = (map, exit = map.exit, emptyMap = false) => ({
   ...(emptyMap && { emptyMap }),
 });
 
-// Vạn Thú has no known monster names or counts. One sweep session fights everything.
+// Vạn Thú is a defence: monsters come from the west, east, and south toward a gate in the north, and
+// (54, 54) stands in front of it. Chasing one across the map lets the others through, so one session
+// holds that tile, fights every monster within this many tiles of it, and walks back onto it between
+// fights. Its monster names and counts are unknown, so it fights them all.
 export const VAN_THU_EMPTY_MS = 240_000;
+export const VAN_THU_GUARD_RANGE = 10;
 
 export function vanThuSettings(dungeon, loot, oneShot, bossSpacing, revive) {
   const settings = phaseSettings({ ...dungeon, bossNames: [] }, 'clear', loot, oneShot, bossSpacing, revive);
-  return { ...settings, map: { ...settings.map, elites: true, watchEmpty: true } };
+  return { ...settings, range: VAN_THU_GUARD_RANGE,
+    map: { ...settings.map, elites: true, watchEmpty: true, idle: 'guard', spot: { ...dungeon.rally } } };
 }
 
 export function vanThuClear(progress) {

@@ -3716,6 +3716,55 @@ test('Vạn Thú needs four continuous minutes without a living monster, even if
   assert.equal(vanThuClear(advance(1)), 'searched');
 });
 
+const guardMap = (spot = { tx: 10, ty: 10 }) => ({ sceneId: 1, name: 'Vạn thú tập kích', bossNames: [], normals: true, elites: true,
+  idle: 'guard', watchEmpty: true, spot });
+
+test('guarding holds its tile: no sweep, nothing chased out of range, and back onto the tile after each fight', async () => {
+  const t = fixture((await loadPage).combatPage);
+  const far = t.addMonster(11, 30);
+  assert.equal(t.startWith({ targetMode: 'monsters', range: 6, map: guardMap() }).active, true);
+  t.step();
+  t.step(500);
+  assert.deepEqual([t.routes, t.attempts], [[], []], 'a monster 20 tiles out is left to come closer');
+  assert.match(t.command('status').message, /Đang giữ ô \(10, 10\)/);
+  assert.equal(progressOf(t).emptyMs, 0, 'a living monster in sight, even out of range, is not an empty map');
+
+  far.tx = 15;
+  t.step();
+  t.step(160);
+  assert.equal(t.routes.length, 1, 'approaches once it is in range');
+  t.walk();
+  t.step();
+  t.step();
+  assert.ok(t.attempts.some(([id]) => id === far.id));
+  assert.notDeepEqual([t.player.tx, t.player.ty], [10, 10]);
+
+  far.dead = true;
+  t.step(300);
+  assert.equal(t.routes.length, 2);
+  assert.deepEqual(t.routes[1].slice(-2), [10, 10], 'walks back onto the guarded tile');
+  assert.match(t.command('status').message, /Đang về ô \(10, 10\)/);
+  t.walk();
+  t.step(300);
+  assert.equal(t.routes.length, 2);
+  assert.match(t.command('status').message, /Đang giữ ô \(10, 10\)/);
+});
+
+test('guarding needs its tile, a range, and no gate or order', async () => {
+  const { combatPage } = await loadPage;
+  for (const [settings, message] of [
+    [{ range: 6, map: guardMap({ tx: 11, ty: 10 }) }, /Hãy đứng ở ô \(11, 10\)/],
+    [{ range: 0, map: guardMap() }, /phạm vi/],
+    [{ range: 6, map: { ...guardMap(), spot: undefined } }, /dọn bản đồ không hợp lệ/],
+    [{ range: 6, map: { ...guardMap(), gate: { tx: 1, ty: 1 } } }, /dọn bản đồ không hợp lệ/],
+  ]) {
+    const t = fixture(combatPage);
+    const started = t.startWith({ targetMode: 'monsters', ...settings });
+    assert.equal(started.active, false);
+    assert.match(started.message, message);
+  }
+});
+
 test('map clearing reports a HUD that shows only its rounds, as in Lưỡng Nghi', async () => {
   const t = fixture((await loadPage).combatPage);
   t.startMap();

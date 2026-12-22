@@ -24,12 +24,16 @@ export function combatPage(command, origin, characterId, runId, settings = {}) {
     .replace(/\([^()]*\)|\[[^\[\]]*\]|\{[^{}]*\}|【[^【】]*】/g, ' ').replace(/\s+/g, ' ').trim();
   // Map clearing (a phó bản): the whole map is the area for targets and drops, and each phase fights
   // normal monsters or bosses. A map given its next gate reports whether the server has opened it.
+  // Guarding (Vạn Thú) instead holds one tile: the area is the training range around that tile, and the
+  // character walks back onto it whenever nothing in range is left to fight.
   if (nativeMoneyFloor && (!map?.gate || ![20062, 20067].includes(map.sceneId))) return report('Cài đặt tầng nhặt tiền không hợp lệ.');
   if (typeof singleTarget !== 'boolean') return report('Cài đặt dọn bản đồ không hợp lệ.');
   if (map !== null && (targetMode !== 'monsters' || jumpToPlayers
     || !Number.isSafeInteger(map?.sceneId) || typeof map.name !== 'string' || !map.name
     || typeof map.normals !== 'boolean' || typeof map.elites !== 'boolean' || !(map.normals || map.elites)
-    || !['sweep', 'rally'].includes(map.idle) || !Array.isArray(map.bossNames)
+    || !['sweep', 'rally', 'guard'].includes(map.idle) || !Array.isArray(map.bossNames)
+    || (map.idle === 'guard' && (map.order !== undefined || map.gate !== undefined
+      || !Number.isSafeInteger(map.spot?.tx) || map.spot.tx < 0 || !Number.isSafeInteger(map.spot.ty) || map.spot.ty < 0))
     || !map.bossNames.every(name => typeof name === 'string' && name)
     || (map.bossesLast !== undefined && (typeof map.bossesLast !== 'boolean' || map.elites))
     || (map.watchEmpty !== undefined && typeof map.watchEmpty !== 'boolean')
@@ -46,7 +50,8 @@ export function combatPage(command, origin, characterId, runId, settings = {}) {
   const orderDone = () => orderIndex === order?.length;
   // Whole map: Tự Đánh with the current map as its area, like map clearing, in any target mode.
   if (typeof wholeMap !== 'boolean' || (map && wholeMap)) return report('Cài đặt Toàn bản đồ không hợp lệ.');
-  const anywhere = !!map || wholeMap;
+  const guarding = map?.idle === 'guard';
+  const anywhere = (!!map && !guarding) || wholeMap;
   // The game's own Tự Đánh range box (afkRangeCount) stops at 99.
   if (!anywhere && (!Number.isSafeInteger(range) || range < 1 || range > 100)) return report('Hãy chọn phạm vi từ 1 đến 100 ô.');
   const monstersOnly = targetMode === 'monsters';
@@ -210,6 +215,7 @@ export function combatPage(command, origin, characterId, runId, settings = {}) {
   if (sparesGuild && !guildReadable()) return report('Chưa đọc được danh sách bang hội. Hãy vào game rồi thử lại.');
   if (sparesSpouse && !spouseReadable()) return report('Chưa đọc được thông tin phu thê. Hãy vào game rồi thử lại.');
   if (map && sceneId !== map.sceneId) return report(`Hãy vào ${map.name} trước.`);
+  if (guarding && (anchorX !== map.spot.tx || anchorY !== map.spot.ty)) return report(`Hãy đứng ở ô (${map.spot.tx}, ${map.spot.ty}) trước.`);
   if (anywhere && (!Number.isSafeInteger(grid.w) || grid.w < 1 || !Number.isSafeInteger(grid.h) || grid.h < 1)) {
     return report('Chưa đọc được kích thước bản đồ.');
   }
@@ -924,6 +930,25 @@ export function combatPage(command, origin, characterId, runId, settings = {}) {
       if (emptySweeps !== empty) return;
     }
     stop('Không có đường để quét phần còn lại của bản đồ.');
+  }
+
+  // Guarding: with nothing in range, back onto the guarded tile to wait there. Never a patrol, so
+  // monsters coming from any side meet the character at the same place.
+  function holdSpot(at, moving) {
+    const spot = `(${anchorX}, ${anchorY})`;
+    if (player.tx === anchorX && player.ty === anchorY) {
+      message = `Đang giữ ô ${spot}, chờ ${targetLabel}…`;
+      return;
+    }
+    message = `Đang về ô ${spot}…`;
+    if (moving || at < patrolRetryAt) return;
+    const path = game.findRoute(anchorX, anchorY);
+    if (isTileRoute(path) && path.length >= 4 && !(path.length % 2) && routeInArea(path, outerLimit())) {
+      if (startWalk(path)) followLeg();
+      return;
+    }
+    patrolRetryAt = at + 1000;
+    message = `Chưa có đường về ô ${spot}. Đang thử lại…`;
   }
 
   // Short legs, so a stopped session doesn't keep walking far. A ready shot cuts a leg short.
@@ -2167,6 +2192,7 @@ export function combatPage(command, origin, characterId, runId, settings = {}) {
         if (leg || (pkHunts && pkHunt(at, moving))) return;
         return search(at, moving);
       }
+      if (guarding) return holdSpot(at, moving);
       if (!oneShot) {
         message = `Đang chờ ${targetLabel}…`;
         return;

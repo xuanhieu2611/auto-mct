@@ -186,7 +186,7 @@ If a normal gate doesn't load a map in 10 seconds or the walk ends off the gate,
 
 Add **Vạn Thú · cấp 50** to the queue. Start inside Vạn Thú or in Tương Dương. At **Truyền Tống**, the routine looks for exactly one level-50 row rather than guessing its name. It only requests **Thường**, difficulty **Sơ**, on the standard no-cost entry path and stops for a party requirement, a cost, or an unexpected prompt.
 
-The run walks to (54, 54), then uses the **Tự Đánh** sweep to fight any monster. It leaves after the reward notice, a complete **Đã hạ** count, or four continuous minutes with no living monster in sight. Seeing a living monster resets the timer. At exactly (42, 30), it presses **Xác nhận** once on **Đồng ý rời khỏi bản đồ?** with only **Xác nhận** and **Hủy bỏ**. It never retries. **Hồi sinh tại chỗ** follows the Phó bản panel's switch.
+Vạn Thú is a defence: monsters come from the west, east, and south toward a gate in the north. The run walks to (54, 54), in front of that gate, and holds it. It fights every monster within 10 tiles of that tile, never chases one further or sweeps the map, and walks back onto (54, 54) after each fight. It leaves after the reward notice, a complete **Đã hạ** count, or four continuous minutes with no living monster in sight. Seeing a living monster resets the timer. At exactly (42, 30), it presses **Xác nhận** once on **Đồng ý rời khỏi bản đồ?** with only **Xác nhận** and **Hủy bỏ**. It never retries. **Hồi sinh tại chỗ** follows the Phó bản panel's switch.
 
 The four-minute fallback can miss monsters out of sight and forfeit the reward. The run is fixture-tested, not live-verified. See [phó bản findings](../docs/findings/pho-ban.md#vạn-thú-level-50).
 
