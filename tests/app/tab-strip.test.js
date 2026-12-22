@@ -5,6 +5,10 @@ const assert = require('node:assert/strict');
 const { createDocument } = require('../fake-dom.js');
 
 const load = import('../../app/ui/tab-strip.mjs');
+// A tab item holds its running dot, its tab, and its close button, in that order.
+const tabIn = item => item.children[1];
+const closeIn = item => item.children[2];
+const dotIn = item => item.children[0];
 const settle = async (rounds = 5) => { for (let i = 0; i < rounds; i++) await new Promise(resolve => setImmediate(resolve)); };
 
 // Main's side: its state, and the calls the strip made. rename() pushes the new state as main does.
@@ -24,6 +28,8 @@ function fakeMain(initial) {
     remove: async id => calls.push(['remove', id]),
     add: async () => calls.push(['add']),
     keepAwake: async on => calls.push(['keepAwake', on]),
+    setPanel: async open => calls.push(['setPanel', open]),
+    stop: async id => calls.push(['stop', id]),
     async rename(id, label) {
       calls.push(['rename', id, label]);
       main.push({ accounts: state.accounts.map(account => (account.id === id ? { ...account, label } : account)) });
@@ -37,30 +43,30 @@ async function mount() {
   const document = createDocument();
   const main = fakeMain({
     accounts: [{ id: 'a', label: 'Account 1' }, { id: 'b', label: 'Account 2' }],
-    selected: 'a', memoryMB: null, keepAwake: true,
+    selected: 'a', memoryMB: null, keepAwake: true, panelOpen: true, running: [],
   });
   await mountTabStrip(document, main);
   const strip = document.getElementById('tabs');
-  const tabOf = index => strip.children[index].children[0];
+  const tabOf = index => tabIn(strip.children[index]);
   return { document, main, strip, tabOf, byId: id => document.getElementById(id) };
 }
 
 test('a memory reading, a selection, or a rename keeps every tab; adding or removing changes only that one', async () => {
   const { document, main, strip, tabOf, byId } = await mount();
   const items = [...strip.children];
-  assert.deepEqual(items.map(item => item.children[0].textContent), ['Account 1', 'Account 2']);
+  assert.deepEqual(items.map(item => tabIn(item).textContent), ['Account 1', 'Account 2']);
   assert.equal(byId('keep-awake').checked, true);
   tabOf(1).focus();
 
   main.push({ memoryMB: 2048 });
   assert.equal(byId('memory').textContent, 'Memory 2.00 GB');
   assert.deepEqual(strip.children, items);
-  assert.equal(document.activeElement, items[1].children[0]);
+  assert.equal(document.activeElement, tabIn(items[1]));
 
   main.push({ selected: 'b', keepAwake: false });
   assert.deepEqual(strip.children, items);
   assert.equal(byId('keep-awake').checked, false);
-  assert.deepEqual(items.map(item => [item.dataset.selected, item.children[0].getAttribute('aria-selected')]), [['false', 'false'], ['true', 'true']]);
+  assert.deepEqual(items.map(item => [item.dataset.selected, tabIn(item).getAttribute('aria-selected')]), [['false', 'false'], ['true', 'true']]);
 
   main.push({ accounts: [{ id: 'a', label: 'Main' }, { id: 'b', label: 'Account 2' }] });
   assert.deepEqual(strip.children, items);
@@ -76,7 +82,7 @@ test('a memory reading, a selection, or a rename keeps every tab; adding or remo
   assert.equal(byId('empty').hidden, true);
 
   tabOf(1).click();
-  strip.children[1].children[1].click();
+  closeIn(strip.children[1]).click();
   assert.deepEqual(main.calls, [['select', 'c'], ['remove', 'c']]);
 });
 
@@ -98,4 +104,44 @@ test('an inline rename survives a memory reading and gives the same tab back, fo
   assert.equal(strip.children[0], item);
   assert.equal(tabOf(0).textContent, 'Farm');
   assert.equal(document.activeElement, tabOf(0));
+});
+
+test('the panel switch hides and shows the panel, and Stop stands in for it only while hidden and running', async () => {
+  const { main, strip, byId } = await mount();
+  const panel = byId('panel');
+  const stop = byId('stop');
+  const items = [...strip.children];
+  assert.equal(panel.textContent, 'Ẩn bảng');
+  assert.equal(stop.hidden, true);
+  assert.deepEqual(items.map(item => dotIn(item).hidden), [true, true]);
+
+  // A dot marks every running account, hidden or not, and the open panel keeps its own Stop controls.
+  main.push({ running: ['a', 'b'] });
+  assert.deepEqual(items.map(item => dotIn(item).hidden), [false, false]);
+  assert.equal(stop.hidden, true);
+  assert.deepEqual(strip.children, items);
+
+  panel.click();
+  assert.deepEqual(main.calls, [['setPanel', false]]);
+  main.push({ panelOpen: false });
+  assert.equal(panel.textContent, 'Hiện bảng');
+  assert.equal(stop.hidden, false);
+  stop.click();
+  assert.deepEqual(main.calls.at(-1), ['stop', 'a']);
+
+  // Only the selected account's routines count: another running account leaves Stop hidden.
+  main.push({ running: ['b'] });
+  assert.equal(stop.hidden, true);
+  main.push({ selected: 'b' });
+  assert.equal(stop.hidden, false);
+  stop.click();
+  assert.deepEqual(main.calls.at(-1), ['stop', 'b']);
+  main.push({ running: [] });
+  assert.equal(stop.hidden, true);
+  assert.deepEqual(items.map(item => dotIn(item).hidden), [true, true]);
+
+  panel.click();
+  assert.deepEqual(main.calls.at(-1), ['setPanel', true]);
+  main.push({ accounts: [], selected: null });
+  assert.equal(panel.disabled, true);
 });

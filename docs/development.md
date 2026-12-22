@@ -61,6 +61,8 @@ The app keeps its files in Electron's user data folder, `~/Library/Application S
 - `storage/<accountId>.json` holds each account's panel settings.
 - `metrics/<start-time>.csv` holds a new file per run. Every 30 seconds it gets a row per process with `time,name,pid,memoryMB,cpuPercent`, then a `Total` row. Each account's game process is named `<accountId> game` and the window's one side panel `panel`; the others by Electron's process type, such as `Browser`, `GPU`, or `Utility`. Memory is the working set, so the `Total` row is a sum of working sets: pages that processes share count in each one, and it isn't unique physical RAM, the OS memory footprint, or a sign of swapping. CPU is the average share of the whole computer, all cores together, since the previous sample, so it reads 0 in the first.
 
+**Ẩn bảng** in the tab strip, or Cmd+B (Ctrl+B on Windows), hides the side panel so the game gets the whole width; **Hiện bảng** brings it back. Routines keep running either way. A green dot marks each tab whose account runs a routine, and while the panel is hidden, **Dừng** in the tab strip stops every routine of the selected account. The panel is shown again at every start.
+
 The tab strip shows the latest total memory. **Keep awake**, on at every start, stops the computer from going to sleep while the app runs; the screen can still turn off. Untick it to let the computer sleep.
 
 ### Desktop benchmark

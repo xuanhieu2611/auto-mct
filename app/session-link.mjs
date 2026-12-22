@@ -7,9 +7,10 @@
 // - url(views), run(views, code), inject(views, files): the trusted game-view calls, in that account's view.
 // - storage: { get(views, area, keys), set(views, area, items) }, the account's storage areas.
 // - toPanel(views, message): sends to that account's panel.
+// - running(views, running): whether any of the account's routines runs, for the tab strip.
 import { NO_RECEIVER } from './ports.mjs';
 
-export function createSessionLink({ viewsOf, post, url, run, inject, storage, toPanel }) {
+export function createSessionLink({ viewsOf, post, url, run, inject, storage, toPanel, running }) {
   // What the host may ask of an account. Scripts run only in the document the host names, and a reply from a
   // page that has since changed is refused.
   const methods = {
@@ -53,6 +54,9 @@ export function createSessionLink({ viewsOf, post, url, run, inject, storage, to
           return;
         case 'panel':
           if (views) toPanel(views, message.message);
+          return;
+        case 'running':
+          if (views) running(views, message.running === true);
           return;
       }
     },

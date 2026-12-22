@@ -104,6 +104,34 @@ html, body {
 }
 
 .add:hover { background: var(--tab); }
+.add:disabled { color: var(--muted); cursor: default; }
+.add:disabled:hover { background: transparent; }
+
+/* The panel's Stop, while the panel is hidden. */
+.stop {
+  flex: none;
+  padding: 6px 12px;
+  border: 1px solid #c0533f;
+  border-radius: 6px;
+  background: #8f2f22;
+  color: var(--text);
+  font: inherit;
+  cursor: pointer;
+}
+
+.stop:hover { background: #a8382a; }
+
+/* An account that runs a routine. */
+.tab-running {
+  flex: none;
+  width: 7px;
+  height: 7px;
+  margin-left: 10px;
+  border-radius: 50%;
+  background: #5cc27a;
+}
+
+.tab-running:not([hidden]) + .tab { padding-left: 6px; }
 
 .hint { color: var(--muted); }
 

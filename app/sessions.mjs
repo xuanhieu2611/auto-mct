@@ -2,13 +2,15 @@
 // Pure: no electron import, so tests drive it with fakes. app/session-host.mjs runs it in a utility process.
 // It talks to main only through `post(message)` and `receive(message)`:
 // - From main: { type: 'open', accountId, tabId }, { type: 'close', accountId }, { type: 'panel-gone' },
+//   { type: 'stop', accountId } to stop every routine of one account, as the tab strip's Stop does,
 //   { type: 'attach', accountId } when the panel shows that account, { type: 'command', accountId, id, session, action, args },
 //   { type: 'reply', callId, value } or { type: 'reply', callId, error }, and { type: 'port', accountId, event }.
 // - To main: { type: 'call', callId, accountId, method, args } for the game view, storage, and URL;
 //   { type: 'port-connect' | 'port-message' | 'port-disconnect', accountId, portId, ... } for ports to the game page;
 //   and { type: 'panel', accountId, message } for the panel, where message is { type: 'update', session, snapshot, busy },
 //   sent only for the account the panel shows, { type: 'changed' }, sent once when an account the panel showed changes
-//   out of its sight, or { type: 'reply', id, error }, sent for any account.
+//   out of its sight, or { type: 'reply', id, error }, sent for any account; and { type: 'running', accountId, running }
+//   for every account, shown or not, each time whether any of its routines runs changes.
 // Each account has its own Chrome stand-in, port IDs, and sessions, so nothing waits on another account. Which
 // account the panel shows changes only what is sent, never what runs. Accounts that work together, such as an Arena
 // 3v3 team, read and wait for each other's published state through app/team.mjs, as `api.host.team`.
@@ -208,6 +210,16 @@ export function createSessionHost({ modules, post, version = '' }) {
     }
     toPanel(accountId, { type: 'update', session: name, snapshot: session.snapshot(), busy: BUSY[name](session) });
   };
+  // Whether any routine of the account runs, by the same busy state the panel locks its controls with.
+  const running = sessions => Object.entries(BUSY).some(([name, read]) => read(sessions[name]).busy === true);
+  const sendRunning = (accountId) => {
+    const entry = accounts.get(accountId);
+    if (!entry) return;
+    const now = running(entry.sessions);
+    if (entry.running === now) return;
+    entry.running = now;
+    post({ type: 'running', accountId, running: now });
+  };
   const sendAll = (accountId, sessions) => {
     for (const name of Object.keys(BUSY)) update(accountId, name, sessions[name]);
   };
@@ -231,7 +243,10 @@ export function createSessionHost({ modules, post, version = '' }) {
       team: member,
     };
     const sessions = modules.createAccountSessions(createChromeApi(bridge));
-    const detach = Object.keys(BUSY).map(name => sessions[name].subscribe(() => update(accountId, name, sessions[name])));
+    const detach = Object.keys(BUSY).map(name => sessions[name].subscribe(() => {
+      update(accountId, name, sessions[name]);
+      sendRunning(accountId);
+    }));
     accounts.set(accountId, {
       sessions,
       commands: commandsFor(sessions, modules),
@@ -240,8 +255,11 @@ export function createSessionHost({ modules, post, version = '' }) {
       detach,
       // The panel has nothing of an account it hasn't shown.
       stale: true,
+      // Main starts by reading every account as stopped.
+      running: false,
     });
     sendAll(accountId, sessions);
+    sendRunning(accountId);
   }
 
   async function command(accountId, entry, { id, session, action, args }) {
@@ -290,6 +308,10 @@ export function createSessionHost({ modules, post, version = '' }) {
         case 'panel-gone':
           shown = null;
           for (const { sessions } of accounts.values()) stopAll(sessions);
+          return;
+        // The tab strip's Stop, shown while the panel is hidden, for the account it shows.
+        case 'stop':
+          if (entry) stopAll(entry.sessions);
           return;
         // The account was removed. Its game view is already gone, so its routines end with their page, and its
         // teammates read it as unavailable.

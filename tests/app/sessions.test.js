@@ -163,6 +163,8 @@ async function setup(modules = fakeModules()) {
   const { createPortRelay } = await loadPorts;
   const accounts = new Map();
   const panels = new Map();
+  // Per account, each running state main was told, in order.
+  const running = new Map();
   let link;
   const host = createSessionHost({
     modules,
@@ -182,6 +184,7 @@ async function setup(modules = fakeModules()) {
     inject: async () => undefined,
     storage: { get: async () => ({}), set: async () => {} },
     toPanel: (views, message) => panels.get(views.accountId).push(message),
+    running: (views, on) => running.set(views.accountId, [...(running.get(views.accountId) ?? []), on]),
   });
   let nextId = 1;
   let nextTabId = 1;
@@ -229,7 +232,7 @@ async function setup(modules = fakeModules()) {
   const replyTo = (accountId, id) => panels.get(accountId).find(message => message.type === 'reply' && message.id === id);
   // An account's own session state, shown or not.
   const state = (accountId, session) => accounts.get(accountId)?.sessions[session].snapshot();
-  return { host, link, addAccount, removeAccount, command, latest, replyTo, panels, state };
+  return { host, link, addAccount, removeAccount, command, latest, replyTo, panels, state, running };
 }
 
 const ticks = (app, accountId) => app.state(accountId, 'training').ticks;
@@ -388,6 +391,35 @@ test('losing the panel stops every account\'s routines, and nothing starts again
   await settle();
   assert.equal(app.latest('b', 'training').snapshot.phase, 'off');
   assert.equal(app.state('a', 'training').phase, 'off');
+});
+
+test('main hears whether each account runs, shown or not, and a Stop for one account stops only its routines', async () => {
+  const app = await setup();
+  app.addAccount('a');
+  app.addAccount('b');
+  app.host.receive({ type: 'attach', accountId: 'a' });
+  await settle();
+  // An account starts stopped, which main already assumes, so nothing is said.
+  assert.equal(app.running.size, 0);
+  app.command('a', 'training', 'start', [{}]);
+  app.command('b', 'training', 'start', [{}]);
+  await until(() => ticks(app, 'a') >= 2 && ticks(app, 'b') >= 2);
+  // Ticks change the snapshot many times, but main hears only the change in running.
+  assert.deepEqual(app.running.get('a'), [true]);
+  assert.deepEqual(app.running.get('b'), [true]);
+
+  app.host.receive({ type: 'stop', accountId: 'b' });
+  await until(() => app.state('b', 'training').phase === 'off');
+  await until(() => app.running.get('b').length === 2);
+  assert.deepEqual(app.running.get('b'), [true, false]);
+  const aBefore = ticks(app, 'a');
+  await until(() => ticks(app, 'a') >= aBefore + 10);
+  assert.equal(app.state('a', 'training').phase, 'on');
+  assert.deepEqual(app.running.get('a'), [true]);
+  // A Stop for an account that isn't open does nothing.
+  app.host.receive({ type: 'stop', accountId: 'zzz' });
+  await settle();
+  assert.equal(app.state('a', 'training').phase, 'on');
 });
 
 test('the same port number on two accounts reaches only its own page and session', async () => {

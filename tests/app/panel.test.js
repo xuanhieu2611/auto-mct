@@ -172,6 +172,7 @@ async function setup() {
       set: async (views, area, { trainingSettings }) => { views.saved = trainingSettings; },
     },
     toPanel: (views, message) => panelLink.fromHost(views.accountId, message),
+    running: () => {},
   });
   let toPanel;
   // While `held` is a list, what main's panel link sends the session host waits in it.

@@ -52,6 +52,8 @@ One name per idea, so the code, the docs, the panel, and what players say all po
 | Site access (extension only) | **Quyền truy cập trang game**, button **Cho phép truy cập** | H5 access, `optional_host_permissions` | |
 | Developer view | Developer | `developer`, `RELEASE` | |
 | Desktop app | **ứng dụng Auto MCT** | `app/` | app, bản máy tính |
+| Hide or show the desktop app's side panel, so the game takes the whole width; every routine keeps running. A tab strip button and the View menu's switch, shortcut Cmd+B on macOS and Ctrl+B on Windows | **Ẩn bảng**, **Hiện bảng** (tab strip), **Hiện bảng Auto MCT** (menu) | `panelOpen`, `setPanelOpen`, `tabs:panel` | ẩn bảng, thu gọn, đóng bảng, mở rộng game |
+| The tab strip's mark on an account that runs a routine, and the Stop that stands in for the panel's while it is hidden, which stops every routine of the selected account | dot **Đang chạy**, button **Dừng** | `running`, `tabs:stop`, host message `stop` | đang treo, dừng hết |
 | Chrome extension | **tiện ích Chrome** | `extension/` | extension, tiện ích |
 
 ## Tự Đánh settings

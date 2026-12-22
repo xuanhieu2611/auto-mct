@@ -1,7 +1,7 @@
 // The desktop app: one window, a tab strip, per account a game view with its own login storage, and beside them one
 // side panel, the extension's, showing the selected account. Every account's routine sessions run in one session host
 // process, apart from the panel; main relays between it, the game views, and the panel.
-import { app, BaseWindow, dialog, ipcMain, powerSaveBlocker, protocol, session, shell, utilityProcess, WebContentsView } from 'electron';
+import { app, BaseWindow, dialog, ipcMain, Menu, powerSaveBlocker, protocol, session, shell, utilityProcess, WebContentsView } from 'electron';
 import { appendFile, mkdir } from 'node:fs/promises';
 import { join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
@@ -50,6 +50,9 @@ let tabStrip;
 // The one side panel, and main's side of it.
 let panel;
 let panelLink;
+// Whether the player wants the panel beside the game. Hiding it only takes it off screen: it stays loaded and
+// keeps showing the selected account, and every routine goes on. Each start shows it again.
+let panelOpen = true;
 let accounts = [];
 let selected = null;
 let accountsPath;
@@ -63,6 +66,8 @@ let keepAwakeId = null;
 let broadcastFilter;
 // Per account: { accountId, tabId, game, documents, ports, storage }.
 const accountViews = new Map();
+// The accounts the session host says run a routine, for the tab strip.
+const running = new Set();
 // The session host process, and messages for it held until it says it's ready.
 let sessionHost = null;
 let quitting = false;
@@ -190,6 +195,7 @@ function closeAccountViews(id) {
   accountViews.delete(id);
   views.documents.navigated();
   views.ports.pageGone();
+  running.delete(id);
   postToHost({ type: 'close', accountId: id });
   window.contentView.removeChildView(views.game);
   views.game.webContents.close();
@@ -204,6 +210,12 @@ const sessionCalls = {
   inject: (views, files) => injectExtensionScripts(views.game, files),
   storage: { get: (views, area, keys) => storageArea(views, area).get(keys), set: setStorage },
   toPanel: (views, message) => panelLink.fromHost(views.accountId, message),
+  running: (views, on) => {
+    if (on === running.has(views.accountId)) return;
+    if (on) running.add(views.accountId);
+    else running.delete(views.accountId);
+    sendState();
+  },
 };
 
 function postTo(host, message) {
@@ -243,6 +255,8 @@ function startSessionHost() {
     console.error(`Auto MCT's session host stopped with code ${code}. Every routine has stopped.`);
     for (const views of accountViews.values()) views.ports.hostGone();
     panelLink.hostGone();
+    running.clear();
+    sendState();
     setTimeout(() => {
       if (quitting || sessionHost) return;
       startSessionHost();
@@ -256,13 +270,13 @@ function layout() {
   const [width, height] = window.getContentSize();
   tabStrip.setBounds({ x: 0, y: 0, width, height: TAB_STRIP_HEIGHT });
   const contentHeight = Math.max(0, height - TAB_STRIP_HEIGHT);
-  const gameWidth = Math.max(0, width - PANEL_WIDTH);
+  const gameWidth = panelOpen ? Math.max(0, width - PANEL_WIDTH) : width;
   for (const { game } of accountViews.values()) game.setBounds({ x: 0, y: TAB_STRIP_HEIGHT, width: gameWidth, height: contentHeight });
   panel.setBounds({ x: gameWidth, y: TAB_STRIP_HEIGHT, width: width - gameWidth, height: contentHeight });
 }
 
 function state() {
-  return { accounts, selected, memoryMB, keepAwake: keepAwakeId !== null };
+  return { accounts, selected, memoryMB, keepAwake: keepAwakeId !== null, panelOpen, running: [...running] };
 }
 
 function sendState() {
@@ -274,9 +288,49 @@ function select(id) {
   if (id !== null && !accountViews.has(id)) return;
   selected = id;
   for (const [accountId, { game }] of accountViews) game.setVisible(accountId === id);
-  panel.setVisible(id !== null);
+  panel.setVisible(id !== null && panelOpen);
   panelLink.show(id);
   sendState();
+}
+
+// Shows or hides the panel beside the selected game, from the tab strip or the menu. The game takes the room.
+// Hiding it ends nothing: the tab strip shows which accounts run and a Stop for the selected one instead.
+function setPanelOpen(open) {
+  if (open === panelOpen) return;
+  panelOpen = open;
+  layout();
+  panel.setVisible(selected !== null && panelOpen);
+  // The game gets the keys a hidden panel had.
+  if (!panelOpen && panel.webContents.isFocused()) accountViews.get(selected)?.game.webContents.focus();
+  const item = Menu.getApplicationMenu()?.getMenuItemById('panel');
+  if (item) item.checked = panelOpen;
+  sendState();
+}
+
+// The default menu, with the panel's switch added to View. Edit stays, so copy and paste keep working on macOS.
+function setMenu() {
+  Menu.setApplicationMenu(Menu.buildFromTemplate([
+    ...(process.platform === 'darwin' ? [{ role: 'appMenu' }] : []),
+    { role: 'fileMenu' },
+    { role: 'editMenu' },
+    {
+      label: 'View',
+      submenu: [
+        { id: 'panel', label: 'Hiện bảng Auto MCT', type: 'checkbox', checked: panelOpen, accelerator: 'CmdOrCtrl+B', click: item => setPanelOpen(item.checked) },
+        { type: 'separator' },
+        { role: 'reload' },
+        { role: 'forceReload' },
+        { role: 'toggleDevTools' },
+        { type: 'separator' },
+        { role: 'resetZoom' },
+        { role: 'zoomIn' },
+        { role: 'zoomOut' },
+        { type: 'separator' },
+        { role: 'togglefullscreen' },
+      ],
+    },
+    { role: 'windowMenu' },
+  ]));
 }
 
 function save() {
@@ -335,6 +389,11 @@ handle('tabs:remove', async (id) => {
   } catch (error) {
     console.error(`Auto MCT could not delete the data of account ${id}:`, error);
   }
+});
+handle('tabs:panel', (open) => setPanelOpen(open === true));
+// Stop is always safe, so it goes to any open account the strip names, as the panel's Stop controls do.
+handle('tabs:stop', (id) => {
+  if (accountViews.has(id)) postToHost({ type: 'stop', accountId: id });
 });
 handle('tabs:keep-awake', (on) => {
   setKeepAwake(on);
@@ -442,6 +501,7 @@ onGame('game:port-refuse', (views, portId) => views.ports.gameRefused(portId));
 handleGame('game:storage-get', (views, keys) => views.storage.local.get(keys == null ? null : Array.from(keys, String)));
 
 function createWindow() {
+  setMenu();
   window = new BaseWindow({ width: 1400, height: 900, minWidth: 800, minHeight: 500, title: 'Auto MCT', backgroundColor: '#15171c' });
   tabStrip = new WebContentsView({ webPreferences: { ...locked, preload: here('ui/preload.cjs') } });
   tabStrip.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
