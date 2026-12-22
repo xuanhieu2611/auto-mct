@@ -2,7 +2,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   BUY_LIMIT, CATCH_GAP_MS, CATCH_STALL_MS, HUNT_RANGE, MISSIONS, REWARD_ITEM_ID, ROUND_LIMIT_MS, TOP_REWARD, buySettings, catchSettings,
-  huntSettings, missionById, nextStep, npcTrip, progressText, rewardSettings, roundClock, roundOverdue, talkSettings,
+  huntSettings, missionById, nextStep, npcTrip, progressText, rewardSettings, roundClock, roundOverdue, skipsRound, talkSettings,
+  abandonSettings,
 } from '../../extension/routines/mission.mjs';
 
 const daily = missionById('daily');
@@ -60,6 +61,28 @@ test('raising for the prize happens only on the 10th and 20th rounds, below leve
   assert.deepEqual(nextStep(daily, panel(9, TOP_REWARD), { raise: 'prize' }), none);
   assert.deepEqual(nextStep(daily, panel(9), { raise: 'off' }), none);
   assert.deepEqual(nextStep(daily, panel(9), { raise: 'sometimes' }), none);
+});
+
+test('Chỉ làm lần 10, 20 abandons a daily’s other rounds once accepted, without raising them', () => {
+  // `round` counts the rounds handed in, so the 10th is in progress at 9.
+  assert.deepEqual([0, 8, 9, 10, 18, 19].map(round => skipsRound(daily, round, true)), [true, true, false, true, true, false]);
+  assert.equal(skipsRound(daily, 0, false), false);
+  assert.equal(skipsRound(weekly, 0, true), false, 'the weekly has no milestones to keep');
+  const skip = { raise: 'top', skip: true };
+  const panel = round => facts({ panel: 3002, mission: { state: 1, counts: [0], objectives: [assassin], round, bonus: 1, canAbandon: true } });
+  assert.deepEqual(nextStep(daily, panel(3), skip), { kind: 'reward', raise: false, prize: null }, 'a round to abandon is never raised');
+  assert.deepEqual(nextStep(daily, panel(9), skip), { kind: 'reward', raise: true, prize: null });
+  assert.deepEqual(nextStep(daily, panel(9), { raise: 'prize', skip: true }).prize, { id: 1215, name: 'Chân Long Đồng Nhân' });
+  assert.deepEqual(nextStep(daily, doing([7], { round: 3, canAbandon: true }), skip), { kind: 'abandon' });
+  assert.equal(nextStep(daily, doing([7], { round: 9, canAbandon: true }), skip).kind, 'hunt');
+  assert.equal(nextStep(daily, doing([7], { round: 3, canAbandon: true })).kind, 'hunt', 'off by default');
+  // A round already met is handed in, not thrown away; an unaccepted one is accepted first.
+  assert.equal(nextStep(daily, facts({ mission: { state: 2, round: 3, counts: [20], objectives: [assassin], canAbandon: true } }), skip).kind, 'handin');
+  assert.equal(nextStep(daily, facts({ mission: { round: 3 } }), skip).kind, 'accept');
+  const refused = nextStep(daily, doing([7], { round: 3, canAbandon: false }), skip);
+  assert.equal(refused.kind, 'stop');
+  assert.match(refused.message, /không cho hủy/);
+  assert.deepEqual(abandonSettings(daily), { op: 'abandon', taskId: 3002, name: 'Nhiệm Vụ Ngày' });
 });
 
 test('the period’s last round ends the run as done', () => {

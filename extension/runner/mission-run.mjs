@@ -1,6 +1,6 @@
 import { COMBAT_LEASE_MS } from '../game/combat-page.mjs';
 import {
-  HUNT_STALL_MS, RAISES, REWARD_ITEM_ID, buySettings, catchSettings, huntSettings, huntTrip, nextStep, npcTrip, progressOf, progressText,
+  HUNT_STALL_MS, RAISES, REWARD_ITEM_ID, abandonSettings, buySettings, catchSettings, huntSettings, huntTrip, nextStep, npcTrip, progressOf, progressText,
   rewardSettings, roundClock, roundOverdue, talkSettings,
 } from '../routines/mission.mjs';
 import { WALK_RESTARTS, WALK_RESTART_MS, walkingAgain } from '../routines/travel.mjs';
@@ -25,7 +25,7 @@ const HUNT_NEAR = 10;
 // Runs Nhiệm Vụ Ngày or Nhiệm Vụ Tuần round after round from one read of the game's task store at a time:
 // accept at the NPC, raise a daily's reward level when asked, hunt the objective with Tự Đánh, report to an NPC, buy
 // the item to collect, or catch the mount, then hand in, until the period's rounds are done or a step needs the
-// player. Each step is confirmed from the store before the next; one that isn't is never retried. A round that runs
+// player. With `skip`, a daily round other than the 10th and 20th is abandoned right after it is accepted. Each step is confirmed from the store before the next; one that isn't is never retried. A round that runs
 // over ROUND_LIMIT_MS ends the run.
 // The state's `outcome` says how the last run ended, for Hàng ngày: `done` with the period's rounds done, `skipped`
 // when the character can't do the mission now or a round ran out of time, else `stopped`. It is null while running.
@@ -39,7 +39,8 @@ export function createMissionRun({ fighter, walker, missioner, onState }) {
   function finish(s, message, outcome = 'stopped') {
     if (session !== s) return;
     session = null;
-    const rounds = s.rounds ? `Đã trả ${s.rounds} lần. ` : '';
+    const counts = [s.rounds && `trả ${s.rounds} lần`, s.abandoned && `hủy ${s.abandoned} lần`].filter(Boolean).join(', ');
+    const rounds = counts ? `Đã ${counts}. ` : '';
     update({ phase: 'off', message: `${rounds}${s.late ?? message}`, outcome: s.late ? 'skipped' : outcome });
   }
 
@@ -207,7 +208,7 @@ export function createMissionRun({ fighter, walker, missioner, onState }) {
       if (!facts) return finish(s, unread);
       const task = facts.mission;
       update({ progress: progressText(mission, task) });
-      const step = nextStep(mission, facts, { raise: s.raise });
+      const step = nextStep(mission, facts, { raise: s.raise, skip: s.skip });
       if (step.kind === 'done') return finish(s, step.message, 'done');
       if (step.kind === 'stop') return finish(s, step.message, step.skip ? 'skipped' : 'stopped');
       const late = roundOverdue(mission, s.clock, Date.now());
@@ -233,6 +234,13 @@ export function createMissionRun({ fighter, walker, missioner, onState }) {
         update({ phase: 'reward', message: 'Đang xem bảng nhiệm vụ…' });
         const result = await pageStep(s, rewardSettings(mission, step));
         if (!result.done) return finish(s, result.message);
+        continue;
+      }
+      if (step.kind === 'abandon') {
+        update({ phase: 'abandon', message: `Đang hủy ${mission.name} lần ${task.round + 1}/${task.max}…` });
+        const result = await pageStep(s, abandonSettings(mission));
+        if (!result.done) return finish(s, result.message);
+        s.abandoned++;
         continue;
       }
       if (step.kind === 'buy') {
@@ -285,11 +293,12 @@ export function createMissionRun({ fighter, walker, missioner, onState }) {
   return {
     getState: () => state,
     // `loot` is the Tự Đánh pickup filter, or null. `raise`, one of RAISES, says when a daily's reward level goes
-    // up with Thưởng Phạt Lệnh.
-    async start(mission, { loot = null, raise = 'off' } = {}) {
+    // up with Thưởng Phạt Lệnh. `skip` (Chỉ làm lần 10, 20) abandons a daily's other rounds.
+    async start(mission, { loot = null, raise = 'off', skip = false } = {}) {
       if (session) return;
       const s = {
         id: crypto.randomUUID(), stopping: false, target: null, page: null, mission, loot, raise: RAISES.includes(raise) ? raise : 'off', rounds: 0,
+        skip: skip === true && !!mission.milestones, abandoned: 0,
         // The running round's budget, and the message that ends a run whose round ran out of time.
         clock: null, late: null,
         // The instance IDs of the mounts Bắt caught in `round`.

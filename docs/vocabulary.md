@@ -33,6 +33,7 @@ One name per idea, so the code, the docs, the panel, and what players say all po
 | Liên Đấu 3vs3, Arena 3v3: three of the player's accounts in the desktop app form the game's team (one leads, two join) and play the cross-server 3v3 arena with our Tự Đánh, match after match, from the Khác tab or as a Hàng ngày step; the extension hides it | **Liên Đấu 3vs3** (block in **Khác**, step in **Hàng ngày**) | `arena`, `arena-session`, `arena-page`, `arenaSettings` | đánh 3vs3, đấu trường, liên đấu, treo 3v3 |
 | Liên Đấu 3vs3's choices: the three character names, each account finding its role by its own; a boss before players in a match; picking up Thần Phù in a match (on by default); taking the Túi Liên Đấu's items into the bag and sorting the bag after each match; and ending at the day's chân khí limit | **Đội trưởng**, **Thành viên 1**, **Thành viên 2**, **Ưu tiên đánh Boss**, **Nhặt Thần Phù**, **Lấy vật phẩm Túi Liên Đấu**, **Sắp xếp hành lý**, **Dừng khi đủ chân khí hôm nay** | `leader`, `members`, `preferBoss` (`bossFirst` in Tự Đánh), `charms`, `loot`, `sort`, `stopAtLimit` | nhặt túi liên đấu, dọn túi, đủ chân khí thì nghỉ |
 | Raise a daily's reward level with Thưởng Phạt Lệnh: never, on the 10th and 20th rounds until Chân Long Đồng Nhân is offered, or every round to 10 | **Tăng phần thưởng**: **Không tăng**, **Lần 10, 20: tới khi có Chân Long Đồng Nhân**, **Mọi lần: lên mức 10** | `raise`: `off`, `prize`, `top` | tăng thưởng, up thưởng, up tới khi ra Chân Long |
+| Abandon a daily's rounds other than the 10th and 20th right after accepting them, through the game's task window, so the run goes straight to the milestone rounds | **Chỉ làm lần 10, 20** (switch in **Nhiệm vụ** and **Hàng ngày**), status **Đang hủy** | `skip`, `skipsRound`, `abandon` | bỏ qua nhiệm vụ, hủy nv, skip nv, chỉ làm lần 10 20 |
 | Check map (developer only) | Check map | `dungeon-probe` | |
 | Walk back after a death | **Quay lại chỗ luyện**, **Dừng chuyến đi** | `walkBack`, `townOnDeath`, `walk-back`, `return-trip` | chết tự chạy về, tự về bãi |
 | Training outing: Tự Đánh pauses for one enabled activity, then resumes with the same settings | **Chuyến phụ** (the settings fold, and the status, e.g. **Đang đi sửa đồ…**) | `outing` | chạy việc phụ lúc treo |
@@ -140,6 +141,7 @@ Tự PK reuses Tự Đánh's labels where the idea is the same. Its choices are 
 | reward level | mức thưởng | The game's panel calls it Mức độ, 1 to 10, raised by its Tăng phần thưởng button. |
 | milestone round | lần 10, lần 20 | A daily's 10th and 20th rounds, which also offer items, rerolled with each Tăng phần thưởng press. |
 | accept, hand in | nhận, trả | The NPC dialog marks them `(nhận)` and `(giao)`. |
+| abandon a mission round | hủy, **Hủy** | The game's task window (Bảng nhiệm vụ) button, which asks "Xác định bỏ nhiệm vụ?" before sending. |
 | collect objective, buying it | Thu thập, **Đang mua** | A Thu thập item is bought at the shop (Giao dịch) of the NPC at the objective's spot. |
 | hand in an item | nộp, **Nộp** | The game's picker at a hand-in that takes an item, titled "Trả nhiệm vụ". |
 | mount | thú cưỡi | The game's word. Players also say ngựa. |

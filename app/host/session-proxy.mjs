@@ -62,7 +62,7 @@ export function connectPanel(bridge, { loading, show }) {
     }
     // The host looks a phó bản and a mission up by their IDs.
     sessions.dungeon.start = (dungeon, loot, oneShot, bossSpacing, revive) => command(accountId, view, 'dungeon', 'start', [dungeon?.id, loot, oneShot, bossSpacing, revive]);
-    sessions.mission.start = (mission, loot, raise) => command(accountId, view, 'mission', 'start', [mission?.id, loot, raise]);
+    sessions.mission.start = (mission, loot, raise, skip = false) => command(accountId, view, 'mission', 'start', [mission?.id, loot, raise, skip]);
     return { accountId, states, sessions, shown: false };
   }
 

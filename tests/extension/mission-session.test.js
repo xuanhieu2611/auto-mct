@@ -19,7 +19,7 @@ function fixture({ max = 2, round = 0, perStatus = 5, killEveryMs = 0, talk = nu
     mission: {
       taskId: 3002, type: 3, name: 'Nhiệm Vụ Ngày', minLevel: 20, maxLevel: 150, state: game.state, counts: [...game.counts],
       objectives: game.state === 0 ? [] : [objective], acceptNpc: elder, endNpc: elder,
-      round: game.round, max: game.max, bonus: game.bonus, active: game.state !== 0,
+      round: game.round, max: game.max, bonus: game.bonus, active: game.state !== 0, canAbandon: true,
       pickItem: objective.kind === 3 && game.state !== 0 ? objective.id : 0, pickMount: objective.kind === 8 && game.state !== 0 ? 7 : 0,
     },
   });
@@ -51,6 +51,7 @@ function fixture({ max = 2, round = 0, perStatus = 5, killEveryMs = 0, talk = nu
       if (op === 'reward') Object.assign(game, { panel: 0, bonus: pending.raise ? 10 : game.bonus, items: game.items - (pending.raise ? 5 : 0) });
       if (op === 'buy') Object.assign(game, { state: 2, counts: [pending.count] });
       if (op === 'handin') Object.assign(game, { state: 0, counts: [], round: game.round + 1, bonus: 0 });
+      if (op === 'abandon') Object.assign(game, { state: 0, counts: [], round: game.round + 1, bonus: 0 });
       return { active: false, done: true, message: `${op} ok` };
     },
   };
@@ -116,6 +117,43 @@ test('a daily goes round after round: accept, raise to 10, hunt only the objecti
   const [, walk] = calls.find(([kind]) => kind === 'walk');
   assert.equal(walk.vipFlight, true);
   assert.equal(walk.npcId, 1724);
+});
+
+test('Chỉ làm lần 10, 20 abandons every other daily round right after accepting it, and plays the 10th for the prize', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout', 'Date'] });
+  const { session, calls, game } = fixture({ max: 11, round: 7 });
+  void session.start(missionById('daily'), null, 'prize', true);
+  assert.equal(session.snapshot().skip, true);
+  await until(t, () => session.snapshot().phase === 'off');
+  assert.equal(session.snapshot().message, 'Đã trả 1 lần, hủy 3 lần. Đã xong 11/11 Nhiệm Vụ Ngày hôm nay.');
+  assert.equal(game.round, 11);
+  assert.deepEqual(calls.map(([kind]) => kind), [
+    'walk', 'accept', 'reward', 'abandon',
+    'walk', 'accept', 'reward', 'abandon',
+    'walk', 'accept', 'reward', 'walk', 'fight', 'fight-stop', 'walk', 'handin',
+    'walk', 'accept', 'reward', 'abandon',
+  ]);
+  const rewards = calls.filter(([kind]) => kind === 'reward').map(([, settings]) => [settings.raise, settings.prize?.id ?? null]);
+  assert.deepEqual(rewards, [[false, null], [false, null], [true, 1215], [false, null]]);
+});
+
+test('an abandon that doesn’t go through ends the run, and the weekly never skips', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout', 'Date'] });
+  const talk = (op, game) => {
+    if (op === 'accept') Object.assign(game, { state: 1, counts: [0], bonus: 1, panel: 3002 });
+    if (op === 'reward') Object.assign(game, { panel: 0 });
+    if (op === 'abandon') return { active: false, uncertain: true, message: 'Game đã hủy Nhiệm Vụ Ngày lần 1/20 nhưng không tính lần này. Đã dừng để không hủy thêm.' };
+    return { active: false, done: true, message: `${op} ok` };
+  };
+  const { session, calls } = fixture({ max: 20, talk });
+  void session.start(missionById('daily'), null, 'off', true);
+  await until(t, () => session.snapshot().phase === 'off');
+  assert.match(session.snapshot().message, /không tính lần này/);
+  assert.equal(session.snapshot().outcome, 'stopped');
+  assert.equal(calls.filter(([kind]) => kind === 'abandon').length, 1);
+  const weekly = fixture({ max: 1 }).session;
+  void weekly.start(missionById('weekly'), null, 'off', true);
+  assert.equal(weekly.snapshot().skip, false);
 });
 
 test('the weekly never raises its reward level, even if asked', async t => {

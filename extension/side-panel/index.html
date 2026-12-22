@@ -598,6 +598,14 @@
           <p id="mission-raise-about" class="about"></p>
         </div>
 
+        <div class="row">
+          <span class="row-label"><label for="mission-skip"><span>Chỉ làm lần 10, 20<small>hủy các lần khác</small></span></label>
+            <button type="button" class="q" aria-expanded="false" aria-controls="mission-skip-note" aria-label="Giải thích chỉ làm lần 10, 20">?</button>
+          </span>
+          <input id="mission-skip" class="switch" type="checkbox" role="switch" aria-describedby="mission-skip-note">
+          <p id="mission-skip-note" class="hint" hidden>Chỉ cho Nhiệm vụ ngày. Ngay sau khi nhận một lần không phải lần 10 hoặc 20, mở lần đó trong Bảng nhiệm vụ của game, bấm Hủy rồi Xác nhận một lần, để đi thẳng tới lần 10 và 20. Lần đã đủ mục tiêu thì vẫn trả. Game cảnh báo hủy nhiệm vụ tuần hoàn có thể làm mất phần thưởng cuối cùng. Nếu game không tính lần đã hủy thì dừng ngay.</p>
+        </div>
+
         <button id="start-mission" class="btn btn-ink btn-hero"><span class="i-play" aria-hidden="true"></span>Bắt đầu</button>
         <button id="stop-mission" class="btn btn-stop btn-hero" disabled hidden><span class="i-stop" aria-hidden="true"></span>Dừng</button>
         <p id="mission-progress" class="status progress"></p>
@@ -635,6 +643,14 @@
             <option value="top">Mọi lần: lên mức 10</option>
           </select></span>
           <p id="daily-raise-about" class="about"></p>
+        </div>
+
+        <div class="row">
+          <span class="row-label"><label for="daily-skip"><span>Chỉ làm lần 10, 20<small>hủy các lần khác</small></span></label>
+            <button type="button" class="q" aria-expanded="false" aria-controls="daily-skip-note" aria-label="Giải thích chỉ làm lần 10, 20">?</button>
+          </span>
+          <input id="daily-skip" class="switch" type="checkbox" role="switch" aria-describedby="daily-skip-note">
+          <p id="daily-skip-note" class="hint" hidden>Chỉ cho Nhiệm vụ ngày. Ngay sau khi nhận một lần không phải lần 10 hoặc 20, mở lần đó trong Bảng nhiệm vụ của game, bấm Hủy rồi Xác nhận một lần, để đi thẳng tới lần 10 và 20. Lần đã đủ mục tiêu thì vẫn trả. Game cảnh báo hủy nhiệm vụ tuần hoàn có thể làm mất phần thưởng cuối cùng. Nếu game không tính lần đã hủy thì dừng ngay.</p>
         </div>
 
         <button id="start-daily" class="btn btn-ink btn-hero"><span class="i-play" aria-hidden="true"></span>Bắt đầu</button>

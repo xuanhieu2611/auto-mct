@@ -16,9 +16,14 @@
 // - reward: on the game's reward panel, press Tăng phần thưởng and confirm its Thưởng Phạt Lệnh prompt until the
 //   level reaches `top` or, with a `prize`, the items offered include it (only with `raise`), checking each press
 //   spent exactly one, then close the panel.
+// - abandon: open the mission in the game's task window (game.tasks.panel) with the client's own showTask, press its
+//   Hủy once, and press Xác nhận once on exactly the client's abandon prompt for this mission, with only Xác nhận and
+//   Hủy bỏ. Confirmed by the server's task:result (act 4), the round leaving progress, and the round count going up by
+//   exactly one (static, live build 7a6506502d9a). It closes the window if it opened it.
 // Nothing is retried: a click whose result isn't confirmed ends the step as uncertain.
 // `close`, after a round ran out of time, closes what a step may have left open: the Thưởng Phạt Lệnh prompt and the
-// Nộp picker with their Hủy, this mission's reward panel, the shop, and the NPC dialog. It confirms nothing.
+// Nộp picker with their Hủy, the abandon prompt with its Hủy bỏ, this mission's reward panel, the shop, and the NPC
+// dialog. It confirms nothing.
 export function missionPage(command, origin, characterId, runId, settings = {}) {
   const report = (message, extra = {}) => ({ active: false, message, ...extra });
   if (location.origin !== origin || !['/choi', '/choi/'].includes(location.pathname)) return report('Trang game đã thay đổi.');
@@ -38,6 +43,9 @@ export function missionPage(command, origin, characterId, runId, settings = {}) 
   const visible = node => !!node && node.getClientRects().length > 0 && getComputedStyle(node).visibility === 'visible';
   const text = node => (node?.textContent ?? '').replace(/\s+/g, ' ').trim();
   const shown = (root, selector) => [...root.querySelectorAll(selector)].filter(visible);
+  // The client's abandon prompt: its question, the task's name, then for a loop mission the warning.
+  const ABANDON_ASK = 'Xác định bỏ nhiệm vụ?';
+  const ABANDON_WARN = 'Sau khi hủy bỏ nhiệm vụ tuần hoàn sẽ không nhận được phần thưởng cuối cùng!!!';
   const { taskId } = settings ?? {};
   if (!Number.isSafeInteger(taskId) || taskId <= 0) return report('Yêu cầu nhiệm vụ không hợp lệ.');
   if (!client || !scene || !tied() || typeof store?.infos?.get !== 'function' || typeof store.tasks?.get !== 'function'
@@ -65,7 +73,7 @@ export function missionPage(command, origin, characterId, runId, settings = {}) 
       state: task ? task.state : null, counts: [...(task?.counts ?? [])],
       objectives: (info.objectives ?? []).map(({ kind, id, need, name, sceneId, sceneName, x, y }) => ({ kind, id, need, name, sceneId, sceneName, x, y })),
       acceptNpc: npc(info.acceptNpc), endNpc: npc(info.endNpc),
-      round: loop.loop, max: loop.max, bonus: loop.bonus, active: loop.active === true,
+      round: loop.loop, max: loop.max, bonus: loop.bonus, active: loop.active === true, canAbandon: info.canAbandon === true,
       pickItem: loop.pickItem, pickMount: loop.pickMount,
       offered: offered().map(({ id, name, count }) => ({ id, name, count })),
     };
@@ -98,10 +106,14 @@ export function missionPage(command, origin, characterId, runId, settings = {}) 
     // The prompt and the picker sit above the panel, so they go first. Their Hủy and the client's close functions
     // only hide the windows; none of them sends anything.
     const closed = [];
-    for (const [selector, button, label] of [['.lt-tip', '.lt-tip-cancel', 'hộp tăng phần thưởng'], ['.lt-submit', '.lt-submit-cancel', 'hộp nộp']]) {
+    for (const [selector, button, label, word] of [
+      ['.lt-tip', '.lt-tip-cancel', 'hộp tăng phần thưởng', 'Hủy'], ['.lt-submit', '.lt-submit-cancel', 'hộp nộp', 'Hủy'],
+      ['.tp-alert', '.tp-alert-cancel', 'hộp hủy nhiệm vụ', 'Hủy bỏ'],
+    ]) {
       for (const box of shown(document, selector)) {
         const cancel = box.querySelector(button);
-        if (!visible(cancel) || text(cancel) !== 'Hủy') continue;
+        if (!visible(cancel) || text(cancel) !== word) continue;
+        if (selector === '.tp-alert' && text(box.querySelector('.tp-alert-line')) !== ABANDON_ASK) continue;
         cancel.click();
         closed.push(label);
       }
@@ -129,7 +141,9 @@ export function missionPage(command, origin, characterId, runId, settings = {}) 
   const talking = ['accept', 'handin', 'find'].includes(op);
   const buying = op === 'buy';
   const catching = op === 'catch';
-  if (!(talking || buying || catching || op === 'reward')
+  const abandoning = op === 'abandon';
+  if (!(talking || buying || catching || abandoning || op === 'reward')
+    || (abandoning && (typeof name !== 'string' || !name))
     || (talking && (typeof name !== 'string' || !name || !Number.isSafeInteger(npcId) || npcId <= 0 || !Number.isSafeInteger(submit) || submit < 0
       || !Number.isSafeInteger(mount) || mount < 0 || (submit > 0 && mount > 0) || !Array.isArray(caught) || !caught.every(Number.isSafeInteger)))
     || (catching && (typeof name !== 'string' || !name || !Number.isSafeInteger(index) || index < 0 || !Number.isSafeInteger(need) || need < 1
@@ -153,7 +167,7 @@ export function missionPage(command, origin, characterId, runId, settings = {}) 
   const before = mission();
   if (!before) return report('Chưa đọc được nhiệm vụ. Hãy vào game rồi thử lại.');
   const dialog = tasks.dialog;
-  const modal = () => shown(document, '.lt-tip, .lt-submit, .it-prompt, .pb-alert').length > 0;
+  const modal = () => shown(document, '.lt-tip, .lt-submit, .it-prompt, .pb-alert, .tp-alert').length > 0;
 
   let phase;
   let deadline;
@@ -174,11 +188,19 @@ export function missionPage(command, origin, characterId, runId, settings = {}) 
   let counted = 0;
   let countedAt = 0;
   const kept = new Set((stableList() ?? []).map(held => held.id));
+  // Abandon: the game's task window, and whether this step opened it.
+  const board = tasks.panel;
+  let boardOpened = false;
   const results = [];
   const onResult = event => {
     if (event?.taskId === taskId) results.push({ act: event.act, ok: event.ok === true, npcId: event.npcId });
   };
   const end = (reason, extra = {}) => {
+    if (abandoning) {
+      // A prompt still waiting for its answer is cancelled, never confirmed.
+      if (phase === 'ask') cancelAsk();
+      if (boardOpened && board.isOpen === true) board.close();
+    }
     bus.off('task:result', onResult);
     clearTimeout(lease);
     if (window[key]?.id === runId) delete window[key];
@@ -551,10 +573,68 @@ export function missionPage(command, origin, characterId, runId, settings = {}) 
     return pending();
   }
 
+  // Abandon: the task window lists accepted tasks on its Đã nhận tab, and showTask opens it there with this task
+  // selected. Its Hủy asks first; Xác nhận sends TaskAbandon (305) and the server answers with task:result act 4.
+  const asks = () => shown(document, '.tp-alert');
+  function cancelAsk() {
+    for (const box of asks()) {
+      const cancel = box.querySelector('.tp-alert-cancel');
+      if (text(box.querySelector('.tp-alert-line')) === ABANDON_ASK && visible(cancel) && text(cancel) === 'Hủy bỏ') cancel.click();
+    }
+  }
+  const turn = `${name} lần ${before.round + 1}/${before.max}`;
+  function abandon() {
+    if (phase === 'open') {
+      const rows = board.box ? shown(board.box, '.tp-task.is-select') : [];
+      const cancel = board.cancelBtn;
+      const opened = board.isOpen === true && board.tab === 'accepted' && rows.length === 1 && rows[0].dataset?.task === String(taskId)
+        && visible(cancel) && text(cancel) === 'Hủy' && !cancel.disabled;
+      if (asks().length) return end('Game đang mở một hộp hỏi khác. Chưa hủy nhiệm vụ.');
+      if (!opened) return Date.now() >= deadline ? end(`Không mở được ${name} trong bảng nhiệm vụ.`) : pending();
+      phase = 'ask';
+      after(3000);
+      cancel.click();
+      return pending();
+    }
+    if (phase === 'ask') {
+      const found = asks();
+      if (!found.length) return Date.now() >= deadline ? end('Không thấy game hỏi xác nhận hủy nhiệm vụ.') : pending();
+      const box = found[0];
+      const ok = box.querySelector('.tp-alert-ok');
+      const cancel = box.querySelector('.tp-alert-cancel');
+      const lines = shown(box, '.tp-alert-line').map(text);
+      const buttons = shown(box, '.tp-alert-btn').map(text).sort();
+      const exact = found.length === 1 && shown(document, '.vl-alert').length === 1
+        && JSON.stringify(lines) === JSON.stringify([ABANDON_ASK, before.name, ABANDON_WARN])
+        && visible(ok) && text(ok) === 'Xác nhận' && visible(cancel) && text(cancel) === 'Hủy bỏ'
+        && JSON.stringify(buttons) === JSON.stringify(['Hủy bỏ', 'Xác nhận']);
+      if (!exact) {
+        if (visible(cancel) && text(cancel) === 'Hủy bỏ') cancel.click();
+        phase = 'cancelled';
+        return end('Hộp hỏi hủy nhiệm vụ khác thường nên đã bấm Hủy bỏ.');
+      }
+      phase = 'sent';
+      after(8000);
+      message = `Đã bấm hủy ${turn}. Đang chờ game xác nhận…`;
+      ok.click();
+      return pending();
+    }
+    // Sent: the server answers, the round leaves progress, and the round count goes up by exactly one.
+    if (results.some(result => result.act === 4 && !result.ok)) return end(`Game từ chối hủy ${name}.`);
+    const answered = results.some(result => result.act === 4 && result.ok);
+    const now = mission();
+    const left = !!now && now.state !== 1 && now.state !== 2;
+    if (answered && left && now.round === before.round + 1) return end(`Đã hủy ${turn}.`, { done: true });
+    if (now && now.round > before.round + 1) return end(`Sau khi hủy, số lần nhảy từ ${before.round} lên ${now.round}. Đã dừng.`, { uncertain: true });
+    if (Date.now() < deadline) return pending();
+    return end(answered && left ? `Game đã hủy ${turn} nhưng không tính lần này. Đã dừng để không hủy thêm.`
+      : `Đã bấm hủy ${turn} nhưng chưa xác nhận được. Hãy kiểm tra trong game.`, { uncertain: true });
+  }
+
   function poll() {
     renew();
     if (!tied()) return end('Kết nối hoặc nhân vật đã thay đổi.');
-    return talking ? talk() : buying ? buy() : catching ? capture() : reward();
+    return talking ? talk() : buying ? buy() : catching ? capture() : abandoning ? abandon() : reward();
   }
 
   if (talking) {
@@ -585,6 +665,18 @@ export function missionPage(command, origin, characterId, runId, settings = {}) 
     countedAt = Date.now();
     phase = 'catching';
     message = `Đang tìm ${name}…`;
+  } else if (abandoning) {
+    if (before.state !== 1) return report(`${name} không ở trạng thái đang làm nên chưa hủy.`);
+    if (!before.canAbandon) return report(`Game không cho hủy ${name}.`);
+    if (modal()) return report('Game đang mở một hộp thoại khác. Hãy đóng nó trước.');
+    if (cyc?.isOpen === true) return report('Bảng phần thưởng nhiệm vụ đang mở. Hãy đóng nó trước.');
+    if (typeof board?.showTask !== 'function' || typeof board.close !== 'function' || !board.box || !board.cancelBtn) {
+      return report('Phiên bản game này không cho hủy nhiệm vụ.');
+    }
+    boardOpened = board.isOpen !== true;
+    phase = 'open';
+    after(3000);
+    message = `Đang mở ${name} trong bảng nhiệm vụ…`;
   } else {
     if (!box()) return report('Bảng nhiệm vụ của game không mở.');
     phase = 'check';
@@ -600,6 +692,10 @@ export function missionPage(command, origin, characterId, runId, settings = {}) 
   if (talking && !ownDialog()) {
     try { game.interact(actor); }
     catch { return end('Không nói chuyện được với NPC.'); }
+  }
+  if (abandoning) {
+    try { board.showTask(taskId); }
+    catch { return end('Không mở được bảng nhiệm vụ.'); }
   }
   return poll();
 }

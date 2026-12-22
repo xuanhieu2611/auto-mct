@@ -15,7 +15,7 @@ export function createMissionSession({ fighter, walker, missioner }) {
     fighter, walker, missioner,
     onState: ({ phase, message, progress, rounds, outcome }) => notify({ phase, message, progress, rounds, outcome }),
   });
-  snap = { ...runner.getState(), missionId: null, raise: null };
+  snap = { ...runner.getState(), missionId: null, raise: null, skip: false };
   const busy = () => runner.getState().phase !== 'off';
 
   return {
@@ -28,16 +28,17 @@ export function createMissionSession({ fighter, walker, missioner }) {
     // A run controls the character.
     busy,
     // `loot` is the Tự Đánh pickup filter, null with Nhặt đồ off, or undefined while it can't start. `raise` is one
-    // of RAISES, and only a daily's reward level goes up.
-    start(mission, loot, raise = 'off') {
+    // of RAISES, and only a daily's reward level goes up. `skip` (Chỉ làm lần 10, 20) applies only to a daily.
+    start(mission, loot, raise = 'off', skip = false) {
       if (busy()) return;
       if (loot === undefined) {
         notify({ message: 'Kiểm tra cài đặt Nhặt đồ trong Tự Đánh trước.' });
         return;
       }
       const raising = mission.raises && RAISES.includes(raise) ? raise : 'off';
-      notify({ missionId: mission.id, raise: raising });
-      return runner.start(mission, { loot, raise: raising });
+      const skipping = skip === true && !!mission.milestones;
+      notify({ missionId: mission.id, raise: raising, skip: skipping });
+      return runner.start(mission, { loot, raise: raising, skip: skipping });
     },
     stop: () => runner.stop(),
   };

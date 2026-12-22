@@ -22,6 +22,7 @@ export function mountMissionPanel({ document, session, loot, lootLabel, otherBus
   const byId = id => document.getElementById(id);
   const choice = byId('mission-choice');
   const raise = byId('mission-raise');
+  const skip = byId('mission-skip');
   const start = byId('start-mission');
   const stop = byId('stop-mission');
   const progress = byId('mission-progress');
@@ -48,21 +49,24 @@ export function mountMissionPanel({ document, session, loot, lootLabel, otherBus
     // Only a daily's reward level can be raised.
     const raises = missionById(choice.value)?.raises === true;
     raise.disabled = locked || !raises;
+    // Only a daily has the 10th and 20th rounds to keep.
+    skip.disabled = locked || !missionById(choice.value)?.milestones;
     lootLink.disabled = busy();
     about.textContent = ABOUT[choice.value] ?? '';
     raiseAbout.textContent = raises ? RAISE_ABOUT[raise.value] ?? '' : 'Nhiệm vụ tuần giữ mức thưởng đang có.';
     lootText.textContent = lootLabel();
     showHolder(lockNote, busy() ? null : holder());
   }
-  function render({ phase, message, progress: shown, missionId, raise: raising }) {
+  function render({ phase, message, progress: shown, missionId, raise: raising, skip: skipping }) {
     const focused = document.activeElement;
     // The mission running is the one chosen.
     if (phase !== 'off' && missionId) {
       choice.value = missionId;
       raise.value = raising ?? 'off';
+      skip.checked = skipping === true;
     }
     badge.textContent = {
-      starting: 'Đang khởi động', walk: 'Đang đi', talk: 'Nói chuyện NPC', reward: 'Tăng thưởng', buy: 'Đang mua', hunt: 'Đang đánh', stopping: 'Đang dừng', off: 'Tắt',
+      starting: 'Đang khởi động', walk: 'Đang đi', talk: 'Nói chuyện NPC', reward: 'Tăng thưởng', buy: 'Đang mua', hunt: 'Đang đánh', catch: 'Đang bắt', abandon: 'Đang hủy', stopping: 'Đang dừng', off: 'Tắt',
     }[phase];
     badge.dataset.mode = phase === 'off' ? 'off' : 'on';
     badge.hidden = phase === 'off';
@@ -79,7 +83,7 @@ export function mountMissionPanel({ document, session, loot, lootLabel, otherBus
   start.addEventListener('click', event => {
     const mission = missionById(choice.value);
     if (start.disabled || start.hidden || event.detail >= 2 || !mission) return;
-    void session.start(mission, loot(), mission.raises ? raise.value : 'off');
+    void session.start(mission, loot(), mission.raises ? raise.value : 'off', !!mission.milestones && skip.checked);
   });
   choice.addEventListener('change', sync);
   raise.addEventListener('change', sync);
@@ -89,6 +93,7 @@ export function mountMissionPanel({ document, session, loot, lootLabel, otherBus
     session = next;
     choice.selectedIndex = 0;
     raise.value = 'off';
+    skip.checked = false;
     detach = session.subscribe(render);
     render(session.snapshot());
   }

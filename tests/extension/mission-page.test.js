@@ -27,11 +27,14 @@ function node(textContent = '', { click = () => {}, shown = true, classes = [], 
 // `pickMount` makes it open the mount picker for that template instead, as the live client builds it: `herd` is the
 // stable, `ride` and `fight` the mounts ridden and fighting, and `nop` whether the server answers Nộp. With `allRows`
 // the picker lists every mount, not only the template's, and `bare` drops the rows' data-mount. `wild` are wild mounts
-// on the map, and `catches` says whether each catch succeeds, in order.
+// on the map, and `catches` says whether each catch succeeds, in order. `canAbandon` is the task's flag, `drop` how
+// the server answers an abandon (`count` the round, `keep` it uncounted, `refuse`, or `none`), and `askLines` the
+// abandon prompt's lines.
 function fixture(t, {
   levels = [2, 5, 8, 9, 10], items = 65, answer = true, offers = null, late = 800, pickItem = 0, ring = null, price = 500,
   pickMount = 0, herd = [], maxSlot = 5, ride = 0, fight = 0, nop = true, allRows = false, bare = false, rideTitle = 'Trả nhiệm vụ thú',
-  wild = [], catches = [],
+  wild = [], catches = [], canAbandon = true, drop = 'count',
+  askLines = ['Xác định bỏ nhiệm vụ?', 'Nhiệm Vụ Ngày', 'Sau khi hủy bỏ nhiệm vụ tuần hoàn sẽ không nhận được phần thưởng cuối cùng!!!'],
 } = {}) {
   t.mock.timers.enable({ apis: ['Date', 'setTimeout'], now: 1_000_000 });
   const listeners = new Map();
@@ -40,7 +43,7 @@ function fixture(t, {
     emit: (name, event) => listeners.get(name)?.(event),
   };
   const elder = { id: 1724, name: 'Trưởng Lão', sceneId: 20002, sceneName: 'Tương Dương', x: 92, y: 68 };
-  const info = { id: 3002, type: 3, name: 'Nhiệm Vụ Ngày', level: 20, upLevel: 150, acceptNpc: elder, endNpc: elder, objectives: [], rewards: [] };
+  const info = { id: 3002, type: 3, name: 'Nhiệm Vụ Ngày', level: 20, upLevel: 150, acceptNpc: elder, endNpc: elder, objectives: [], rewards: [], canAbandon };
   const task = { id: 3002, state: 0, counts: [] };
   const loop = { id: 3002, loop: 0, max: 20, bonus: 0, active: false, pickItem, pickMount };
   const store = { infos: new Map([[3002, info]]), tasks: new Map([[3002, task]]), loops: new Map([[3002, loop]]), party: 1 };
@@ -179,6 +182,49 @@ function fixture(t, {
     cyc.isOpen = false;
     doc.set('.lt-cyc');
   } }));
+  // The task window as the live client builds it: showTask opens it on Đã nhận with the task selected, its Hủy asks with
+  // a tp-alert, and Xác nhận sends TaskAbandon, which the server answers as `drop` says.
+  const board = {
+    isOpen: false, tab: 'accepted', box: node(), cancelBtn: null,
+    showTask(id) {
+      board.isOpen = true;
+      board.box.set('.tp-task.is-select', node('', { classes: ['tp-node', 'tp-task', 'is-select'], dataset: { task: String(id) } }));
+    },
+    close() {
+      counts.clicks.push('đóng bảng');
+      board.isOpen = false;
+      doc.set('.tp-alert');
+      doc.set('.vl-alert');
+    },
+  };
+  const ask = () => {
+    const alert = node('', { classes: ['vl-alert', 'tp-alert'] });
+    const shut = label => {
+      counts.clicks.push(label);
+      doc.set('.tp-alert');
+      doc.set('.vl-alert');
+    };
+    const ok = node('Xác nhận', { click() {
+      shut('Xác nhận');
+      if (drop === 'none') return;
+      if (drop === 'refuse') return bus.emit('task:result', { act: 4, taskId: 3002, ok: false, npcId: 0 });
+      task.state = 0;
+      task.counts = [];
+      if (drop === 'count') loop.loop++;
+      bus.emit('task:result', { act: 4, taskId: 3002, ok: true, npcId: 0 });
+    } });
+    const cancel = node('Hủy bỏ', { click: () => shut('Hủy bỏ') });
+    alert.set('.tp-alert-line', ...askLines.map(line => node(line)));
+    alert.set('.tp-alert-ok', ok);
+    alert.set('.tp-alert-cancel', cancel);
+    alert.set('.tp-alert-btn', ok, cancel);
+    doc.set('.tp-alert', alert);
+    doc.set('.vl-alert', alert);
+  };
+  board.cancelBtn = node('Hủy', { click() {
+    counts.clicks.push('Hủy');
+    ask();
+  } });
   const actor = { kind: 2, cfgId: 1724, name: 'Trưởng Lão', tx: 92, ty: 68 };
   // At the Yết Chi Khấu tile (146, 107): the jeweler Lưu Tư Vũ, and Liễu Xuân Đào, who sells nothing.
   const jeweler = { kind: 2, cfgId: 1640, name: 'Lưu Tư Vũ', tx: 148, ty: 105 };
@@ -213,7 +259,7 @@ function fixture(t, {
   const game = {
     self: { id: 42 }, canAct: true, loading: false, route: null, keyWalking: false, attr: { level: 90 },
     auto: { state: { isStart: false } }, travelActive: () => false,
-    tasks: { store, dialog }, loopTask: { cyc },
+    tasks: { store, dialog, panel: board }, loopTask: { cyc },
     items: { store: bag },
     siege: { taxRate: () => 0.1 },
     mounts: { list: () => herd, maxSlot: () => maxSlot, rideId: () => ride, wild: cfgId => cfgId === 5001 },
@@ -248,7 +294,7 @@ function fixture(t, {
     return result;
   };
   return {
-    run, finish, task, loop, info, dialog, cyc, counts, player, tip, box, doc, bag, slots, jeweler, passerby, showPanel, scene, herd, ridePicker,
+    run, finish, task, loop, info, dialog, cyc, counts, board, player, tip, box, doc, bag, slots, jeweler, passerby, showPanel, scene, herd, ridePicker,
     tick: ms => t.mock.timers.tick(ms),
   };
 }
@@ -637,4 +683,79 @@ test('a mount picker that isn’t exactly the game’s is cancelled', t => {
   const { f, result } = handing(t, { rideTitle: 'Trả nhiệm vụ', herd: [roan(31)] });
   assert.match(result.message, /khác thường nên đã bấm Hủy/);
   assert.deepEqual(f.counts.clicks.slice(1), ['Hủy']);
+});
+
+const abandon = { op: 'abandon', name: 'Nhiệm Vụ Ngày' };
+// The 4th daily accepted and in progress.
+const accepted = f => {
+  Object.assign(f.task, { state: 1, counts: [0] });
+  Object.assign(f.loop, { loop: 3, bonus: 1, active: true });
+};
+
+test('abandon opens the task in the task window, presses Hủy, confirms the exact prompt once, and checks the round counted', t => {
+  const f = fixture(t);
+  accepted(f);
+  const result = f.finish(f.run('start', abandon));
+  assert.equal(result.done, true);
+  assert.equal(result.message, 'Đã hủy Nhiệm Vụ Ngày lần 4/20.');
+  assert.deepEqual(f.counts.clicks, ['Hủy', 'Xác nhận', 'đóng bảng']);
+  assert.deepEqual([f.task.state, f.loop.loop, f.board.isOpen], [0, 4, false]);
+});
+
+test('a task window the player had open stays open after an abandon', t => {
+  const f = fixture(t);
+  accepted(f);
+  f.board.isOpen = true;
+  assert.equal(f.finish(f.run('start', abandon)).done, true);
+  assert.deepEqual(f.counts.clicks, ['Hủy', 'Xác nhận']);
+  assert.equal(f.board.isOpen, true);
+});
+
+for (const [drop, pattern] of [['keep', /không tính lần này/], ['none', /chưa xác nhận được/]]) {
+  test(`an abandon the game ${drop === 'keep' ? 'doesn’t count' : 'doesn’t answer'} ends uncertain and is never pressed again`, t => {
+    const f = fixture(t, { drop });
+    accepted(f);
+    const result = f.finish(f.run('start', abandon));
+    assert.equal(result.uncertain, true);
+    assert.match(result.message, pattern);
+    assert.equal(f.counts.clicks.filter(click => click === 'Xác nhận').length, 1);
+  });
+}
+
+test('an abandon the server refuses ends the step', t => {
+  const f = fixture(t, { drop: 'refuse' });
+  accepted(f);
+  const result = f.finish(f.run('start', abandon));
+  assert.notEqual(result.done, true);
+  assert.match(result.message, /Game từ chối hủy/);
+});
+
+test('a prompt that isn’t exactly the abandon prompt is cancelled with Hủy bỏ', t => {
+  const f = fixture(t, { askLines: ['Xác định bỏ nhiệm vụ?', 'Nhiệm Vụ Tuần'] });
+  accepted(f);
+  const result = f.finish(f.run('start', abandon));
+  assert.match(result.message, /khác thường nên đã bấm Hủy bỏ/);
+  assert.deepEqual(f.counts.clicks, ['Hủy', 'Hủy bỏ', 'đóng bảng']);
+  assert.deepEqual([f.task.state, f.loop.loop], [1, 3]);
+});
+
+test('abandon needs the task in progress, the game’s leave, and no other prompt', t => {
+  const f = fixture(t, { canAbandon: false });
+  assert.match(f.run('start', abandon).message, /không ở trạng thái đang làm/);
+  accepted(f);
+  assert.match(f.run('start', abandon).message, /không cho hủy/);
+  f.info.canAbandon = true;
+  f.showPanel();
+  assert.match(f.run('start', abandon).message, /Bảng phần thưởng/);
+  assert.deepEqual(f.counts.clicks, []);
+});
+
+test('stopping while the abandon prompt waits cancels it and sends nothing', t => {
+  const f = fixture(t);
+  accepted(f);
+  assert.equal(f.run('start', abandon).active, true);
+  assert.deepEqual(f.counts.clicks, ['Hủy']);
+  f.run('stop');
+  assert.deepEqual(f.counts.clicks, ['Hủy', 'Hủy bỏ', 'đóng bảng']);
+  assert.deepEqual([f.task.state, f.loop.loop], [1, 3]);
 });

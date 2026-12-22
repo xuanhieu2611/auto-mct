@@ -7,15 +7,15 @@ const SETTINGS_KEY = 'dailySettings';
 const POLL_MS = 500;
 
 // Hàng ngày's steps on one account's sessions, in the order they run. Each is { id, label, start, busy, stop, end }:
-// `start(run)` starts the session's own run with the chain's choices `run` ({ loot, raise, bossSpacing, revive }),
+// `start(run)` starts the session's own run with the chain's choices `run` ({ loot, raise, skip, bossSpacing, revive }),
 // `busy()` says it still runs, `stop()` stops it, and `end()` reads how it ended, as routines/daily.mjs words it, from
 // the session's last snapshot. A new step is one more entry, before Nhận quà, which comes after every step that can
 // raise the day's Năng động, so its chests are claimed, and before the walk back to training.
 export function dailySteps({ mission, dungeon, escort, assassin, arena, gift, training }) {
-  // Only a daily's reward level goes up.
+  // Only a daily's reward level goes up, and only a daily skips rounds.
   const missionStep = chosen => ({
     id: chosen.id, label: chosen.label,
-    start: run => mission.start(chosen, run.loot, chosen.raises ? run.raise : 'off'),
+    start: run => mission.start(chosen, run.loot, chosen.raises ? run.raise : 'off', !!chosen.milestones && run.skip === true),
     busy: () => mission.busy(),
     stop: () => mission.stop(),
     end: () => missionEnd(mission.snapshot()),
@@ -182,7 +182,7 @@ export function createDailySession({ steps, storage, otherBusy = () => false }) 
       const s = { stopping: false, step: null };
       session = s;
       notify({ phase: 'on', message: 'Đang bắt đầu…', queue: queue.map(step => step.id), index: 0, stepId: null, results: [] });
-      return runChain(s, queue, { loot, raise: snap.settings.raise, bossSpacing, revive });
+      return runChain(s, queue, { loot, raise: snap.settings.raise, skip: snap.settings.skip, bossSpacing, revive });
     },
     // Stops the running step and starts no other. An action that step already sent can still take effect.
     stop() {

@@ -2,7 +2,8 @@
 // Task IDs, types, states, and objective kinds come from the live client build 0df63b6751ac and user-approved
 // live daily rounds (2026-12-19). See docs/findings/missions.md.
 // A daily's 10th and 20th rounds (`milestones`) also offer items, rerolled with each Tăng phần thưởng press; `prize`
-// is the one the player raises for.
+// is the one the player raises for. With Chỉ làm lần 10, 20, every other daily round is abandoned right after it is
+// accepted (static, live build 7a6506502d9a; see docs/findings/missions.md).
 export const MISSIONS = Object.freeze([
   Object.freeze({
     id: 'daily', taskId: 3002, type: 3, name: 'Nhiệm Vụ Ngày', label: 'Nhiệm vụ ngày', period: 'hôm nay', raises: true,
@@ -37,6 +38,10 @@ export const REWARD_ITEM_ID = 1014;
 // - prize: only on milestone rounds, until the items offered include the mission's prize or the level is 10.
 // - top: every round, up to 10.
 export const RAISES = Object.freeze(['off', 'prize', 'top']);
+
+// Whether a run with Chỉ làm lần 10, 20 (`skip`) abandons the round in progress, the one after `round` rounds handed
+// in: only a daily's round that isn't a milestone.
+export const skipsRound = (mission, round, skip) => skip === true && !!mission.milestones && !mission.milestones.includes(round + 1);
 
 // A Thu thập purchase costs at most this much đồng, tax included; a dearer one is left to the player. Live
 // objectives were jewelry at 500 đồng.
@@ -103,21 +108,23 @@ const npcValid = npc => Number.isSafeInteger(npc?.id) && npc.id > 0 && Number.is
 // - done or stop, with a message: the run ends. A stop with `skip` is one the character can't do now (the game doesn't
 //   offer the mission, or the character's level is outside it), which Hàng ngày passes over like a used-up phó bản.
 // - reward: the reward panel for this mission is open; raise its level as `raise` (one of RAISES) says, up to 10 or
-//   until `prize` is offered, then close it.
+//   until `prize` is offered, then close it. A round `skip` abandons is never raised.
+// - abandon: with `skip`, a daily round in progress that isn't the 10th or 20th; abandon it in the game's task window.
 // - accept, handin, or find: walk to `npc` and pick this mission in its dialog. A hand-in with `submit` hands in
 //   that item in the game's Nộp picker, and one with `mount` a mount of that template (horseId) in its mount picker.
 // - hunt: Tự Đánh on `objective`, the objective at `index`.
 // - buy: buy `count` of the Thu thập `objective` from the shop at its tile.
 // - catch: catch the Bắt `objective`'s wild mounts around its tile until it is met.
 // - wait: every objective is met and the server hasn't marked the round ready yet.
-export function nextStep(mission, facts, { raise = 'off' } = {}) {
+export function nextStep(mission, facts, { raise = 'off', skip = false } = {}) {
   const task = facts?.mission;
   if (!task || task.taskId !== mission.taskId || task.type !== mission.type) {
     return { kind: 'stop', message: `Không đọc được ${mission.name} trong game.` };
   }
   if (facts.dead) return { kind: 'stop', message: 'Nhân vật đã chết. Hãy hồi sinh rồi bắt đầu lại.' };
+  const skipping = skipsRound(mission, task.round, skip);
   if (facts.panel === mission.taskId) {
-    const open = mission.raises && task.state === DOING && task.bonus < TOP_REWARD;
+    const open = !skipping && mission.raises && task.state === DOING && task.bonus < TOP_REWARD;
     if (open && raise === 'top') return { kind: 'reward', raise: true, prize: null };
     if (open && raise === 'prize' && mission.milestones.includes(task.round + 1)) return { kind: 'reward', raise: true, prize: mission.prize };
     return { kind: 'reward', raise: false, prize: null };
@@ -139,6 +146,10 @@ export function nextStep(mission, facts, { raise = 'off' } = {}) {
     return task.pickItem > 0 ? { kind: 'handin', npc: task.endNpc, submit: task.pickItem } : { kind: 'handin', npc: task.endNpc };
   }
   if (task.state !== DOING) return { kind: 'stop', message: `${mission.name} đang ở trạng thái lạ (${task.state}).` };
+  if (skipping) {
+    if (task.canAbandon !== true) return { kind: 'stop', message: `Game không cho hủy ${mission.name}. Hãy tắt Chỉ làm lần 10, 20.` };
+    return { kind: 'abandon' };
+  }
   const open = openObjective(task);
   if (!open) return { kind: 'wait', message: 'Đã đủ mục tiêu. Đang chờ game cho trả nhiệm vụ…' };
   const { objective, index } = open;
@@ -208,6 +219,9 @@ export const buySettings = (mission, step) => ({
   op: 'buy', taskId: mission.taskId, itemId: step.objective.id, name: step.objective.name, count: step.count,
   x: step.objective.x, y: step.objective.y, limit: BUY_LIMIT,
 });
+
+// The mission page's settings for abandoning the round in progress.
+export const abandonSettings = mission => ({ op: 'abandon', taskId: mission.taskId, name: mission.name });
 
 // The mission page's settings for the reward panel.
 export const rewardSettings = (mission, step) => ({

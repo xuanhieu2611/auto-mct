@@ -20,7 +20,7 @@ const RAISE_ABOUT = {
 };
 
 // Shows a Hàng ngày session (runner/daily-session.mjs) and passes the player's actions to it. The player turns steps
-// on and picks Nhiệm vụ ngày's Tăng phần thưởng; every change is saved to the session at once.
+// on and picks Nhiệm vụ ngày's Tăng phần thưởng and Chỉ làm lần 10, 20; every change is saved to the session at once.
 // `loot` gives the Tự Đánh pickup filter, null with Nhặt đồ off, or undefined while it can't start, and `lootLabel` says
 // in a few words what it picks up. `dungeonSettings` gives the Phó bản tab's { bossSpacing, revive }, `dungeonLabel`
 // names the entries of the Phó bản queue, and `spotLabel` the saved training spot.
@@ -30,6 +30,7 @@ export function mountDailyPanel({ document, session, loot, lootLabel, dungeonSet
   const listNode = byId('daily-steps');
   const raise = byId('daily-raise');
   const raiseAbout = byId('daily-raise-about');
+  const skip = byId('daily-skip');
   const start = byId('start-daily');
   const stop = byId('stop-daily');
   const progress = byId('daily-progress');
@@ -44,7 +45,7 @@ export function mountDailyPanel({ document, session, loot, lootLabel, dungeonSet
   const busy = () => session.busy();
   let detach = () => {};
   // The choices as shown: the session's saved ones, or the player's latest change while it is being saved.
-  let settings = { on: {}, raise: 'off' };
+  let settings = { on: {}, raise: 'off', skip: false };
   let steps = [];
   let rows = new Map();
   let running = null;
@@ -83,6 +84,7 @@ export function mountDailyPanel({ document, session, loot, lootLabel, dungeonSet
       else row.removeAttribute('aria-current');
     }
     raise.value = settings.raise;
+    skip.checked = settings.skip === true;
   }
   function save(next) {
     settings = next;
@@ -95,7 +97,7 @@ export function mountDailyPanel({ document, session, loot, lootLabel, dungeonSet
     const locked = busy() || otherBusy();
     for (const { input } of rows.values()) input.disabled = locked;
     // Only Nhiệm vụ ngày's reward level can be raised.
-    raise.disabled = locked || settings.on.daily !== true;
+    raise.disabled = skip.disabled = locked || settings.on.daily !== true;
     start.disabled = locked;
     for (const link of links) link.disabled = busy();
     raiseAbout.textContent = RAISE_ABOUT[raise.value] ?? '';
@@ -136,11 +138,12 @@ export function mountDailyPanel({ document, session, loot, lootLabel, dungeonSet
     void session.start(loot(), bossSpacing, revive);
   });
   raise.addEventListener('change', () => save({ ...settings, raise: raise.value }));
+  skip.addEventListener('change', () => save({ ...settings, skip: skip.checked }));
   stop.addEventListener('click', () => session.stop());
   function show(next) {
     detach();
     session = next;
-    settings = { on: {}, raise: 'off' };
+    settings = { on: {}, raise: 'off', skip: false };
     detach = session.subscribe(render);
     render(session.snapshot());
   }

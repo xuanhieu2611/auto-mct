@@ -33,8 +33,8 @@ function fakes({
   const mission = {
     snapshot: () => missionSnap,
     busy: () => missionSnap.phase !== 'off',
-    async start(chosen, loot, raise) {
-      log.push(['mission', chosen.id, loot, raise]);
+    async start(chosen, loot, raise, skip) {
+      log.push(['mission', chosen.id, loot, raise, skip]);
       missionSnap = { phase: 'starting', message: '', outcome: null };
       const planned = missions[chosen.id] ?? { outcome: 'done', message: `Đã xong ${chosen.name}.` };
       if (planned === 'hold') {
@@ -118,9 +118,9 @@ function fakes({
   return { log, mission, dungeon, escort, assassin, gift, training };
 }
 
-async function chain({ on = { daily: true, weekly: true, dungeons: true, train: true }, raise = 'prize', otherBusy, storage, ...options } = {}) {
+async function chain({ on = { daily: true, weekly: true, dungeons: true, train: true }, raise = 'prize', skip = true, otherBusy, storage, ...options } = {}) {
   const sessions = fakes(options);
-  const store = storage ?? memoryStorage({ dailySettings: { on, raise } });
+  const store = storage ?? memoryStorage({ dailySettings: { on, raise, skip } });
   const daily = createDailySession({ steps: dailySteps(sessions), storage: store, otherBusy });
   await settle();
   return { ...sessions, daily, storage: store };
@@ -133,8 +133,8 @@ test('the chain runs the missions, then the phó bản list, then claims gifts, 
   assert.deepEqual(daily.snapshot().steps.map(({ id }) => id), ['daily', 'weekly', 'dungeons', 'escort', 'assassin', 'gifts', 'train']);
   await daily.start(loot, true, false);
   assert.deepEqual(log, [
-    ['mission', 'daily', loot, 'prize'],
-    ['mission', 'weekly', loot, 'off'],
+    ['mission', 'daily', loot, 'prize', true],
+    ['mission', 'weekly', loot, 'off', false],
     ['dungeons', [['lien-tram', true, false], ['thien-quan', false, false], ['lien-tram', true, true]], loot, true, false],
     ['gifts'],
     ['train'],
@@ -257,11 +257,11 @@ test('the chain does not start while another routine runs, with no step on, or w
 });
 
 test('the choices are saved per account, normalized, and read back', async () => {
-  const storage = memoryStorage({ dailySettings: { on: { weekly: true, nowhere: true, train: 'yes' }, raise: 'all' } });
+  const storage = memoryStorage({ dailySettings: { on: { weekly: true, nowhere: true, train: 'yes' }, raise: 'all', skip: 'yes' } });
   const { daily } = await chain({ storage });
-  assert.deepEqual(daily.snapshot().settings, { on: { daily: false, weekly: true, dungeons: false, escort: false, assassin: false, gifts: false, train: false }, raise: 'off' });
-  await daily.saveSettings({ on: { daily: true, train: true }, raise: 'top' });
-  assert.deepEqual(storage.data.dailySettings, { on: { daily: true, weekly: false, dungeons: false, escort: false, assassin: false, gifts: false, train: true }, raise: 'top' });
+  assert.deepEqual(daily.snapshot().settings, { on: { daily: false, weekly: true, dungeons: false, escort: false, assassin: false, gifts: false, train: false }, raise: 'off', skip: false });
+  await daily.saveSettings({ on: { daily: true, train: true }, raise: 'top', skip: true });
+  assert.deepEqual(storage.data.dailySettings, { on: { daily: true, weekly: false, dungeons: false, escort: false, assassin: false, gifts: false, train: true }, raise: 'top', skip: true });
   const again = await chain({ storage });
   assert.deepEqual(again.daily.snapshot().settings, storage.data.dailySettings);
 });

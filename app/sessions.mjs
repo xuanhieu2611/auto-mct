@@ -90,12 +90,13 @@ function commandsFor({ training, pk, dungeon, mission, skill, escort, assassin, 
     },
     mission: {
       // A mission by its ID. `loot` is null with Nhặt đồ off, or undefined while it can't start.
-      start(missionId, loot, raise) {
+      start(missionId, loot, raise, skip = false) {
         const chosen = missionById(String(missionId));
         if (!chosen) throw new Error(`Unknown mission ${missionId}`);
         if (loot !== null && loot !== undefined) settingsArg(loot);
         if (!RAISES.includes(raise)) throw new Error('Invalid mission reward setting');
-        return mission.start(chosen, loot, raise);
+        if (typeof skip !== 'boolean') throw new Error('Invalid mission skip setting');
+        return mission.start(chosen, loot, raise, skip);
       },
       stop: () => mission.stop(),
     },
