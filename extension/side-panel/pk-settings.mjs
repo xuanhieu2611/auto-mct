@@ -35,11 +35,12 @@ export function pkStartSettings(saved) {
 }
 
 // The first Tự PK settings of an account that played PK in Tự Đánh, from Tự Đánh's saved settings as they were before
-// the split: its area, jump, and spare choices. Whatever its target mode was, Toàn bản đồ stays on unless Tự Đánh's
-// own switch says otherwise.
+// the split: its area, jump, and spare choices. Toàn bản đồ comes from Tự Đánh only if it fought players only there;
+// a training area says nothing about PK, so otherwise it stays on.
 function seedFromTraining(training) {
   const saved = training && typeof training === 'object' ? training : {};
-  const { wholeMap, range, jumpToPlayers, pkJumpStyle, spare } = saved;
+  const { range, jumpToPlayers, pkJumpStyle, spare } = saved;
+  const wholeMap = saved.targetMode === 'playersOnly' ? saved.wholeMap : undefined;
   return normalizePkSettings({ wholeMap, range, jumpToPlayers, pkJumpStyle, spare });
 }
 

@@ -79,12 +79,14 @@ test('an account without Tự PK settings is seeded once from Tự Đánh\'s, an
   assert.equal(storage.writes.length, 1);
 });
 
-test('the seed keeps Toàn bản đồ on unless Tự Đánh\'s switch says otherwise, and old spare choices carry over', async () => {
+test('the seed keeps Toàn bản đồ on unless Tự Đánh fought players only with it off, and old spare choices carry over', async () => {
   const { loadPkSettings } = await load;
   const seed = async training => loadPkSettings(memoryStorage({ trainingSettings: training }));
   assert.equal((await seed({ targetMode: 'playersOnly', range: 15 })).wholeMap, true);
   assert.equal((await seed({ targetMode: 'playersOnly', wholeMap: false, range: 15 })).wholeMap, false);
   assert.equal((await seed({ targetMode: 'playersOnly', wholeMap: false })).range, 20);
+  // A training area in a monster mode says nothing about PK.
+  assert.equal((await seed({ targetMode: 'monsters', wholeMap: false })).wholeMap, true);
   assert.deepEqual((await seed({ spare: 'guild' })).spare, { guild: true, party: false, spouse: false, names: [] });
   assert.equal((await seed({ spare: { guild: false, party: false, spouse: false, names: [] } })).spare.party, false);
   // With neither saved, the defaults are saved.

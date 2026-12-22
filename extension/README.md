@@ -95,7 +95,7 @@ Filtered pickup uses the client's item definitions and skips items it can't yet 
 **Tự PK** has its own tab, **PK**, next to **Tự Đánh**. It runs the same engine as Tự Đánh, but fights only players, with its own settings, saved for the account apart from Tự Đánh's. Tự PK and Tự Đánh never run together, and like every routine that controls the character, Tự PK runs only while no other one does.
 
 1. Turn off the game's built-in **Tự Đánh**, put attack skills on hotbar keys **1–0**, and set the game's PK mode to the one that lets you attack whom you want.
-2. Choose the settings under **Cài đặt**. They save as you change them and lock while Tự PK runs. An account that has none yet starts with its Tự Đánh area, jump, and spare choices, once; after that the two are separate.
+2. Choose the settings under **Cài đặt**. They save as you change them and lock while Tự PK runs. An account that has none yet starts with its Tự Đánh range, jump, and spare choices, once, and with **Toàn bản đồ** on unless Tự Đánh fought only players with it off; after that the two are separate.
    - **Toàn bản đồ** (on by default): every player in sight anywhere on the current map can be chased. Off, **Phạm vi** (1 to 100 tiles, 20 by default) keeps fights within that many tiles of the starting tile on each axis, and with nobody to fight it waits on the spot.
    - **Nhảy liên tục khi PK** (off by default) with **Kiểu nhảy**: **Quanh mục tiêu** or **Lùi giữ tầm**, as described for [Tự Đánh](#try-custom-tự-đánh). Liên Đấu 3vs3 and Thích Khách jump with these too.
    - **Chừa bang hội**, **Chừa tổ đội** (on by default), **Chừa phu thê**, and **Chừa theo tên**, as in Tự Đánh: spared players are never targeted, chased, jumped at, or fought back.
