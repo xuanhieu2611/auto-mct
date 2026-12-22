@@ -363,6 +363,31 @@ test('monster mode fights only the named player, then goes back to monsters', as
   assert.equal(t.scene.target, monster, 'the named player can still be spared');
 });
 
+test('intercept holds one listed character at a time and switches when they become protected or leave', async () => {
+  const t = fixture((await loadPage).combatPage);
+  const monster = t.addMonster(10, 12);
+  t.addMonster(11, 11, 10, { kind: 1, name: 'tên Hai' });
+  const first = t.addMonster(20, 12, 10, { kind: 1, name: 'Tên Một' });
+  t.shield(first.id, 80001);
+  assert.equal(t.startWith({ targetMode: 'monsters', interceptName: 'Tên Một,\nTên Hai', leaseMs: 5000 }).active, true);
+  t.step();
+  assert.equal(t.scene.target, monster);
+
+  const second = t.addMonster(21, 11, 10, { kind: 1, name: 'Tên Hai' });
+  t.step(550);
+  assert.equal(t.scene.target, second);
+  t.shield(first.id);
+  t.step(550);
+  assert.equal(t.scene.target, second, 'a newly eligible name does not steal the current target');
+  t.shield(second.id, 80001);
+  t.step(550);
+  assert.equal(t.scene.target, first, 'a protected target gives way to another eligible name');
+  if (t.game.jump.flight) t.game.jump.land();
+  t.scene.chars.delete(first.id);
+  t.step(550);
+  assert.equal(t.scene.target, monster);
+});
+
 test('named PK intercept wins over retaliation but respects exact names, spares, and revive protection', async () => {
   const t = fixture((await loadPage).combatPage);
   const other = t.addMonster(10, 11, 10, { kind: 1, name: 'đối Thủ' });

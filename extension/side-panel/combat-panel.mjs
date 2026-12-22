@@ -1,6 +1,6 @@
 import { sameSpot } from '../routines/outings.mjs';
 import { spotLabel } from '../routines/travel.mjs';
-import { DEFAULT_TRAINING_SETTINGS, MAX_POTIONS, MAX_SPOTS, spareNames, trainingStartSettings } from './training-settings.mjs';
+import { DEFAULT_TRAINING_SETTINGS, MAX_POTIONS, MAX_SPOTS, formatInterceptNames, spareNames, trainingStartSettings } from './training-settings.mjs';
 
 // Shows a training session (runner/training-session.mjs) and passes the player's actions to it.
 // `otherBusy` says a routine outside the session controls the character.
@@ -212,12 +212,12 @@ export function mountCombatPanel({ document, api, session, clipboard, otherBusy,
   // Each row is [label, parts], and each part [text, strong].
   function summaryRows() {
     const hitsPlayers = targetMode.value !== 'monsters';
-    const watchedName = interceptName.value.trim();
-    const canSpare = hitsPlayers || !!watchedName;
+    const watchedNames = formatInterceptNames(interceptName.value);
+    const canSpare = hitsPlayers || !!watchedNames;
     const rows = [
       ['Mục tiêu', [
         [targetMode.selectedOptions[0].textContent, hitsPlayers],
-        watchedName && [`Chặn ${watchedName}`],
+        watchedNames && [`Chặn ${watchedNames}`],
         ...spareOptions.filter(option => canSpare && option.checked).map(option => [option.nextElementSibling.textContent]),
         canSpare && spareNames(spareNamesInput.value).length > 0 && ['Chừa theo tên'],
         hitsPlayers && jumpToPlayers.checked && [pkJumpStyle.value === 'retreat' ? 'Lùi giữ tầm' : 'Nhảy'],
@@ -292,7 +292,7 @@ export function mountCombatPanel({ document, api, session, clipboard, otherBusy,
     rangeRow.hidden = wholeMap.checked;
     playerRow.hidden = wholeMap.checked || targetMode.value !== 'players';
     jumpRow.hidden = targetMode.value === 'monsters';
-    spareRow.hidden = jumpRow.hidden && !interceptName.value.trim();
+    spareRow.hidden = jumpRow.hidden && !formatInterceptNames(interceptName.value);
     pkJumpStyleRow.hidden = jumpRow.hidden || !jumpToPlayers.checked;
     pkJumpStyle.disabled = locked || pkJumpStyleRow.hidden;
     elitesRow.hidden = oneShotRow.hidden = tenthKillRow.hidden = !fightsMonsters();

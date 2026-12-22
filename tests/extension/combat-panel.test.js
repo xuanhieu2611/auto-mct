@@ -142,7 +142,7 @@ test('player spare controls restore, save, and start together and lock while tra
   assert.ok([...options, names].every(input => input.disabled));
 });
 
-test('the named intercept control is visible and saves the name in monster mode', async () => {
+test('the named intercept control loads a single name and saves multiple names in monster mode', async () => {
   const snap = await snapshotWith({ phase: 'off' });
   Object.assign(snap.settings, { targetMode: 'monsters', interceptName: 'Đối Thủ' });
   const session = fakeSession(snap);
@@ -154,12 +154,12 @@ test('the named intercept control is visible and saves the name in monster mode'
   const row = byId('training-intercept-row');
   assert.equal(row.hidden, false);
   assert.equal(name.value, 'Đối Thủ');
-  name.value = 'Tên Mới';
+  name.value = 'Tên Mới\nTên Khác';
   byId('training-settings').dispatchEvent({ type: 'input' });
   byId('start-training').click();
-  assert.equal(saves.at(-1), 'Tên Mới');
-  assert.deepEqual(starts, ['Tên Mới']);
-  assert.match(byId('training-summary').textContent, /Chặn Tên Mới/);
+  assert.equal(saves.at(-1), 'Tên Mới\nTên Khác');
+  assert.deepEqual(starts, ['Tên Mới, Tên Khác']);
+  assert.match(byId('training-summary').textContent, /Chặn Tên Mới, Tên Khác/);
   session.reply({ phase: 'on' });
   assert.equal(name.disabled, true);
 });

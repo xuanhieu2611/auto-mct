@@ -36,7 +36,8 @@ test('saved settings round-trip', async () => {
 test('only a single exact intercept name starts in a player mode', async () => {
   const { trainingStartSettings } = await load;
   assert.equal(trainingStartSettings({ targetMode: 'all', interceptName: '  Đối Thủ  ' }).interceptName, 'Đối Thủ');
-  assert.equal(trainingStartSettings({ targetMode: 'all', interceptName: 'Một\nHai' }).interceptName, undefined);
+  assert.equal(trainingStartSettings({ targetMode: 'all', interceptName: ' Một, Hai  Chữ\nBa\r\nMột, ' }).interceptName, 'Một, Hai  Chữ, Ba');
+  assert.equal(trainingStartSettings({ targetMode: 'all', interceptName: ' ,\n ' }).interceptName, undefined);
   assert.equal(trainingStartSettings({ targetMode: 'monsters', interceptName: 'Đối Thủ' }).interceptName, 'Đối Thủ');
 });
 

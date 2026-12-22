@@ -61,6 +61,10 @@ export function spareNames(raw) {
   return [...new Set(names.filter(name => typeof name === 'string').map(name => name.trim()).filter(Boolean))];
 }
 
+export function formatInterceptNames(raw) {
+  return spareNames(typeof raw === 'string' ? raw.normalize('NFC') : '').join(', ');
+}
+
 export function normalizeTrainingSettings(raw) {
   const defaults = DEFAULT_TRAINING_SETTINGS;
   const settings = raw && typeof raw === 'object' ? raw : {};
@@ -75,8 +79,7 @@ export function normalizeTrainingSettings(raw) {
     tenthKill: flag(settings.tenthKill, defaults.tenthKill),
     jumpToPlayers: flag(settings.jumpToPlayers, defaults.jumpToPlayers),
     pkJumpStyle: settings.pkJumpStyle === 'retreat' ? 'retreat' : defaults.pkJumpStyle,
-    interceptName: typeof settings.interceptName === 'string' && !/[\r\n]/.test(settings.interceptName)
-      ? settings.interceptName.normalize('NFC').trim() : '',
+    interceptName: formatInterceptNames(settings.interceptName),
     spare: {
       guild: settings.spare === 'guild' || settings.spare?.guild === true,
       party: settings.spare === 'party' || settings.spare?.party === true,

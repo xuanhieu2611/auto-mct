@@ -59,7 +59,7 @@ One name per idea, so the code, the docs, the panel, and what players say all po
 | Monsters only | **Chỉ đánh quái** | `monsters` | |
 | Any target | **Mọi mục tiêu** | `all` | |
 | Players first | **Ưu tiên người chơi** | `players` | giữ bãi, đuổi người |
-| Intercept a named character | **Chặn nhân vật theo tên** | `interceptName` | ưu tiên người cụ thể |
+| Intercept named characters | **Chặn nhân vật theo tên** | `interceptName` | ưu tiên người cụ thể |
 | Players only | **Chỉ đánh người chơi** | `playersOnly` | auto PK |
 | Spare players | **Người chơi** | `spare` | |
 | Spare guildmates | **Chừa bang hội** | `spare.guild` | |

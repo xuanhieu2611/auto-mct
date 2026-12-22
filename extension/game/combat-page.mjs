@@ -50,11 +50,10 @@ export function combatPage(command, origin, characterId, runId, settings = {}) {
   // The game's own Tự Đánh range box (afkRangeCount) stops at 99.
   if (!anywhere && (!Number.isSafeInteger(range) || range < 1 || range > 100)) return report('Hãy chọn phạm vi từ 1 đến 100 ô.');
   const monstersOnly = targetMode === 'monsters';
-  if (typeof interceptName !== 'string' || /[\r\n]/.test(interceptName)
-    || (interceptName && (!interceptName.trim() || (monstersOnly && map) || prey || bossFirst))) {
-    return report('Tên nhân vật cần chặn không hợp lệ.');
-  }
-  const watchedName = interceptName.normalize('NFC').trim();
+  if (typeof interceptName !== 'string') return report('Tên nhân vật cần chặn không hợp lệ.');
+  const watchedNames = new Set(interceptName.normalize('NFC').split(/[,\r\n]+/).map(name => name.trim()).filter(Boolean));
+  const watchesPlayers = watchedNames.size > 0;
+  if (watchesPlayers && (map || prey || bossFirst)) return report('Tên nhân vật cần chặn không hợp lệ.');
   const playersFirst = targetMode === 'players';
   // Players only never targets or fights back a monster. Area attacks can still hit them.
   const playersOnly = targetMode === 'playersOnly';
@@ -95,7 +94,7 @@ export function combatPage(command, origin, characterId, runId, settings = {}) {
       : !['guild', 'party', 'spouse'].includes(key) || typeof value !== 'boolean')) {
     return report('Cài đặt chừa người chơi không hợp lệ.');
   }
-  const canTargetPlayers = !monstersOnly || !!watchedName;
+  const canTargetPlayers = !monstersOnly || watchesPlayers;
   const sparesGuild = canTargetPlayers && spareRules.guild === true;
   const sparesParty = canTargetPlayers && spareRules.party === true;
   const sparesSpouse = canTargetPlayers && spareRules.spouse === true;
@@ -210,7 +209,7 @@ export function combatPage(command, origin, characterId, runId, settings = {}) {
   }
   // H5's Khinh công plugin (game.jump), the same calls its jump button and treo máy use.
   const jumps = jumpToPlayers && !monstersOnly;
-  const pkLeaps = jumps || !!watchedName;
+  const pkLeaps = jumps || watchesPlayers;
   const leaper = game.jump;
   if (pkLeaps && (typeof leaper?.tryJump !== 'function' || typeof leaper.preview !== 'function'
     || typeof leaper.isFlying !== 'function')) {
@@ -715,14 +714,17 @@ export function combatPage(command, origin, characterId, runId, settings = {}) {
     && !(isPlayer(actor) && shielded(actor)) && game.canAttack(actor);
 
   function updateIntercept() {
-    if (!watchedName) return;
-    // Match the exact character name to acquire, then use its ID for as long as it stays in sight.
-    let actor = interceptId === null ? scene.list.find(other => other && isPlayer(other)
-      && typeof other.name === 'string' && other.name.normalize('NFC') === watchedName && attackable(other, true))
-      : scene.chars.get(interceptId);
+    if (!watchesPlayers) return;
+    // Keep the current ID while fighting or waiting for revival. Otherwise look for another match.
+    let actor = interceptId === null ? null : scene.chars.get(interceptId);
     if (actor && (!isPlayer(actor) || !finite(actor.tx) || !finite(actor.ty) || spared(actor))) actor = null;
     const dead = !!actor && (actor.dead || actor.hp === 0);
-    const next = actor && (dead || attackable(actor, true)) ? actor : null;
+    let next = actor && (dead || attackable(actor, true)) ? actor : null;
+    if (!next) {
+      next = scene.list.find(other => other && other !== actor && isPlayer(other)
+        && typeof other.name === 'string' && watchedNames.has(other.name.normalize('NFC')) && attackable(other, true)) ?? null;
+      if (next) actor = next;
+    }
     // Keep tracking a visible revive, even if it is temporarily protected. Never aim at a corpse.
     interceptId = actor?.id ?? null;
     if (next === intercept && dead === interceptDead) return;
@@ -1936,7 +1938,7 @@ export function combatPage(command, origin, characterId, runId, settings = {}) {
     }
     if (interceptDead) {
       if (scene.target === intercept) game.setTarget(null);
-      message = `Đang chờ ${watchedName} hồi sinh…`;
+      message = `Đang chờ ${intercept.name} hồi sinh…`;
       if (!airborne) leapAt(intercept, at, true);
       return;
     }
@@ -1969,7 +1971,7 @@ export function combatPage(command, origin, characterId, runId, settings = {}) {
     const affordable = equipped.filter(({ known }) => known.mpCost <= model.mp);
     const readyAttacks = affordable.filter(ready);
     if (intercept && blocked.get(intercept) > at) {
-      message = `Đang thử lại đường tới ${watchedName}…`;
+      message = `Đang thử lại đường tới ${intercept.name}…`;
       return;
     }
     target = intercept ?? pick(at, readyAttacks);
@@ -2138,7 +2140,7 @@ export function combatPage(command, origin, characterId, runId, settings = {}) {
     ...(nativeStopPending && { nativeStopPending: waitingForNativeStop() }),
     ...(nativeRestoreFailed && { nativeRestoreFailed }),
     ...(!anywhere && { liveInRange: liveInRange() }),
-    ...(watchedName && { intercepting: !!intercept || interceptReturning }),
+    ...(watchesPlayers && { intercepting: !!intercept || interceptReturning }),
     ...(quarry?.id !== undefined && {
       quarryDead: !!quarryActor && (quarryActor.dead || quarryActor.hp === 0),
       quarryPresent: !!quarryActor && scene.list.includes(quarryActor),
