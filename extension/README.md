@@ -249,7 +249,7 @@ Three paid options, all off by default, are saved for the account:
 
 - **Đổi mục tiêu khi không vào được map (5 TPoint)**: when the target's map can't be reached on foot (no route, a level too low, or a map the world map doesn't know), it presses **5 tpoint tạo mới mục tiêu** in the Mật Lệnh once, confirmed by a new target and exactly 5 TPoint gone.
 - **Đổi mục tiêu khi chết quá 3 lần (5 TPoint)**: the same after more than 3 deaths on one target.
-- **Dùng thêm Thích Khách Mật Lệnh**: with the free turns used, it uses a Mật Lệnh already in the bag for another turn, up to **Số mật lệnh mỗi ngày** (1 to 8) a day, counted as soon as each is used. It never buys one.
+- **Dùng thêm Thích Khách Mật Lệnh**: with the free turns used, it uses a Mật Lệnh already in the bag for another turn, up to **Số mật lệnh mỗi ngày** (1 to 10) a day, the game's own limit, so at most 11 turns a day, or 12 with VIP's second free turn, counted as soon as each is used. It never buys one.
 
 A run buys at most 3 new targets. A target offline, out of reach with its option off, not found after 8 tries, or not defeated in 3 minutes ends the run as nothing to do now; a prompt it doesn't expect, a death it doesn't revive from within 30 s, or a step it can't confirm stops it, and nothing is pressed twice. Thích Khách controls the character, so it runs only while no other routine does. It has only run in fixture tests. See [Thích Khách findings](../docs/findings/assassin.md).
 

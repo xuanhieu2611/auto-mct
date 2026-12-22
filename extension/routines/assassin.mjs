@@ -13,9 +13,11 @@ export const ACTIVE = 1;
 export const READY = 2;
 export const LATE = 3;
 export const FAILED = 4;
-// Turns a day, free and extra together, as Autonhalam counts them, and the extras the player may allow a day.
-export const MAX_TURNS = 10;
-export const EXTRA_MAX = 8;
+// The extras the game allows a day, from Thích Khách Mật Lệnh, as the user said on 2026-12-22. The free turns are the
+// server's own `limit`: 1, or 2 with VIP. So a day has at most `limit` + EXTRA_MAX turns. Autonhalam stops at 8 extras
+// and 10 turns.
+export const EXTRA_MAX = 10;
+export const maxTurns = limit => limit + EXTRA_MAX;
 // A new target costs this much TPoint, and is bought after more than DEATH_LIMIT deaths on one target. A run buys
 // at most REROLL_LIMIT, so a string of unreachable targets can't keep spending.
 export const REROLL_COST = 5;
@@ -73,7 +75,7 @@ export function nextAssassinStep(settings, facts, { kills = 0, extras = 0 } = {}
     case NONE:
       if (state.closed) return none('Giờ này game không cho nhận Thích Khách.');
       if (state.taken < state.limit) return facts.nearAccept ? { kind: 'accept' } : { kind: 'go' };
-      if (state.taken >= MAX_TURNS) return none(`Đã nhận đủ ${MAX_TURNS} lượt Thích Khách hôm nay.`);
+      if (state.taken >= maxTurns(state.limit)) return none(`Đã nhận đủ ${maxTurns(state.limit)} lượt Thích Khách hôm nay.`);
       if (!settings.extras) return none('Đã hết lượt Thích Khách miễn phí hôm nay.');
       if (extras <= 0) return none(`Đã dùng đủ ${settings.extraCount} Thích Khách Mật Lệnh hôm nay.`);
       if (!(facts.letters > 0)) return none('Không còn Thích Khách Mật Lệnh trong túi.');

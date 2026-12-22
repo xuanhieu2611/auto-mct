@@ -64,6 +64,12 @@ function el(tag, { text = '', classes = [], parent = null, attrs = {}, onClick =
 function gameFixture(t, {
   state = {}, letters = 0, order = { name: 'Kẻ Thù', channel: 1, map: 'Hoa Sơn', x: 40, y: 50, online: true }, gold = 20, respond = true,
   handinTakes = 1, extraPrompt = null, rerollPrompt = null,
+  // The world map, as the live one has it: Hoa Sơn's field map with its gates, and two phó bản copies of the same name
+  // with none.
+  world = [
+    { id: 20005, name: 'Hoa Sơn', levelLimit: 30, to: [20002] }, { id: 20246, name: 'Hoa Sơn', levelLimit: 0, to: [] },
+    { id: 20248, name: 'Hoa Sơn', levelLimit: 0, to: [] }, { id: 20002, name: 'Tương Dương', levelLimit: 0, to: [20005] },
+  ],
 } = {}) {
   const root = el('body');
   const giver = { id: 0xc0000000 + 1681, kind: 2, cfgId: 1681, name: 'Lục Tiểu Phụng', tx: 77, ty: 146 };
@@ -91,7 +97,10 @@ function gameFixture(t, {
       emits.push([name, event]);
       for (const listener of listeners.get(name) ?? []) listener(event);
       if (name === 'worldmap:graph') {
-        event.load = () => Promise.resolve({ scenes: new Map([[20005, { id: 20005, name: 'Hoa Sơn', levelLimit: 30 }], [20002, { id: 20002, name: 'Tương Dương', levelLimit: 0 }]]) });
+        event.load = () => Promise.resolve({
+          scenes: new Map(world.map(({ to, ...scene }) => [scene.id, scene])),
+          edges: new Map(world.map(({ id, to }) => [id, to.map(other => ({ to: other, portals: [] }))])),
+        });
       }
       if (name === 'channel:change' && respond) game.channel = { id: event.id, name: `Kênh ${event.id}` };
     },
@@ -253,9 +262,9 @@ const facts = (state, extra = {}) => ({
 
 test('the choices are normalized with every paid option off', () => {
   assert.deepEqual(settings, { rerollMap: false, rerollDeaths: false, extras: false, extraCount: 1 });
-  assert.deepEqual(normalizeAssassinSettings({ rerollMap: true, rerollDeaths: 'yes', extras: true, extraCount: 9 }),
+  assert.deepEqual(normalizeAssassinSettings({ rerollMap: true, rerollDeaths: 'yes', extras: true, extraCount: 11 }),
     { rerollMap: true, rerollDeaths: false, extras: true, extraCount: 1 });
-  assert.equal(normalizeAssassinSettings({ extraCount: 8 }).extraCount, 8);
+  assert.equal(normalizeAssassinSettings({ extraCount: 10 }).extraCount, 10);
 });
 
 test('a free turn is taken at Lục Tiểu Phụng, and a running mission is hunted, handed in, and claimed', () => {
@@ -279,7 +288,12 @@ test('with no free turn left, extras need the choice, today\'s count, and a Mậ
   assert.equal(nextAssassinStep(on, used, { extras: 2 }).kind, 'extra');
   assert.match(nextAssassinStep(on, used, { extras: 0 }).message, /Đã dùng đủ 2 Thích Khách Mật Lệnh hôm nay/);
   assert.match(nextAssassinStep(on, { ...used, letters: 0 }, { extras: 2 }).message, /Không còn Thích Khách Mật Lệnh trong túi/);
-  assert.match(nextAssassinStep(on, facts({ taken: 10, limit: 2 }, { letters: 3 }), { extras: 2 }).message, /đủ 10 lượt/);
+  assert.match(nextAssassinStep(on, facts({ taken: 12, limit: 2 }, { letters: 3 }), { extras: 2 }).message, /đủ 12 lượt/);
+  // Without VIP: 1 free turn and 10 extras.
+  assert.equal(nextAssassinStep(on, facts({ taken: 0, limit: 1 }, { nearAccept: true, letters: 3 }), { extras: 2 }).kind, 'accept');
+  assert.equal(nextAssassinStep(on, facts({ taken: 1, limit: 1 }, { letters: 3 }), { extras: 2 }).kind, 'extra');
+  assert.equal(nextAssassinStep(on, facts({ taken: 10, limit: 1 }, { letters: 3 }), { extras: 2 }).kind, 'extra');
+  assert.match(nextAssassinStep(on, facts({ taken: 11, limit: 1 }, { letters: 3 }), { extras: 2 }).message, /đủ 11 lượt/);
 
   // Today's count is per Vietnam day.
   const now = Date.UTC(2026, 11, 20, 18, 0);
@@ -352,6 +366,15 @@ test('the target is read from the Mật Lệnh, its map looked up in the world m
   assert.equal(fixture.refresh.clicks, 0);
   assert.equal(fixture.cancelTask.clicks, 0);
   assert.equal(fixture.slots.get(30).count, 1, 'reading spends no Mật Lệnh');
+});
+
+test('a map name two walkable maps share is not guessed', async t => {
+  const world = [{ id: 20005, name: 'Hoa Sơn', levelLimit: 30, to: [20015] }, { id: 20015, name: 'Hoa Sơn', levelLimit: 90, to: [20005] }];
+  const fixture = gameFixture(t, { state: { status: 1, taken: 1, target: 700 }, letters: 1, world });
+  fixture.command('start', { op: 'order' });
+  const result = await poll(fixture);
+  assert.equal(result.done, true, result.message);
+  assert.equal(result.order.sceneId, null);
 });
 
 test('a target not on the server is reported offline', async t => {
@@ -428,6 +451,28 @@ test('an extra uses one Mật Lệnh and confirms only the exact use prompt, onc
   assert.equal(box.ok.clicks, 1);
   assert.equal(fixture.game.items.actions.uses, 1);
   assert.equal(fixture.st.status, 1);
+});
+
+test('an extra waits for a slow server to give the target', async t => {
+  let start = null;
+  const slow = gameFixture(t, { state: { status: 0, taken: 2, limit: 2 }, letters: 2, extraPrompt: begin => { start = begin; } });
+  assert.equal(slow.command('start', { op: 'extra' }, 'slow').active, true);
+  slow.advance(100_000);
+  assert.equal(slow.command('status', undefined, 'slow').active, true);
+  start();
+  const result = await poll(slow, 'slow');
+  assert.equal(result.done, true, result.message);
+  assert.equal(slow.game.items.actions.uses, 1);
+});
+
+test('an extra the server never answers ends uncertain, saying the Mật Lệnh is still in the bag', async t => {
+  const silent = gameFixture(t, { state: { status: 0, taken: 2, limit: 2 }, letters: 2, extraPrompt: () => {} });
+  silent.command('start', { op: 'extra' }, 'silent');
+  silent.advance(120_000);
+  const stopped = silent.command('status', undefined, 'silent');
+  assert.equal(stopped.uncertain, true);
+  assert.match(stopped.message, /sau 2 phút game chưa nhận, Mật Lệnh vẫn còn trong túi/);
+  assert.equal(silent.game.items.actions.uses, 1);
 });
 
 test('a prompt to buy a Mật Lệnh after using one is never pressed', async t => {

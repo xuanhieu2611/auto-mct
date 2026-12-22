@@ -11,8 +11,9 @@
 //   with its "Thoát". The map is looked up by name in the client's world map.
 // - reroll: the same window's "5 tpoint tạo mới mục tiêu", pressed once, confirmed by a new target and exactly 5
 //   TPoint gone. A prompt that follows is confirmed once only if it is exactly about 5 TPoint and the target.
-// - extra: use a Mật Lệnh with no mission running, confirmed by a mission running with a target. A prompt that follows
-//   is confirmed once only if it is exactly about using a Thích Khách Mật Lệnh, with no buying, TPoint, or vàng.
+// - extra: use a Mật Lệnh with no mission running, confirmed by a mission running with a target within 2 minutes, since the
+//   server can be slow to send it. A prompt that follows is confirmed once only if it is exactly about using a Thích
+//   Khách Mật Lệnh, with no buying, TPoint, or vàng.
 // Any other dialog stops a step. Nothing is retried: a press whose result isn't confirmed ends the step as uncertain.
 export function assassinPage(command, origin, characterId, runId, settings = {}) {
   const report = (message, extra = {}) => ({ active: false, message, ...extra });
@@ -42,6 +43,8 @@ export function assassinPage(command, origin, characterId, runId, settings = {})
 
   const TASK = 20001;
   const LETTER = 9709;
+  // How long an extra waits for the server to start the mission after the Mật Lệnh is used.
+  const EXTRA_MS = 120_000;
   const GIVER = { id: 1681, name: 'Lục Tiểu Phụng', sceneId: 20002, sceneName: 'Tương Dương' };
   const player = () => scene.main;
   const reach = (a, b) => Math.max(Math.abs(a.tx - b.tx), Math.abs(a.ty - b.ty));
@@ -285,7 +288,11 @@ export function assassinPage(command, origin, characterId, runId, settings = {})
       message = `Đang tìm bản đồ ${order.map}…`;
     }
     if (graph === null) return Date.now() >= deadline ? end('Chưa đọc được bản đồ thế giới.') : pending();
-    const scenes = graph && typeof graph.scenes?.values === 'function' ? [...graph.scenes.values()].filter(entry => entry?.name === order.map) : [];
+    // Several scenes can share a name: Hoa Sơn and Viên Nguyệt each have phó bản copies. Those have no gates in the world
+    // map, so only a scene with a gate out, one that can be walked to, is the target's.
+    const named = graph && typeof graph.scenes?.values === 'function' ? [...graph.scenes.values()].filter(entry => entry?.name === order.map) : [];
+    const gated = entry => graph.edges?.get?.(entry.id)?.length > 0;
+    const scenes = named.length > 1 ? named.filter(gated) : named;
     const found = scenes.length === 1 && Number.isSafeInteger(scenes[0].id) ? scenes[0] : null;
     return end('', { done: true, order: { ...order, sceneId: found?.id ?? null, levelLimit: found?.levelLimit ?? 0 } });
   }
@@ -345,13 +352,16 @@ export function assassinPage(command, origin, characterId, runId, settings = {})
     return pending();
   }
 
-  // Extra: one Mật Lệnh used with no mission running.
+  // Extra: one Mật Lệnh used with no mission running. The server can take well over 8 s to send the new mission's
+  // state, so the wait is long, and starts again once the use prompt is confirmed.
+  let held = null;
   function extra() {
     if (phase === 'use') {
+      held = letters();
       const unusable = useLetter();
       if (unusable) return end(unusable);
       phase = 'sent';
-      after(8000);
+      after(EXTRA_MS);
       message = 'Đã dùng 1 Thích Khách Mật Lệnh. Đang chờ game giao mục tiêu…';
       return pending();
     }
@@ -359,6 +369,7 @@ export function assassinPage(command, origin, characterId, runId, settings = {})
     if (ok && !answered) {
       answered = true;
       ok.click();
+      after(EXTRA_MS);
       return pending();
     }
     if (shown(document, '.vl-alert, .it-prompt').length || prompted()) {
@@ -366,8 +377,11 @@ export function assassinPage(command, origin, characterId, runId, settings = {})
     }
     const now = state();
     if (now?.status === 1 && now.target > 0) return end('Đã dùng 1 Thích Khách Mật Lệnh.', { done: true });
-    if (Date.now() >= deadline) return end('Đã dùng Thích Khách Mật Lệnh nhưng game chưa giao mục tiêu. Hãy kiểm tra trong game.', { uncertain: true });
-    return pending();
+    if (Date.now() < deadline) return pending();
+    const wait = `${EXTRA_MS / 60_000} phút`;
+    if (now?.status === 1) return end(`Game đã nhận Thích Khách nhưng sau ${wait} vẫn chưa giao mục tiêu. Hãy kiểm tra trong game.`, { uncertain: true });
+    if (letters() === held) return end(`Đã dùng Thích Khách Mật Lệnh nhưng sau ${wait} game chưa nhận, Mật Lệnh vẫn còn trong túi. Hãy kiểm tra trong game.`, { uncertain: true });
+    return end(`Đã dùng Thích Khách Mật Lệnh nhưng sau ${wait} game chưa giao mục tiêu. Hãy kiểm tra trong game.`, { uncertain: true });
   }
 
   function poll() {
