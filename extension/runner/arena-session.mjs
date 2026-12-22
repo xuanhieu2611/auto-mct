@@ -4,7 +4,7 @@ import {
   formStep, gone, joinStep, limitReached, matchStep, mates, normalizeArenaSettings, phaseRound, readyPhase, settingsProblem,
   skipFor, teamNames, teamPhase,
 } from '../routines/arena.mjs';
-import { loadTrainingSettings } from '../side-panel/training-settings.mjs';
+import { loadPkSettings } from '../side-panel/pk-settings.mjs';
 
 // Where the player's Liên Đấu 3vs3 choices are saved, in the account's own `storage.local`.
 const SETTINGS_KEY = 'arenaSettings';
@@ -32,7 +32,7 @@ const SAME_STEP_LIMIT = 2;
 // One account's Liên Đấu 3vs3, apart from any panel. It owns the player's saved choices and the run. The three accounts
 // of a team each run it, and coordinate through `team`, the app's channel (teamOf(api)): the leader forms the game's
 // team, kicks anyone else, and presses Bắt đầu; the members accept its invite and agree to its registration; each
-// plays its matches (flags on Vân Đài, Thần Phù, the boss spot, else Tự Đánh, jumping as the player's Tự Đánh settings
+// plays its matches (flags on Vân Đài, Thần Phù, the boss spot, else Tự Đánh, jumping as the player's Tự PK settings
 // say), presses the result's Thoát thi đấu once if the game doesn't send it back, and then reads its Túi Liên Đấu. A run
 // ends when the arena's hours end, with Dừng khi đủ chân khí at the day's chân khí limit, or when a teammate ends. Each
 // page step is confirmed before the next; none is retried. The snapshot's `outcome` says how the last run ended, for
@@ -445,7 +445,7 @@ export function createArenaSession({ arena, fighter, storage, team, timing = {},
         if (s.stopping) return finish(s, 'Đã hủy.');
         if (!target) return finish(s, message);
         s.target = target;
-        const { jumpToPlayers, pkJumpStyle } = await loadTrainingSettings(storage);
+        const { jumpToPlayers, pkJumpStyle } = await loadPkSettings(storage);
         s.training = { jumpToPlayers, pkJumpStyle };
         finish(s, ...await run(s));
       } catch {

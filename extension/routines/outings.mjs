@@ -84,7 +84,7 @@ export const sameSpot = (a, b) => a.origin === b.origin && a.characterId === b.c
   && a.sceneId === b.sceneId && a.tx === b.tx && a.ty === b.ty;
 
 export function rotationSpots(settings, target) {
-  if (!settings.spotRotation || settings.wholeMap || settings.map || settings.targetMode === 'playersOnly') return [];
+  if (!settings.spotRotation || settings.wholeMap || settings.map) return [];
   return (settings.spots ?? []).filter(spot => validSpot(spot)
     && spot.origin === target.origin && spot.characterId === target.characterId);
 }
@@ -104,7 +104,7 @@ export function nextOuting(facts, settings, now) {
     socBau: settings.socBau === true && !!facts.socSlot && now >= facts.socSlot.openAt && now < facts.socSlot.endAt
       && facts.socDone !== true,
     spot: settings.spotRotation === true && settings.spots?.length >= 2 && !settings.wholeMap && !settings.map
-      && settings.targetMode !== 'playersOnly' && Number.isInteger(facts.liveInRange) && facts.liveInRange < 2
+      && Number.isInteger(facts.liveInRange) && facts.liveInRange < 2
       && Number.isFinite(facts.emptySinceMs) && now - facts.emptySinceMs >= SPOT_EMPTY_MS,
   };
   return OUTINGS.find(kind => due[kind]) ?? null;

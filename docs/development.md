@@ -20,7 +20,7 @@ A source checkout shows the panel's developer view: Check map under **Phó bản
 
 [`extension/build.mjs`](../extension/build.mjs) decides it: `RELEASE` is `false` in the repository, so loading `extension/` unpacked or running the app with `npm start` gives the developer view. The [release workflow](#releasing) runs [`scripts/stamp-release.mjs`](../scripts/stamp-release.mjs) before it zips the extension and before it packages the app, so both shipped files show only the user view.
 
-Everything else is the user view, in Vietnamese, in both builds. Tự Đánh's **Nhật ký** stays in the user view, and its **Sao chép nhật ký** copies the version, settings, metrics, status, and every note as plain text, so a player can paste it into a bug report.
+Everything else is the user view, in Vietnamese, in both builds. Tự Đánh's and Tự PK's **Nhật ký** stay in the user view, and each **Sao chép nhật ký** copies the version, settings, Tự Đánh's metrics, the status, and every note as plain text, so a player can paste it into a bug report.
 
 ## Verify behavior in layers
 

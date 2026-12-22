@@ -310,11 +310,11 @@ function memoryStorage(data = {}) {
     set: async (items) => { Object.assign(data, items); },
   };
 }
-// One account's session on the world and the team channel, with the team's names and `choices` saved, and its Tự Đánh
-// settings `training` if given.
-async function accountSession(world, channel, id, name, choices = {}, timing = {}, training) {
+// One account's session on the world and the team channel, with the team's names and `choices` saved, and any other
+// `saved` storage entries, such as its Tự PK settings.
+async function accountSession(world, channel, id, name, choices = {}, timing = {}, saved = {}) {
   const { arena, fighter } = world.account(name);
-  const storage = memoryStorage({ arenaSettings: { ...CHOICES, ...choices }, ...(training ? { trainingSettings: training } : {}) });
+  const storage = memoryStorage({ arenaSettings: { ...CHOICES, ...choices }, ...saved });
   const session = createArenaSession({ arena, fighter, storage, team: channel.join(id), timing: { ...TIMING, ...timing }, clock: () => OPEN });
   await new Promise(resolve => setImmediate(resolve));
   return session;
@@ -374,12 +374,15 @@ test('three accounts form the team, kick an outsider, queue, fight, loot, and st
   assert.equal(channel.join('d').read(LEADER)?.phase, 'done');
 });
 
-test('fights in a match use each account\'s saved Tự Đánh jump switch and style', async () => {
+test('fights in a match use each account\'s saved Tự PK jump switch and style, not Tự Đánh\'s', async () => {
   const world = arenaWorld({ limit: 5_000 });
   const channel = createTeam();
   const sessions = [
-    await accountSession(world, channel, 'a', LEADER, {}, {}, { jumpToPlayers: true, pkJumpStyle: 'retreat' }),
-    await accountSession(world, channel, 'b', MEMBERS[0], {}, {}, { jumpToPlayers: false }),
+    await accountSession(world, channel, 'a', LEADER, {}, {}, { pkSettings: { jumpToPlayers: true, pkJumpStyle: 'retreat' } }),
+    // Tự Đánh's own switch is for training only.
+    await accountSession(world, channel, 'b', MEMBERS[0], {}, {}, {
+      pkSettings: { jumpToPlayers: false }, trainingSettings: { jumpToPlayers: true, pkJumpStyle: 'retreat' },
+    }),
     await accountSession(world, channel, 'c', MEMBERS[1]),
   ];
   await Promise.all(sessions.map(session => session.start()));

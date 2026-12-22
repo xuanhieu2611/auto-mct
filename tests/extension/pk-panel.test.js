@@ -1,0 +1,186 @@
+// The Tự PK controls on a fake DOM: settings load, save on each valid change, lock while running or while another
+// routine runs, and the Nhật ký shows the run's notes like Tự Đánh's.
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const { createDocument } = require('../fake-dom.js');
+
+const load = import('../../extension/side-panel/pk-panel.mjs');
+const settingsLoad = import('../../extension/side-panel/pk-settings.mjs');
+
+const AT = Date.UTC(2026, 11, 21, 10, 0, 0);
+const event = (text, seconds, count = 1) => ({ at: AT + seconds * 1000, text, count });
+
+// A Tự PK session: each update is a fresh copy, as the session host sends.
+async function fakeSession(patch = {}) {
+  const { normalizePkSettings } = await settingsLoad;
+  const listeners = new Set();
+  let snap = { phase: 'off', message: '', casts: 0, events: [], stats: null, settings: normalizePkSettings(), ...patch };
+  const session = {
+    saves: [],
+    starts: 0,
+    stops: 0,
+    snapshot: () => snap,
+    subscribe(listener) {
+      listeners.add(listener);
+      return () => listeners.delete(listener);
+    },
+    reply(change = {}) {
+      snap = { ...structuredClone(snap), ...change };
+      for (const listener of listeners) listener(snap);
+    },
+    busy: () => snap.phase !== 'off',
+    async saveSettings(settings) {
+      session.saves.push(settings);
+      session.reply({ settings: normalizePkSettings(settings) });
+    },
+    async start() {
+      session.starts++;
+      session.reply({ phase: 'on', message: 'Đang đánh…' });
+    },
+    async stop() {
+      session.stops++;
+      session.reply({ phase: 'off', message: 'Đã dừng Tự Đánh.' });
+    },
+  };
+  return session;
+}
+
+async function mount(session, { otherBusy = () => false, holder = () => null } = {}) {
+  const { mountPkPanel } = await load;
+  const document = createDocument();
+  const byId = id => document.getElementById(id);
+  const options = [['guild', 'Chừa bang hội'], ['party', 'Chừa tổ đội'], ['spouse', 'Chừa phu thê']].map(([value, textContent]) => {
+    const option = document.createElement('input');
+    Object.assign(option, { value, nextElementSibling: { textContent } });
+    return option;
+  });
+  byId('pk-spare').querySelectorAll = () => options;
+  byId('pk-lock').closest = () => document.createElement('section');
+  const copied = [];
+  const panel = mountPkPanel({
+    document, session, otherBusy, holder,
+    api: { runtime: { getManifest: () => ({ version: '1.2.3' }) } },
+    clipboard: { writeText: async (text) => { copied.push(text); } },
+    onChange: () => {},
+  });
+  const settings = byId('pk-settings');
+  const change = () => settings.dispatchEvent({ type: 'change' });
+  const copy = async () => {
+    byId('copy-pk-log').click();
+    await new Promise(resolve => setImmediate(resolve));
+    return copied.at(-1);
+  };
+  return { panel, byId, options, change, copy };
+}
+
+test('the saved settings load, each change saves them all, and Bắt đầu starts the session', async () => {
+  const session = await fakeSession({
+    settings: { wholeMap: false, range: 12, jumpToPlayers: true, pkJumpStyle: 'retreat', spare: { guild: true, party: false, spouse: false, names: ['Bạn', 'Bè'] } },
+  });
+  const { byId, options, change } = await mount(session);
+  assert.equal(byId('pk-whole-map').checked, false);
+  assert.equal(byId('pk-range-row').hidden, false);
+  assert.equal(byId('pk-range').value, 12);
+  assert.equal(byId('pk-jump').checked, true);
+  assert.equal(byId('pk-jump-style-row').hidden, false);
+  assert.equal(byId('pk-jump-style').value, 'retreat');
+  assert.deepEqual(options.map(option => option.checked), [true, false, false]);
+  assert.equal(byId('pk-spare-names').value, 'Bạn\nBè');
+  assert.equal(byId('start-pk').disabled, false);
+  assert.match(byId('pk-summary').textContent, /Phạm vi12 ô.*Người chơiChừa bang hộiChừa theo tênLùi giữ tầm/);
+
+  byId('pk-whole-map').checked = true;
+  byId('pk-jump').checked = false;
+  options[1].checked = true;
+  byId('pk-spare-names').value = ' Ba, Bốn ';
+  change();
+  assert.deepEqual(session.saves.at(-1), {
+    wholeMap: true, range: 12, jumpToPlayers: false, pkJumpStyle: 'retreat', spare: { guild: true, party: true, spouse: false, names: ['Ba', 'Bốn'] },
+  });
+  assert.equal(byId('pk-range-row').hidden, true);
+  assert.equal(byId('pk-jump-style-row').hidden, true);
+  assert.match(byId('pk-summary').textContent, /Phạm viToàn bản đồ/);
+
+  // A number still being typed isn't saved.
+  const saved = session.saves.length;
+  byId('pk-range').validity = { valid: false };
+  byId('pk-settings').dispatchEvent({ type: 'input' });
+  assert.equal(session.saves.length, saved);
+  byId('pk-range').validity = { valid: true };
+
+  byId('start-pk').click();
+  assert.equal(session.starts, 1);
+  assert.equal(byId('pk-settings').open, false, 'the settings fold to their summary');
+});
+
+test('the settings lock while Tự PK runs, Dừng stops it, and the status line says what it does', async () => {
+  const session = await fakeSession();
+  const { byId, options } = await mount(session);
+  const controls = () => [byId('pk-whole-map'), byId('pk-range'), byId('pk-jump'), byId('pk-spare-names'), ...options];
+  assert.ok(controls().every(control => !control.disabled));
+  assert.equal(byId('stop-pk').hidden, true);
+  byId('start-pk').click();
+  assert.ok(controls().every(control => control.disabled));
+  assert.equal(byId('start-pk').hidden, true);
+  assert.equal(byId('stop-pk').hidden, false);
+  assert.equal(byId('pk-status').hidden, false);
+  assert.equal(byId('pk-status').textContent, 'Đang đánh…');
+  session.reply({ message: 'Đang quét bản đồ tìm người chơi…' });
+  assert.equal(byId('pk-status').textContent, 'Đang quét bản đồ tìm người chơi…');
+  session.reply({ phase: 'stopping', message: 'Đang dừng…' });
+  assert.equal(byId('stop-pk').disabled, true);
+  assert.equal(byId('pk-state').hidden, false);
+  session.reply({ phase: 'on', message: 'Đang đánh…' });
+  byId('stop-pk').click();
+  assert.equal(session.stops, 1);
+  assert.ok(controls().every(control => !control.disabled));
+  assert.equal(byId('pk-status').hidden, false);
+  assert.equal(byId('pk-status').textContent, 'Đã dừng Tự Đánh.');
+});
+
+test('another running routine locks Tự PK and is named; settings unread keep Bắt đầu off', async () => {
+  const session = await fakeSession({ settings: null });
+  let other = false;
+  const heading = { textContent: 'Tự Đánh', lang: 'vi' };
+  const { panel, byId } = await mount(session, { otherBusy: () => other, holder: () => (other ? heading : null) });
+  assert.equal(byId('start-pk').disabled, true);
+  session.reply({ settings: { wholeMap: true, range: 20, jumpToPlayers: false, pkJumpStyle: 'around', spare: { guild: false, party: true, spouse: false, names: [] } } });
+  assert.equal(byId('start-pk').disabled, false);
+  other = true;
+  panel.sync();
+  assert.equal(byId('start-pk').disabled, true);
+  assert.equal(byId('pk-whole-map').disabled, true);
+  assert.equal(byId('pk-lock').hidden, false);
+  assert.equal(byId('pk-lock').textContent, 'Chờ Tự Đánh dừng');
+  byId('start-pk').click();
+  assert.equal(session.starts, 0);
+  other = false;
+  panel.sync();
+  assert.equal(byId('pk-lock').hidden, true);
+});
+
+test('the Nhật ký shows the run\'s notes, copies them with the settings, and starts over for another account', async () => {
+  const session = await fakeSession({ phase: 'on', events: [{ ...event('Bắt đầu', 0), session: true }] });
+  const { panel, byId, copy } = await mount(session);
+  assert.equal(byId('pk-log').hidden, true, 'nothing noted besides the start');
+  session.reply({ events: [{ ...event('Bắt đầu', 0), session: true }, event('Đánh Kẻ Thù', 3, 2)] });
+  assert.equal(byId('pk-log').hidden, false);
+  assert.equal(byId('pk-latest').textContent, 'Đánh Kẻ Thù (×2)');
+  assert.equal(byId('pk-note-count').textContent, '1 ghi chú');
+  const report = await copy();
+  assert.match(report, /^Auto MCT 1\.2\.3 · tiện ích Chrome/);
+  assert.match(report, /Phạm vi: Toàn bản đồ\nNgười chơi: Chừa tổ đội/);
+  assert.match(report, /Đánh Kẻ Thù \(×2\)$/);
+  assert.equal(byId('copy-pk-status').textContent, 'Đã sao chép.');
+  byId('pk-log').open = true;
+  byId('pk-log').dispatchEvent({ type: 'toggle' });
+  assert.equal(byId('pk-events').children.length, 2);
+
+  const other = await fakeSession({ events: [event('Tài khoản B', 9)] });
+  panel.show(other);
+  session.reply({ events: [event('Muộn', 10)] });
+  assert.equal(byId('pk-log').open, false);
+  assert.equal(byId('copy-pk-status').textContent, '');
+  assert.equal(byId('pk-latest').textContent, 'Tài khoản B');
+  assert.doesNotMatch(await copy(), /Kẻ Thù|Muộn/);
+});

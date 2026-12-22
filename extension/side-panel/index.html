@@ -26,6 +26,7 @@
       <span id="running-count" class="running-count"></span>
       <button type="button" id="running-review" class="rjump" hidden>Xem giá</button>
       <button type="button" class="rstop" data-proxy="stop-training" data-tab="combat" hidden><span class="i-stop" aria-hidden="true"></span>Tự Đánh</button>
+      <button type="button" class="rstop" data-proxy="stop-pk" data-tab="pk" hidden><span class="i-stop" aria-hidden="true"></span>Tự PK</button>
       <button type="button" class="rstop" data-proxy="stop-dungeon" data-tab="dungeon" hidden><span class="i-stop" aria-hidden="true"></span>Phó bản</button>
       <button type="button" class="rstop" data-proxy="stop-mission" data-tab="mission" hidden><span class="i-stop" aria-hidden="true"></span>Nhiệm vụ</button>
       <button type="button" class="rstop" data-proxy="stop-daily" data-tab="daily" hidden><span class="i-stop" aria-hidden="true"></span>Hàng ngày</button>
@@ -39,6 +40,7 @@
     <nav class="tabs" aria-label="Chức năng">
       <div role="tablist" class="tablist">
         <button type="button" role="tab" id="tab-combat" aria-controls="combat" aria-selected="true">Tự Đánh</button>
+        <button type="button" role="tab" id="tab-pk" aria-controls="pk" aria-selected="false" tabindex="-1">PK</button>
         <button type="button" role="tab" id="tab-dungeon" aria-controls="dungeon" aria-selected="false" tabindex="-1">Phó bản</button>
         <button type="button" role="tab" id="tab-mission" aria-controls="mission" aria-selected="false" tabindex="-1">Nhiệm vụ</button>
         <button type="button" role="tab" id="tab-daily" aria-controls="daily" aria-selected="false" tabindex="-1">Hàng ngày</button>
@@ -129,7 +131,6 @@
                     <option value="monsters" selected>Chỉ đánh quái</option>
                     <option value="all" data-note="Đánh cả người chơi khi luật PK cho phép.">Mọi mục tiêu</option>
                     <option value="players" data-note="Đánh người chơi trong phạm vi người chơi trước mọi con quái. Chế độ PK của bạn quyết định đánh được ai.">Ưu tiên người chơi</option>
-                    <option value="playersOnly" data-note="Chỉ đánh người chơi trong phạm vi, không bao giờ đánh quái. Chế độ PK của bạn quyết định đánh được ai.">Chỉ đánh người chơi</option>
                   </select>
                 </label>
                 <p id="training-target-note" class="hint" hidden></p>
@@ -178,7 +179,7 @@
                 <span id="training-fold-fight-sum" class="fold-sum"></span>
               </summary>
               <div class="fold-body">
-                <div class="row" id="training-elites-row">
+                <div class="row">
                   <span class="row-label"><label for="training-elites"><span>Đánh Tinh Anh<small>và boss có tên</small></span></label>
                     <button type="button" class="q" aria-expanded="false" aria-controls="training-elites-note" aria-label="Giải thích Tinh Anh">?</button>
                   </span>
@@ -186,7 +187,7 @@
                   <p id="training-elites-note" class="hint" hidden>Tinh Anh trong tầm của một chiêu đã sẵn sàng được đánh trước quái thường, và nhận mọi chiêu đến khi chết hoặc ra khỏi tầm.</p>
                 </div>
 
-                <div class="row" id="training-one-shot-row">
+                <div class="row">
                   <span class="row-label"><label for="training-one-shot"><span>Một chiêu một quái<small>đổi quái sau mỗi chiêu</small></span></label>
                     <button type="button" class="q" aria-expanded="false" aria-controls="training-one-shot-note" aria-label="Giải thích một chiêu một quái">?</button>
                   </span>
@@ -194,7 +195,7 @@
                   <p id="training-one-shot-note" class="hint" hidden>Hợp khi một chiêu thường giết được quái. Sau mỗi chiêu là đổi sang quái khác, đi bộ giữa các chiêu và dừng lại ra chiêu khi có chiêu sẵn sàng.</p>
                 </div>
 
-                <div class="row" id="training-tenth-kill-row">
+                <div class="row">
                   <span class="row-label"><label for="training-tenth-kill"><span>Liên trảm thứ 10<small>dành cho quái nhiều máu nhất</small></span></label>
                     <button type="button" class="q" aria-expanded="false" aria-controls="training-tenth-kill-note" aria-label="Giải thích Liên trảm thứ 10">?</button>
                   </span>
@@ -381,7 +382,7 @@
                     <button type="button" class="q" aria-expanded="false" aria-controls="training-jump-note" aria-label="Giải thích nhảy liên tục khi PK">?</button>
                   </span>
                   <input id="training-jump" class="switch" type="checkbox" role="switch" aria-describedby="training-jump-note">
-                  <p id="training-jump-note" class="hint" hidden>Trong lúc đánh người chơi, nhảy liên tục theo kiểu đã chọn, gần như không đáp đất. Chiêu vẫn ra trên không. Người chơi ngoài tầm thì nhảy tới gần. Hết Thể lực thì đánh dưới đất cho tới khi đủ để nhảy lại. Cũng dùng cho Liên Đấu 3vs3 và Thích Khách.</p>
+                  <p id="training-jump-note" class="hint" hidden>Trong lúc đánh người chơi, nhảy liên tục theo kiểu đã chọn, gần như không đáp đất. Chiêu vẫn ra trên không. Người chơi ngoài tầm thì nhảy tới gần. Hết Thể lực thì đánh dưới đất cho tới khi đủ để nhảy lại. Liên Đấu 3vs3 và Thích Khách nhảy theo cài đặt của tab PK.</p>
                 </div>
                 <div class="row" id="training-pk-jump-style-row" hidden>
                   <label class="row-label" for="training-pk-jump-style">Kiểu nhảy</label>
@@ -410,6 +411,96 @@
               </div>
             </details>
             <p class="opts-foot">Cài đặt được lưu tự động và khóa lại trong lúc Tự Đánh chạy.</p>
+          </div>
+        </details>
+      </section>
+
+      <section class="sect" id="pk" role="tabpanel" aria-labelledby="tab-pk" hidden>
+        <span class="watermark han" aria-hidden="true">鬥</span>
+        <div class="sect-head">
+          <h2 id="pk-heading" class="cal">Tự PK</h2>
+          <span class="seal" aria-hidden="true"><span class="seal-face han">鬥</span></span>
+          <span id="pk-state" class="state" data-mode="off" role="status" hidden>Tắt</span>
+          <span id="pk-lock" class="lock-note" hidden></span>
+        </div>
+        <p class="sect-sub">Chỉ đánh người chơi mà chế độ PK của bạn cho phép, bằng các chiêu trên thanh phím 1–0, không bao giờ đánh quái. Không tự hồi sinh. Tắt Tự Đánh của game trước khi bắt đầu.</p>
+
+        <button id="start-pk" class="btn btn-ink btn-hero"><span class="i-play" aria-hidden="true"></span>Bắt đầu</button>
+        <button id="stop-pk" class="btn btn-stop btn-hero" disabled hidden><span class="i-stop" aria-hidden="true"></span>Dừng</button>
+        <p id="pk-status" class="status" role="status" tabindex="-1"></p>
+        <details id="pk-log" class="settings log" hidden>
+          <summary><span class="log-title">Nhật ký</span><span id="pk-latest" class="log-latest"></span><span id="pk-note-count" class="log-count"></span></summary>
+          <ol id="pk-events" class="events"></ol>
+          <div class="log-actions">
+            <button type="button" id="copy-pk-log" class="btn btn-ghost btn-small">Sao chép nhật ký</button>
+            <span id="copy-pk-status" class="status" role="status"></span>
+          </div>
+          <p class="log-help">Gặp lỗi? Sao chép nhật ký rồi gửi cho người làm Auto MCT.</p>
+        </details>
+
+        <details id="pk-settings" class="settings card" open>
+          <summary>
+            <span class="set-title">Cài đặt</span>
+            <span id="pk-summary" class="sum-grid"></span>
+            <span class="set-action" aria-hidden="true"></span>
+          </summary>
+          <div class="opts">
+            <div class="basics">
+              <div class="row">
+                <span class="row-label"><label for="pk-whole-map"><span>Toàn bản đồ<small>đi tìm người chơi khắp bản đồ</small></span></label>
+                  <button type="button" class="q" aria-expanded="false" aria-controls="pk-whole-map-note" aria-label="Giải thích toàn bản đồ">?</button>
+                </span>
+                <input id="pk-whole-map" class="switch" type="checkbox" role="switch" checked aria-describedby="pk-whole-map-note">
+                <p id="pk-whole-map-note" class="hint" hidden>Đuổi người chơi thấy được ở bất kỳ đâu trên bản đồ này. Khi không thấy ai, tới chỗ vừa thấy người chơi trong 30 giây qua, rồi ra giữa bản đồ, rồi quét khắp bản đồ để tìm. Game chỉ hiện những gì ở gần bạn, nên người ở xa chỉ hiện ra khi tới gần.</p>
+              </div>
+
+              <div class="row" id="pk-range-row" hidden>
+                <span class="row-label"><label for="pk-range"><span>Phạm vi<small>tính từ chỗ bắt đầu</small></span></label>
+                  <button type="button" class="q" aria-expanded="false" aria-controls="pk-range-note" aria-label="Giải thích phạm vi">?</button>
+                </span>
+                <div class="stepper">
+                  <button type="button" data-step="-1" aria-label="Giảm phạm vi">−</button>
+                  <input id="pk-range" type="number" min="1" max="100" step="1" value="20" required
+                    inputmode="numeric" aria-describedby="pk-range-note">
+                  <span class="unit-in" aria-hidden="true">ô</span>
+                  <button type="button" data-step="1" aria-label="Tăng phạm vi">+</button>
+                </div>
+                <p id="pk-range-note" class="hint" hidden>Chỉ đánh người chơi trong phạm vi này tính từ ô bắt đầu, theo mỗi chiều. Không thấy ai thì đứng chờ.</p>
+              </div>
+
+              <div class="row">
+                <span class="row-label"><label for="pk-jump"><span>Nhảy liên tục khi PK<small>bằng Khinh công</small></span></label>
+                  <button type="button" class="q" aria-expanded="false" aria-controls="pk-jump-note" aria-label="Giải thích nhảy liên tục khi PK">?</button>
+                </span>
+                <input id="pk-jump" class="switch" type="checkbox" role="switch" aria-describedby="pk-jump-note">
+                <p id="pk-jump-note" class="hint" hidden>Trong lúc đánh người chơi, nhảy liên tục theo kiểu đã chọn, gần như không đáp đất. Chiêu vẫn ra trên không. Người chơi ngoài tầm thì nhảy tới gần, kể cả từ lúc đang đi tìm. Hết Thể lực thì đánh dưới đất cho tới khi đủ để nhảy lại. Cũng dùng cho Liên Đấu 3vs3 và Thích Khách.</p>
+              </div>
+              <div class="row" id="pk-jump-style-row" hidden>
+                <label class="row-label" for="pk-jump-style">Kiểu nhảy</label>
+                <span class="sel sel-wide"><select id="pk-jump-style" class="input">
+                  <option value="around">Quanh mục tiêu</option>
+                  <option value="retreat">Lùi giữ tầm</option>
+                </select></span>
+              </div>
+
+              <div class="row">
+                <span class="row-label"><span id="pk-spare-label">Chừa người chơi<small>không nhắm, không đánh trả</small></span>
+                  <button type="button" class="q" aria-expanded="false" aria-controls="pk-spare-note" aria-label="Giải thích chừa người chơi">?</button>
+                </span>
+                <div id="pk-spare" class="spare-options" role="group" aria-labelledby="pk-spare-label" aria-describedby="pk-spare-note">
+                  <div class="chips">
+                    <label class="chip"><input type="checkbox" value="guild"><span>Chừa bang hội</span></label>
+                    <label class="chip"><input type="checkbox" value="party" checked><span>Chừa tổ đội</span></label>
+                    <label class="chip"><input type="checkbox" value="spouse"><span>Chừa phu thê</span></label>
+                  </div>
+                  <label for="pk-spare-names" class="field-lbl">Chừa theo tên</label>
+                  <textarea id="pk-spare-names" class="input" rows="3" spellcheck="false" aria-describedby="pk-spare-name-format"></textarea>
+                  <p id="pk-spare-name-format" class="field-note">Nhập đúng tên nhân vật, mỗi tên một dòng hoặc cách nhau bằng dấu phẩy.</p>
+                </div>
+                <p id="pk-spare-note" class="hint" hidden>Có thể chọn nhiều mục cùng lúc. Người khớp với bất kỳ lựa chọn hoặc tên nào sẽ không bị nhắm, đuổi hay đánh trả, kể cả ở nơi PK Toàn thể như Cổ Mộ. Nếu không đọc được thông tin đã chọn, Tự PK sẽ không bắt đầu hoặc sẽ ngừng nhắm người chơi. Luật PK vẫn áp dụng, và chiêu diện rộng vẫn có thể trúng người được chừa.</p>
+              </div>
+            </div>
+            <p class="opts-foot">Cài đặt được lưu tự động và khóa lại trong lúc Tự PK chạy.</p>
           </div>
         </details>
       </section>
