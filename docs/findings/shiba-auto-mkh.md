@@ -72,6 +72,18 @@ Nothing was run: not the exe, not the SWFs, and not a game session. The licence 
 - **Vạn Thú, Tàng Kinh Các, phó bản 70.** Vạn Thú stands at (54, 54) and kills whatever appears, leaving after 4 minutes without a monster. Tàng Kinh Các stands at (53, 43), or (58, 44) on floors 9 and 10, kills the nearest monster within 25 tiles, and takes the next floor's gate once it opens. Phó bản 70 visits 4 points, moving on after 60 s without a monster. These levels are not in the bot's run queue, so this code may be old. (Static.)
 - **Turns.** It reads each phó bản's turns left from the Hoạt động tab and skips one for the day after 3 "chưa mở" refusals. (Static.)
 
+### Ground pickup
+
+Static comparison of the Shiba sample above and H5 build `0df63b6751ac`; no game account or live throughput measurement was used.
+
+| Behavior | ShibaAutoMKH | Auto MCT |
+| --- | --- | --- |
+| Drop selection | The dungeon bag routine (`findNearestPickupBag`, `Main.as` near 55563) picks the nearest bag by Manhattan distance in all-items mode. In list mode, earlier matching entries win before distance. | `pickDrop` in `extension/game/combat-page.mjs` filters by category and equipment settings, then chooses the nearest eligible drop by Chebyshev distance. It uses the whole map in dungeon mode, or the training radius plus 5 tiles in the field. |
+| Walk and pickup | `tryPickupNearestBag` walks onto the tile, waits until the character is no longer walking, and can retry the same bag as often as every 200 ms. After 6 s standing on a stuck bag it temporarily skips it for 10 s. It has a 100 ms dungeon pickup timer as well as calls from the dungeon routine. | `game.items.ground.goPick(id)` uses H5's own walk and exact-tile pickup, including its 1 s same-ID guard and ownership wait. Auto MCT tracks one drop at a time, can start the next eligible pickup as soon as the tracked drop disappears, backs off for 1.5 s if it is still present when the attempt ends, and caps sent-but-refused attempts at three. Drop removal alone is not proof of receipt. |
+| Combat and money floors | `PhoBan_25` (near 24809) has special cases for `20062` and `20067`: it syncs native Tự Đánh to its configured toggle and enables money pickup if off, writing range 50 in that branch. Its general bag logic still runs; the floor transition waits for the open gate, no visible mobs or wanted bags, and a 2 s quiet period. | Floors 5 and 15 use only native Tự Đánh, with money-only pickup and range 99. Elsewhere, custom combat and pickup share a loop: one-shot mode uses openings between attacks, while normal mode can start a pickup before selecting an attack. |
+
+**Pickup pacing change:** Removed the extra 300 ms pause after H5 removes the tracked drop. One pickup remains in flight at a time, with H5's same-ID and ownership checks and the existing backoff after a timeout. H5 associates its ownership-denied notice with the last sent drop ID, so avoid pipelining unconfirmed pickups. The faster handoff is fixture-tested; live throughput has not been measured.
+
 ### Liên Đấu
 
 The two match maps are Vân Đài (20215, flags) and Thập Tự (20222). Inside a match it can capture flags, pick up Thần Phù, kill a Sóc Báu, or fight the boss at (60, 30), as the player chooses, and it revives in place, never with Về thành. After the result it asks to leave up to 8 times. It waits up to 4 minutes for the team and 15 minutes in the queue. (Static.)

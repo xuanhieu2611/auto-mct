@@ -238,6 +238,7 @@ export function floorSettings(dungeon, index, loot = null, oneShot = dungeon.one
   const last = index === dungeon.floors.length - 1;
   return {
     targetMode: 'monsters', loot, revive, oneShot, bossSpacing, jumpToPlayers: false,
+    ...(dungeon.id === 'doanh-trai' && (index === 4 || index === 14) && { nativeMoneyFloor: true, loot: null }),
     map: {
       sceneId: floor.sceneId, name: floor.mapName, bossNames: [], normals: true, elites: true, idle: 'sweep',
       ...(!last && { gate: { ...floor.gate } }),

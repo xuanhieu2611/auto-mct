@@ -73,13 +73,23 @@ export function createDungeonRun({ fighter, walker, leaver, prober, crosser, ent
 
   // Stops the running page and returns its final status. If the game can't be reached, the page
   // stops on its own once the lease runs out, so wait for that before saying so.
+  async function waitForNativeStop(adapter, s, result) {
+    if (!result.nativeStopPending) return result;
+    update({ message: 'Đang chờ Tự Đánh của game dừng…' });
+    for (let tries = 0; tries < 10 && result.nativeStopPending; tries++) {
+      await pause(500);
+      result = await adapter.command(s.target, s.id, 'status');
+    }
+    return result.nativeStopPending ? { ...result, message: 'Chưa xác nhận Tự Đánh của game đã dừng. Hãy kiểm tra trong game.' } : result;
+  }
+
   async function halt(adapter, s, last) {
     try {
-      return await adapter.command(s.target, s.id, 'stop');
+      return await waitForNativeStop(adapter, s, await adapter.command(s.target, s.id, 'stop'));
     } catch {
       update({ message: 'Không liên lạc được với game. Đang chờ nó dừng…' });
       await pause(adapter === fighter ? COMBAT_LEASE_MS : WALK_LEASE_MS);
-      return { ...last, active: false };
+      return { ...last, active: false, stopUnverified: true };
     } finally {
       s.page = null;
     }
@@ -323,16 +333,25 @@ export function createDungeonRun({ fighter, walker, leaver, prober, crosser, ent
       };
       update({ phase: 'clear', message: `Đang dọn ${floor.mapName}…` });
       show(null);
-      const started = await begin(fighter, s, floorSettings(dungeon, index, loot, s.oneShot, s.bossSpacing, s.revive));
-      if (!started.active) return quit(s.stopping ? 'Đã dừng.' : started.message);
+      const settings = floorSettings(dungeon, index, loot, s.oneShot, s.bossSpacing, s.revive);
+      const started = await begin(fighter, s, settings);
+      if (!started.active) {
+        const ended = await waitForNativeStop(fighter, s, started);
+        return quit(s.stopping && !ended.nativeStopPending ? 'Đã dừng.' : ended.message);
+      }
       const { result, reason, stopped } = await follow(fighter, s, started, status => {
         update({ message: status.message });
         show(status.progress);
         return floorRunningOutcome(dungeon, index, shown);
       });
       show(result.progress);
+      if (settings.nativeMoneyFloor) {
+        const ended = stopped || reason ? result : await waitForNativeStop(fighter, s, result);
+        if (ended.nativeStopPending || ended.nativeRestoreFailed) return quit(ended.message);
+        if (ended.stopUnverified) return quit('Chưa xác nhận Tự Đánh của game đã dừng. Hãy kiểm tra trong game.');
+      }
       if (stopped) return quit('Đã dừng. Chiêu đã xếp hàng có thể vẫn ra.');
-      const outcome = floorOutcome(dungeon, index, shown) ?? reason;
+      const outcome = settings.nativeMoneyFloor ? reason : (floorOutcome(dungeon, index, shown) ?? reason);
       const next = floors[index + 1];
       // Fighting next to the gate once it opens, the client can go through on its own, which ends the
       // session. The next floor is then already reached.

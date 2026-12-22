@@ -6,7 +6,7 @@ export function combatPage(command, origin, characterId, runId, settings = {}) {
   const {
     targetMode = 'monsters', loot = null, range = 20, playerRange = range, revive = false, oneShot: requestedOneShot = false, elites = true,
     jumpToPlayers = false, pkJumpStyle = 'around', spare = 'none', leaseMs = 2000, map = null, runsHidden = false, townOnDeath = false,
-    wholeMap = false, bossSpacing = false, quarry = null, prey = null, bossFirst = false, tenthKill = false, singleTarget = false, expPill = false, repairStone = false,
+    nativeMoneyFloor = false, wholeMap = false, bossSpacing = false, quarry = null, prey = null, bossFirst = false, tenthKill = false, singleTarget = false, expPill = false, repairStone = false,
   } = settings ?? {};
   const key = Symbol.for('auto-mct.combat-run');
   const now = () => performance.now();
@@ -24,6 +24,7 @@ export function combatPage(command, origin, characterId, runId, settings = {}) {
     .replace(/\([^()]*\)|\[[^\[\]]*\]|\{[^{}]*\}|【[^【】]*】/g, ' ').replace(/\s+/g, ' ').trim();
   // Map clearing (a phó bản): the whole map is the area for targets and drops, and each phase fights
   // normal monsters or bosses. A map given its next gate reports whether the server has opened it.
+  if (nativeMoneyFloor && (!map?.gate || ![20062, 20067].includes(map.sceneId))) return report('Cài đặt tầng nhặt tiền không hợp lệ.');
   if (typeof singleTarget !== 'boolean') return report('Cài đặt dọn bản đồ không hợp lệ.');
   if (map !== null && (targetMode !== 'monsters' || jumpToPlayers
     || !Number.isSafeInteger(map?.sceneId) || typeof map.name !== 'string' || !map.name
@@ -110,8 +111,8 @@ export function combatPage(command, origin, characterId, runId, settings = {}) {
   const radius = anywhere ? Infinity : range;
   // Players first can leave the training area to reach a player within this range, then walks back.
   const huntRadius = playersFirst && !anywhere ? playerRange : radius;
-  // The offline server scatters a kill's drops up to 3 tiles from the corpse, nearest free tile first.
-  const pickupRadius = radius + 3;
+  // Allow for scattered drops and splash kills just outside the training area.
+  const pickupRadius = radius + 5;
   // A loot trip gives up after this much walking without getting closer to the drop. Time spent
   // standing to fire doesn't count. Each tile takes about 170 ms on the offline server.
   const pickupStallMs = 3000;
@@ -281,12 +282,16 @@ export function combatPage(command, origin, characterId, runId, settings = {}) {
 
   // Reasons to end the session: the player's own choice, or a game that is no longer the one it started in.
   const gameChanged = 'Game hoặc bản đồ đã thay đổi.';
+  const native = nativeMoneyFloor ? game.auto : null;
+  let nativeOriginal = null, nativeConfig = null, nativeRequestedAt = null, nativeConfirmed = false, nativeStopPending = false;
+  let nativeRestoreFailed = false, nativeGateAt = null, cashCount = 0, cashChangedAt = null;
   function guard() {
     if (window.vlcm !== client || !tiedToCharacter() || scene !== client.scene || player !== scene.main
       || hotbar !== game.skillBar || model !== game.skills?.model || buffs !== game.buffStore || buffs.selfId !== characterId
       || game.sceneId !== sceneId || game.loading) return gameChanged;
     if (location.origin !== origin || !['/choi', '/choi/'].includes(location.pathname)) return 'Trang game đã thay đổi.';
-    if (game.auto.state.isStart !== false || visible('.af-tip')) return 'Hãy tắt Tự Đánh của game trước.';
+    if (!nativeConfig && (game.auto.state.isStart !== false || visible('.af-tip'))) return 'Hãy tắt Tự Đánh của game trước.';
+    if (native && game.auto !== native) return gameChanged;
     if (window.__autoTrain || window.__skillUpgrader || window.__missionBot || window.__dailyMissionBot) return 'Hãy tắt script tự động chạy riêng trước.';
     if (loot && (ground !== game.items?.ground || (needsDefs && store !== game.items?.store))) return 'Trạng thái nhặt đồ đã thay đổi.';
     return '';
@@ -315,11 +320,16 @@ export function combatPage(command, origin, characterId, runId, settings = {}) {
   const initial = guard() || unsettled();
   if (initial) return report(initial);
   // A running trainer does not interact with unrelated dialogs. Check them when starting or reviving.
-  if (blockingDialog()) return report('Hãy đóng hộp thoại trong game trước.');
+  if (native ? bagUsePrompt() : blockingDialog()) return report('Hãy đóng hộp thoại trong game trước.');
   if (autoJump()) return report(`Hãy tắt ${autoJump()} của game trước.`);
   if (player.dead) return report('Hãy hồi sinh nhân vật trước khi bắt đầu.');
   if (!validHealth()) return report('Chưa đọc được máu của nhân vật.');
-  if (!singleTarget && !orderDone() && !skills().length) return report('Hãy đặt một chiêu tấn công lên phím 1–0 trước.');
+  if (native && (typeof native.start !== 'function' || typeof native.stop !== 'function' || typeof native.saveQuiet !== 'function'
+    || typeof ground?.items?.values !== 'function' || !Number.isInteger(native.state.cfg?.afkRangeCount))) {
+    return report('Chưa đọc được cài đặt Tự Đánh của game.');
+  }
+  if (native && native.state.ready !== true) return { ...report('Đang chờ cài đặt Tự Đánh của game…'), retry: true };
+  if (!native && !singleTarget && !orderDone() && !skills().length) return report('Hãy đặt một chiêu tấn công lên phím 1–0 trước.');
   if (hotbar.pending() || player.moving || player.jumping || game.autoAttack || game.keyWalking || game.stickHeld || game.route
     || (loot && ground.want !== 0)) {
     // A runner switching phases can try again once the last walk or cast finishes.
@@ -521,6 +531,26 @@ export function combatPage(command, origin, characterId, runId, settings = {}) {
     }
   }
 
+  function nativeOwned() {
+    return window.vlcm === client && tiedToCharacter() && game.auto === native && client.socket?.open === true;
+  }
+
+  function stopNative() {
+    if (!nativeConfig) return;
+    nativeStopPending = nativeRequestedAt !== null || native.state.isStart === true;
+    nativeConfirmed ||= native.state.isStart === true;
+    if (!nativeOwned()) {
+      nativeRestoreFailed = true;
+      return;
+    }
+    try {
+      if (nativeStopPending) native.stop();
+    } finally {
+      // Don't overwrite a newer config from the player or another game feature.
+      if (native.state.cfg === nativeConfig) native.saveQuiet(nativeOriginal);
+    }
+  }
+
   function stop(reason) {
     if (!active) return;
     active = false;
@@ -543,6 +573,12 @@ export function combatPage(command, origin, characterId, runId, settings = {}) {
     }
     window.removeEventListener('pagehide', pageHidden);
     if (retreat && game.route === retreat.route && !guard() && client.socket?.open === true) game.haltHere();
+    try {
+      stopNative();
+    } catch {
+      nativeRestoreFailed = true;
+      message = `${reason} Không thể khôi phục cài đặt Tự Đánh của game.`;
+    }
   }
   // Something other than Tự Đánh moved the character or attacked: the player, or the game on its own.
   // Training pauses and lets it be. Each new input from the player pushes the end of the pause back;
@@ -1018,7 +1054,7 @@ export function combatPage(command, origin, characterId, runId, settings = {}) {
       if (present && pickup.sent) refused(drop);
       releasePickup();
       // Removal isn't proof we received it; a timed-out or denied drop should not stall combat.
-      lootAfter = at + (present ? 1500 : 300);
+      lootAfter = present ? at + 1500 : at;
       return false;
     }
     message = `Đang nhặt ${drop.label || 'đồ'}…`;
@@ -1660,6 +1696,41 @@ export function combatPage(command, origin, characterId, runId, settings = {}) {
     message = `${reason} Hãy hồi sinh tại đây để luyện tiếp…`;
   }
 
+  function startNative(at) {
+    nativeRequestedAt = at;
+    nativeConfirmed = false;
+    native.start();
+  }
+
+  function nativeTick(at, revived) {
+    if (native.state.cfg !== nativeConfig) return stop('Cài đặt Tự Đánh của game đã thay đổi. Đã dừng.');
+    if (bagUsePrompt()) return stop('Game hiện hộp thoại. Tự Đánh đã dừng.');
+    if (native.state.isStart === true) nativeConfirmed = true;
+    else if (revived || nativeRequestedAt === null) {
+      if (game.canAct === true) startNative(at);
+      if (revived && game.canAct === true) lastSeenAt = at;
+    } else if (nativeConfirmed || at - nativeRequestedAt >= 5000) {
+      return stop('Game không tiếp tục Tự Đánh. Đã dừng.');
+    }
+    message = nativeConfirmed ? 'Tự Đánh của game đang đánh và nhặt tiền…' : 'Đang chờ Tự Đánh của game…';
+  }
+
+  // The gate is the clear signal, not the visibility of monsters. Give the final drops time to
+  // appear, then keep looting while cash disappears. Bound the wait for unpickable drops.
+  function nativeLooting(at) {
+    if (!gateOpen()) {
+      nativeGateAt = null;
+      return false;
+    }
+    let count = 0;
+    for (const drop of ground.items.values()) if (drop?.item === -1) count++;
+    if (nativeGateAt === null) {
+      nativeGateAt = cashChangedAt = at;
+    } else if (count !== cashCount) cashChangedAt = at;
+    cashCount = count;
+    return !nativeConfirmed || (at - nativeGateAt < 30_000 && at - cashChangedAt < (count ? 8000 : 1500));
+  }
+
   function tick() {
     recheckShot = false;
     const at = now();
@@ -1679,12 +1750,14 @@ export function combatPage(command, origin, characterId, runId, settings = {}) {
     if (map?.watchEmpty) watchEmpty(at);
     const waiting = unsettled();
     if (waiting) {
+      if (native) return stop(waiting);
       message = `${waiting} Đang chờ hồi phục…`;
       note(waiting);
       return;
     }
     const jumper = autoJump();
     if (jumper) {
+      if (native) return stop(`Hãy tắt ${jumper} của game trước.`);
       message = `Hãy tắt ${jumper} của game để luyện tiếp…`;
       note(`${jumper} của game đang bật.`);
       return;
@@ -1692,8 +1765,9 @@ export function combatPage(command, origin, characterId, runId, settings = {}) {
     if (stoneUsePending && (bagUsePrompt() || bagUsePromptButtons())) return; // The supply poll stops without answering.
     if (expPill === true && bagUsePrompt()) return stop(expPromptMessage);
     if (player.dead) return handleDeath();
+    const revived = death !== null;
     if (death) {
-      if (!validHealth() || game.canAct !== true) return;
+      if (!validHealth() || game.canAct !== true || (native && visible('.pk-revive, .pb-revive'))) return;
       death = null;
       note('Đã hồi sinh.');
       message = `Đã hồi sinh. Đang tìm ${targetLabel}…`;
@@ -1713,6 +1787,7 @@ export function combatPage(command, origin, characterId, runId, settings = {}) {
       }
     }
     if (map) tally(at);
+    if (native) return nativeTick(at, revived);
     if (order && (orderDone() || rewardedAt !== null)) {
       if ((approach || leg || pickup || retreat) && (player.moving || game.route)) game.haltHere();
       releasePickup();
@@ -2003,8 +2078,16 @@ export function combatPage(command, origin, characterId, runId, settings = {}) {
     }
   }
 
+  function waitingForNativeStop() {
+    if (!nativeOwned()) return true;
+    nativeConfirmed ||= native.state.isStart === true;
+    return !nativeConfirmed || native.state.isStart !== false;
+  }
+
   const status = () => ({
     active, message, casts, sentToTown, deaths, events: events.map(event => ({ ...event })),
+    ...(nativeStopPending && { nativeStopPending: waitingForNativeStop() }),
+    ...(nativeRestoreFailed && { nativeRestoreFailed }),
     ...(!anywhere && { liveInRange: liveInRange() }),
     ...(quarry?.id !== undefined && {
       quarryDead: !!quarryActor && (quarryActor.dead || quarryActor.hp === 0),
@@ -2021,7 +2104,8 @@ export function combatPage(command, origin, characterId, runId, settings = {}) {
     // way, the runner lets a finished phase go on. rewardedMs: how long ago the reward notice came, or null.
     ...(map && {
       progress: {
-        ...kills, emptySweeps, idleMs: Math.max(0, now() - lastSeenAt), looting: active && looting(),
+        ...kills, emptySweeps, idleMs: Math.max(0, now() - lastSeenAt),
+        looting: active && (native ? player.dead || !!death || nativeLooting(now()) : looting()),
         ...(map.watchEmpty && { emptyMs: watchEmpty(now()) }),
         rewardedMs: rewardedAt === null ? null : now() - rewardedAt,
         bossDown: active && scene.list.some(actor => actor?.hp === 0 && valid(actor)), hud: readHud(),
@@ -2071,6 +2155,23 @@ export function combatPage(command, origin, characterId, runId, settings = {}) {
   window.addEventListener('pagehide', pageHidden);
   note(`Bắt đầu tại ${anchorX}, ${anchorY}.`, true);
   timer = setInterval(runTick, 80);
+  if (native) {
+    nativeOriginal = { ...native.state.cfg };
+    nativeConfig = {
+      ...nativeOriginal, afkRangeCount: 99, isAutoPickUpMoney: 1,
+      isAutoPickUpEquip: 0, isAutoPickUpTask: 0, isAutoPickUpDrug: 0, isAutoPickUpCaiLiao: 0, isAutoPickUpOther: 0,
+      isAfkOverComeback: 0, isAutoUseFlower: 0, isAutoUseDaMoShi: 0, isAutoUseCharExp: 0, isAutoUseCharZhenqi: 0,
+      isAutoUseMountExp: 0, isAutoUseMountCaoLiao: 0, isAutoUseHuoLiShenDan: 0,
+      isSupplyHP: 0, isSupplyMP: 0, isSupplySP: 0,
+    };
+    try {
+      // The native Save and Start go over the same socket, in order. Quiet save doesn't start combat itself.
+      native.saveQuiet(nativeConfig);
+      startNative(now());
+    } catch {
+      stop('Không bật được Tự Đánh của game.');
+    }
+  }
   // The panel can remember the training spot to walk back to.
   const info = scene.info;
   const spot = info?.id === sceneId && Number.isSafeInteger(anchorX) && Number.isSafeInteger(anchorY)

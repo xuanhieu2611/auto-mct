@@ -298,6 +298,75 @@ function fixture(combatPage, origin = 'http://localhost:3100') {
 
 const loadPage = import('../../extension/game/combat-page.mjs');
 
+function moneyFloorFixture(combatPage, sceneId = 20062) {
+  const f = fixture(combatPage);
+  const gate = { x: 86, y: 29, closed: true };
+  f.scene.info = { id: sceneId, trans: [gate] };
+  f.game.sceneId = sceneId;
+  f.game.skillBar.bar = [];
+  const original = { charSkill: 123, afkRangeCount: 12, isAutoPickUpMoney: 0, isAutoPickUpEquip: 1, isAutoUseFlower: 1 };
+  const calls = [];
+  const native = f.game.auto = {
+    state: { isStart: false, ready: true, cfg: original },
+    saveQuiet(cfg) { calls.push('save'); this.state.cfg = cfg; },
+    start() { calls.push('start'); },
+    stop() { calls.push('stop'); },
+  };
+  const start = () => f.startWith({ nativeMoneyFloor: true, leaseMs: 75_000,
+    map: { sceneId, name: 'Doanh Trại', gate: { tx: 86, ty: 29 }, bossNames: [], normals: true, elites: true, idle: 'sweep' } });
+  Object.assign(f.scene.grid, { w: 160, h: 120 });
+  return { ...f, gate, original, calls, native, start };
+}
+
+test('money floor uses the native config without casts, then restores it and waits for Stop confirmation', async () => {
+  const f = moneyFloorFixture((await loadPage).combatPage);
+  assert.equal(f.start().active, true);
+  assert.deepEqual(f.calls, ['save', 'start']);
+  const { state } = f.native;
+  assert.deepEqual({ ...state.cfg }, {
+    ...f.original, afkRangeCount: 99, isAutoPickUpMoney: 1, isAutoPickUpEquip: 0, isAutoUseFlower: 0,
+    isAutoPickUpTask: 0, isAutoPickUpDrug: 0, isAutoPickUpCaiLiao: 0, isAutoPickUpOther: 0,
+    isAfkOverComeback: 0, isAutoUseDaMoShi: 0, isAutoUseCharExp: 0, isAutoUseCharZhenqi: 0,
+    isAutoUseMountExp: 0, isAutoUseMountCaoLiao: 0, isAutoUseHuoLiShenDan: 0, isSupplyHP: 0, isSupplyMP: 0, isSupplySP: 0,
+  });
+  state.isStart = true;
+  f.addMonster(11, 13);
+  f.drop(1, -1);
+  f.drop(2, 500);
+  f.step();
+  assert.deepEqual(f.attempts, []);
+  assert.deepEqual(f.picks, []);
+  assert.deepEqual(f.routes, []);
+  f.gate.closed = false;
+  assert.equal(f.command('status').progress.looting, true);
+  f.step(2200);
+  assert.equal(f.command('status').progress.looting, true, 'money is still visible');
+  f.ground.items.delete(1);
+  assert.equal(f.command('status').progress.looting, true, 'late drops have a chance to appear');
+  f.step(1500);
+  assert.equal(f.command('status').progress.looting, false, 'other items do not hold the floor');
+  assert.equal(f.command('stop').nativeStopPending, true);
+  assert.deepEqual(f.calls, ['save', 'start', 'stop', 'save']);
+  assert.deepEqual({ ...state.cfg }, f.original);
+  state.isStart = false;
+  assert.equal(f.command('status').nativeStopPending, false);
+});
+
+test('money floor refuses an already running native session and stops its own session on map change', async () => {
+  const f = moneyFloorFixture((await loadPage).combatPage, 20067);
+  f.native.state.isStart = true;
+  assert.equal(f.start().active, false);
+  assert.deepEqual(f.calls, []);
+  f.native.state.isStart = false;
+  assert.equal(f.start().active, true);
+  f.native.state.isStart = true;
+  f.game.sceneId = 20117;
+  f.step();
+  assert.equal(f.command('status').active, false);
+  assert.deepEqual(f.calls, ['save', 'start', 'stop', 'save']);
+  assert.deepEqual({ ...f.native.state.cfg }, f.original);
+});
+
 test('opt-in training continues at low HP and resumes after an automatic revive', async () => {
   const t = fixture((await loadPage).combatPage);
   t.addMonster(11, 13);
@@ -1138,7 +1207,7 @@ test('halts any route that would cross the boundary, including pickups and clien
   const { combatPage } = await loadPage;
   let t = fixture(combatPage);
   t.addMonster(11, 12);
-  t.drop(101, -1, 29, { route: [10, 10, 20, 34, 29, 10] });
+  t.drop(101, -1, 29, { route: [10, 10, 20, 36, 29, 10] });
   t.startLoot(lootSettings(['money']));
   t.step();
   assert.deepEqual([t.picks, t.halts, t.ground.want], [[101], 1, 0]);
@@ -2053,7 +2122,7 @@ test('training range defaults to 20 tiles and bounds targets and non-pickup move
   t.player.tx = 16;
   t.step();
   assert.equal(t.command('status').active, true);
-  assert.deepEqual(t.routes.at(-1).slice(-2), [15, 10], 'walks back from past the pickup margin');
+  assert.deepEqual(t.routes.at(-1).slice(-2), [15, 10], 'walks back when outside the combat area without a pickup');
 
   t = fixture(combatPage);
   t.addMonster(11, 35);
@@ -2675,6 +2744,20 @@ test('one-shot farming walks to a drop in the gap after a shot and fires on the 
   assert.deepEqual([...t.routes.at(-1).slice(-2)], [13, 10], 'walks on to the drop after the shot is sent');
 });
 
+test('custom pickup starts the next drop as soon as the previous drop is gone', async () => {
+  const t = fixture((await loadPage).combatPage);
+  t.drop(101, -1);
+  t.drop(102, -1);
+  assert.equal(t.startLoot(lootSettings(['money'])).active, true);
+  t.step();
+  assert.deepEqual(t.submissions, [101]);
+  t.step();
+  assert.deepEqual(t.submissions, [101], 'only one pickup in flight');
+  t.ground.items.delete(101);
+  t.step();
+  assert.deepEqual(t.submissions, [101, 102], 'no added cooldown after removal');
+});
+
 test('one-shot farming picks up every nearby drop before patrolling again, firing between pickups', async () => {
   const t = fixture((await loadPage).combatPage);
   t.drop(101, -1, 12);
@@ -2687,15 +2770,13 @@ test('one-shot farming picks up every nearby drop before patrolling again, firin
   t.ground.items.delete(101);
   t.addMonster(11, 12, 12);
   t.step();
-  assert.deepEqual(t.attempts, [[11, 1]], 'fires at what is in range while the next pickup waits');
+  assert.deepEqual(t.attempts, [[11, 1]], 'fires at what is in range before the next pickup');
   t.step(100);
-  assert.equal(t.routes.length, 1, 'no patrol leg between pickups');
-  t.step(300);
   assert.deepEqual(t.picks, [101, 102]);
+  assert.equal(t.routes.length, 2, 'both walks are for pickups, with no patrol in between');
   t.arriveLoot(14);
   t.ground.items.delete(102);
   t.step();
-  t.step(400);
   assert.deepEqual(t.picks, [101, 102, 103]);
   t.arriveLoot(16);
   t.ground.items.delete(103);
@@ -2776,6 +2857,15 @@ test('equipment filters use the drop quality, required level, and sect', async (
   assert.deepEqual(t.submissions, [104]);
 });
 
+test('default pickup range includes 25 tiles on each axis from the anchor', async () => {
+  const t = fixture((await loadPage).combatPage);
+  t.drop(101, -1, 35, { ty: 35 });
+  t.drop(102, -1, 36);
+  t.startLoot(lootSettings(['money']));
+  t.step();
+  assert.deepEqual(t.picks, [101]);
+});
+
 test('finishes a queued attack before looting and skips drops beyond the pickup boundary', async () => {
   const t = fixture((await loadPage).combatPage);
   t.addMonster(11, 30);
@@ -2785,7 +2875,7 @@ test('finishes a queued attack before looting and skips drops beyond the pickup 
   t.game.holdCasts = true; // H5 can hold a cast briefly while finishing a step.
   t.step();
   t.drop(101, -1, 29);
-  t.drop(102, -1, 34);
+  t.drop(102, -1, 36);
   t.step();
   assert.deepEqual(t.picks, []);
   t.game.holdCasts = false;
@@ -2800,13 +2890,13 @@ test('finishes a queued attack before looting and skips drops beyond the pickup 
   assert.deepEqual(t.picks, [101]);
 });
 
-test('loots up to three tiles past a training corner, fires from there, and returns to the edge', async () => {
+test('loots from the margin, fires from there, and returns to the edge', async () => {
   const t = fixture((await loadPage).combatPage);
   t.game.typedRoutes = true;
   const inside = t.addMonster(11, 16, 16);
   t.addMonster(12, 18, 18);
   t.drop(101, -1, 19, { ty: 18 });
-  t.drop(102, -1, 20);
+  t.drop(102, -1, 22);
   t.command('start', 'trial', 'monsters', lootSettings(['money']), 6);
   t.step();
   assert.deepEqual(t.picks, [101]);
@@ -2822,7 +2912,7 @@ test('loots up to three tiles past a training corner, fires from there, and retu
   t.walk();
   t.step(400);
   assert.equal(t.attempts.length, 3);
-  assert.deepEqual(t.picks, [101], 'the drop ten tiles from the anchor stays out of range');
+  assert.deepEqual(t.picks, [101], 'a drop six tiles beyond the training area stays out of range');
 });
 
 test('returns to training after a denied pickup in the margin and retries it once the protection ends', async () => {
