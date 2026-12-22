@@ -105,7 +105,8 @@ Tự PK reuses Tự Đánh's labels where the idea is the same. Its choices are 
 | Keep jumping in fights; also applies to Liên Đấu 3vs3 and Thích Khách | **Nhảy liên tục khi PK**, **Kiểu nhảy**: **Quanh mục tiêu**, **Lùi giữ tầm** | `jumpToPlayers`, `pkJumpStyle` | khinh công đuổi, nhảy né |
 | Spare players, as in Tự Đánh (Chừa tổ đội on by default) | **Chừa bang hội**, **Chừa tổ đội**, **Chừa phu thê**, **Chừa theo tên** | `spare` | |
 | Hunting with no player in sight, status lines | **Đang tới chỗ vừa thấy người chơi…**, **Đang ra giữa bản đồ tìm người chơi…**, **Đang quét bản đồ tìm người chơi…** | `hunt` | đi tìm người |
-| A refusal in a Liên Đấu 3vs3 match, log note | **… đang ở Trạng thái hòa bình. Bỏ qua người này 15 giây.** | `peaceSkips` | |
+| A refusal in a Liên Đấu 3vs3 match, log note | **… đang ở Trạng thái hòa bình. Đánh người khác hoặc chờ 5 giây.** | `peaceSkips` | |
+| In a match, with no one else to fight, waiting on the spot for a shield to end, status line | **Đang chờ … hết Trạng thái hòa bình…** | `pkWaitFor` | đứng chờ hết bảo vệ |
 
 ## Words for things
 

@@ -159,14 +159,14 @@ export function combatPage(command, origin, characterId, runId, settings = {}) {
   // blamed on the one player shot within the last few seconds, who is then skipped for that long.
   // The skips outlast the session, so a restart on this page doesn't try them again. Each is kept as
   // { at, until }, when it was set and when it ends.
-  // A Liên Đấu 3vs3 match (scenes 20215 and 20222) lasts 11 minutes, so there a refusal skips the
-  // player for 15 s, and any skip counts only for 15 s after it was set. Otherwise one or two
-  // refusals could leave no enemy to fight for the rest of the match.
+  // In a Liên Đấu 3vs3 match (scenes 20215 and 20222) the shield after the arena's revive goes within
+  // seconds (the user's report), so there a refusal skips the player for only 5 s, and any skip counts
+  // only for 5 s after it was set. Players only fights someone else meanwhile, or waits (see PK targeting).
   const peaceNotice = /^Trạng thái h(?:òa|oà) bình, không thể tấn công\.?$/;
   const peaceBlameMs = 5000;
   const peaceSkipMs = 30 * 60_000;
   const arena = sceneId === 20215 || sceneId === 20222;
-  const arenaPeaceSkipMs = 15_000;
+  const arenaPeaceSkipMs = 5000;
   const peaceKey = Symbol.for('auto-mct.peace-skips');
   const peaceSkips = window[peaceKey] instanceof Map ? window[peaceKey] : (window[peaceKey] = new Map());
   // The server's notice that a phó bản is finished: its reward went to the mailbox, sometimes with
@@ -714,15 +714,18 @@ export function combatPage(command, origin, characterId, runId, settings = {}) {
   // An unreadable store skips no one, and the Trạng thái hòa bình notice above stays the fallback.
   const shieldBuffs = [80001, 80004, 4001, 4004, 4011];
   const shieldNoted = new Set();
-  function shielded(actor) {
-    if (prey?.id === actor.id) return false;
+  function shieldList(actor) {
     let list;
     try {
       list = buffs.holder?.(actor.id)?.list;
     } catch {
       list = null;
     }
-    const on = Array.isArray(list) && list.some(buff => shieldBuffs.includes(buff?.id));
+    return Array.isArray(list) ? list.filter(buff => shieldBuffs.includes(buff?.id)) : [];
+  }
+  function shielded(actor) {
+    if (prey?.id === actor.id) return false;
+    const on = shieldList(actor).length > 0;
     if (!on) shieldNoted.delete(actor.id);
     else if (!shieldNoted.has(actor.id) && targeted(actor)) {
       shieldNoted.add(actor.id);
@@ -859,7 +862,7 @@ export function combatPage(command, origin, characterId, runId, settings = {}) {
     playerShots.clear();
     if (peaceful(actor)) return;
     peaceSkips.set(actor.id, { at, until: at + (arena ? arenaPeaceSkipMs : peaceSkipMs) });
-    note(`${actor.name || 'Một người chơi'} đang ở Trạng thái hòa bình. Bỏ qua người này ${arena ? '15 giây' : '30 phút'}.`);
+    note(`${actor.name || 'Một người chơi'} đang ở Trạng thái hòa bình. ${arena ? 'Đánh người khác hoặc chờ 5 giây' : 'Bỏ qua người này 30 phút'}.`);
     reactNow();
   }
 
@@ -1068,6 +1071,30 @@ export function combatPage(command, origin, characterId, runId, settings = {}) {
     if (!Array.isArray(end) || !walkToward(end)) return false;
     pkHeading = { leg, id };
     return true;
+  }
+
+  // In a Liên Đấu 3vs3 match a shield goes within seconds, so with no one else to fight, Players only stands and
+  // waits for the nearest player behind one instead of hunting away from them: one refused in the last 5 s, or one
+  // whose shield buffs all end within pkShieldWaitMs. A longer or endless shield is left, as elsewhere.
+  const pkShieldWaitMs = 10_000;
+  function pkShieldEndsSoon(actor, at) {
+    const list = shieldList(actor);
+    return list.length > 0 && list.every(buff => buff.endAt > 0 && buff.endAt - at <= pkShieldWaitMs);
+  }
+  function pkWaitFor(at) {
+    if (!pkOrder || !arena) return null;
+    const allowed = actor => (typeof game.canHitPlayer === 'function' ? game.canHitPlayer(actor) : true);
+    let nearest = null;
+    let closest = Infinity;
+    for (const actor of scene.list) {
+      if (!actor || actor === player || !isPlayer(actor) || actor.id === characterId || actor.dead || actor.noHit
+        || !finite(actor.tx) || !finite(actor.ty) || scene.chars.get(actor.id) !== actor || spared(actor)
+        || distance(anchorX, anchorY, actor) > chaseLimit(actor)) continue;
+      if (!(peaceful(actor) || (shielded(actor) && pkShieldEndsSoon(actor, at))) || !allowed(actor)) continue;
+      const d = distance(player.tx, player.ty, actor);
+      if (d < closest) { nearest = actor; closest = d; }
+    }
+    return nearest;
   }
 
   function pkStalled() {
@@ -2128,6 +2155,12 @@ export function combatPage(command, origin, characterId, runId, settings = {}) {
         message = 'Đang nhặt đồ…';
         // A patrol leg gives way to a drop that can be picked up now.
         if (at >= lootAfter) haltLeg();
+        return;
+      }
+      const shieldedRival = pkWaitFor(at);
+      if (shieldedRival) {
+        if (pkFromSearch()) haltLeg();
+        message = `Đang chờ ${shieldedRival.name || 'người chơi'} hết Trạng thái hòa bình…`;
         return;
       }
       if (anywhere && !oneShot) {

@@ -1834,7 +1834,7 @@ test('a Trạng thái hòa bình notice is blamed only on the one player just sh
   assert.equal(t.scene.target, monster, 'then the first');
 });
 
-test('in a Liên Đấu 3vs3 match a Trạng thái hòa bình refusal skips that player for 15 s', async () => {
+test('in a Liên Đấu 3vs3 match a Trạng thái hòa bình refusal skips that player for 5 s', async () => {
   const { combatPage } = await loadPage;
   for (const sceneId of [20215, 20222]) {
     const t = fixture(combatPage);
@@ -1848,15 +1848,15 @@ test('in a Liên Đấu 3vs3 match a Trạng thái hòa bình refusal skips that
     t.step();
     assert.equal(t.scene.target, monster, sceneId);
     assert.equal(t.command('status').events.filter(event => /hòa bình/.test(event.text)).map(event => event.text).join('\n'),
-      'Tranh Quai đang ở Trạng thái hòa bình. Bỏ qua người này 15 giây.', sceneId);
-    t.step(15_000 - 200);
-    assert.equal(t.scene.target, monster, `${sceneId}: still skipped just before 15 s`);
+      'Tranh Quai đang ở Trạng thái hòa bình. Đánh người khác hoặc chờ 5 giây.', sceneId);
+    t.step(5000 - 200);
+    assert.equal(t.scene.target, monster, `${sceneId}: still skipped just before 5 s`);
     t.step(200);
-    assert.equal(t.scene.target, rival, `${sceneId}: a target again after 15 s`);
+    assert.equal(t.scene.target, rival, `${sceneId}: a target again after 5 s`);
   }
 });
 
-test('a Trạng thái hòa bình skip set before a match counts there only for 15 s after it was set', async () => {
+test('a Trạng thái hòa bình skip set before a match counts there only for 5 s after it was set', async () => {
   const t = fixture((await loadPage).combatPage);
   const monster = t.addMonster(11, 11);
   const rival = t.addMonster(20, 12, 10, { kind: 1, name: 'Tranh Quai' });
@@ -1870,9 +1870,65 @@ test('a Trạng thái hòa bình skip set before a match counts there only for 1
   t.game.sceneId = 20222;
   t.startWith(settings);
   t.step();
-  assert.equal(t.scene.target, monster, 'still skipped in the first 15 s');
-  t.step(15_000);
+  assert.equal(t.scene.target, monster, 'still skipped in the first 5 s');
+  t.step(5000);
   assert.equal(t.scene.target, rival, 'then a target in the match');
+});
+
+test('in a match, players only fights another player while one is refused, else waits for them on the spot', async () => {
+  const t = fixture((await loadPage).combatPage);
+  Object.assign(t.scene.grid, { w: 64, h: 64 });
+  t.game.sceneId = 20222;
+  const rival = t.addMonster(20, 12, 10, { kind: 1, name: 'Tranh Quai' });
+  const other = t.addMonster(21, 30, 30, { kind: 1, name: 'Nguoi Khac' });
+  t.startWith({ targetMode: 'playersOnly', wholeMap: true, leaseMs: 3_600_000 });
+  t.step();
+  assert.equal(t.scene.target, rival);
+  t.bus.emit('notice', peaceRefusal);
+  t.step();
+  assert.equal(t.scene.target, other, 'switches to the other player, though farther');
+  other.dead = true;
+  const routes = t.routes.length;
+  t.walk();
+  t.step(300);
+  assert.equal(t.command('status').message, 'Đang chờ Tranh Quai hết Trạng thái hòa bình…');
+  t.step(300);
+  assert.equal(t.routes.length, routes, 'no hunt or sweep while waiting');
+  assert.ok(t.attempts.every(([id], i) => id !== 20 || i === 0), 'no cast at the refused player');
+  t.step(5000);
+  assert.equal(t.scene.target, rival, 'fights them once the 5 s are up');
+});
+
+test('in a match, players only waits for a shield that ends within 10 s, and hunts past a longer one', async () => {
+  const { combatPage } = await loadPage;
+  for (const [left, waits] of [[8000, true], [60_000, false]]) {
+    const t = fixture(combatPage);
+    Object.assign(t.scene.grid, { w: 64, h: 64 });
+    t.game.sceneId = 20215;
+    t.addMonster(20, 12, 10, { kind: 1, name: 'Vua Hoi Sinh' });
+    t.actorBuffs.set(20, [{ id: 80004, endAt: t.game.nowMs + left }]);
+    t.startWith({ targetMode: 'playersOnly', wholeMap: true, leaseMs: 3_600_000 });
+    t.step();
+    t.step(300);
+    const { message } = t.command('status');
+    if (waits) {
+      assert.equal(message, 'Đang chờ Vua Hoi Sinh hết Trạng thái hòa bình…');
+      assert.equal(t.routes.length, 0, 'stands still');
+    } else assert.notEqual(message, 'Đang chờ Vua Hoi Sinh hết Trạng thái hòa bình…', 'a long shield is left');
+    assert.equal(t.attempts.length, 0, `${left}: never casts at the shielded player`);
+  }
+});
+
+test('off the arena, a refused player is not waited for', async () => {
+  const t = fixture((await loadPage).combatPage);
+  Object.assign(t.scene.grid, { w: 64, h: 64 });
+  t.addMonster(20, 12, 10, { kind: 1, name: 'Tranh Quai' });
+  t.startWith({ targetMode: 'playersOnly', wholeMap: true, leaseMs: 3_600_000 });
+  t.step();
+  t.bus.emit('notice', peaceRefusal);
+  t.step();
+  t.step(300);
+  assert.doesNotMatch(t.command('status').message, /Đang chờ/);
 });
 
 const shieldNotes = t => t.command('status').events.filter(event => /bảo vệ hoặc vô địch/.test(event.text));
