@@ -1624,7 +1624,8 @@ test('players-only mode fights only players and waits when none is left', async 
 test('players-only mode fights back an attacker and spares the chosen players', async () => {
   const t = fixture((await loadPage).combatPage);
   const { rival, party } = friendsAndRival(t);
-  const attacker = t.addMonster(23, 13, 10, { kind: 1 });
+  // Next to us, so the attacker's 0.35 weight beats the current target's 0.6 (see the PK order tests).
+  const attacker = t.addMonster(23, 11, 11, { kind: 1 });
   assert.equal(t.startWith({ targetMode: 'playersOnly', range: 6, spare: 'party' }).active, true);
   t.step();
   t.bus.emit('combat:swing', { attackerId: 23, targetId: 3 });
@@ -1831,6 +1832,47 @@ test('a Trạng thái hòa bình notice is blamed only on the one player just sh
   t.bus.emit('notice', peaceRefusal);
   t.step();
   assert.equal(t.scene.target, monster, 'then the first');
+});
+
+test('in a Liên Đấu 3vs3 match a Trạng thái hòa bình refusal skips that player for 15 s', async () => {
+  const { combatPage } = await loadPage;
+  for (const sceneId of [20215, 20222]) {
+    const t = fixture(combatPage);
+    t.game.sceneId = sceneId;
+    const monster = t.addMonster(11, 11);
+    const rival = t.addMonster(20, 12, 10, { kind: 1, name: 'Tranh Quai' });
+    t.startWith({ targetMode: 'players', range: 6, playerRange: 15, leaseMs: 3_600_000 });
+    t.step();
+    assert.deepEqual(t.attempts, [[20, 1]]);
+    t.bus.emit('notice', peaceRefusal);
+    t.step();
+    assert.equal(t.scene.target, monster, sceneId);
+    assert.equal(t.command('status').events.filter(event => /hòa bình/.test(event.text)).map(event => event.text).join('\n'),
+      'Tranh Quai đang ở Trạng thái hòa bình. Bỏ qua người này 15 giây.', sceneId);
+    t.step(15_000 - 200);
+    assert.equal(t.scene.target, monster, `${sceneId}: still skipped just before 15 s`);
+    t.step(200);
+    assert.equal(t.scene.target, rival, `${sceneId}: a target again after 15 s`);
+  }
+});
+
+test('a Trạng thái hòa bình skip set before a match counts there only for 15 s after it was set', async () => {
+  const t = fixture((await loadPage).combatPage);
+  const monster = t.addMonster(11, 11);
+  const rival = t.addMonster(20, 12, 10, { kind: 1, name: 'Tranh Quai' });
+  const settings = { targetMode: 'players', range: 6, playerRange: 15, leaseMs: 3_600_000 };
+  t.startWith(settings);
+  t.step();
+  t.bus.emit('notice', peaceRefusal);
+  t.step();
+  assert.match(t.command('status').events.at(-1).text, /Bỏ qua người này 30 phút\.$/, 'off the arena, 30 minutes as before');
+  t.command('stop');
+  t.game.sceneId = 20222;
+  t.startWith(settings);
+  t.step();
+  assert.equal(t.scene.target, monster, 'still skipped in the first 15 s');
+  t.step(15_000);
+  assert.equal(t.scene.target, rival, 'then a target in the match');
 });
 
 const shieldNotes = t => t.command('status').events.filter(event => /bảo vệ hoặc vô địch/.test(event.text));
@@ -3983,8 +4025,9 @@ test('Ưu tiên đánh Boss takes a boss (mobType 3) before a nearer player, on 
 
 test('whole map sweeps the map for players with nobody in sight', async () => {
   const t = fixture((await loadPage).combatPage);
-  // A 32×16 map has two waypoints, (8, 8) and (24, 8). The character starts 2 tiles from the first.
-  Object.assign(t.scene.grid, { w: 32, h: 16 });
+  // A 24×16 map has two waypoints, (8, 8) and (23, 8). The character starts 2 tiles from the first,
+  // and within 4 of the middle, (12, 8), so the hunt has been there already.
+  Object.assign(t.scene.grid, { w: 24, h: 16 });
   assert.equal(t.startWith({ targetMode: 'playersOnly', wholeMap: true }).active, true);
   t.step();
   assert.deepEqual(t.routes[0].slice(-2), [22, 8], 'one short leg toward the next waypoint');
@@ -4003,6 +4046,140 @@ test('whole map widens players-first past its player range', async () => {
   assert.equal(t.startWith({ targetMode: 'players', wholeMap: true, range: 6, playerRange: 15 }).active, true);
   t.step();
   assert.equal(t.scene.target, rival, 'outranks a monster in reach, 90 tiles away');
+});
+
+test('Tự PK on the whole map goes to where a player was last seen, then the middle, then sweeps', async () => {
+  const t = fixture((await loadPage).combatPage);
+  Object.assign(t.scene.grid, { w: 64, h: 64 });
+  const rival = t.addMonster(20, 20, 10, { kind: 1, name: 'Keo Quai' });
+  assert.equal(t.startWith({ targetMode: 'playersOnly', wholeMap: true, leaseMs: 3_600_000 }).active, true);
+  t.step();
+  assert.equal(t.scene.target, rival);
+  rival.tx = 24;
+  t.step();
+  t.scene.list.length = 0;
+  t.scene.chars.delete(rival.id);
+  t.step();
+  t.step();
+  assert.deepEqual([...t.routes.at(-1)].slice(-2), [22, 10], 'a short leg toward the tile it was last seen on');
+  assert.equal(t.command('status').message, 'Đang tới chỗ vừa thấy người chơi…');
+  t.walk();
+  t.step();
+  assert.equal(t.command('status').message, 'Đang ra giữa bản đồ tìm người chơi…', 'within 2 tiles, the spot is done');
+  assert.deepEqual([...t.routes.at(-1)].slice(-2), [32, 22]);
+  t.walk();
+  t.step();
+  assert.deepEqual([...t.routes.at(-1)].slice(-2), [32, 32], 'legs on to the middle');
+  t.walk();
+  t.step();
+  assert.equal(t.command('status').message, 'Đang quét bản đồ tìm người chơi…', 'then the sweep');
+  assert.equal(t.routes.length, 5, 'the approach, one leg to the spot, two to the middle, and a sweep leg');
+  t.walk(2);
+  const newcomer = t.addMonster(21, t.player.tx + 6, t.player.ty, { kind: 1 });
+  t.step();
+  assert.equal(t.scene.target, newcomer, 'a player seen mid-leg is taken on the next tick');
+});
+
+test('Tự PK forgets a sighting after 30 s and goes to the middle once per stretch with nobody in sight', async () => {
+  const t = fixture((await loadPage).combatPage);
+  Object.assign(t.scene.grid, { w: 64, h: 64 });
+  const rival = t.addMonster(20, 20, 10, { kind: 1 });
+  t.startWith({ targetMode: 'playersOnly', wholeMap: true, leaseMs: 3_600_000 });
+  t.step();
+  t.scene.list.length = 0;
+  t.scene.chars.delete(rival.id);
+  t.step(30_001);
+  t.step();
+  assert.equal(t.command('status').message, 'Đang ra giữa bản đồ tìm người chơi…');
+  t.player.tx = t.player.ty = 30;
+  t.game.route = t.player.path = null;
+  t.player.moving = false;
+  t.step();
+  assert.equal(t.command('status').message, 'Đang quét bản đồ tìm người chơi…', 'within 4 tiles of the middle');
+  t.game.route = t.player.path = null;
+  t.player.moving = false;
+  t.player.tx = t.player.ty = 10;
+  t.step();
+  assert.equal(t.command('status').message, 'Đang quét bản đồ tìm người chơi…', 'not again in the same stretch');
+  const other = t.addMonster(21, 14, 14, { kind: 1 });
+  t.step();
+  assert.equal(t.scene.target, other);
+  other.dead = true;
+  t.game.route = t.player.path = null;
+  t.player.moving = false;
+  t.step();
+  assert.equal(t.command('status').message, 'Đang ra giữa bản đồ tìm người chơi…', 'a new stretch, and a dead player is not looked for');
+});
+
+test('Tự PK prefers a player who hit us in the last 6 s over a nearer idle one', async () => {
+  const t = fixture((await loadPage).combatPage);
+  t.addMonster(20, 16, 10, { kind: 1 });
+  const attacker = t.addMonster(21, 25, 10, { kind: 1, name: 'Ke Danh' });
+  t.startWith({ targetMode: 'playersOnly', range: 20, leaseMs: 3_600_000 });
+  t.bus.emit('combat:hit', { attackerId: 21, targetId: 3, dmg: 5 });
+  t.step();
+  assert.equal(t.scene.target, attacker, '15 × 0.35 beats 6');
+  t.step(6100);
+  assert.equal(t.scene.target?.id, 20, 'after 6 s, 15 × 0.6 for the current target loses to 6');
+});
+
+test('Tự PK weighs an attacker instead of fighting back outright; players-first still fights back', async () => {
+  const { combatPage } = await loadPage;
+  for (const [targetMode, expected] of [['playersOnly', 20], ['players', 21]]) {
+    const t = fixture(combatPage);
+    t.addMonster(20, 11, 10, { kind: 1 });
+    t.addMonster(21, 25, 10, { kind: 1 });
+    t.startWith({ targetMode, range: 20, playerRange: 20 });
+    t.step();
+    assert.equal(t.scene.target?.id, 20, targetMode);
+    t.bus.emit('combat:hit', { attackerId: 21, targetId: 3, dmg: 5 });
+    t.step(300);
+    assert.equal(t.scene.target?.id, expected, targetMode);
+  }
+});
+
+test('Tự PK keeps its target over a slightly nearer player, but not a much nearer one', async () => {
+  const t = fixture((await loadPage).combatPage);
+  const first = t.addMonster(20, 16, 10, { kind: 1 });
+  t.startWith({ targetMode: 'playersOnly', range: 20 });
+  t.step();
+  assert.equal(t.scene.target, first);
+  t.addMonster(21, 15, 10, { kind: 1 });
+  t.step(300);
+  assert.equal(t.scene.target, first, '6 × 0.6 beats 5');
+  const near = t.addMonster(22, 13, 13, { kind: 1 });
+  t.step(300);
+  assert.equal(t.scene.target, near, '3 beats 6 × 0.6, though neither is in reach');
+});
+
+test('Tự PK prefers a player below 35% HP; other modes keep the nearest', async () => {
+  const { combatPage } = await loadPage;
+  for (const [targetMode, expected] of [['playersOnly', 21], ['players', 20], ['all', 20]]) {
+    const t = fixture(combatPage);
+    t.addMonster(20, 16, 10, { kind: 1, maxHp: 100 });
+    t.addMonster(21, 18, 10, { kind: 1, hp: 30, maxHp: 100 });
+    t.startWith({ targetMode, range: 20, playerRange: 20 });
+    t.step();
+    assert.equal(t.scene.target?.id, expected, targetMode);
+  }
+});
+
+test('Tự PK jumps at a player seen during a sweep leg without waiting for the leg to end', async () => {
+  const t = fixture((await loadPage).combatPage);
+  Object.assign(t.scene.grid, { w: 24, h: 16 });
+  t.startWith({ targetMode: 'playersOnly', wholeMap: true, jumpToPlayers: true });
+  t.step();
+  assert.deepEqual(t.routes[0].slice(-2), [22, 8], 'a sweep leg');
+  t.walk(2);
+  const rival = t.addMonster(20, 22, 8, { kind: 1, name: 'Keo Quai' });
+  t.step();
+  assert.equal(t.scene.target, rival);
+  assert.equal(t.halts, 1, 'the leg is halted at once');
+  t.step();
+  t.step(300);
+  assert.equal(t.jumps.length, 1, 'then jumps once settled');
+  assert.equal(t.routes.length, 1, 'with no walk toward the player first');
+  assert.match(t.command('status').message, /Đang nhảy tới Keo Quai/);
 });
 
 test('whole map refuses map clearing, a malformed switch, or a map of unknown size', async () => {

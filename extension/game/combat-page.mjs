@@ -157,10 +157,16 @@ export function combatPage(command, origin, characterId, runId, settings = {}) {
   // A player in Trạng thái hòa bình, which the user reports lasts about 30 minutes after a revive,
   // can't be hit, and the server answers each attack with this notice. It names no one, so it's
   // blamed on the one player shot within the last few seconds, who is then skipped for that long.
-  // The skips outlast the session, so a restart on this page doesn't try them again.
+  // The skips outlast the session, so a restart on this page doesn't try them again. Each is kept as
+  // { at, until }, when it was set and when it ends.
+  // A Liên Đấu 3vs3 match (scenes 20215 and 20222) lasts 11 minutes, so there a refusal skips the
+  // player for 15 s, and any skip counts only for 15 s after it was set. Otherwise one or two
+  // refusals could leave no enemy to fight for the rest of the match.
   const peaceNotice = /^Trạng thái h(?:òa|oà) bình, không thể tấn công\.?$/;
   const peaceBlameMs = 5000;
   const peaceSkipMs = 30 * 60_000;
+  const arena = sceneId === 20215 || sceneId === 20222;
+  const arenaPeaceSkipMs = 15_000;
   const peaceKey = Symbol.for('auto-mct.peace-skips');
   const peaceSkips = window[peaceKey] instanceof Map ? window[peaceKey] : (window[peaceKey] = new Map());
   // The server's notice that a phó bản is finished: its reward went to the mailbox, sometimes with
@@ -692,10 +698,12 @@ export function combatPage(command, origin, characterId, runId, settings = {}) {
     }
     return sparedNames.size > 0 && typeof actor.name === 'string' && sparedNames.has(actor.name.trim());
   };
+  // An entry in an older shape has no `until`, so it is dropped.
   const peaceful = actor => {
-    const until = peaceSkips.get(actor.id);
-    if (until === undefined) return false;
-    if (until > now()) return true;
+    const skip = peaceSkips.get(actor.id);
+    if (skip === undefined) return false;
+    const at = now();
+    if (skip?.until > at && !(arena && at - skip.at >= arenaPeaceSkipMs)) return true;
     peaceSkips.delete(actor.id);
     return false;
   };
@@ -807,6 +815,8 @@ export function combatPage(command, origin, characterId, runId, settings = {}) {
     if (event?.targetId !== characterId || event.attackerId === characterId) return;
     const actor = scene.chars.get(event.attackerId);
     if (actor && isPlayer(actor)) peaceSkips.delete(actor.id);
+    // Players only weighs a player who hits us in pick instead (see PK targeting).
+    if (pkOrder && actor && isPlayer(actor)) return pkHitBy(actor);
     if (order || (monstersOnly && !map) || prey || attackable(aggressor)) return;
     if (map?.bossesLast && actor && isElite(actor)) {
       stop(`${actor.name || 'Một boss'} đã tấn công trước lượt của nó. Tự Đánh đã dừng.`);
@@ -848,8 +858,8 @@ export function combatPage(command, origin, characterId, runId, settings = {}) {
     const [actor] = playerShots.keys();
     playerShots.clear();
     if (peaceful(actor)) return;
-    peaceSkips.set(actor.id, at + peaceSkipMs);
-    note(`${actor.name || 'Một người chơi'} đang ở Trạng thái hòa bình. Bỏ qua người này 30 phút.`);
+    peaceSkips.set(actor.id, { at, until: at + (arena ? arenaPeaceSkipMs : peaceSkipMs) });
+    note(`${actor.name || 'Một người chơi'} đang ở Trạng thái hòa bình. Bỏ qua người này ${arena ? '15 giây' : '30 phút'}.`);
     reactNow();
   }
 
@@ -917,7 +927,10 @@ export function combatPage(command, origin, characterId, runId, settings = {}) {
   function walkToward([tx, ty]) {
     const path = game.findRoute(tx, ty);
     if (!isTileRoute(path) || path.length < 4 || path.length % 2) return false;
-    if (startWalk(path.slice(0, (sweepSteps + 1) * 2))) followLeg();
+    if (startWalk(path.slice(0, (sweepSteps + 1) * 2))) {
+      followLeg();
+      searchLeg = leg;
+    }
     return true;
   }
 
@@ -956,6 +969,114 @@ export function combatPage(command, origin, characterId, runId, settings = {}) {
     return toughest;
   }
 
+  // PK targeting: players only (targetMode 'playersOnly'), which Tự PK, Liên Đấu 3vs3, and Thích Khách
+  // send. Other target modes skip it.
+  // Without a Thích Khách prey, targets go in the order of the game's own PK picker (chunk-KSLX64RK.js
+  // `se`, build 0df63b6751ac): the lowest tile distance times 0.35 for a player who hit us in the last
+  // 6 s, 0.6 for the current target, and 0.7 for a player below 35% HP (the game's own weight there is
+  // 2.5 against, for a player others are hitting). A player who hits us is weighted, not fought back
+  // outright. First the players a ready attack can hit now, then those to chase.
+  // On the whole map, with nobody in sight, it hunts instead of going straight to the sweep: to where a
+  // player was last seen in the last 30 s, then once to the map's middle, then the sweep. A player
+  // seen on any of those legs is taken on the next tick: with jumping on, jumped at from the leg, and
+  // in reach while every attack cools down, waited for where the leg stopped.
+  const pkOrder = playersOnly && !prey;
+  const pkHunts = playersOnly && wholeMap;
+  const pkHitMs = 6000;
+  const pkSeenMs = 30_000;
+  // Player ID -> when they last hit us.
+  const pkHits = new Map();
+  // Player ID -> { actor, x, y, at }: where and when a valid target was last seen.
+  const pkSightings = new Map();
+  // Whether this stretch with nobody in sight has been to the middle already.
+  let pkCentered = false;
+  const pkMiddle = pkHunts ? grid.nearestWalkable(Math.floor(grid.w / 2), Math.floor(grid.h / 2)) : null;
+  // The last leg search() or a hunt walked, and the hunt's leg with the sighting it heads for (null
+  // for the middle), so a stalled hunt leg gives up its spot instead of a sweep waypoint.
+  let searchLeg = null;
+  let pkHeading = null;
+  const pkHitRecently = (actor, at = now()) => at - (pkHits.get(actor.id) ?? -Infinity) <= pkHitMs;
+  const pkFromSearch = () => playersOnly && !!leg && leg === searchLeg;
+
+  function pkHitBy(actor) {
+    const at = now();
+    for (const [id, hitAt] of pkHits) if (at - hitAt > pkHitMs) pkHits.delete(id);
+    pkHits.set(actor.id, at);
+    if (!attackable(actor)) return;
+    if (pkHunts) pkSightings.set(actor.id, { actor, x: actor.tx, y: actor.ty, at });
+    reactNow();
+  }
+
+  // Each tick, before picking. A sighting goes once it is old, or once that player is in sight but no
+  // longer a target, such as dead or shielded.
+  function pkLook(at) {
+    for (const [id, seen] of pkSightings) {
+      if (at - seen.at > pkSeenMs || (scene.chars.get(id) === seen.actor && !valid(seen.actor))) pkSightings.delete(id);
+    }
+    for (const actor of scene.list) {
+      if (!valid(actor)) continue;
+      pkCentered = false;
+      if (isPlayer(actor) && !(blocked.get(actor) > at)) pkSightings.set(actor.id, { actor, x: actor.tx, y: actor.ty, at });
+    }
+  }
+
+  function pkPick(at, canHitNow, canChase, reachable) {
+    const low = actor => finite(actor.maxHp, 1) && finite(actor.hp) && actor.hp / actor.maxHp < 0.35;
+    const score = actor => distance(player.tx, player.ty, actor) * (pkHitRecently(actor, at) ? 0.35 : 1)
+      * (actor === target ? 0.6 : 1) * (low(actor) ? 0.7 : 1);
+    let hit = null, hitScore = Infinity, chase = null, chaseScore = Infinity;
+    for (const actor of scene.list) {
+      if (!valid(actor) || !isPlayer(actor) || !reachable(actor)) continue;
+      const value = score(actor);
+      if (value < hitScore && canHitNow(actor)) { hit = actor; hitScore = value; }
+      if (value < chaseScore && canChase(actor)) { chase = actor; chaseScore = value; }
+    }
+    return hit ?? chase;
+  }
+
+  // Returns true while hunting, false for the sweep.
+  function pkHunt(at, moving) {
+    for (;;) {
+      let seen = null;
+      for (const entry of pkSightings.values()) {
+        if (!seen || entry.at > seen.at
+          || (entry.at === seen.at && distance(entry.x, entry.y, player) < distance(seen.x, seen.y, player))) seen = entry;
+      }
+      if (!seen) break;
+      if (distance(seen.x, seen.y, player) <= 2) {
+        pkSightings.delete(seen.actor.id);
+        continue;
+      }
+      message = 'Đang tới chỗ vừa thấy người chơi…';
+      if (moving || at < patrolRetryAt) return true;
+      if (pkWalk(grid.nearestWalkable(seen.x, seen.y), seen.actor.id)) return true;
+      pkSightings.delete(seen.actor.id);
+    }
+    if (pkCentered || !Array.isArray(pkMiddle)) return false;
+    if (distance(pkMiddle[0], pkMiddle[1], player) <= 4) {
+      pkCentered = true;
+      return false;
+    }
+    message = 'Đang ra giữa bản đồ tìm người chơi…';
+    if (moving || at < patrolRetryAt) return true;
+    if (pkWalk(pkMiddle, null)) return true;
+    pkCentered = true;
+    return false;
+  }
+
+  function pkWalk(end, id) {
+    if (!Array.isArray(end) || !walkToward(end)) return false;
+    pkHeading = { leg, id };
+    return true;
+  }
+
+  function pkStalled() {
+    if (pkHeading.id === null) pkCentered = true;
+    else pkSightings.delete(pkHeading.id);
+    pkHeading = null;
+  }
+  // End of PK targeting.
+
   function pick(at, readyAttacks) {
     if (order) {
       const available = actor => valid(actor) && !(blocked.get(actor) > at);
@@ -991,6 +1112,7 @@ export function combatPage(command, origin, characterId, runId, settings = {}) {
       }
       if (boss) return boss;
     }
+    if (pkOrder) return pkPick(at, canHitNow, canChase, reachable);
     // Players first: any player within the player range outranks every monster, Tinh Anh included.
     // Keep the current one, then take the nearest a ready attack can hit, then the nearest to approach.
     if (playersFirst) {
@@ -1333,12 +1455,13 @@ export function combatPage(command, origin, characterId, runId, settings = {}) {
   // so the whole flight stays in reach, and a longer flight stays longer in the air. The landing
   // keeps to the same limit as walking there. The retreat style instead uses the second-longest
   // affordable ranged reach and backs off along the ray from a nearby player when there's room.
+  // A PK sweep or hunt leg is cut short for a jump like any other walk.
   // Returns true while a jump is sent or waiting for the
   // character to settle, and false to walk or fight from the ground instead: no Thể lực, a map
   // without jumping, a refused jump, a landing outside the area, or nothing gained.
   function leapAt(actor, at, waitingForRevive = false) {
-    if ((!jumps && actor !== intercept) || !isPlayer(actor) || looting() || leg || leap || hotbar.pending() || game.canAct !== true
-      || at < jumpAfter) return false;
+    if ((!jumps && actor !== intercept) || !isPlayer(actor) || looting() || (leg && !pkFromSearch()) || leap || hotbar.pending()
+      || game.canAct !== true || at < jumpAfter) return false;
     const { state } = leaper;
     const cost = finite(leaper.cost, 1) ? leaper.cost : 20;
     if (state && (state.permit !== true || (state.free !== true && !(state.pp >= cost)))) return false;
@@ -1408,7 +1531,8 @@ export function combatPage(command, origin, characterId, runId, settings = {}) {
     }
     if (toward && !waitingForRevive) message = `Đang nhảy tới ${actor.name || targetLabel}…`;
     if (player.moving || game.route) {
-      game.haltHere();
+      if (leg) haltLeg();
+      else game.haltHere();
       approach = null;
       return true;
     }
@@ -1856,6 +1980,7 @@ export function combatPage(command, origin, characterId, runId, settings = {}) {
     if (!leap && (player.jumping || (pkLeaps && leaper.isFlying(player)))) pause('có cú nhảy không do Tự Đánh', false);
     if (paused(at)) return;
     updateIntercept();
+    if (pkHunts) pkLook(at);
     if (retreat) {
       const { route, actor, until } = retreat;
       if (game.route === route) {
@@ -1893,6 +2018,7 @@ export function combatPage(command, origin, characterId, runId, settings = {}) {
         if (leg) {
           // A stalled leg toward a monster skips that monster. Any other skips its waypoint.
           if (legToward) blocked.set(legToward, at + 3000);
+          else if (pkHeading?.leg === leg) pkStalled();
           else nextPatrolPoint();
           leg = null;
         }
@@ -2005,7 +2131,7 @@ export function combatPage(command, origin, characterId, runId, settings = {}) {
         return;
       }
       if (anywhere && !oneShot) {
-        if (leg) return;
+        if (leg || (pkHunts && pkHunt(at, moving))) return;
         return search(at, moving);
       }
       if (!oneShot) {
@@ -2019,7 +2145,8 @@ export function combatPage(command, origin, characterId, runId, settings = {}) {
       if (!moving) patrol(at);
       return;
     }
-    message = target === aggressor ? `Đánh trả ${target.name || 'kẻ tấn công'}` : `Đang đánh ${target.name || targetLabel}`;
+    message = target === aggressor || (pkOrder && pkHitRecently(target, at))
+      ? `Đánh trả ${target.name || 'kẻ tấn công'}` : `Đang đánh ${target.name || targetLabel}`;
     if (scene.target !== target) game.setTarget(target);
     if (scene.target !== target || !eligible(target)) {
       note(`Không chọn được ${target.name || targetLabel}. Bỏ qua 3 giây.`);
@@ -2062,7 +2189,7 @@ export function combatPage(command, origin, characterId, runId, settings = {}) {
       const { def } = nextInRotation(readyAttacks.length ? readyAttacks : affordable).known;
       if (!inReach(def, target)) approachTo(target, def, at);
       else {
-        if (target === aggressor) haltLeg();
+        if (target === aggressor || pkFromSearch()) haltLeg();
         leapAt(target, at);
       }
       return;
