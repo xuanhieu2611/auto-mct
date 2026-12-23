@@ -2,14 +2,14 @@
 // side panel, the extension's, showing the selected account. Every account's routine sessions run in one session host
 // process, apart from the panel; main relays between it, the game views, and the panel.
 import { app, BaseWindow, dialog, ipcMain, Menu, powerSaveBlocker, protocol, session, shell, utilityProcess, WebContentsView } from 'electron';
-import { appendFile, mkdir } from 'node:fs/promises';
+import { appendFile, mkdir, readdir, unlink } from 'node:fs/promises';
 import { join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { createBenchmark } from './benchmark/driver.mjs';
 import { addAccount, loadAccounts, neighborOf, removeAccount, renameAccount, saveAccounts } from './accounts.mjs';
 import { createDocumentIds } from './documents.mjs';
 import { EXTENSION_WORLD, loadExtensionScripts } from './extension-scripts.mjs';
-import { CSV_HEADER, csvLines, metricsFileName, summarize } from './metrics.mjs';
+import { CSV_HEADER, PAGE_MEMORY, csvLines, metricsFileName, staleMetricsFiles, summarize } from './metrics.mjs';
 import { GAME_URL, isExternalWebUrl, isGamePage, isGameUrl, newTabTarget } from './navigation.mjs';
 import { PANEL_URL, panelResponse } from './panel-files.mjs';
 import { createPanelLink } from './panel-link.mjs';
@@ -22,6 +22,8 @@ app.commandLine.appendSwitch('disable-background-timer-throttling');
 app.commandLine.appendSwitch('disable-renderer-backgrounding');
 app.commandLine.appendSwitch('disable-backgrounding-occluded-windows');
 app.commandLine.appendSwitch('disable-features', 'IntensiveWakeUpThrottling,CalculateNativeWinOcclusion');
+// The metrics read each game page's JS heap. Without this, Chromium rounds it and refreshes it only every 20 minutes.
+app.commandLine.appendSwitch('enable-precise-memory-info');
 
 // A development build started with --mct-benchmark=<config> runs the benchmark in a disposable profile. See
 // docs/development.md#desktop-benchmark. Without the switch, or in a packaged app, startup is unchanged.
@@ -35,6 +37,7 @@ protocol.registerSchemesAsPrivileged([{ scheme: 'mct', privileges: { standard: t
 const TAB_STRIP_HEIGHT = 40;
 const PANEL_WIDTH = 420;
 const METRICS_INTERVAL_MS = 30_000;
+const PAGE_MEMORY_TIMEOUT_MS = 5_000;
 const BLANK_TAB_MS = 60_000;
 // A session host that stops this soon after starting waits before the next start, so a broken host can't spin.
 const HOST_QUICK_EXIT_MS = 10_000;
@@ -421,8 +424,25 @@ function processOwners() {
   return owners;
 }
 
-function recordMetrics() {
-  const summary = summarize(app.getAppMetrics(), processOwners());
+// Each game page's JS heap and DOM size, by pid. A page that doesn't answer in time is left out of this reading.
+async function pageMemory() {
+  const pages = new Map();
+  await Promise.all([...accountViews.values()].map(async ({ game }) => {
+    const contents = game.webContents;
+    if (contents.isDestroyed() || contents.isCrashed()) return;
+    const pid = contents.getOSProcessId();
+    const reading = await Promise.race([
+      contents.executeJavaScriptInIsolatedWorld(EXTENSION_WORLD, [{ code: PAGE_MEMORY }]).catch(() => null),
+      new Promise(resolve => setTimeout(resolve, PAGE_MEMORY_TIMEOUT_MS, null)),
+    ]);
+    if (pid && reading) pages.set(pid, reading);
+  }));
+  return pages;
+}
+
+async function recordMetrics() {
+  const pages = await pageMemory();
+  const summary = summarize(app.getAppMetrics(), processOwners(), pages);
   memoryMB = summary.total.memoryMB;
   sendState();
   const lines = csvLines(new Date(), summary);
@@ -431,14 +451,26 @@ function recordMetrics() {
   });
 }
 
-// A new CSV per run in userData/metrics, named by its start time. A failed write is logged and the run goes on.
+// Deletes the oldest runs' files so the folder keeps the newest ones. A file that can't be deleted is left.
+async function pruneMetrics(dir, current) {
+  for (const name of staleMetricsFiles(await readdir(dir), current)) {
+    await unlink(join(dir, name)).catch(error => console.error('Auto MCT could not delete old metrics:', error));
+  }
+}
+
+// A new CSV per run in userData/metrics, named by its start time, and only the newest runs' files kept.
+// A failed write is logged and the run goes on.
 function startMetrics() {
   const dir = join(app.getPath('userData'), 'metrics');
-  metricsPath = join(dir, metricsFileName(new Date()));
+  const name = metricsFileName(new Date());
+  metricsPath = join(dir, name);
   metricsWriting = mkdir(dir, { recursive: true }).then(() => appendFile(metricsPath, CSV_HEADER)).catch((error) => {
     console.error('Auto MCT could not start the metrics file:', error);
   });
-  const timer = setInterval(recordMetrics, METRICS_INTERVAL_MS);
+  void metricsWriting.then(() => pruneMetrics(dir, name)).catch((error) => {
+    console.error('Auto MCT could not delete old metrics:', error);
+  });
+  const timer = setInterval(() => recordMetrics().catch(error => console.error('Auto MCT could not read metrics:', error)), METRICS_INTERVAL_MS);
   window.on('closed', () => clearInterval(timer));
 }
 
