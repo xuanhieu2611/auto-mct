@@ -10,6 +10,8 @@ import { renderSectionSummary } from './combat-view.mjs';
 const GAP = 8;
 // How long a section takes to open (the .acc-body transition), so a setting inside can be scrolled to after.
 const OPEN_MS = 260;
+// As long as the highlight's animation in panel.css.
+const FLASH_MS = 2400;
 
 // Each summary is a list of parts [text, strong]: strong marks what spends items or currency.
 
@@ -83,6 +85,8 @@ export function mountSettingsList({ document, scroller }) {
   const search = byId('settings-search');
   const sections = new Map();
   let settle = 0;
+  let fade = 0;
+  let lit = null;
 
   for (const acc of list.querySelectorAll('.acc')) {
     const head = byId(`${acc.id}-head`);
@@ -113,6 +117,14 @@ export function mountSettingsList({ document, scroller }) {
       section.body.style.transition = '';
     }
   }
+  function flash(element) {
+    clearTimeout(fade);
+    lit?.removeAttribute('data-flash');
+    void element.offsetWidth;
+    element.setAttribute('data-flash', '');
+    lit = element;
+    fade = setTimeout(() => element.removeAttribute('data-flash'), FLASH_MS);
+  }
   // Opens one section under its header and closes the rest at once, so the opened one lands at the top. Once open,
   // it scrolls again, to a row inside if given, since a section near the end can't reach the top until it has opened.
   function open(id, row = null, focus = null) {
@@ -125,11 +137,9 @@ export function mountSettingsList({ document, scroller }) {
     clearTimeout(settle);
     settle = setTimeout(() => {
       if (!isOpen(section)) return;
-      if (!row) return scrollBy(offsetOf(section.acc) - GAP);
-      scrollBy(offsetOf(row) - section.head.offsetHeight - 2 * GAP);
-      row.removeAttribute('data-flash');
-      void row.offsetWidth;
-      row.setAttribute('data-flash', '');
+      scrollBy(row ? offsetOf(row) - section.head.offsetHeight - 2 * GAP : offsetOf(section.acc) - GAP);
+      // Only a link or a search result is highlighted, not a tap on the header itself.
+      if (row || focus) flash(row ?? section.acc);
     }, OPEN_MS);
   }
   // A pinned header sits where its section's top has scrolled past, so closing scrolls back to keep it in view.

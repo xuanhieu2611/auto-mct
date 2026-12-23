@@ -117,6 +117,23 @@ test('opening a section at a setting scrolls to that row once it has opened, and
   t.mock.timers.tick(260);
   assert.equal(scroller.scrollTop, 300 - 56 - 16);
   assert.equal(row.getAttribute('data-flash'), '');
+  t.mock.timers.tick(2400);
+  assert.equal(row.getAttribute('data-flash'), null);
+});
+
+test('a link to a section highlights the whole section, a tap on its header does not', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const { mountSettingsList } = await load;
+  const document = createDocument();
+  const { list, byId } = mountList(document, mountSettingsList);
+
+  byId('set-loot-head').click();
+  t.mock.timers.tick(260);
+  assert.equal(byId('set-loot').getAttribute('data-flash'), null);
+
+  list.open('set-death', null, byId('set-death-head'));
+  t.mock.timers.tick(260);
+  assert.equal(byId('set-death').getAttribute('data-flash'), '');
 });
 
 test('a section summary written by the list says Tắt or Mặc định and greys its icon when nothing is on', async () => {

@@ -587,8 +587,12 @@ button.job-sum:hover { color: var(--jade); }
 /* The Luyện sections say they are locked only while Tự Đánh runs. */
 .locked-note { font-size: .75rem; color: var(--ink-3); }
 #settings-train:not([data-locked]) .locked-note { display: none; }
-.det-page .row[data-flash] { animation: flash-row 1.6s var(--ease-out); }
-@keyframes flash-row { 0%, 35% { background: var(--jade-wash); box-shadow: -.75rem 0 0 var(--jade-wash), .75rem 0 0 var(--jade-wash); } 100% { background: transparent; } }
+/* Where a link or a search result landed: a setting, or a whole section. It pulses, holds, then fades; with
+   reduced motion it just holds until settings-list takes it away. */
+.det-page [data-flash], .acc[data-flash] { position: relative; }
+.det-page [data-flash]::after, .acc[data-flash]::after { content: ''; position: absolute; inset: 0 -.5rem; z-index: 7; border: 3px solid var(--jade); border-radius: 6px; background: var(--jade-wash); pointer-events: none; animation: flash 2.4s var(--ease-out) both; }
+.acc[data-flash]::after { inset: -3px; border-radius: 8px; }
+@keyframes flash { 0% { opacity: 0; } 8%, 30%, 75% { opacity: 1; } 19% { opacity: .25; } 100% { opacity: 0; } }
 /* Search results: each setting by name, with its section */
 .results { margin-block-end: .5rem; }
 .res { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: .75rem; width: 100%; padding: .625rem .75rem; border: 0; border-top: 1px solid var(--line); background: transparent; color: inherit; font: inherit; text-align: start; cursor: pointer; }
