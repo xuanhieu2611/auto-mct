@@ -32,9 +32,9 @@ export function mountEscortPanel({ document, session, otherBusy, holder, onChang
     start.disabled = locked;
     // The cart, destination, and peace choices are for a personal escort; a guild one has the bang chủ's.
     for (const node of personalOnly) node.hidden = mode.value !== 'personal';
-    const heading = running ? null : holder();
-    lockNote.hidden = !heading;
-    lockNote.textContent = heading ? `Chờ ${heading.textContent} dừng` : '';
+    const name = running ? null : holder();
+    lockNote.hidden = !name;
+    lockNote.textContent = name ? `Chờ ${name} dừng` : '';
   }
   function render({ phase, message, settings }) {
     const focused = document.activeElement;

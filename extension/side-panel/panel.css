@@ -191,10 +191,53 @@ body:not([data-view='developer']) [data-dev], body:not([data-developer]) [data-d
 .dock > div { max-width: 31.5rem; margin-inline: auto; }
 
 /* Luyện: Tự Đánh or Tự PK */
-.seg { display: grid; grid-template-columns: 1fr 1fr; margin-block-end: 1rem; padding: 3px; border: 1px solid var(--line-strong); border-radius: 5px; }
+.seg { display: grid; grid-template-columns: 1fr 1fr; padding: 3px; border: 1px solid var(--line-strong); border-radius: 5px; }
 .seg button { min-height: 2.25rem; border: 0; border-radius: 3px; background: transparent; color: var(--ink-3); font: 600 .875rem/1 system-ui, -apple-system, sans-serif; cursor: pointer; transition: background-color 160ms var(--ease-out), color 160ms var(--ease-out); }
 .seg button:hover { color: var(--ink); }
 .seg button[aria-pressed='true'] { background: var(--ink); color: var(--on-ink); }
+.seg-note { margin-block: .5rem .25rem; font-size: .75rem; color: var(--ink-3); }
+.train-view .btn-hero { margin-block-start: .875rem; }
+.quick { margin-block-start: .5rem; }
+/* Only a row under another shown row has a line above it, since Phạm vi hides with Toàn bản đồ on. */
+.quick > .row { border-top: 0; }
+.quick > .row:not([hidden]) ~ .row { border-top: 1px solid var(--line); }
+/* While a run goes, its live box shows the status with a pulsing dot, the totals, and the Nhật ký. Idle, it is plain
+   and keeps the last status and totals. */
+.live-head { display: flex; align-items: baseline; gap: .5rem; }
+.live-head .status { flex: 1; min-width: 0; }
+.live-head .state { flex: none; }
+.live[data-running] { margin-block-start: .875rem; padding: .75rem; border: 1px solid color-mix(in srgb, var(--cinnabar) 45%, transparent); border-radius: 4px; background: var(--cinnabar-wash); }
+.live[data-running] .status { margin: 0; color: var(--ink); font-weight: 500; }
+.live[data-running] .status::before { content: ''; flex: none; width: .45rem; height: .45rem; border-radius: 50%; background: var(--cinnabar); animation: breathe 2.4s ease-in-out infinite; }
+.live[data-running] .stats { margin-block-start: .75rem; }
+.live[data-running] > .log:last-child > summary { min-height: 2.25rem; margin-block-start: .5rem; }
+/* Boxes on a start tab: Người chơi, Đang áp dụng, and the Tự nâng võ công switch */
+.box { margin-block-start: 1.125rem; border: 1px solid var(--line); border-radius: 4px; }
+.box-head { display: flex; align-items: center; gap: .5rem; padding: .625rem .75rem .375rem; }
+.box-head .field-note { margin-inline-start: auto; }
+.box-title { font-size: .6875rem; font-weight: 700; letter-spacing: .12em; text-transform: uppercase; color: var(--ink-3); }
+.box > .hint { margin: 0 .75rem .5rem; }
+.box > .hint > p + p { margin-block-start: .375rem; }
+.box .row { padding-inline: .75rem; }
+.box > .row:first-child { border-top: 0; }
+.box > .field-note, .box > .status { margin: -.25rem .75rem .625rem; }
+.box .row.sub-row { min-height: 0; padding-block: 0 .625rem; border-top: 0; }
+.box .row.sub-row .row-label { font-size: .8125rem; font-weight: 400; color: var(--ink-2); }
+.line { display: grid; grid-template-columns: 6.25rem minmax(0, 1fr) auto; align-items: baseline; gap: .5rem; width: 100%; padding: .5rem .75rem; border: 0; border-top: 1px solid var(--line); background: transparent; color: inherit; font: inherit; text-align: start; cursor: pointer; }
+.line:hover { background: color-mix(in srgb, var(--ink) 4%, transparent); }
+.line:focus-visible { outline-offset: -2px; }
+.line:last-child { border-radius: 0 0 3px 3px; }
+.line-key { font-size: .8125rem; color: var(--ink-2); }
+.line-val { font-size: .8125rem; font-weight: 600; color: var(--jade); overflow-wrap: anywhere; }
+.line-val[data-off] { font-weight: 400; color: var(--ink-3); }
+.line::after { content: ''; width: .375rem; height: .375rem; border-right: 1.5px solid var(--ink-3); border-bottom: 1.5px solid var(--ink-3); transform: rotate(-45deg); align-self: center; }
+/* Người chơi: the spare chips and names, jumping, and Chặn nhân vật theo tên */
+.pl { padding: .5rem .75rem .75rem; border-top: 1px solid var(--line); }
+.pl .field-lbl { margin-block-end: .375rem; }
+.pl .spare-options { gap: 0; }
+.pl .chips { margin-block-end: .5rem; }
+.pl .chip span { padding-block: .3rem; font-size: .78rem; }
+.dock-note { margin-block-start: .375rem; font-size: .6875rem; color: var(--ink-3); text-align: center; }
 /* Sections stacked in one tab */
 [role='tabpanel'] > .sect:not([hidden]) ~ .sect { margin-block-start: 1.75rem; padding-block-start: 1.25rem; border-top: 1px solid var(--line-strong); }
 
@@ -274,19 +317,8 @@ body:not([data-view='developer']) [data-dev], body:not([data-developer]) [data-d
 .status:focus { outline: none; }
 .status:focus-visible { outline: 2px solid var(--jade); outline-offset: 2px; }
 
-/* Training settings: open while idle, a labeled summary of what is on once closed */
+/* Settings details, such as the Nhật ký: a summary line that opens it */
 .settings { margin-block-start: .75rem; }
-.card { margin-block-start: 1.25rem; border: 1px solid var(--line-strong); border-radius: 4px; padding-inline: .875rem; background: color-mix(in srgb, var(--paper-deep) 35%, transparent); }
-.settings.card > summary { flex-wrap: wrap; padding-block-start: .375rem; border-top: 0; color: var(--ink); }
-.set-title { font-family: var(--serif); font-size: 1.0625rem; font-weight: 600; }
-.set-action { margin-inline-start: auto; font-size: .75rem; font-weight: 600; color: var(--jade); }
-.set-action::before { content: 'Thay đổi'; }
-.card[open] .set-action::before { content: 'Thu gọn'; }
-.settings.card > summary::after { margin-inline: 0 .25rem; }
-.card .sum-grid { order: 5; flex-basis: 100%; padding-block: 0 .75rem; }
-.card[open] .sum-grid { display: none; }
-.group-title { margin-block: .75rem .125rem; font-size: .6875rem; font-weight: 700; letter-spacing: .12em; text-transform: uppercase; color: var(--cinnabar-text); }
-.opts-foot { padding-block: .625rem .875rem; border-top: 1px solid var(--line); font-size: .75rem; color: var(--ink-3); }
 .settings > summary { display: flex; align-items: center; gap: .75rem; min-height: 2.75rem; border-top: 1px solid var(--line); list-style: none; cursor: pointer; font-size: .8125rem; color: var(--ink-3); transition: color 150ms var(--ease-out); }
 .settings > summary::-webkit-details-marker { display: none; }
 .settings > summary:hover { color: var(--ink-2); }
@@ -295,42 +327,7 @@ body:not([data-view='developer']) [data-dev], body:not([data-developer]) [data-d
 .summary-parts { display: flex; flex-wrap: wrap; gap: .125rem .5rem; min-width: 0; }
 .summary-parts > span:not(:last-child)::after { content: '·'; margin-inline-start: .5rem; color: var(--ink-3); font-weight: 400; }
 .summary-parts .strong { font-weight: 600; color: var(--cinnabar-text); }
-.sum-grid { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: .1875rem .75rem; align-items: baseline; min-width: 0; padding-block: .5rem; }
-.sum-key { font-size: .625rem; font-weight: 600; letter-spacing: .12em; text-transform: uppercase; color: var(--ink-3); }
-.sum-grid .summary-parts { color: var(--ink-2); }
-.settings .opts { animation: fade-in 220ms var(--ease-out); }
 
-/* Training settings folds: the basics stay open above them. Each fold's heading names what it is for in plain
-   words and what inside it is on, or Tắt, so players open only the fold they need. */
-.basics > .row:first-child { border-top: 0; }
-.sect > .opts { margin-block-start: .75rem; }
-.fold { border-top: 1px solid var(--line-strong); }
-.fold > summary {
-  display: flex;
-  align-items: center;
-  gap: .75rem;
-  min-height: 3.375rem;
-  padding-block: .5rem;
-  list-style: none;
-  cursor: pointer;
-}
-.fold > summary::-webkit-details-marker { display: none; }
-.fold > summary::after { content: ''; flex: none; width: .4375rem; height: .4375rem; margin-inline: .125rem .25rem; border-right: 1.5px solid var(--ink-3); border-bottom: 1.5px solid var(--ink-3); transform: rotate(-45deg); transition: transform 220ms var(--ease-out); }
-.fold[open] > summary::after { transform: rotate(45deg); }
-.fold > summary:hover .fold-title { color: var(--cinnabar-text); }
-.fold-head { display: grid; gap: .0625rem; min-width: 0; margin-inline-end: auto; }
-.fold-title { font-family: var(--serif); font-size: 1rem; font-weight: 600; color: var(--ink); transition: color 150ms var(--ease-out); }
-.fold-head small { font-size: .75rem; color: var(--ink-3); }
-.fold-sum { flex: 0 1 auto; max-width: 48%; font-size: .75rem; font-weight: 600; color: var(--jade); text-align: end; }
-.fold-sum .summary-parts { justify-content: flex-end; gap: 0 .375rem; }
-.fold-sum .summary-parts > span:not(:last-child)::after { margin-inline-start: .375rem; }
-.fold-sum .summary-parts > span { white-space: nowrap; }
-.fold-sum[data-off] { font-weight: 500; color: var(--ink-3); }
-.fold[open] > summary { border-bottom: 1px dashed var(--line); }
-.fold-body { padding-block-end: .5rem; animation: fade-in 220ms var(--ease-out); }
-.fold-body > .row:first-child { border-top: 0; }
-/* A fold whose every option is hidden, such as Cách đánh with Chỉ đánh người chơi, hides too. */
-.fold:not(:has(> .fold-body > .row:not([hidden]))) { display: none; }
 /* What a switch opens, such as the potion list or the boss checklist, sits under it, indented. */
 .sub { margin: 0 0 .625rem; padding-inline-start: .75rem; border-left: 2px solid var(--line-strong); }
 .sub > label { display: block; }
@@ -437,7 +434,6 @@ select.input { appearance: none; -webkit-appearance: none; cursor: pointer; }
 .loot-filters > .chips { clear: both; }
 .chips { display: flex; flex-wrap: wrap; gap: .375rem; }
 .spare-options { display: grid; gap: .5rem; width: 100%; }
-.spare-options textarea { height: auto; padding-block: .5rem; line-height: 1.4; resize: vertical; }
 .chip { position: relative; }
 .chip input { position: absolute; inset: 0; margin: 0; opacity: 0; cursor: pointer; }
 .chip span { display: inline-flex; align-items: center; gap: .45rem; padding: .375rem .6875rem .375rem .5625rem; border: 1px dashed var(--line-strong); border-radius: 3px; font-size: .8125rem; color: var(--ink-3); transition: background-color 160ms var(--ease-out), border-color 160ms var(--ease-out), color 160ms var(--ease-out); }
@@ -458,7 +454,6 @@ select.input { appearance: none; -webkit-appearance: none; cursor: pointer; }
 /* Blocks inside a tab */
 .block { margin-block-start: 1rem; }
 .block + .block { padding-block-start: .25rem; border-top: 1px solid var(--line); }
-.row-top { border-top: 0; }
 .block > .group-title + .row { border-top: 0; }
 .dev > .split:first-child { margin-block-start: 0; padding-block-start: 0; border-top: 0; }
 .block .group-title { margin-block-start: 1rem; }

@@ -26,12 +26,15 @@ function mountPanel({ api, sessions }) {
   const showView = mountView({ document, api });
   const showAccess = mountAccessPanel({ document, window, api });
   mountDemoPanel(document, navigator.clipboard);
-  // The section heading of another running routine, or null, so a locked section can name it.
+  // The name of another running routine, or null, so a routine that waits can name it.
+  const NAMES = {
+    daily: 'Hàng ngày', training: 'Tự Đánh', pk: 'Tự PK', dungeon: 'Phó bản', mission: 'Nhiệm vụ', escort: 'Vận tiêu',
+    assassin: 'Thích Khách', arena: 'Liên Đấu 3vs3',
+  };
   function runningElsewhere(self) {
     // Hàng ngày runs the others, so it holds them while it runs.
-    const id = [['daily', 'daily-heading'], ['training', 'training-heading'], ['pk', 'pk-heading'], ['dungeon', 'dungeon-heading'], ['mission', 'mission-heading'], ['escort', 'escort-heading'], ['assassin', 'assassin-heading'], ['arena', 'arena-heading']]
-      .find(([name]) => name !== self && current[name].busy())?.[1];
-    return id ? document.getElementById(id) : null;
+    const name = Object.keys(NAMES).find(other => other !== self && current[other].busy());
+    return name ? NAMES[name] : null;
   }
   // Training, Tự PK, phó bản, missions, Vận tiêu, Thích Khách, Liên Đấu 3vs3, Hàng ngày, trips, and the developer
   // compatibility check all control the character, so only one runs at a time. Hàng ngày counts as running while any
@@ -59,6 +62,7 @@ function mountPanel({ api, sessions }) {
   training = mountCombatPanel({
     document, api, session: current.training, clipboard: navigator.clipboard,
     otherBusy: othersBusy('training'),
+    holder: () => runningElsewhere('training'),
     onChange: skill.sync,
     onLootChanged: () => { dungeon?.sync(); mission?.sync(); daily?.sync(); },
     reveal: element => ui?.reveal(element),
@@ -121,7 +125,7 @@ function mountPanel({ api, sessions }) {
   const travel = mountTravelPanel({ document, session: current.training, onChange: skill.sync });
   const showGift = mountGiftPanel({ document, session: current.gift });
   const showDisplay = mountDisplayPanel({ document, api, graphics: current.graphics, onChange: () => ui?.syncSettings() });
-  ui = mountUi(document);
+  ui = mountUi(document, api);
 
   const version = api.runtime?.getManifest?.().version;
   const shell = api.host ? 'ứng dụng Auto MCT' : 'tiện ích Chrome';
@@ -131,6 +135,7 @@ function mountPanel({ api, sessions }) {
   return ({ api: nextApi, sessions: next }) => {
     current = next;
     showView(nextApi);
+    ui.show(nextApi);
     showAccess(nextApi);
     skill.show(next.skill);
     training.show(next.training, nextApi);

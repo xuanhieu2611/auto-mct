@@ -1,5 +1,5 @@
-// What the Tự Đánh and Tự PK tabs show alike for a run of the shared Tự Đánh engine: the settings summary and the Nhật
-// ký with its Copy button.
+// What Luyện shows alike for Tự Đánh and Tự PK, both runs of the shared Tự Đánh engine: the settings summaries and the
+// Nhật ký with its Copy button.
 
 export const setText = (node, text) => {
   if (node.textContent !== text) node.textContent = text;
@@ -23,23 +23,16 @@ export function summaryParts(document, parts) {
   return value;
 }
 
-// Fills a Cài đặt section's one-line summary with parts, or `off` (Tắt or Mặc định) when there are none. The section's
-// icon, the element whose id ends in -ico instead of -sum, shows whether something inside is on.
+// Fills a Cài đặt section's one-line summary with parts, or `off` (Tắt or Mặc định) when there are none, and every
+// `[data-sum]` line naming it, such as Luyện's Đang áp dụng. The section's icon, the element whose id ends in -ico
+// instead of -sum, shows whether something inside is on.
 export function renderSectionSummary(sum, parts, off = 'Tắt') {
-  sum.replaceChildren(parts.length ? summaryParts(sum.ownerDocument, parts) : off);
-  sum.toggleAttribute('data-off', !parts.length);
-  sum.ownerDocument.getElementById(sum.id.replace(/-sum$/, '-ico'))?.toggleAttribute('data-on', parts.length > 0);
-}
-
-// Fills a collapsed settings card's summary with rows [label, parts], only those with something on.
-export function renderSummaryGrid(grid, rows) {
-  const document = grid.ownerDocument;
-  grid.replaceChildren(...rows.filter(([, parts]) => parts.length).flatMap(([label, parts]) => {
-    const key = document.createElement('span');
-    key.className = 'sum-key';
-    key.textContent = label;
-    return [key, summaryParts(document, parts)];
-  }));
+  const document = sum.ownerDocument;
+  for (const node of [sum, ...(document.querySelectorAll?.(`[data-sum="${sum.id}"]`) ?? [])]) {
+    node.replaceChildren(parts.length ? summaryParts(document, parts) : off);
+    node.toggleAttribute('data-off', !parts.length);
+  }
+  document.getElementById(sum.id.replace(/-sum$/, '-ico'))?.toggleAttribute('data-on', parts.length > 0);
 }
 
 // A copied log's settings lines, from the same rows.

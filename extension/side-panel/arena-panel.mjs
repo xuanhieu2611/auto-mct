@@ -26,9 +26,9 @@ export function mountArenaPanel({ document, session, otherBusy, holder, onChange
     const locked = running || otherBusy();
     for (const control of controls) control.disabled = locked;
     start.disabled = locked;
-    const heading = running ? null : holder();
-    lockNote.hidden = !heading;
-    lockNote.textContent = heading ? `Chờ ${heading.textContent} dừng` : '';
+    const name = running ? null : holder();
+    lockNote.hidden = !name;
+    lockNote.textContent = name ? `Chờ ${name} dừng` : '';
   }
   function render({ phase, message, settings, available }) {
     block.hidden = section.hidden = !available;

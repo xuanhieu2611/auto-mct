@@ -55,7 +55,6 @@ async function mount(session, { otherBusy = () => false, holder = () => null } =
     return option;
   });
   byId('pk-spare').querySelectorAll = () => options;
-  byId('pk-lock').closest = () => document.createElement('section');
   const copied = [];
   const panel = mountPkPanel({
     document, session, otherBusy, holder,
@@ -63,8 +62,7 @@ async function mount(session, { otherBusy = () => false, holder = () => null } =
     clipboard: { writeText: async (text) => { copied.push(text); } },
     onChange: () => {},
   });
-  const settings = byId('pk-settings');
-  const change = () => settings.dispatchEvent({ type: 'change' });
+  const change = () => byId('pk-players').dispatchEvent({ type: 'change' });
   const copy = async () => {
     byId('copy-pk-log').click();
     await new Promise(resolve => setImmediate(resolve));
@@ -85,9 +83,8 @@ test('the saved settings load, each change saves them all, and Bắt đầu star
   assert.equal(byId('pk-jump-style-row').hidden, false);
   assert.equal(byId('pk-jump-style').value, 'retreat');
   assert.deepEqual(options.map(option => option.checked), [true, false, false]);
-  assert.equal(byId('pk-spare-names').value, 'Bạn\nBè');
+  assert.equal(byId('pk-spare-names').value, 'Bạn, Bè');
   assert.equal(byId('start-pk').disabled, false);
-  assert.match(byId('pk-summary').textContent, /Phạm vi12 ô.*Người chơiChừa bang hộiChừa theo tênLùi giữ tầm/);
 
   byId('pk-whole-map').checked = true;
   byId('pk-jump').checked = false;
@@ -99,18 +96,16 @@ test('the saved settings load, each change saves them all, and Bắt đầu star
   });
   assert.equal(byId('pk-range-row').hidden, true);
   assert.equal(byId('pk-jump-style-row').hidden, true);
-  assert.match(byId('pk-summary').textContent, /Phạm viToàn bản đồ/);
 
   // A number still being typed isn't saved.
   const saved = session.saves.length;
   byId('pk-range').validity = { valid: false };
-  byId('pk-settings').dispatchEvent({ type: 'input' });
+  byId('pk-quick').dispatchEvent({ type: 'input' });
   assert.equal(session.saves.length, saved);
   byId('pk-range').validity = { valid: true };
 
   byId('start-pk').click();
   assert.equal(session.starts, 1);
-  assert.equal(byId('pk-settings').open, false, 'the settings fold to their summary');
 });
 
 test('the settings lock while Tự PK runs, Dừng stops it, and the status line says what it does', async () => {
@@ -119,8 +114,13 @@ test('the settings lock while Tự PK runs, Dừng stops it, and the status line
   const controls = () => [byId('pk-whole-map'), byId('pk-range'), byId('pk-jump'), byId('pk-spare-names'), ...options];
   assert.ok(controls().every(control => !control.disabled));
   assert.equal(byId('stop-pk').hidden, true);
+  assert.equal(byId('pk-dock-note').textContent, 'Tắt Tự Đánh của game trước khi bắt đầu.');
   byId('start-pk').click();
   assert.ok(controls().every(control => control.disabled));
+  assert.equal(byId('pk-quick').hidden, true, 'the quick choices hide while Tự PK runs');
+  assert.equal(byId('pk-players').hidden, true);
+  assert.equal(byId('pk-live').getAttribute('data-running'), '');
+  assert.equal(byId('pk-dock-note').hidden, true);
   assert.equal(byId('start-pk').hidden, true);
   assert.equal(byId('stop-pk').hidden, false);
   assert.equal(byId('pk-status').hidden, false);
@@ -134,6 +134,9 @@ test('the settings lock while Tự PK runs, Dừng stops it, and the status line
   byId('stop-pk').click();
   assert.equal(session.stops, 1);
   assert.ok(controls().every(control => !control.disabled));
+  assert.equal(byId('pk-quick').hidden, false);
+  assert.equal(byId('pk-players').hidden, false);
+  assert.equal(byId('pk-live').getAttribute('data-running'), null);
   assert.equal(byId('pk-status').hidden, false);
   assert.equal(byId('pk-status').textContent, 'Đã dừng Tự Đánh.');
 });
@@ -141,8 +144,7 @@ test('the settings lock while Tự PK runs, Dừng stops it, and the status line
 test('another running routine locks Tự PK and is named; settings unread keep Bắt đầu off', async () => {
   const session = await fakeSession({ settings: null });
   let other = false;
-  const heading = { textContent: 'Tự Đánh', lang: 'vi' };
-  const { panel, byId } = await mount(session, { otherBusy: () => other, holder: () => (other ? heading : null) });
+  const { panel, byId } = await mount(session, { otherBusy: () => other, holder: () => (other ? 'Tự Đánh' : null) });
   assert.equal(byId('start-pk').disabled, true);
   session.reply({ settings: { wholeMap: true, range: 20, jumpToPlayers: false, pkJumpStyle: 'around', spare: { guild: false, party: true, spouse: false, names: [] } } });
   assert.equal(byId('start-pk').disabled, false);
@@ -150,13 +152,13 @@ test('another running routine locks Tự PK and is named; settings unread keep B
   panel.sync();
   assert.equal(byId('start-pk').disabled, true);
   assert.equal(byId('pk-whole-map').disabled, true);
-  assert.equal(byId('pk-lock').hidden, false);
-  assert.equal(byId('pk-lock').textContent, 'Chờ Tự Đánh dừng');
+  assert.equal(byId('pk-dock-note').hidden, false);
+  assert.equal(byId('pk-dock-note').textContent, 'Chờ Tự Đánh dừng');
   byId('start-pk').click();
   assert.equal(session.starts, 0);
   other = false;
   panel.sync();
-  assert.equal(byId('pk-lock').hidden, true);
+  assert.equal(byId('pk-dock-note').textContent, 'Tắt Tự Đánh của game trước khi bắt đầu.');
 });
 
 test('the Nhật ký shows the run\'s notes, copies them with the settings, and starts over for another account', async () => {

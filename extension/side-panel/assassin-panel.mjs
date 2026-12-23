@@ -25,9 +25,9 @@ export function mountAssassinPanel({ document, session, otherBusy, holder, onCha
     for (const control of controls) control.disabled = locked;
     start.disabled = locked;
     countRow.hidden = !extras.checked;
-    const heading = running ? null : holder();
-    lockNote.hidden = !heading;
-    lockNote.textContent = heading ? `Chờ ${heading.textContent} dừng` : '';
+    const name = running ? null : holder();
+    lockNote.hidden = !name;
+    lockNote.textContent = name ? `Chờ ${name} dừng` : '';
   }
   function render({ phase, message, settings }) {
     const focused = document.activeElement;
