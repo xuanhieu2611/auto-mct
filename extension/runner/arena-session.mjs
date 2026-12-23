@@ -42,7 +42,7 @@ const SAME_STEP_LIMIT = 2;
 // in a match it plays that match first, and queued it waits for the match; a member with the leader's registration
 // prompt showing agrees to it once it has found the team, else leaves it to the player. A run ends when the arena's
 // hours end, with Dừng khi đủ chân khí at the day's chân khí limit, or when a teammate ends. Each page step is confirmed
-// before the next; none is retried. The snapshot's `outcome` says how the last run ended, for Hàng ngày: `done` after
+// before the next; none is retried but Bắt đầu, once, when the game gave no sign of it. The snapshot's `outcome` says how the last run ended, for Hàng ngày: `done` after
 // a match, `skipped` with nothing to do now (the arena closed, the limit reached), else `stopped`; its `team` is the
 // team found, { leader, members }, or null. `available` is false in the extension, which has no teammates, and the
 // panel then hides the control. `arena` runs the arena page and `fighter` the combat page; `clock` tells the time for
@@ -488,7 +488,9 @@ export function createArenaSession({ arena, fighter, storage, team, timing = {},
           if (waited) return waited.end;
         }
         notify({ phase: 'register', message: 'Đang báo danh…' });
-        const result = await pageStep(s, { op: 'register' });
+        const result = await pageStep(s, {
+          op: 'register', matchPower: s.settings.matchPower, matchLevel: s.settings.matchLevel,
+        });
         if (!result.done) return failed(s, result).end;
       } else {
         const joined = await join(s);

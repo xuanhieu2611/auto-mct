@@ -7,7 +7,7 @@ export function combatPage(command, origin, characterId, runId, settings = {}) {
     targetMode = 'monsters', loot = null, range = 20, playerRange = range, revive = false, oneShot: requestedOneShot = false, elites = true,
     jumpToPlayers = false, pkJumpStyle = 'around', interceptName = '', spare = 'none', leaseMs = 2000, map = null, runsHidden = false, townOnDeath = false,
     moneyFirst = false, wholeMap = false, bossSpacing = false, quarry = null, prey = null, bossFirst = false, tenthKill = false, singleTarget = false, expPill = false, repairStone = false,
-    seekMonsters = false,
+    seekMonsters = false, lootAside = null,
   } = settings ?? {};
   const key = Symbol.for('auto-mct.combat-run');
   const now = () => performance.now();
@@ -80,6 +80,12 @@ export function combatPage(command, origin, characterId, runId, settings = {}) {
   // Boss first, for Liên Đấu 3vs3: on the whole map, players and also bosses (mobType 3), a boss before any player.
   if (typeof bossFirst !== 'boolean' || (bossFirst && (targetMode !== 'playersOnly' || !wholeMap || prey))) {
     return report('Cài đặt Ưu tiên đánh Boss không hợp lệ.');
+  }
+  // Loot aside, for Liên Đấu 3vs3: players come before drops. Only drops within `reach` tiles of the character that it can
+  // walk to are picked up, and only while no target is within `clear` tiles, hit us lately, or is a boss being fought.
+  if (lootAside !== null && (!loot || !playersOnly || !wholeMap
+    || ![lootAside?.reach, lootAside?.clear].every(value => Number.isSafeInteger(value) && value > 0))) {
+    return report('Cài đặt nhặt đồ trong trận không hợp lệ.');
   }
   if (typeof bossSpacing !== 'boolean') return report('Cài đặt Giữ khoảng cách với boss không hợp lệ.');
   if (bossSpacing && !map) return report('Giữ khoảng cách với boss chỉ dùng trong phó bản.');
@@ -956,7 +962,11 @@ export function combatPage(command, origin, characterId, runId, settings = {}) {
   const looting = () => !intercept && (!!pickup || lootExcursion || dropsLeft || dropsDue());
   // With jumping on, a fight with a player stays in the air to dodge their skills, so drops wait
   // until it is over. A pickup already under way still finishes.
-  const dueling = () => jumps && !!target && isPlayer(target) && valid(target);
+  const embattled = () => scene.list.some(actor => valid(actor) && (distance(player.tx, player.ty, actor) <= lootAside.clear
+    || pkHitRecently(actor) || (actor === target && isBoss(actor))));
+  // Drops no walk reaches now, such as on another island of Vân Đài, until they are worth another look.
+  const cutOffDrops = new WeakMap();
+  const dueling = () => lootAside ? embattled() : jumps && !!target && isPlayer(target) && valid(target);
   // How far from the starting tile the character may stand right now.
   const outerLimit = () => intercept ? Infinity : Math.max(huntOut ? huntRadius : radius, lootExcursion ? pickupRadius : radius, strayLimit);
   // H5 walks a queued shot toward its target. Toward a player Tự Đánh would hunt, that walk is a hunt too.
@@ -1213,6 +1223,7 @@ export function combatPage(command, origin, characterId, runId, settings = {}) {
         || attempted.has(drop) || !finite(drop.tx) || !finite(drop.ty)
         || !inArea(drop.tx, drop.ty, pickupRadius)) continue;
       const d = distance(player.tx, player.ty, drop);
+      if (lootAside && (d > lootAside.reach || cutOffDrops.get(drop) > now())) continue;
       if (d >= closest || ground.waitLeft(drop.id) !== 0 || ground.justSent(drop.id)) continue;
       if (drop.item === -1) {
         if (!wanted.has('money')) continue;
@@ -1285,6 +1296,10 @@ export function combatPage(command, origin, characterId, runId, settings = {}) {
     if (!loot || pickup || at < lootAfter || ground.want !== 0 || dueling()) return false;
     const drop = pickDrop();
     if (!drop) return false;
+    if (lootAside && (drop.tx !== player.tx || drop.ty !== player.ty) && !isTileRoute(game.findRoute(drop.tx, drop.ty))) {
+      cutOffDrops.set(drop, at + 5000);
+      return false;
+    }
     attempted.add(drop);
     approach = null;
     pickup = {
@@ -2058,6 +2073,13 @@ export function combatPage(command, origin, characterId, runId, settings = {}) {
     }
     keepInArea(at);
     if (!active) return;
+    // An enemy turned up on the way to a drop: fight first, and come back for it.
+    if (lootAside && pickup && !pickup.sent && embattled()) {
+      if (!hotbar.pending() && (player.moving || game.route)) game.haltHere();
+      attempted.delete(pickup.drop);
+      releasePickup();
+      leg = null;
+    }
     pickupBusy(at);
     dropsLeft = !intercept && !interceptReturning && !!loot && !pickup && ground.want === 0 && !dueling() && !!pickDrop();
     if (lootExcursion && !pickup && inArea(player.tx, player.ty)) lootExcursion = false;

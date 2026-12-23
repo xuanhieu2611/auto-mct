@@ -2950,6 +2950,94 @@ test('loot is off by default and the nearest eligible drop takes priority when e
   assert.deepEqual(t.picks, [102, farther.id]);
 });
 
+// A Liên Đấu 3vs3 match with Nhặt đồ trong trận on; the character starts at (10, 10).
+const startMatchLoot = (t, settings = {}) => {
+  Object.assign(t.scene.grid, { w: 64, h: 64 });
+  t.game.sceneId = 20222;
+  return t.startWith({
+    targetMode: 'playersOnly', wholeMap: true, leaseMs: 3_600_000, loot: lootSettings(everyCategory), lootAside: { reach: 10, clear: 6 }, ...settings,
+  });
+};
+
+test('in a match, items within reach are picked up, and farther ones are left', async () => {
+  const t = fixture((await loadPage).combatPage);
+  t.drop(101, 201, 21);
+  const near = t.drop(102, 201, 15);
+  assert.equal(startMatchLoot(t).active, true);
+  t.step();
+  assert.deepEqual(t.picks, [102]);
+  t.arriveLoot(15);
+  t.step();
+  assert.deepEqual(t.submissions, [102]);
+  t.ground.items.delete(near.id);
+  t.step();
+  t.step(320);
+  assert.deepEqual(t.picks, [102, 101], 'now within 10 tiles');
+});
+
+test('in a match, an enemy close by is fought before any item, with or without jumping', async () => {
+  for (const jumpToPlayers of [false, true]) {
+    const t = fixture((await loadPage).combatPage);
+    const rival = t.addMonster(20, 15, 10, { kind: 1, name: 'Dich' });
+    t.drop(102, 201, 12);
+    assert.equal(startMatchLoot(t, { jumpToPlayers }).active, true);
+    t.step();
+    assert.equal(t.scene.target, rival);
+    assert.deepEqual(t.picks, []);
+    t.command('stop');
+  }
+});
+
+test('in a match, a boss being fought from afar comes before its items, picked up once it is dead', async () => {
+  const t = fixture((await loadPage).combatPage);
+  const boss = t.addMonster(30, 19, 10, { mobType: 3, name: 'Boss' });
+  startMatchLoot(t, { bossFirst: true });
+  t.step();
+  assert.equal(t.scene.target, boss);
+  t.drop(102, 201, 13);
+  t.step(300);
+  assert.deepEqual(t.picks, []);
+  Object.assign(boss, { dead: true, hp: 0 });
+  t.walk();
+  for (let i = 0; i < 5 && !t.picks.length; i++) t.step(300);
+  assert.deepEqual(t.picks, [102]);
+});
+
+test('in a match, an enemy turning up on the way to an item breaks off the pickup, which resumes after', async () => {
+  const t = fixture((await loadPage).combatPage);
+  t.drop(102, 201, 16);
+  startMatchLoot(t);
+  t.step();
+  assert.equal(t.ground.want, 102);
+  const rival = t.addMonster(20, 13, 10, { kind: 1, name: 'Dich' });
+  t.step(300);
+  assert.equal(t.ground.want, 0);
+  t.step(300);
+  assert.equal(t.scene.target, rival, 'fights once its last step ends');
+  Object.assign(rival, { dead: true, hp: 0 });
+  for (let i = 0; i < 5 && t.picks.length < 2; i++) t.step(300);
+  assert.deepEqual(t.picks, [102, 102]);
+});
+
+test('in a match, an item no walk reaches is left', async () => {
+  const t = fixture((await loadPage).combatPage);
+  t.drop(102, 201, 14);
+  startMatchLoot(t);
+  const findRoute = t.game.findRoute;
+  t.game.findRoute = (x, y) => (x === 14 ? null : findRoute(x, y));
+  t.step();
+  t.step(300);
+  assert.deepEqual(t.picks, []);
+  assert.equal(t.command('status').active, true);
+});
+
+test('loot aside is only for the whole map, players only, with loot', async () => {
+  const t = fixture((await loadPage).combatPage);
+  for (const wrong of [{ loot: null }, { targetMode: 'all' }, { wholeMap: false, range: 20 }, { lootAside: { reach: 0, clear: 6 } }, { lootAside: {} }]) {
+    assert.match(startMatchLoot(t, wrong).message, /nhặt đồ trong trận/);
+  }
+});
+
 test('fires on the way to a drop without dropping the queued pick, then walks on to it', async () => {
   const t = fixture((await loadPage).combatPage);
   t.game.trimPatrolCasts = true;

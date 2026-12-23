@@ -788,6 +788,20 @@
                         <p id="arena-lead-note" class="hint" hidden>Bật ở đúng một trong ba tài khoản. Tài khoản này lập nhóm, mời hai tài khoản kia và bấm Bắt đầu. Hai tài khoản kia để tắt và đồng ý lời mời vào nhóm cùng lời báo danh của tài khoản này. Hai tài khoản cùng bật, không tài khoản nào bật, hoặc hơn ba tài khoản cùng chạy thì Liên Đấu 3vs3 dừng và báo lý do.</p>
                       </div>
                       <div class="row">
+                        <span class="row-label"><label for="arena-match-power">Bắt cặp theo lực chiến</label>
+                          <button type="button" class="q" aria-expanded="false" aria-controls="arena-match-power-note" aria-label="Giải thích bắt cặp theo lực chiến">?</button>
+                        </span>
+                        <input id="arena-match-power" class="switch" type="checkbox" role="switch" checked aria-describedby="arena-match-power-note">
+                        <p id="arena-match-power-note" class="hint" hidden>Chỉ gặp đội có lực chiến từ 90% đội mình trở lên. Đội trưởng tích hoặc bỏ tích ô này trong game trước khi bấm Bắt đầu. Bật càng nhiều ô thì chờ càng lâu.</p>
+                      </div>
+                      <div class="row">
+                        <span class="row-label"><label for="arena-match-level">Bắt cặp theo cấp</label>
+                          <button type="button" class="q" aria-expanded="false" aria-controls="arena-match-level-note" aria-label="Giải thích bắt cặp theo cấp">?</button>
+                        </span>
+                        <input id="arena-match-level" class="switch" type="checkbox" role="switch" checked aria-describedby="arena-match-level-note">
+                        <p id="arena-match-level-note" class="hint" hidden>Chỉ gặp đội cùng mốc 10 cấp, tính theo người cấp cao nhất. Đội trưởng tích hoặc bỏ tích ô này trong game trước khi bấm Bắt đầu.</p>
+                      </div>
+                      <div class="row">
                         <span class="row-label"><label for="arena-prefer-boss">Ưu tiên đánh Boss</label>
                           <button type="button" class="q" aria-expanded="false" aria-controls="arena-prefer-boss-note" aria-label="Giải thích ưu tiên đánh Boss">?</button>
                         </span>
@@ -800,6 +814,13 @@
                         </span>
                         <input id="arena-charms" class="switch" type="checkbox" role="switch" checked aria-describedby="arena-charms-note">
                         <p id="arena-charms-note" class="hint" hidden>Trong trận, nhặt Thần Phù ở gần (trong 10 ô) khi không có đối thủ sát bên.</p>
+                      </div>
+                      <div class="row">
+                        <span class="row-label"><label for="arena-drops">Nhặt đồ trong trận</label>
+                          <button type="button" class="q" aria-expanded="false" aria-controls="arena-drops-note" aria-label="Giải thích nhặt đồ trong trận">?</button>
+                        </span>
+                        <input id="arena-drops" class="switch" type="checkbox" role="switch" checked aria-describedby="arena-drops-note">
+                        <p id="arena-drops-note" class="hint" hidden>Trong trận, nhặt mọi đồ rơi ở gần (trong 10 ô), như đồ boss rơi, khi không có đối thủ sát bên và không đang đánh boss. Có đối thủ tới gần thì đánh trước rồi nhặt tiếp.</p>
                       </div>
                       <div class="row">
                         <span class="row-label"><label for="arena-loot">Lấy vật phẩm Túi Liên Đấu</label>
