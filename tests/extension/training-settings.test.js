@@ -21,7 +21,7 @@ test('saved settings round-trip', async () => {
   const { loadTrainingSettings, saveTrainingSettings } = await load;
   const storage = memoryStorage();
   const settings = {
-    targetMode: 'all', wholeMap: true, range: 35, playerRange: 50, oneShot: true, elites: false, tenthKill: true, jumpToPlayers: true, pkJumpStyle: 'retreat',
+    targetMode: 'all', wholeMap: true, range: 35, playerRange: 50, oneShot: true, seekMonsters: true, elites: false, tenthKill: true, jumpToPlayers: true, pkJumpStyle: 'retreat',
     interceptName: 'Đối Thủ', spare: { guild: true, party: true, spouse: false, names: ['Hai  Chữ'] },
     revive: false, walkBack: true, repair: true, repairStone: true, expPill: true, spotRotation: false, spots: [],
     potions: { enabled: true, cap: 250_000, items: [{ name: 'Ninh Hoàn', count: 100 }] },
@@ -123,7 +123,7 @@ test('malformed values fall back field by field', async () => {
   const { loadTrainingSettings, DEFAULT_TRAINING_SETTINGS } = await load;
   const storage = memoryStorage({
     trainingSettings: {
-      targetMode: 'pvp', wholeMap: 'yes', range: 101, playerRange: 0, oneShot: 'yes', elites: 'no', tenthKill: 1, jumpToPlayers: 1, spare: 'both',
+      targetMode: 'pvp', wholeMap: 'yes', range: 101, playerRange: 0, oneShot: 'yes', seekMonsters: 1, elites: 'no', tenthKill: 1, jumpToPlayers: 1, spare: 'both',
       revive: false, walkBack: 'on',
       loot: { enabled: true, categories: ['equip', 'gems'], minLevel: -1, minQuality: 1, ownSect: 1 },
     },
@@ -157,6 +157,8 @@ test('saved settings give what Bắt đầu sends, or nothing while the panel wo
   assert.equal(started.oneShot, true);
   assert.equal(started.tenthKill, true);
   assert.equal(trainingStartSettings().tenthKill, false);
+  assert.equal(trainingStartSettings().seekMonsters, false, 'experimental, so off until turned on');
+  assert.equal(trainingStartSettings({ seekMonsters: true }).seekMonsters, true);
   assert.equal(started.townOnDeath, true);
   assert.equal(started.revive, false);
   assert.deepEqual(started.loot, { categories: ['money', 'equip'], minLevel: 30, minQuality: 3, ownSect: true });

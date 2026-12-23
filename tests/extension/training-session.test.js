@@ -336,7 +336,7 @@ test('Hàng ngày walks back to the saved spot and trains there with the saved s
   assert.deepEqual(started, {
     targetMode: 'players', loot: { categories: ['money', 'drug'], minLevel: 0, minQuality: 0, ownSect: false },
     wholeMap: false, range: 10, playerRange: 12, revive: true, townOnDeath: true,
-    oneShot: true, elites: true, jumpToPlayers: false, pkJumpStyle: 'around', tenthKill: false,
+    oneShot: true, seekMonsters: false, elites: true, jumpToPlayers: false, pkJumpStyle: 'around', tenthKill: false,
     spare: { guild: false, party: false, spouse: false, names: [] },
     repair: false, repairStone: false, expPill: false, potions: { enabled: false, items: [], cap: 100_000 },
     spotRotation: false, spots: [], bossHunt: { enabled: false, names: [] }, socBau: false,

@@ -103,6 +103,7 @@ The side panel has three tabs that start things and one that holds every option.
 | Tiles | **ô** | tiles | |
 | Elites | **Đánh Tinh Anh** | `elites` | đánh boss tên |
 | One-shot farming, on by default. The panel defines it as **vừa di chuyển vừa đánh** | **Một chiêu một quái** | `oneShot` | đánh lướt, vừa di chuyển vừa đánh |
+| Experimental, off by default: one-shot farming in a training area walks to the nearest monster not just shot instead of around a loop; summary **Tới quái gần nhất** | **Đi tới quái gần nhất** (thử nghiệm) | `seekMonsters` | đuổi quái, săn quái |
 | Save the 10th kill of each Liên trảm streak for the normal monster in reach with the most HP; summary **Liên trảm 10** | **Liên trảm thứ 10** | `tenthKill` | dồn chiêu thứ 10, chém thứ 10 |
 | Dungeon boss spacing | **Giữ khoảng cách với boss** | `bossSpacing` | thả diều |
 | Keep jumping in fights with players while training. Tự PK has its own switch with the same label | **Nhảy liên tục khi PK** | `jumpToPlayers` | khinh công đuổi, nhảy né |

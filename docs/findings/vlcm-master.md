@@ -1,12 +1,43 @@
 # How VLCM Master automates the game, compared with Auto MCT
 
+**Players also call it Vua Auto.** Two builds were analyzed. The [Flash bot section](#flash-bot-training-logic-2026-12-22) covers the newer one and is the only place its training logic was recovered. Everything after "What the analysis covers" describes the older build's H5 dashboard and Windows host.
+
 **Sample:** VLCM Master stable `2026.12.18.053007`, `VLCM_UPDATE.zip` SHA-256 `80e96e776c3c3391e11f65d944f7ca73e0d7fa2154ed4a0cf29a4e6862733c60`. **Auto MCT baseline:** `e4517df`.
 
 VLCM Master has a **per-account dashboard, a Windows host, and a separately versioned H5 automation script**. The recovered dashboard shows how Master configures, starts, pauses, resumes, and monitors jobs. It does not contain the combat decision loop. Auto MCT puts its own decisions in the browser and repo, with the original H5 client still owning login, movement, and the game connection. Master has the broader job-management interface; we have better evidence for the exact decisions made by our training and dungeon routines.
 
+## Flash bot training logic (2026-12-22)
+
+**Sample:** stable `2026.12.22.184725`, `VLCM_UPDATE.zip` SHA-256 `9640661952cca128c954a11148b3311af76b058fa546b3afa24fbfd42a5d119b`, matching the developer's published checksum.
+
+**Source:** `data/cache/VLCMProjectorRoot.swf` (SHA-256 `bd3b1911b054e7140557438f9b516dab1772c7b16ab7437a7b64725b618e869d`). JPEXS FFDec 26.6.0 decompiled it to `TGameLoader.as`, about 298,000 lines. Most function names are hashed and some strings encoded, but the code, setting names, and many log messages are readable.
+
+**Local copy, not in this repo:** `~/Downloads/VLCM_UPDATE-rea/`. Its `README.txt` has the commands to search it and to decompile it again. No vendor code or binaries are committed here.
+
+**Every claim in this section is static.** Nothing was run. It describes the Flash version; the H5 script is not in the ZIP, so the H5 version may differ. `TGame.secure`, `TGameLoader.secure`, and `TGame_cdn_merged.tse` look encrypted and were not read, so what the game client does after a message is sent is inferred. Flash messages and opcodes don't apply to H5.
+
+Lines and functions below are in `TGameLoader.as`.
+
+| Area | What the code does | Where |
+| --- | --- | --- |
+| Base | Writes its settings into the game's own Tự Đánh (`afkInfo2`), sends `AFK_START`, and restarts it if it stops. Its own logic runs on top. | `_45129a5e8240d8f1` 286329, `_c2e12ea9b0b5308a` 19522 |
+| Spots | A 300 ms loop over saved spots (map, tile, radius). It stops Tự Đánh, walks with the game's pathfinder, waits 500 ms for monsters, then fights. | `_e7f05e4c9e0e9741` 21283, `_524b49dc754873cf` 21149 |
+| Stuck or drifting | Routes again after 1.5 s without progress on the spot's map, 3 s elsewhere. With no monsters left and outside the radius, returns to the center after 1 s. | 21549, 21614 |
+| Changing spot | By default when monsters nearby stay under a threshold (1) for 1 s, though its log text says 3 s. A time limit per spot is optional and off. | 21647-21660, `_eb666567c3b018f0` 21081 |
+| Normal target | Nearest living monster in the spot, with a small penalty for distance from the center. Can skip bosses and elites. | `_1d5e3e2541083886` 289342 |
+| Fast mode ("super monster") | An outgoing attack marks its target as hit and picks another on the same frame: the nearest unmarked one, preferring those within the range of recently used skills. With all marked, it clears the marks and starts over. If no attack goes out, it can switch after 450 ms, or 2.5 s at most. | `_87da49ec95159f67` 43784, `_c5e07e24227a6aab` 43709, `_d1d48a12093589bf` 43655 |
+| Fast mode movement | No patrol pattern was found. It locks the target and sends `HIT_CHAR`; the client seems to do the walking, so the path runs from monster to monster. | `_060a203c56b21bef` 43863 |
+| Skills | A 50 ms tick casts one skill at a time, at least 100 ms apart, in list or hotbar order, skipping cooldowns. | `_c1274dc96ce23fd2` 30696, `_ed0fa10d151e7f2e` 31018 |
+| Area skills | In fast mode, tried before the rotation whenever any monster is in range. It doesn't count how many would be hit. | `_4c1a7906c9e75ca7` 44159 |
+| Liên trảm | With 8 s or less left on the streak, keeping it takes priority. It approaches a monster out of range only with more than 3 s left. | `_5c901dbc4085cc45` 276817, `_8c7dc021581193db` 96329 |
+
+**What we took from it:** the experimental [Đi tới quái gần nhất](../../extension/README.md#đi-tới-quái-gần-nhất-experimental) walks from monster to monster instead of around our fixed loop. Our own code, not theirs.
+
+**Ideas not built:** protecting a Liên trảm streak that is about to run out, and putting area skills first when they would hit several monsters. We already have saved spots through **Đổi chỗ luyện**.
+
 ## What the analysis covers
 
-REA 7.2.0 unpacked the .NET bundles, extracted the main assembly's embedded UI, and verified managed call sites. I resolved the dashboard's JavaScript string-table references statically and formatted the result for inspection. No Windows sample, embedded script, or game session was run. The references to `ui-readable.js` below are line numbers in the local analysis copy, not in this repository. The evidence and original artifacts are under `~/Downloads/vlcm-rea.zwMihm/`; no vendor code or binaries are committed here.
+REA 7.2.0 unpacked the .NET bundles, extracted the main assembly's embedded UI, and verified managed call sites. I resolved the dashboard's JavaScript string-table references statically and formatted the result for inspection. No Windows sample, embedded script, or game session was run. The references to `ui-readable.js` below are line numbers in the local analysis copy, not in this repository. The evidence and original artifacts are under `~/Downloads/vlcm-rea.zwMihm/` (gone as of 2026-12-22); no vendor code or binaries are committed here.
 
 **Confirmed** below means present in the dashboard or managed call graph. **Advertised** means described by UI text or the release notes but not traced to live execution. Neither proves what the game server accepts.
 
