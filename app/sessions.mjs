@@ -87,6 +87,8 @@ function commandsFor({ training, pk, dungeon, mission, skill, escort, assassin, 
         }
         return dungeon.saveList(list);
       },
+      // The player's queue-wide switches. The session keeps only known switches.
+      saveSettings: settings => dungeon.saveSettings(settingsArg(settings)),
       stop: () => dungeon.stop(),
       check: () => dungeon.check(),
     },
@@ -100,6 +102,8 @@ function commandsFor({ training, pk, dungeon, mission, skill, escort, assassin, 
         if (typeof skip !== 'boolean') throw new Error('Invalid mission skip setting');
         return mission.start(chosen, loot, raise, skip);
       },
+      // The player's Nhiệm vụ choices. The session keeps only known choices.
+      saveSettings: settings => mission.saveSettings(settingsArg(settings)),
       stop: () => mission.stop(),
     },
     escort: {
@@ -131,9 +135,9 @@ function commandsFor({ training, pk, dungeon, mission, skill, escort, assassin, 
       },
     },
     daily: {
-      // The player's steps and Tăng phần thưởng choice. The session keeps only known steps and choices.
+      // The player's steps. The session keeps only known steps.
       saveSettings: settings => daily.saveSettings(settingsArg(settings)),
-      // `loot` is null with Nhặt đồ off, or undefined while it can't start; the rest are the Phó bản tab's switches.
+      // `loot` is null with Nhặt đồ off, or undefined while it can't start; the rest are the Phó bản switches.
       start(loot, bossSpacing, revive) {
         dungeonRunArgs(loot, undefined, bossSpacing, revive);
         return daily.start(loot, bossSpacing, revive);

@@ -28,7 +28,8 @@ export function dailySteps({ mission, dungeon, escort, assassin, arena, gift, tr
     missionStep(missionById('weekly')),
     {
       id: 'dungeons', label: 'Phó bản',
-      // The Phó bản tab's saved queue, as its own Bắt đầu runs it. With an empty queue, the step is skipped.
+      // The Phó bản session's saved queue, as its own Bắt đầu runs it, with the saved switches unless the chain was
+      // given others. With an empty queue, the step is skipped.
       start(run) {
         dungeonCount = dungeon.snapshot().list.length;
         if (dungeonCount) return dungeon.startQueue(run.loot, run.bossSpacing, run.revive);
@@ -89,8 +90,9 @@ export function dailySteps({ mission, dungeon, escort, assassin, arena, gift, tr
 // One account's Hàng ngày, apart from any panel. It owns the player's saved choices and the chain run: which steps it
 // runs, the one running, and how each before it ended. A panel renders `snapshot()` and hears of changes through
 // `subscribe`; with none attached, the chain goes on all the same.
-// `steps` are dailySteps' entries; `otherBusy` says another routine controls the character; `storage` keeps the choices.
-export function createDailySession({ steps, storage, otherBusy = () => false }) {
+// `steps` are dailySteps' entries; `missionSettings` gives the Nhiệm vụ session's saved { raise, skip }, which the
+// missions run with; `otherBusy` says another routine controls the character; `storage` keeps the choices.
+export function createDailySession({ steps, storage, missionSettings, otherBusy = () => false }) {
   const ids = steps.map(step => step.id);
   const listeners = new Set();
   let snap;
@@ -163,8 +165,8 @@ export function createDailySession({ steps, storage, otherBusy = () => false }) 
       return storage.set({ [SETTINGS_KEY]: snap.settings });
     },
     // `loot` is the Tự Đánh pickup filter, null with Nhặt đồ off, or undefined while it can't start. `bossSpacing` and
-    // `revive` are the Phó bản tab's switches.
-    start(loot, bossSpacing = false, revive = true) {
+    // `revive` are the Phó bản switches; left out, the Phó bản session's saved ones apply.
+    start(loot, bossSpacing, revive) {
       if (busy()) return;
       if (otherBusy()) {
         notify({ message: 'Một chức năng khác đang chạy. Hãy dừng nó trước.' });
@@ -182,7 +184,8 @@ export function createDailySession({ steps, storage, otherBusy = () => false }) 
       const s = { stopping: false, step: null };
       session = s;
       notify({ phase: 'on', message: 'Đang bắt đầu…', queue: queue.map(step => step.id), index: 0, stepId: null, results: [] });
-      return runChain(s, queue, { loot, raise: snap.settings.raise, skip: snap.settings.skip, bossSpacing, revive });
+      const { raise, skip } = missionSettings();
+      return runChain(s, queue, { loot, raise, skip, bossSpacing, revive });
     },
     // Stops the running step and starts no other. An action that step already sent can still take effect.
     stop() {

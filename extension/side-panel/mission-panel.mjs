@@ -14,7 +14,8 @@ const RAISE_ABOUT = {
   top: 'Mỗi lần nhận, bấm Tăng phần thưởng tới mức 10 hoặc hết Thưởng Phạt Lệnh. Mỗi lần bấm tốn 1 cái, thường khoảng 5 cái một lần.',
 };
 
-// Shows a Nhiệm vụ session (runner/mission-session.mjs) and passes the player's actions to it.
+// Shows a Nhiệm vụ session (runner/mission-session.mjs) and passes the player's actions to it. Tăng phần thưởng and
+// Chỉ làm lần 10, 20 show the session's saved choices, and every change is saved to the session at once.
 // `loot` gives the Tự Đánh pickup filter, null with Nhặt đồ off, or undefined while it can't start.
 // `lootLabel` says in a few words what that filter picks up.
 // `show(session)` shows another account's session in the same controls.
@@ -35,6 +36,8 @@ export function mountMissionPanel({ document, session, loot, lootLabel, otherBus
   const lootLink = lootText.nextElementSibling;
   const busy = () => session.busy();
   let detach = () => {};
+  // The choices as shown: the session's saved ones, or the player's latest change while it is being saved.
+  let settings = { raise: 'off', skip: false };
 
   for (const mission of MISSIONS) {
     const option = document.createElement('option');
@@ -57,13 +60,17 @@ export function mountMissionPanel({ document, session, loot, lootLabel, otherBus
     lootText.textContent = lootLabel();
     showHolder(lockNote, busy() ? null : holder());
   }
-  function render({ phase, message, progress: shown, missionId, raise: raising, skip: skipping }) {
+  function render({ phase, message, progress: shown, missionId, raise: raising, skip: skipping, settings: saved }) {
     const focused = document.activeElement;
-    // The mission running is the one chosen.
+    if (saved && JSON.stringify(saved) !== JSON.stringify(settings)) settings = saved;
+    // The mission running is the one chosen, with the choices it started with.
     if (phase !== 'off' && missionId) {
       choice.value = missionId;
       raise.value = raising ?? 'off';
       skip.checked = skipping === true;
+    } else {
+      raise.value = settings.raise;
+      skip.checked = settings.skip === true;
     }
     badge.textContent = {
       starting: 'Đang khởi động', walk: 'Đang đi', talk: 'Nói chuyện NPC', reward: 'Tăng thưởng', buy: 'Đang mua', hunt: 'Đang đánh', catch: 'Đang bắt', abandon: 'Đang hủy', stopping: 'Đang dừng', off: 'Tắt',
@@ -83,17 +90,24 @@ export function mountMissionPanel({ document, session, loot, lootLabel, otherBus
   start.addEventListener('click', event => {
     const mission = missionById(choice.value);
     if (start.disabled || start.hidden || event.detail >= 2 || !mission) return;
-    void session.start(mission, loot(), mission.raises ? raise.value : 'off', !!mission.milestones && skip.checked);
+    void session.start(mission, loot(), mission.raises ? settings.raise : 'off', !!mission.milestones && settings.skip === true);
   });
+  function save(next) {
+    settings = next;
+    raise.value = settings.raise;
+    skip.checked = settings.skip;
+    sync();
+    Promise.resolve(session.saveSettings(settings)).catch(() => {});
+  }
   choice.addEventListener('change', sync);
-  raise.addEventListener('change', sync);
+  raise.addEventListener('change', () => save({ ...settings, raise: raise.value }));
+  skip.addEventListener('change', () => save({ ...settings, skip: skip.checked }));
   stop.addEventListener('click', () => session.stop());
   function show(next) {
     detach();
     session = next;
     choice.selectedIndex = 0;
-    raise.value = 'off';
-    skip.checked = false;
+    settings = { raise: 'off', skip: false };
     detach = session.subscribe(render);
     render(session.snapshot());
   }

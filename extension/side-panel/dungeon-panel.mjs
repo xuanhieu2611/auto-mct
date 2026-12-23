@@ -18,7 +18,8 @@ const MARKS = { running: 'Đang chạy', done: 'Xong', skipped: 'Bỏ qua', stop
 // Shows a phó bản session (runner/dungeon-session.mjs) and passes the player's actions to it.
 // The player adds phó bản to the session's saved queue with one + button each, as often as wanted, orders the entries,
 // removes them, and sets each one's Một chiêu một quái and Hết lượt; every change is saved to the session at once.
-// Bắt đầu runs the queue in that order. While it runs, the queue can't change and each entry shows how it stands.
+// Bắt đầu runs the queue in that order. Giữ khoảng cách với boss and Hồi sinh tại chỗ show the session's saved
+// switches, and each change is saved too. While it runs, the queue can't change and each entry shows how it stands.
 // `loot` gives the Tự Đánh pickup filter, null with Nhặt đồ off, or undefined while it can't start.
 // `lootLabel` says in a few words what that filter picks up.
 // `show(session)` shows another account's session in the same controls, with its own saved queue.
@@ -48,8 +49,9 @@ export function mountDungeonPanel({ document, session, loot, lootLabel, otherBus
   const locked = () => busy() || otherBusy();
   let shownFacts = null;
   let detach = () => {};
-  // The queue as saved: the session's, or the player's latest change while it is being saved.
+  // The queue and switches as saved: the session's, or the player's latest change while it is being saved.
   let list = [];
+  let settings = { bossSpacing: false, revive: true };
   // While a queue runs, the entries it runs, the one running, and how each before it ended.
   let run = null;
   const make = (tag, className, text) => {
@@ -208,16 +210,15 @@ export function mountDungeonPanel({ document, session, loot, lootLabel, otherBus
   }
   function render({
     phase, message, progress: counts, queue = [], index = 0, pass = 1, count = null, results: ended = [], list: savedList,
-    bossSpacing: runningSpacing, revive: runningRevive, facts: found,
+    bossSpacing: runningSpacing, revive: runningRevive, settings: savedSettings, facts: found,
   }) {
     const focused = document.activeElement;
     if (savedList && JSON.stringify(savedList) !== JSON.stringify(list)) list = savedList;
+    if (savedSettings && JSON.stringify(savedSettings) !== JSON.stringify(settings)) settings = savedSettings;
     run = phase !== 'off' && queue.length ? { queue, index, results: ended } : null;
-    // The settings shown are the ones the run started with.
-    if (run) {
-      bossSpacing.checked = runningSpacing === true;
-      revive.checked = runningRevive !== false;
-    }
+    // While a queue runs, the switches shown are the ones it started with.
+    bossSpacing.checked = run ? runningSpacing === true : settings.bossSpacing === true;
+    revive.checked = run ? runningRevive !== false : settings.revive !== false;
     drawList();
     queueLine.textContent = run ? queueProgress(queue, index, pass, count) : '';
     results.hidden = queue.length < 2 || !ended.length;
@@ -276,7 +277,19 @@ export function mountDungeonPanel({ document, session, loot, lootLabel, otherBus
   });
   start.addEventListener('click', event => {
     if (start.disabled || start.hidden || event.detail >= 2) return;
-    void session.startQueue(loot(), bossSpacing.checked, revive.checked);
+    void session.startQueue(loot(), settings.bossSpacing, settings.revive);
+  });
+  function saveSettings(next) {
+    settings = next;
+    bossSpacing.checked = settings.bossSpacing;
+    revive.checked = settings.revive;
+    Promise.resolve(session.saveSettings(settings)).catch(() => {});
+  }
+  bossSpacing.addEventListener('change', () => {
+    if (!locked()) saveSettings({ ...settings, bossSpacing: bossSpacing.checked });
+  });
+  revive.addEventListener('change', () => {
+    if (!locked()) saveSettings({ ...settings, revive: revive.checked });
   });
   stop.addEventListener('click', () => session.stop());
   // Empties the queue; the first + button keeps the focus.
@@ -289,15 +302,12 @@ export function mountDungeonPanel({ document, session, loot, lootLabel, otherBus
     detach();
     session = next;
     list = [];
+    settings = { bossSpacing: false, revive: true };
     run = null;
-    bossSpacing.checked = false;
-    revive.checked = true;
     shownFacts = undefined;
     detach = session.subscribe(render);
     render(session.snapshot());
   }
   show(session);
-  // The queue-wide switches, which Hàng ngày runs the queue with.
-  const settings = () => ({ bossSpacing: bossSpacing.checked, revive: revive.checked });
-  return { sync, show, settings };
+  return { sync, show };
 }

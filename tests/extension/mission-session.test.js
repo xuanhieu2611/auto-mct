@@ -9,7 +9,16 @@ const assassin = { kind: 1, id: 1830, need: 20, name: 'Thích Khách Tầm Thù'
 
 // A stand-in game for the three pages: the mission page reads and changes the store, the travel page moves the
 // character, and Tự Đánh kills `perStatus` of the objective monster per status check, or one every `killEveryMs`.
-function fixture({ max = 2, round = 0, perStatus = 5, killEveryMs = 0, talk = null, objective = assassin } = {}) {
+function memoryStorage(initial = {}) {
+  const data = { ...initial };
+  return {
+    data,
+    async get(keys) { return Object.fromEntries([keys].flat().filter(key => key in data).map(key => [key, data[key]])); },
+    async set(values) { Object.assign(data, values); },
+  };
+}
+
+function fixture({ max = 2, round = 0, perStatus = 5, killEveryMs = 0, talk = null, objective = assassin, storage = memoryStorage() } = {}) {
   const target = { origin, characterId: 42, tabId: 1, documentId: 'doc' };
   const game = { sceneId: 20002, tx: 88, ty: 72, panel: 0, items: 65, state: 0, counts: [], round, max, bonus: 0 };
   const calls = [];
@@ -90,7 +99,7 @@ function fixture({ max = 2, round = 0, perStatus = 5, killEveryMs = 0, talk = nu
       return { active: true, message: 'Đang đánh…' };
     },
   };
-  return { session: createMissionSession({ fighter, walker, missioner }), calls, game };
+  return { session: createMissionSession({ fighter, walker, missioner, storage }), calls, game };
 }
 
 const settle = async () => { for (let i = 0; i < 20; i++) await new Promise(resolve => setImmediate(resolve)); };
@@ -300,4 +309,43 @@ test('a Bắt step still catching when the round runs out of time is halted, and
   await until(t, () => session.snapshot().phase === 'off', 2400);
   assert.match(session.snapshot().message, /^Lần 1\/2 Nhiệm Vụ Ngày đã quá 15 phút/);
   assert.deepEqual(calls.map(([kind]) => kind), ['walk', 'accept', 'reward', 'walk', 'catch', 'page-stop', 'close']);
+});
+
+test('the Nhiệm vụ choices start off, are saved per account, normalized, and read back', async () => {
+  const storage = memoryStorage();
+  const { session } = fixture({ storage });
+  await settle();
+  assert.deepEqual(session.snapshot().settings, { raise: 'off', skip: false });
+  assert.deepEqual(storage.data, {}, 'defaults are not written');
+  await session.saveSettings({ raise: 'top', skip: true, other: 1 });
+  assert.deepEqual(storage.data.missionSettings, { raise: 'top', skip: true });
+  await session.saveSettings({ raise: 'all', skip: 'yes' });
+  assert.deepEqual(storage.data.missionSettings, { raise: 'off', skip: false });
+  storage.data.missionSettings = { raise: 'prize', skip: true };
+  const again = fixture({ storage }).session;
+  await settle();
+  assert.deepEqual(again.snapshot().settings, { raise: 'prize', skip: true });
+});
+
+test('an account with only Hàng ngày’s earlier choices starts with them, saved once as its own', async () => {
+  const storage = memoryStorage({ dailySettings: { on: { daily: true }, raise: 'prize' } });
+  const { session } = fixture({ storage });
+  await settle();
+  assert.equal(session.snapshot().settings.raise, 'prize');
+  assert.deepEqual(storage.data.missionSettings, { raise: 'prize', skip: false });
+  assert.deepEqual(storage.data.dailySettings, { on: { daily: true }, raise: 'prize' }, 'the old choices stay as they were');
+
+  // Once saved, the account's own choices win over the old ones.
+  storage.data.missionSettings = { raise: 'top', skip: true };
+  const again = fixture({ storage }).session;
+  await settle();
+  assert.deepEqual(again.snapshot().settings, { raise: 'top', skip: true });
+});
+
+test('choices saved before the stored ones are read win', async () => {
+  const storage = memoryStorage({ missionSettings: { raise: 'prize', skip: true } });
+  const { session } = fixture({ storage });
+  void session.saveSettings({ raise: 'top', skip: false });
+  await settle();
+  assert.deepEqual(session.snapshot().settings, { raise: 'top', skip: false });
 });

@@ -11,8 +11,8 @@
 const SESSIONS = {
   training: { actions: ['saveSettings', 'readCurrentSpot', 'refreshBosses', 'start', 'stop', 'approveTrip', 'stopTrip'], busy: ['busy', 'trainingBusy', 'tripBusy'] },
   pk: { actions: ['saveSettings', 'start', 'stop'], busy: ['busy'] },
-  dungeon: { actions: ['start', 'startQueue', 'saveList', 'stop', 'check'], busy: ['busy'] },
-  mission: { actions: ['start', 'stop'], busy: ['busy'] },
+  dungeon: { actions: ['start', 'startQueue', 'saveList', 'saveSettings', 'stop', 'check'], busy: ['busy'] },
+  mission: { actions: ['saveSettings', 'start', 'stop'], busy: ['busy'] },
   skill: { actions: ['check', 'select', 'prepare', 'approve', 'cancel', 'setAuto', 'stopAuto'], busy: ['busy'] },
   escort: { actions: ['saveSettings', 'start', 'stop'], busy: ['busy'] },
   assassin: { actions: ['saveSettings', 'start', 'stop'], busy: ['busy'] },

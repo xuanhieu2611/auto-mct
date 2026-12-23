@@ -94,9 +94,12 @@ function fakeModules() {
       const dungeon = fakeSession({ phase: 'off', started: null }, session => ({
         busy: () => false, start() {}, stop() {}, check() {},
         saveList: list => session.notify({ list }),
+        saveSettings: settings => session.notify({ settings }),
         startQueue: (loot, bossSpacing, revive) => session.notify({ started: { queue: session.snapshot().list, loot, bossSpacing, revive } }),
       }));
-      const mission = fakeSession({ phase: 'off' }, () => ({ busy: () => false, start() {}, stop() {} }));
+      const mission = fakeSession({ phase: 'off' }, session => ({
+        busy: () => false, start() {}, stop() {}, saveSettings: settings => session.notify({ settings }),
+      }));
       const skill = fakeSession({ notices: 0, ended: false }, (session) => {
         let port = null;
         return {
@@ -487,13 +490,14 @@ test('main says an account is fresh only once the panel got all its latest snaps
   assert.equal(freshOn('a'), false);
 });
 
-test('the panel stand-in saves the phó bản queue even after the panel moves on, and starts it only while shown', async () => {
+test('the panel stand-in saves the phó bản queue and switches even after the panel moves on, and starts it only while shown', async () => {
   const app = await setup();
   app.addAccount('a');
   app.addAccount('b');
   app.panelLink.show('a');
   await until(() => app.panel.shown?.accountId === 'a');
   const first = app.panel.shown.sessions.dungeon;
+  const firstMission = app.panel.shown.sessions.mission;
   const queue = [{ id: 'lien-tram', oneShot: true, untilUsedUp: true }, { id: 'lien-tram', oneShot: false, untilUsedUp: false }];
   await first.saveList(queue);
   await first.startQueue(null, false, true);
@@ -504,6 +508,10 @@ test('the panel stand-in saves the phó bản queue even after the panel moves o
   await until(() => app.panel.shown?.accountId === 'b');
   await first.saveList([queue[1]]);
   assert.deepEqual(app.state('a', 'dungeon').list, [queue[1]]);
+  await first.saveSettings({ bossSpacing: true, revive: false });
+  assert.deepEqual(app.state('a', 'dungeon').settings, { bossSpacing: true, revive: false });
+  await firstMission.saveSettings({ raise: 'prize', skip: true });
+  assert.deepEqual(app.state('a', 'mission').settings, { raise: 'prize', skip: true });
   const { STALE_COMMAND } = await loadPanelLink;
   await assert.rejects(first.startQueue(null, false, true), { message: STALE_COMMAND });
   assert.deepEqual(app.state('a', 'dungeon').started.queue, queue, 'the stale start is not sent');

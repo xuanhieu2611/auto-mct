@@ -81,9 +81,10 @@ function mountPanel({ api, sessions }) {
   });
   daily = mountDailyPanel({
     document, session: current.daily,
+    missionSession: () => current.mission,
     loot: training.loot,
     lootLabel: training.lootLabel,
-    dungeonSettings: dungeon.settings,
+    dungeonSettings: () => current.dungeon.snapshot()?.settings ?? {},
     dungeonLabel: () => queueLabel(current.dungeon.snapshot()?.list ?? []) || 'Hàng chờ trống',
     spotLabel: () => {
       const spot = current.training.snapshot()?.spot;

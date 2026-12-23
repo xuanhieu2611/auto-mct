@@ -547,3 +547,38 @@ test('the saved queue starts as the panel and Hàng ngày start it, and cannot c
   await runToEnd(t, s);
   assert.deepEqual(calls.filter(([what]) => what === 'fight'), [['fight', 20032, false], ['fight', 20176, true]]);
 });
+
+test('the queue-wide switches default to no boss spacing and revive on, are saved per account, and read back', async () => {
+  const first = await listSession({});
+  await settle();
+  assert.deepEqual(first.session.snapshot().settings, { bossSpacing: false, revive: true });
+  assert.equal(first.stored.dungeonSettings, undefined, 'defaults are not written');
+  await first.session.saveSettings({ bossSpacing: true, revive: false, other: 1 });
+  assert.deepEqual(first.stored.dungeonSettings, { bossSpacing: true, revive: false });
+  await first.session.saveSettings({ bossSpacing: 'yes', revive: 0 });
+  assert.deepEqual(first.stored.dungeonSettings, { bossSpacing: false, revive: true }, 'only a real true or false counts');
+
+  const { createDungeonSession } = await load;
+  first.stored.dungeonSettings = { bossSpacing: true, revive: false };
+  const again = createDungeonSession({ ...listFixture({}), storage: first.storage });
+  await settle();
+  assert.deepEqual(again.snapshot().settings, { bossSpacing: true, revive: false });
+});
+
+test('the saved queue starts with the saved switches unless the caller gives others', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const queue = [{ id: 'lien-tram', oneShot: false, untilUsedUp: false }];
+  const saved = await listSession({ 20032: 'enter' }, { dungeonQueue: queue, dungeonSettings: { bossSpacing: true, revive: false } });
+  await settle();
+  void saved.session.startQueue(null);
+  await settle();
+  assert.deepEqual([saved.session.snapshot().bossSpacing, saved.session.snapshot().revive], [true, false]);
+  await runToEnd(t, saved.session);
+
+  const given = await listSession({ 20032: 'enter' }, { dungeonQueue: queue, dungeonSettings: { bossSpacing: true, revive: false } });
+  await settle();
+  void given.session.startQueue(null, false, true);
+  await settle();
+  assert.deepEqual([given.session.snapshot().bossSpacing, given.session.snapshot().revive], [false, true]);
+  await runToEnd(t, given.session);
+});

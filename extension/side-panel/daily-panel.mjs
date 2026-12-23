@@ -20,12 +20,16 @@ const RAISE_ABOUT = {
 };
 
 // Shows a Hàng ngày session (runner/daily-session.mjs) and passes the player's actions to it. The player turns steps
-// on and picks Nhiệm vụ ngày's Tăng phần thưởng and Chỉ làm lần 10, 20; every change is saved to the session at once.
+// on, saved to the session, and picks Nhiệm vụ ngày's Tăng phần thưởng and Chỉ làm lần 10, 20, which are the Nhiệm vụ
+// session's saved choices, so the Nhiệm vụ tab shows the same; every change is saved at once.
+// `missionSession` gives the Nhiệm vụ session (runner/mission-session.mjs) of the account shown.
 // `loot` gives the Tự Đánh pickup filter, null with Nhặt đồ off, or undefined while it can't start, and `lootLabel` says
-// in a few words what it picks up. `dungeonSettings` gives the Phó bản tab's { bossSpacing, revive }, `dungeonLabel`
-// names the entries of the Phó bản queue, and `spotLabel` the saved training spot.
+// in a few words what it picks up. `dungeonSettings` gives the Phó bản session's saved { bossSpacing, revive },
+// `dungeonLabel` names the entries of the Phó bản queue, and `spotLabel` the saved training spot.
 // `show(session)` shows another account's session in the same controls, with its own saved choices.
-export function mountDailyPanel({ document, session, loot, lootLabel, dungeonSettings, dungeonLabel, spotLabel, otherBusy, holder, onChange }) {
+export function mountDailyPanel({
+  document, session, missionSession, loot, lootLabel, dungeonSettings, dungeonLabel, spotLabel, otherBusy, holder, onChange,
+}) {
   const byId = id => document.getElementById(id);
   const listNode = byId('daily-steps');
   const raise = byId('daily-raise');
@@ -44,8 +48,10 @@ export function mountDailyPanel({ document, session, loot, lootLabel, dungeonSet
   const links = [lootText, dungeonText, spotText].map(node => node.nextElementSibling);
   const busy = () => session.busy();
   let detach = () => {};
-  // The choices as shown: the session's saved ones, or the player's latest change while it is being saved.
-  let settings = { on: {}, raise: 'off', skip: false };
+  let detachMission = () => {};
+  // The choices as shown: the sessions' saved ones, or the player's latest change while it is being saved.
+  let settings = { on: {} };
+  let missionSettings = { raise: 'off', skip: false };
   let steps = [];
   let rows = new Map();
   let running = null;
@@ -83,14 +89,26 @@ export function mountDailyPanel({ document, session, loot, lootLabel, dungeonSet
       if (id === running) row.setAttribute('aria-current', 'step');
       else row.removeAttribute('aria-current');
     }
-    raise.value = settings.raise;
-    skip.checked = settings.skip === true;
+    raise.value = missionSettings.raise;
+    skip.checked = missionSettings.skip === true;
   }
   function save(next) {
     settings = next;
     drawSettings();
     sync();
     Promise.resolve(session.saveSettings(settings)).catch(() => {});
+  }
+  function saveMission(next) {
+    missionSettings = next;
+    drawSettings();
+    sync();
+    Promise.resolve(missionSession().saveSettings(missionSettings)).catch(() => {});
+  }
+  function renderMission({ settings: saved } = {}) {
+    if (!saved || JSON.stringify(saved) === JSON.stringify(missionSettings)) return;
+    missionSettings = saved;
+    drawSettings();
+    sync();
   }
 
   function sync() {
@@ -137,13 +155,16 @@ export function mountDailyPanel({ document, session, loot, lootLabel, dungeonSet
     const { bossSpacing, revive } = dungeonSettings();
     void session.start(loot(), bossSpacing, revive);
   });
-  raise.addEventListener('change', () => save({ ...settings, raise: raise.value }));
-  skip.addEventListener('change', () => save({ ...settings, skip: skip.checked }));
+  raise.addEventListener('change', () => saveMission({ ...missionSettings, raise: raise.value }));
+  skip.addEventListener('change', () => saveMission({ ...missionSettings, skip: skip.checked }));
   stop.addEventListener('click', () => session.stop());
   function show(next) {
     detach();
+    detachMission();
     session = next;
-    settings = { on: {}, raise: 'off', skip: false };
+    settings = { on: {} };
+    missionSettings = missionSession().snapshot()?.settings ?? { raise: 'off', skip: false };
+    detachMission = missionSession().subscribe(renderMission);
     detach = session.subscribe(render);
     render(session.snapshot());
   }

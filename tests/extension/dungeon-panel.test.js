@@ -5,11 +5,11 @@ const { createDocument } = require('../fake-dom.js');
 const load = import('../../extension/side-panel/dungeon-panel.mjs');
 
 // A Phó bản session that keeps what the panel saves and starts.
-function fakeSession(list) {
+function fakeSession(list, settings = { bossSpacing: false, revive: true }) {
   const listeners = new Set();
-  let snap = { phase: 'off', message: '', progress: '', queue: [], index: 0, pass: 1, count: null, results: [], list, facts: null };
+  let snap = { phase: 'off', message: '', progress: '', queue: [], index: 0, pass: 1, count: null, results: [], list, settings, facts: null };
   const session = {
-    saved: [], started: null,
+    saved: [], savedSettings: [], started: null,
     snapshot: () => snap,
     subscribe(listener) {
       listeners.add(listener);
@@ -23,6 +23,11 @@ function fakeSession(list) {
     saveList(next) {
       session.saved.push(next);
       session.notify({ list: next });
+      return Promise.resolve();
+    },
+    saveSettings(next) {
+      session.savedSettings.push(next);
+      session.notify({ settings: next });
       return Promise.resolve();
     },
     startQueue(loot, bossSpacing, revive) {
@@ -41,7 +46,7 @@ async function mount(session) {
   byId('dungeon-lock').closest = () => document.createElement('section');
   byId('dungeon-loot').nextElementSibling = document.createElement('button');
   byId('dungeon-revive').checked = true;
-  mountDungeonPanel({ document, session, loot: () => null, lootLabel: () => '', otherBusy: () => false, holder: () => null, onChange: () => {} });
+  const panel = mountDungeonPanel({ document, session, loot: () => null, lootLabel: () => '', otherBusy: () => false, holder: () => null, onChange: () => {} });
   const adds = () => Object.fromEntries(byId('dungeon-add').children.map(item => {
     const [add, help] = item.children;
     return [add.textContent, { add, help }];
@@ -52,7 +57,7 @@ async function mount(session) {
     const [one, repeat] = options.children;
     return { row, number: number.textContent, name: name.textContent, mark, up, down, remove, one: one.children[0], oneWrap: one, repeat: repeat.children[0] };
   });
-  return { document, byId, adds, rows };
+  return { document, byId, adds, rows, panel };
 }
 
 const tick = input => {
@@ -141,4 +146,28 @@ test('while the queue runs, it is locked and each entry shows how it stands', as
   assert.equal(byId('dungeon-queue').textContent, '');
   assert.ok(rows().every(({ mark }) => mark.hidden), 'the marks go once it ends');
   assert.equal(rows()[1].remove.disabled, false);
+});
+
+test('the boss spacing and revive switches show the saved ones, save each change, and Bắt đầu runs with them', async () => {
+  const session = fakeSession([{ id: 'lien-tram', oneShot: true, untilUsedUp: false }], { bossSpacing: true, revive: false });
+  const { byId, panel } = await mount(session);
+  const spacing = byId('dungeon-boss-spacing');
+  const revive = byId('dungeon-revive');
+  assert.deepEqual([spacing.checked, revive.checked], [true, false]);
+
+  tick(revive);
+  tick(spacing);
+  assert.deepEqual(session.savedSettings, [{ bossSpacing: true, revive: true }, { bossSpacing: false, revive: true }]);
+  byId('start-dungeon').click();
+  assert.deepEqual([session.started.bossSpacing, session.started.revive], [false, true]);
+
+  // While a queue runs, the switches are the ones it started with, and they lock.
+  session.notify({ phase: 'clear', queue: session.snapshot().list, index: 0, bossSpacing: true, revive: false });
+  assert.deepEqual([spacing.checked, revive.checked, spacing.disabled, revive.disabled], [true, false, true, true]);
+  session.notify({ phase: 'off' });
+  assert.deepEqual([spacing.checked, revive.checked], [false, true], 'the saved ones show again once it ends');
+
+  // Another account shows its own saved switches.
+  panel.show(fakeSession([], { bossSpacing: true, revive: true }));
+  assert.deepEqual([spacing.checked, revive.checked], [true, true]);
 });

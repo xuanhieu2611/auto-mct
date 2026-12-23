@@ -91,11 +91,13 @@ function fakeModules() {
         start: (chosen, loot, oneShot, bossSpacing, revive) => session.notify({ started: { id: chosen.id, loot, oneShot, bossSpacing, revive } }),
         startQueue: (loot, bossSpacing, revive) => session.notify({ started: { queue: session.snapshot().list ?? [], loot, bossSpacing, revive } }),
         saveList: list => session.notify({ list }),
+        saveSettings: settings => session.notify({ settings }),
         stop() {},
         check() {},
       }));
       const mission = fakeSession({ phase: 'off', started: null }, session => ({
         start: (chosen, loot, raise) => session.notify({ started: { id: chosen.id, loot, raise } }),
+        saveSettings: settings => session.notify({ settings }),
         stop() {},
       }));
       const skill = fakeSession({ notices: [], plan: null, upgrading: false, ended: null }, (session) => {
@@ -537,6 +539,25 @@ test('the phó bản queue is saved and started through the relay, and malformed
   assert.deepEqual(app.replyTo('a', saved), { type: 'reply', id: saved });
   assert.deepEqual(app.replyTo('a', accepted), { type: 'reply', id: accepted });
   assert.deepEqual(app.state('a', 'dungeon').started, { queue, loot, bossSpacing: true, revive: false });
+});
+
+test('the Nhiệm vụ choices and Phó bản switches are saved through the relay, and malformed ones are refused', async () => {
+  const app = await setup();
+  app.addAccount('a');
+  const refused = [
+    app.command('a', 'mission', 'saveSettings', ['top']),
+    app.command('a', 'mission', 'saveSettings', [null]),
+    app.command('a', 'dungeon', 'saveSettings', [true]),
+    app.command('a', 'dungeon', 'saveSettings', [[]]),
+  ];
+  const mission = app.command('a', 'mission', 'saveSettings', [{ raise: 'prize', skip: true }]);
+  const dungeon = app.command('a', 'dungeon', 'saveSettings', [{ bossSpacing: true, revive: false }]);
+  await settle();
+  for (const id of refused) assert.ok(app.replyTo('a', id)?.error, `command ${id} was not refused`);
+  assert.deepEqual(app.replyTo('a', mission), { type: 'reply', id: mission });
+  assert.deepEqual(app.replyTo('a', dungeon), { type: 'reply', id: dungeon });
+  assert.deepEqual(app.state('a', 'mission').settings, { raise: 'prize', skip: true });
+  assert.deepEqual(app.state('a', 'dungeon').settings, { bossSpacing: true, revive: false });
 });
 
 test('Hàng ngày is relayed with plain choices, its busy state reaches the panel, and losing the panel stops it first', async () => {
