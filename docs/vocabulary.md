@@ -20,11 +20,11 @@ One name per idea, so the code, the docs, the panel, and what players say all po
 | Phó bản run | **Phó bản** (tab) | `dungeon` | auto phó bản, đi phó bản |
 | Level 30 phó bản, available in the queue | **Phu Tử Trận** | `phu-tu` | phó bản 30 |
 | Level 50 phó bản in the queue (scene 20195) | **Vạn Thú** | `van-thu` | phó bản 50, Vạn Thú Trận |
-| The Phó bản queue: the player's ordered entries to run in one Start, each a phó bản added with its **+** button, the same one as often as wanted and in any order, each with its own one-shot and Hết lượt choices; progress shows as **Phó bản 3/4: Liên Trảm** and ends with **Đã chạy hết hàng chờ**. While it runs, each entry is marked **Đang chạy**, **Xong**, **Bỏ qua**, or **Đã dừng** | **Thêm vào hàng chờ** (buttons **+ Liên Trảm** and so on), **Hàng chờ**, **Xóa hết**, buttons **Đưa … lên**, **Đưa … xuống**, **Bỏ … khỏi hàng chờ** | `dungeonQueue` (saved; the older `dungeonList` is migrated once), `dungeonSettings` (saved `bossSpacing` and `revive`), `list`, `saveList`, `startQueue`, `queue`, `results` | chạy nhiều phó bản, đi liền nhiều phó bản, xếp hàng phó bản, đi xen kẽ |
+| The Phó bản queue: the player's ordered entries to run in one Start, each a phó bản added by clicking its card or dragging it into place, the same one as often as wanted and in any order, reordered by dragging, each with its own one-shot and Hết lượt choices; progress shows as **Phó bản 3/4: Liên Trảm** and ends with **Đã chạy hết hàng chờ**. While it runs, each entry is marked **Đang chạy**, **Xong**, **Bỏ qua**, or **Đã dừng** | **Thêm vào hàng chờ** (a card per phó bản, named **Thêm … (cấp …) vào hàng chờ** for screen readers), **Hàng chờ**, **Xóa hết**, button **Bỏ … khỏi hàng chờ** | `dungeonQueue` (saved; the older `dungeonList` is migrated once), `dungeonSettings` (saved `bossSpacing` and `revive`), `list`, `saveList`, `startQueue`, `queue`, `results` | chạy nhiều phó bản, đi liền nhiều phó bản, xếp hàng phó bản, đi xen kẽ |
 | Until used up: a queue entry that runs its phó bản again and again until Truyền Tống's list says no attempt is left; progress shows the pass and the attempts the list showed before it entered, as **Liên Trảm lần 2 (còn 1 lượt)** | **Hết lượt** | `untilUsedUp`, `pass`, `count` | chạy hết lượt, đi tới hết lượt, cày hết lượt |
 | Mission run: Nhiệm Vụ Ngày or Nhiệm Vụ Tuần, round after round | **Nhiệm vụ ngày**, **Nhiệm vụ tuần** (rows in **Hàng ngày**), choices in **Cài đặt › Nhiệm vụ** | `mission`, `missionSettings` (saved `raise` and `skip`; seeded once from the older `dailySettings`) | auto nhiệm vụ, nv ngày, nv tuần, nhiệm vụ vòng |
-| Hàng ngày, the daily chain: the steps the player turned on, run one after another; progress shows as **Bước 2/4: Phó bản** and ends with **Đã chạy hết Hàng ngày** | **Hàng ngày** (tab), one row per step | `daily`, `daily-session`, `dailySteps`, `dailySettings` | auto hằng ngày, làm hết việc trong ngày, treo cả ngày |
-| Hàng ngày's last step: walk back to the saved training spot and start Tự Đánh with the saved settings | **Về chỗ luyện rồi Tự Đánh**, line **Chỗ luyện**, link **Mở Tự Đánh** | `train`, `trainAtSpot`, `trainingSpot` | về bãi rồi treo |
+| Hàng ngày, the daily chain: the steps the player turned on, run one after another; progress shows as **Bước 2/4: Phó bản** and ends with **Đã chạy hết Hàng ngày** | **Hàng ngày** (tab), one row per step, in the list **Các việc** | `daily`, `daily-session`, `dailySteps`, `dailySettings` | auto hằng ngày, làm hết việc trong ngày, treo cả ngày |
+| Hàng ngày's last step: walk back to the saved training spot and start Tự Đánh with the saved settings | **Về chỗ luyện rồi Tự Đánh**, its row's line "Chỗ luyện: …", or "Chưa có. Bắt đầu Tự Đánh ở chỗ luyện một lần." | `train`, `trainAtSpot`, `trainingSpot` | về bãi rồi treo |
 | Claim free gifts: open the game's Điểm danh and Hoạt động windows and press every free gift button that is enabled, once from its own row or as a Hàng ngày step | **Nhận quà** (row in **Hàng ngày**) | `gift`, `gift-session`, `gift-page`, `gifts` | nhận quà, điểm danh, nhận thưởng online, nhận rương năng động |
 | Vận tiêu, escort: a personal escort taken at Hàn Nã Sơn and led to its destination, or a guild escort joined from the bang chủ's invitation and followed, then handed in for the chosen reward, from its own row or as a Hàng ngày step | **Vận tiêu** (row in **Hàng ngày**, choices in **Cài đặt › Vận tiêu**) | `escort`, `escort-session`, `escort-page`, `escortSettings` | đi tiêu, áp tiêu, chạy tiêu, vận tiêu bang |
 | Vận tiêu's choices: personal or guild, the cart, the destination, the reward picked at the hand-in, and going only with Trạng thái hòa bình for more than 15 minutes | **Loại**: **Cá nhân**, **Bang hội**; **Tiêu Xa**; **Điểm đến**; **Phần thưởng**; **Chỉ đi khi hòa bình** | `mode`: `personal`, `guild`; `cart`, `destination`, `reward`, `peaceOnly` | chọn xe tiêu, chọn quà tiêu, chỉ đi lúc hòa bình |
@@ -36,8 +36,8 @@ One name per idea, so the code, the docs, the panel, and what players say all po
 | Raise a daily's reward level with Thưởng Phạt Lệnh: never, on the 10th and 20th rounds until Chân Long Đồng Nhân is offered, or every round to 10 | **Tăng phần thưởng**: **Không tăng**, **Lần 10, 20: tới khi có Chân Long Đồng Nhân**, **Mọi lần: lên mức 10** | `raise`: `off`, `prize`, `top` | tăng thưởng, up thưởng, up tới khi ra Chân Long |
 | Abandon a daily's rounds other than the 10th and 20th right after accepting them, through the game's task window, so the run goes straight to the milestone rounds | **Chỉ làm lần 10, 20** (switch in **Cài đặt › Nhiệm vụ**), status **Đang hủy** | `skip`, `skipsRound`, `abandon` | bỏ qua nhiệm vụ, hủy nv, skip nv, chỉ làm lần 10 20 |
 | Check map (developer only) | Check map | `dungeon-probe` | |
-| Walk back after a death | **Quay lại chỗ luyện**, **Dừng chuyến đi** | `walkBack`, `townOnDeath`, `walk-back`, `return-trip` | chết tự chạy về, tự về bãi |
-| Training outing: Tự Đánh pauses for one enabled activity, then resumes with the same settings | **Chuyến phụ** (the settings fold, and the status, e.g. **Đang đi sửa đồ…**) | `outing` | chạy việc phụ lúc treo |
+| Walk back after a death, and the approval of a paid teleport on the way | **Quay lại chỗ luyện**, **Dừng chuyến đi**; the approval box **Dịch chuyển · cần bạn duyệt** with **Phí dịch chuyển**, **Đồng hiện có**, **Còn lại**, and buttons **Trả … đồng** and **Hủy** | `walkBack`, `townOnDeath`, `walk-back`, `return-trip` | chết tự chạy về, tự về bãi |
+| Training outing: Tự Đánh pauses for one enabled activity, then resumes with the same settings | **Chuyến phụ** (the Cài đặt section, and the status, e.g. **Đang đi sửa đồ…**) | `outing` | chạy việc phụ lúc treo |
 | Repair broken worn gear as a training outing | **Sửa đồ** | `repair` | tự sửa đồ, sửa trang bị |
 | Restock listed potions when one runs out as a training outing | **Mua thuốc** | `potions` | tự mua thuốc, hết thuốc |
 | Hunt selected world bosses as a training outing | **Săn Boss thế giới** | `bossHunt` | săn boss, boss thế giới |
@@ -46,10 +46,10 @@ One name per idea, so the code, the docs, the panel, and what players say all po
 | Auto-upgrade | **Tự nâng võ công** (switch on **Luyện**) | `auto-upgrade`, `notification-upgrades` | auto nâng skill, tự up skill |
 | Hide top announcements | **Ẩn thông báo đầu màn hình** | `hideBroadcasts`, `broadcast-filter` | tắt chữ vàng, tắt thông báo chạy |
 | Low graphics: the game's own lighter settings (30 frames per second, no skill effects, other players and all names hidden, no screen shake) for this game window only, off by default, kept on across reloads and put back when switched off | **Đồ họa nhẹ** (switch in **Cài đặt › Hiển thị**) | `lowGraphics`, `graphics-session`, `graphics-page` | giảm đồ họa, đồ họa thấp, chế độ máy yếu, giảm lag |
-| Activity log | **Nhật ký** | `events`, `training-log` | log |
-| Running bar | **Đang chạy** | `running-bar` | |
+| Activity log | **Nhật ký**, button **Sao chép nhật ký** | `events`, `training-log` | log |
+| Running bar: one stop per running routine, which also marks that routine's tab; while a teleport waits for approval, a button to show it | **Đang chạy**, "N đang chạy", stops **Tự Đánh**, **Tự PK**, **Phó bản**, **Nhiệm vụ ngày**, **Nhiệm vụ tuần**, **Hàng ngày**, **Vận tiêu**, **Thích Khách**, **Liên Đấu 3vs3**, **Nhận quà**, **Nâng võ công**, **Chuyến đi**; **Cần duyệt**, **Xem giá** | `running-bar`, `data-proxy`, `data-tab` | |
 | Site access (extension only) | **Quyền truy cập trang game**, button **Cho phép truy cập** | H5 access, `optional_host_permissions` | |
-| Developer view | Developer | `developer`, `RELEASE` | |
+| Developer view: the badge in the tab bar, the Cài đặt section, and the map probe on Phó bản | Developer, **Preview the user view**, **Check game tab**, **Check map** | `developer`, `RELEASE`, `set-dev` | |
 | Desktop app | **ứng dụng Auto MCT** | `app/` | app, bản máy tính |
 | Hide or show the desktop app's side panel, so the game takes the whole width; every routine keeps running. A tab strip button and the View menu's switch, shortcut Cmd+B on macOS and Ctrl+B on Windows | **Ẩn bảng**, **Hiện bảng** (tab strip), **Hiện bảng Auto MCT** (menu) | `panelOpen`, `setPanelOpen`, `tabs:panel` | ẩn bảng, thu gọn, đóng bảng, mở rộng game |
 | The tab strip's mark on an account that runs a routine, and the Stop that stands in for the panel's while it is hidden, which stops every routine of the selected account | dot **Đang chạy**, button **Dừng** | `running`, `tabs:stop`, host message `stop` | đang treo, dừng hết |
@@ -63,11 +63,11 @@ The side panel has three tabs that start things and one that holds every option.
 | --- | --- | --- | --- |
 | The training tab, for Tự Đánh and Tự PK, with a two-way switch between them | **Luyện** (tab), switch **Tự Đánh** \| **Tự PK**, named **Cách luyện** for screen readers | `train`, `.seg` | tab luyện, tab treo |
 | The settings tab: every option, in sections that open in place, in three groups | **Cài đặt** (tab), groups **Luyện**, **Việc hàng ngày**, **Chung** | `settings`, `settings-list` | cài đặt, tùy chỉnh |
+| A Cài đặt section: a card with a brush-character icon (green when something inside is on), its name, a one-line description, and what is on. It opens right under its header, one at a time. Docs write one as **Cài đặt › Khi chết** | **Luyện**: **Cách đánh** 武, **Nhặt đồ** 拾, **Khi chết** 生, **Dùng đồ trong túi** 用, **Chuyến phụ** 行; **Việc hàng ngày**: **Phó bản** 副, **Nhiệm vụ** 任, **Vận tiêu** 鏢, **Thích Khách** 刺, **Liên Đấu 3vs3** 鬥 (desktop app only); **Chung**: **Hiển thị** 顯, **Giới thiệu** 夢, and Developer (developer view only) | `.acc`, `set-<id>` with `set-<id>-head`, `-body`, `-sum`, `-ico` | |
 | A Cài đặt section's one-line state, when nothing in it is on or it is as it came | **Tắt**, **Mặc định** | | |
 | A Cài đặt section's one-line description under its name | Cách đánh "Đánh quái nào trước, đổi quái ra sao", Nhặt đồ "Tự nhặt đồ rơi theo loại bạn chọn", Khi chết "Hồi sinh, hoặc về thành rồi quay lại", Dùng đồ trong túi "Chỉ dùng đồ có sẵn, không mua thêm", Chuyến phụ "Tạm dừng đi việc khác, xong quay lại luyện", Phó bản "Cách đánh trong phó bản", Nhiệm vụ "Nhiệm vụ ngày và tuần", Vận tiêu "Loại, xe, điểm đến, phần thưởng", Thích Khách "Lựa chọn tốn TPoint hoặc mật lệnh", Liên Đấu 3vs3 "Đội trưởng, boss, Thần Phù, túi", Hiển thị "Thông báo, đồ họa", Giới thiệu "Phiên bản, về Auto MCT" | `.sec-desc` | |
 | What a Cài đặt section has on, in short, beside its name. Tự Đánh's own sections use the short labels in [Tự Đánh settings](#tự-đánh-settings) | Khi chết **Hồi sinh**, **Hồi sinh khi luyện**, **Hồi sinh trong phó bản**, **Quay lại**; Phó bản **Giữ khoảng cách**; Nhiệm vụ **Chỉ làm lần 10, 20**, **Tăng tới Chân Long**, **Tăng lên mức 10**; Vận tiêu **Cá nhân** or **Bang hội** with the cart and destination; Thích Khách **Đổi mục tiêu (5 TPoint)**, **Thêm N mật lệnh**; Liên Đấu 3vs3 **Đội trưởng** or **Thành viên**, then the switches that are on, **Dừng khi đủ chân khí** for the last; Hiển thị **Ẩn thông báo**, **Đồ họa nhẹ**; Giới thiệu the version | `.sec-sum`, `deathSummary` and the other `*Summary` functions | |
 | Cài đặt › Nhiệm vụ's reward choice, which only a daily has | **Tăng phần thưởng (Nhiệm vụ ngày)** | `mission-raise` | |
-| A link to an option that moved to Cài đặt, until its line goes | **Đổi trong Cài đặt** | `.linked` | |
 | Cài đặt search | placeholder "Tìm cài đặt, ví dụ: hồi sinh, đồ họa", named **Tìm cài đặt** for screen readers, result "… trong Khi chết", none "Không có cài đặt nào khớp." | `searchSettings` | tìm cài đặt |
 | A Luyện section of Cài đặt while Tự Đánh runs | "Khóa trong lúc Tự Đánh chạy. Dừng Tự Đánh để đổi." | | |
 | Cài đặt › Nhiệm vụ's note that one copy of its choices serves both ways to run | "Dùng cho cả khi chạy riêng lẫn trong Hàng ngày." | `missionSettings` | |
@@ -85,7 +85,7 @@ The side panel has three tabs that start things and one that holds every option.
 
 | English name | Panel label | Code | Players may say |
 | --- | --- | --- | --- |
-| The settings folds: the basics (target and area) stay open above them, and each fold's heading gives a plain description and what inside it is on, or **Tắt**. The collapsed card and the copied log name each group by its short label | **Cách đánh**, **Nhặt đồ**, **Khi chết**, **Dùng đồ trong túi** (short **Dùng đồ**), **Chuyến phụ**, **Người chơi (PK)** (short **Người chơi**) | `training-fold-*`, `summaryGroups` | |
+| Tự Đánh's Cài đặt sections, the **Luyện** group. Luyện's **Đang áp dụng** and the copied log name each by its short label | **Cách đánh**, **Nhặt đồ**, **Khi chết**, **Dùng đồ trong túi** (short **Dùng đồ**), **Chuyến phụ** | `set-fight`, `set-loot`, `set-death`, `set-items`, `set-outings`, `summaryGroups` | |
 | Target mode | **Mục tiêu** | `targetMode` | |
 | Monsters only | **Chỉ đánh quái** | `monsters` | |
 | Any target | **Mọi mục tiêu** | `all` | |
@@ -110,8 +110,8 @@ The side panel has three tabs that start things and one that holds every option.
 | Jump around the target, the default style | **Quanh mục tiêu** | `around` | |
 | Jump away from the target while staying in skill reach | **Lùi giữ tầm** | `retreat` | |
 | Revive in place, in Tự Đánh and Phó bản, each with its own switch in **Cài đặt › Khi chết** | **Hồi sinh tại chỗ** (short), **Hồi sinh tại chỗ khi luyện** (Tự Đánh), **Hồi sinh tại chỗ trong phó bản** (Phó bản) | `revive`, `training-revive`, `dungeon-revive` | hồi sinh bằng hoa hồng |
-| Loot | **Nhặt đồ** | `loot` | auto nhặt |
-| Loot categories | Đồng, Trang bị, Nhiệm vụ, Thuốc, Nguyên liệu, Khác | `money`, `equip`, `task`, `drug`, `material`, `other` | |
+| Loot | **Nhặt đồ** (section), switch **Tự nhặt đồ rơi** | `loot` | auto nhặt |
+| Loot categories | **Loại vật phẩm**: Đồng, Trang bị, Nhiệm vụ, Thuốc, Nguyên liệu, Khác | `money`, `equip`, `task`, `drug`, `material`, `other` | |
 | Equipment filter | **Lọc trang bị**: Cấp tối thiểu, Phẩm chất, Cùng môn phái hoặc không giới hạn | `minLevel`, `minQuality`, `ownSect` | |
 | Training spot, saved where the player last started Tự Đánh | **chỗ luyện** | `anchor`, `home`, `spot`, `trainingSpot` | bãi |
 | Repair outing switch | **Sửa đồ** | `repair` | tự sửa đồ |
@@ -216,13 +216,9 @@ Tự PK reuses Tự Đánh's labels where the idea is the same. Its choices are 
 | Paused | Tạm dừng |
 | Resumed | Tiếp tục |
 | Settings | Cài đặt |
-| Change | Thay đổi |
 | Copy | Sao chép |
 | Approve | Đồng ý |
 | Cancel | Hủy |
-| Remember here | Lưu điểm này |
-| Go back | Đi về |
-| Preview upgrade | Xem trước |
 | Needs approval | Cần duyệt |
 | Review cost | Xem giá |
 

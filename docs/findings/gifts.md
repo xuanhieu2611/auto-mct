@@ -1,6 +1,6 @@
 # Gift findings
 
-The game's free daily gifts, which **Nhận quà** claims from the Khác tab or as a Hàng ngày step (see [extension guide](../../extension/README.md#nhận-quà)). Nothing here has run against the live game yet.
+The game's free daily gifts, which **Nhận quà** claims from its row in Hàng ngày or as a step of the chain (see [extension guide](../../extension/README.md#nhận-quà)). Nothing here has run against the live game yet.
 
 ## Evidence
 
