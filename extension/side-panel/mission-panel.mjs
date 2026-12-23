@@ -15,7 +15,8 @@ const RAISE_ABOUT = {
 };
 
 // Shows a Nhiệm vụ session (runner/mission-session.mjs) and passes the player's actions to it. Tăng phần thưởng and
-// Chỉ làm lần 10, 20 show the session's saved choices, and every change is saved to the session at once.
+// Chỉ làm lần 10, 20 sit in Cài đặt › Nhiệm vụ, apply to Nhiệm vụ ngày only, and show the session's saved choices;
+// every change is saved to the session at once.
 // `loot` gives the Tự Đánh pickup filter, null with Nhặt đồ off, or undefined while it can't start.
 // `lootLabel` says in a few words what that filter picks up.
 // `show(session)` shows another account's session in the same controls.
@@ -48,24 +49,20 @@ export function mountMissionPanel({ document, session, loot, lootLabel, otherBus
 
   function sync() {
     const locked = busy() || otherBusy();
-    choice.disabled = start.disabled = locked;
-    // Only a daily's reward level can be raised.
-    const raises = missionById(choice.value)?.raises === true;
-    raise.disabled = locked || !raises;
-    // Only a daily has the 10th and 20th rounds to keep.
-    skip.disabled = locked || !missionById(choice.value)?.milestones;
+    choice.disabled = start.disabled = raise.disabled = skip.disabled = locked;
     lootLink.disabled = busy();
     about.textContent = ABOUT[choice.value] ?? '';
-    raiseAbout.textContent = raises ? RAISE_ABOUT[raise.value] ?? '' : 'Nhiệm vụ tuần giữ mức thưởng đang có.';
+    raiseAbout.textContent = RAISE_ABOUT[raise.value] ?? '';
     lootText.textContent = lootLabel();
     showHolder(lockNote, busy() ? null : holder());
   }
   function render({ phase, message, progress: shown, missionId, raise: raising, skip: skipping, settings: saved }) {
     const focused = document.activeElement;
     if (saved && JSON.stringify(saved) !== JSON.stringify(settings)) settings = saved;
-    // The mission running is the one chosen, with the choices it started with.
-    if (phase !== 'off' && missionId) {
-      choice.value = missionId;
+    // The mission running is the one chosen. A running daily shows the choices it started with; a weekly has none.
+    const running = phase !== 'off' && missionId;
+    if (running) choice.value = missionId;
+    if (running && missionById(missionId)?.raises) {
       raise.value = raising ?? 'off';
       skip.checked = skipping === true;
     } else {

@@ -1,7 +1,8 @@
 import { mountScrollArea } from './scroll-area.mjs';
+import { mountSettingsList } from './settings-list.mjs';
 
-// Presentation only: tabs, the dock, the scroll areas, hint toggles, range stepper, quality swatch, links between tabs,
-// and the running bar. The bar only mirrors and forwards to each routine's own stop button, so it never decides anything.
+// Presentation only: tabs, the dock, the scroll areas, the Cài đặt sections, hint toggles, range stepper, quality swatch,
+// links between tabs, and the running bar. The bar only mirrors and forwards to each routine's own stop button, so it never decides anything.
 
 // A section whose routine waits on another running one shrinks to its heading and names that
 // routine by its own section heading. Its controls stay locked by the panel's own sync.
@@ -15,6 +16,8 @@ export function showHolder(note, heading) {
   note.replaceChildren('Chờ ', name, ' dừng');
 }
 
+// Returns `reveal(element)`, which opens the tab and the Cài đặt section an element sits in and brings it into view, and
+// `syncSettings()`, which updates the Cài đặt summaries that no routine's panel writes.
 export function mountUi(document) {
   const byId = id => document.getElementById(id);
 
@@ -22,6 +25,7 @@ export function mountUi(document) {
   const scroller = byId('scroller');
   const scrollArea = mountScrollArea(scroller);
   for (const list of document.querySelectorAll('.events')) mountScrollArea(list);
+  const settings = mountSettingsList({ document, scroller });
 
   // Tabs follow the ARIA tabs pattern: arrows, Home, and End move between them. The dock shows the selected tab's
   // main button, and a tab without one, such as Cài đặt, has no dock.
@@ -65,10 +69,14 @@ export function mountUi(document) {
       target.focus();
     });
   }
-  // Opens another tab at the control a link names, opening the settings it sits in.
+  // Opens another tab at the control a link names, opening the settings it sits in. A link within the tab it opens
+  // keeps the scroll position, so the control scrolls into view from where the player is.
   function reveal(panelId, element) {
-    selectTab(tabFor(panelId));
+    const tab = tabFor(panelId);
+    if (tab.getAttribute('aria-selected') !== 'true') selectTab(tab);
     if (!element) return;
+    const section = settings.sectionOf(element);
+    if (section) return settings.open(section, element.closest('.row, .field'), element);
     const mode = element.closest('[data-train-mode]')?.dataset.trainMode;
     if (mode) selectMode(mode);
     for (let parent = element.closest('details'); parent; parent = parent.parentElement?.closest('details')) parent.open = true;
@@ -137,4 +145,9 @@ export function mountUi(document) {
     observer.observe(element, { attributes: true, attributeFilter: ['hidden', 'disabled', 'data-mode'] });
   }
   syncBar();
+
+  return {
+    reveal: element => reveal(element.closest('[role=tabpanel]').id, element),
+    syncSettings: settings.sync,
+  };
 }

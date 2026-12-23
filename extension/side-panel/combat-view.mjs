@@ -23,6 +23,14 @@ export function summaryParts(document, parts) {
   return value;
 }
 
+// Fills a Cài đặt section's one-line summary with parts, or `off` (Tắt or Mặc định) when there are none. The section's
+// icon, the element whose id ends in -ico instead of -sum, shows whether something inside is on.
+export function renderSectionSummary(sum, parts, off = 'Tắt') {
+  sum.replaceChildren(parts.length ? summaryParts(sum.ownerDocument, parts) : off);
+  sum.toggleAttribute('data-off', !parts.length);
+  sum.ownerDocument.getElementById(sum.id.replace(/-sum$/, '-ico'))?.toggleAttribute('data-on', parts.length > 0);
+}
+
 // Fills a collapsed settings card's summary with rows [label, parts], only those with something on.
 export function renderSummaryGrid(grid, rows) {
   const document = grid.ownerDocument;

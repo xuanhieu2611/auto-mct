@@ -137,7 +137,7 @@ test('player spare controls restore, save, and start together and lock while tra
   const expected = { guild: true, party: true, spouse: true, names: ['Tên Một', 'Tên Hai', 'Tên Ba'] };
   assert.deepEqual(saves.at(-1), expected);
   assert.deepEqual(starts, [expected]);
-  assert.match(byId('training-summary').textContent, /Chừa bang hội.*Chừa tổ đội.*Chừa phu thê.*Chừa theo tên/);
+  assert.match(byId('training-fold-pk-sum').textContent, /Chừa bang hội.*Chừa tổ đội.*Chừa phu thê.*Chừa theo tên/);
   session.reply({ phase: 'on' });
   assert.ok([...options, names].every(input => input.disabled));
 });
@@ -159,7 +159,7 @@ test('the named intercept control loads a single name and saves multiple names i
   byId('start-training').click();
   assert.equal(saves.at(-1), 'Tên Mới\nTên Khác');
   assert.deepEqual(starts, ['Tên Mới, Tên Khác']);
-  assert.match(byId('training-summary').textContent, /Chặn Tên Mới, Tên Khác/);
+  assert.match(byId('training-fold-pk-sum').textContent, /Chặn Tên Mới, Tên Khác/);
   session.reply({ phase: 'on' });
   assert.equal(name.disabled, true);
 });
@@ -184,36 +184,50 @@ test('PK jump style is only shown with jumping on and saves the choice for the n
   style.value = 'retreat';
   settings.dispatchEvent({ type: 'change' });
   assert.equal(saves.at(-1), 'retreat');
-  assert.match(byId('training-summary').textContent, /Lùi giữ tầm/);
+  assert.match(byId('training-fold-pk-sum').textContent, /Lùi giữ tầm/);
   byId('start-training').click();
   assert.deepEqual(starts, ['retreat']);
   session.reply({ phase: 'on' });
   assert.equal(style.disabled, true);
 });
 
-test('each settings fold heading names what inside it is on, marks spending, and says Tắt otherwise', async () => {
+test('each Cài đặt section header names what inside it is on, marks spending, and says Tắt otherwise', async () => {
   const snap = await snapshotWith({ phase: 'off' });
   Object.assign(snap.settings, { revive: true, walkBack: false, repair: true, expPill: false, repairStone: false });
   snap.settings.bossHunt = { enabled: true, names: [] };
   const session = fakeSession(snap);
-  const { byId } = await mount(session);
-  const parts = fold => byId(`training-fold-${fold}-sum`).children[0]?.children.map(part => [part.textContent, part.className === 'strong']);
-  assert.deepEqual(parts('death'), [['Hồi sinh', true]]);
+  const { byId, copy } = await mount(session);
+  const parts = section => byId(`set-${section}-sum`).children[0]?.children.map(part => [part.textContent, part.className === 'strong']);
   // Săn Boss thế giới with no boss chosen does nothing, so it doesn't count as on, and its checklist shows.
   assert.deepEqual(parts('outings'), [['Sửa đồ', true]]);
+  assert.equal(byId('set-outings-ico').getAttribute('data-on'), '');
   assert.equal(byId('training-boss-picker').hidden, false);
-  assert.equal(byId('training-fold-items-sum').textContent, 'Tắt');
-  assert.equal(byId('training-fold-items-sum').getAttribute('data-off'), '');
-  assert.equal(byId('training-fold-loot-sum').textContent, 'Tắt');
+  assert.equal(byId('set-items-sum').textContent, 'Tắt');
+  assert.equal(byId('set-items-sum').getAttribute('data-off'), '');
+  assert.equal(byId('set-items-ico').getAttribute('data-on'), null);
+  assert.equal(byId('set-loot-sum').textContent, 'Tắt');
 
+  // A change in a Cài đặt section is heard there, as one on Luyện is heard on Luyện.
   byId('training-exp-pill').checked = true;
   byId('training-boss-hunt').checked = false;
-  byId('training-settings').dispatchEvent({ type: 'change' });
+  byId('settings-train').dispatchEvent({ type: 'change' });
   assert.deepEqual(parts('items'), [['Kinh Nghiệm Đơn x2', true]]);
-  assert.equal(byId('training-fold-items-sum').getAttribute('data-off'), null);
+  assert.equal(byId('set-items-sum').getAttribute('data-off'), null);
+  assert.equal(byId('set-items-ico').getAttribute('data-on'), '');
   assert.equal(byId('training-boss-picker').hidden, true);
-  // The collapsed card lists the same groups by name.
-  assert.match(byId('training-summary').textContent, /Khi chếtHồi sinh.*Dùng đồKinh Nghiệm Đơn x2.*Chuyến phụSửa đồ/);
+  // The copied log lists the same groups by name, Khi chết included.
+  assert.match(copy(), /Khi chết: Hồi sinh\nDùng đồ: Kinh Nghiệm Đơn x2\nChuyến phụ: Sửa đồ/);
+});
+
+test('the Luyện sections of Cài đặt say they are locked only while Tự Đánh runs', async () => {
+  const session = fakeSession(await snapshotWith({ phase: 'off' }));
+  const { byId } = await mount(session);
+  assert.equal(byId('settings-train').getAttribute('data-locked'), null);
+  session.reply({ phase: 'on' });
+  assert.equal(byId('settings-train').getAttribute('data-locked'), '');
+  assert.equal(byId('training-exp-pill').disabled, true);
+  session.reply({ phase: 'off' });
+  assert.equal(byId('settings-train').getAttribute('data-locked'), null);
 });
 
 test('an outing keeps Stop visible while combat is paused and reports its result', async () => {

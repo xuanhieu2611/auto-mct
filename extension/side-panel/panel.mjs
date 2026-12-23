@@ -47,16 +47,21 @@ function mountPanel({ api, sessions }) {
   let assassin;
   let arena;
   let daily;
+  let ui;
   const skill = mountSkillPanel({
     document, session: current.skill,
     trainingBusy: othersBusy('skill'),
-    onControlsChanged: () => { training?.sync(); pk?.sync(); dungeon?.sync(); mission?.sync(); escort?.sync(); assassin?.sync(); arena?.sync(); daily?.sync(); },
+    onControlsChanged: () => {
+      training?.sync(); pk?.sync(); dungeon?.sync(); mission?.sync(); escort?.sync(); assassin?.sync(); arena?.sync(); daily?.sync();
+      ui?.syncSettings();
+    },
   });
   training = mountCombatPanel({
     document, api, session: current.training, clipboard: navigator.clipboard,
     otherBusy: othersBusy('training'),
     onChange: skill.sync,
     onLootChanged: () => { dungeon?.sync(); mission?.sync(); daily?.sync(); },
+    reveal: element => ui?.reveal(element),
   });
   pk = mountPkPanel({
     document, api, session: current.pk, clipboard: navigator.clipboard,
@@ -115,12 +120,13 @@ function mountPanel({ api, sessions }) {
   });
   const travel = mountTravelPanel({ document, session: current.training, onChange: skill.sync });
   const showGift = mountGiftPanel({ document, session: current.gift });
-  const showDisplay = mountDisplayPanel({ document, api, graphics: current.graphics });
-  mountUi(document);
+  const showDisplay = mountDisplayPanel({ document, api, graphics: current.graphics, onChange: () => ui?.syncSettings() });
+  ui = mountUi(document);
 
   const version = api.runtime?.getManifest?.().version;
   const shell = api.host ? 'ứng dụng Auto MCT' : 'tiện ích Chrome';
   document.getElementById('about-version').textContent = version ? `Phiên bản ${version}, ${shell}.` : '';
+  document.getElementById('set-about-sum').textContent = version ? `v${version}` : '';
 
   return ({ api: nextApi, sessions: next }) => {
     current = next;

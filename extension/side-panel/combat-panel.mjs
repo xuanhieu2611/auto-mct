@@ -1,20 +1,23 @@
 import { sameSpot } from '../routines/outings.mjs';
 import { spotLabel } from '../routines/travel.mjs';
 import {
-  mountCombatLog, renderSummaryGrid, reportHeading, setHidden, setText, summaryLines, summaryParts,
+  mountCombatLog, renderSectionSummary, reportHeading, setHidden, setText, summaryLines,
 } from './combat-view.mjs';
 import { DEFAULT_TRAINING_SETTINGS, MAX_POTIONS, MAX_SPOTS, formatInterceptNames, spareNames, trainingStartSettings } from './training-settings.mjs';
 
 // Shows a training session (runner/training-session.mjs) and passes the player's actions to it.
 // `otherBusy` says a routine outside the session controls the character.
 // `onLootChanged` hears of any settings change, since Phó bản shows the Nhặt đồ settings.
+// `reveal(element)` brings a control into view wherever it sits, in Luyện or in a Cài đặt section.
+// The controls sit on Luyện (#training-settings) and in Cài đặt's Luyện group (#settings-train), which says while
+// Tự Đánh runs that its controls are locked.
 // `show(session, api)` shows another account's session in the same controls, as if they had just mounted for it.
 // Status updates change only what they change on screen: stats in place, and log rows only while the log is open.
-export function mountCombatPanel({ document, api, session, clipboard, otherBusy, onChange, onLootChanged }) {
+export function mountCombatPanel({ document, api, session, clipboard, otherBusy, onChange, onLootChanged, reveal = () => {} }) {
   const start = document.getElementById('start-training');
   const stop = document.getElementById('stop-training');
-  const settings = document.getElementById('training-settings');
-  const summary = document.getElementById('training-summary');
+  const settingsAreas = [document.getElementById('training-settings'), document.getElementById('settings-train')];
+  const settingsGroup = settingsAreas[1];
   const targetMode = document.getElementById('training-target-mode');
   const interceptName = document.getElementById('training-intercept-name');
   const targetNote = document.getElementById('training-target-note');
@@ -203,8 +206,9 @@ export function mountCombatPanel({ document, api, session, clipboard, otherBusy,
     lootQuality.dispatchEvent(new Event('change', { bubbles: true }));
   }
   // Only what is on, so a saved setting that spends items or can hit players is never out of sight.
-  // One group per fold of the settings, in the same order, plus the basics above the folds. Each group is
-  // { fold, label, parts }, and each part [text, strong]: strong marks what spends items or can hit players.
+  // One group per Cài đặt section or Luyện fold, plus the basics. Each group is { fold, label, parts }, and each part
+  // [text, strong]: strong marks what spends items or can hit players. `fold` names the summary each group fills, if
+  // any; Khi chết's comes from settings-list.mjs, since it shows Phó bản's revive too.
   function summaryGroups() {
     const hitsPlayers = targetMode.value !== 'monsters';
     const watchedNames = formatInterceptNames(interceptName.value);
@@ -221,7 +225,7 @@ export function mountCombatPanel({ document, api, session, clipboard, otherBusy,
         tenthKill.checked && ['Liên trảm 10'],
       ]],
       ['loot', 'Nhặt đồ', [lootToggle.checked && [lootLabel(), !categories().length]]],
-      ['death', 'Khi chết', [
+      [null, 'Khi chết', [
         revive.checked && ['Hồi sinh', true],
         walkBack.checked && ['Quay lại'],
       ]],
@@ -245,32 +249,24 @@ export function mountCombatPanel({ document, api, session, clipboard, otherBusy,
     ];
     return groups.map(([fold, label, parts]) => ({ fold, label, parts: parts.filter(Boolean) }));
   }
-  // Each group as [label, parts]. The collapsed card and the copied log list only those with something on.
+  // Each group as [label, parts]. The copied log lists only those with something on.
   const summaryRows = groups => groups.map(({ label, parts }) => [label, parts]);
-  const foldSums = Object.fromEntries(['fight', 'loot', 'death', 'items', 'outings', 'pk']
-    .map(fold => [fold, document.getElementById(`training-fold-${fold}-sum`)]));
+  const foldSums = {
+    ...Object.fromEntries(['fight', 'loot', 'items', 'outings'].map(fold => [fold, document.getElementById(`set-${fold}-sum`)])),
+    pk: document.getElementById('training-fold-pk-sum'),
+  };
   let shownSummary = null;
   function renderSummary() {
     const groups = summaryGroups();
     const key = JSON.stringify(groups);
     if (key === shownSummary) return;
     shownSummary = key;
-    renderSummaryGrid(summary, summaryRows(groups));
-    // Each fold's heading says what inside it is on, or Tắt, so a closed fold hides nothing that spends or hits players.
-    for (const { fold, parts } of groups) {
-      if (!fold) continue;
-      foldSums[fold].replaceChildren(parts.length ? summaryParts(document, parts) : 'Tắt');
-      foldSums[fold].toggleAttribute('data-off', !parts.length);
-    }
-  }
-  // Opens the fold, and the settings card around it, that holds an element.
-  function reveal(element) {
-    settings.open = true;
-    const fold = element.closest?.('.fold');
-    if (fold) fold.open = true;
+    // Each section's header says what inside it is on, or Tắt, so a closed one hides nothing that spends or hits players.
+    for (const { fold, parts } of groups) if (fold) renderSectionSummary(foldSums[fold], parts);
   }
   function sync() {
     const locked = session.busy() || otherBusy();
+    settingsGroup.toggleAttribute('data-locked', session.busy());
     const selected = categories();
     equipFilters.disabled = !selected.includes('equip');
     lootFilters.hidden = !lootToggle.checked || busy();
@@ -317,8 +313,6 @@ export function mountCombatPanel({ document, api, session, clipboard, otherBusy,
       applySettings(snap.settings);
       loaded = true;
       sync();
-      // Loot with no item type can't start, and the reason is inside the settings.
-      if (lootToggle.checked && !categories().length) reveal(lootToggle);
     }
     if (snap.bosses && JSON.stringify(snap.bosses) !== JSON.stringify(shownBosses)) renderBosses(snap.bosses, selectedBosses());
     if (bossStatus.textContent !== (snap.bossMessage ?? '')) bossStatus.textContent = snap.bossMessage ?? '';
@@ -489,11 +483,12 @@ export function mountCombatPanel({ document, api, session, clipboard, otherBusy,
     }
     const started = trainingStartSettings(readSettings());
     if (!started) return;
-    settings.open = false;
     void session.start(started);
   });
-  settings.addEventListener('change', changed);
-  settings.addEventListener('input', changed);
+  for (const area of settingsAreas) {
+    area.addEventListener('change', changed);
+    area.addEventListener('input', changed);
+  }
   stop.addEventListener('click', () => void session.stop());
   // Nothing typed, opened, or copied for the account shown before carries over. Until the new account's saved
   // settings load, the controls show the defaults and Start stays off.
@@ -507,7 +502,6 @@ export function mountCombatPanel({ document, api, session, clipboard, otherBusy,
     readingSpot = null;
     spotNote();
     if (switching) {
-      settings.open = true;
       log.reset();
       if (!session.snapshot().settings) applySettings(DEFAULT_TRAINING_SETTINGS);
     }
