@@ -31,6 +31,11 @@ export const PREY_NEAR = 8;
 export const LOST_MS = 20_000;
 export const CHASE_LIMIT = 8;
 export const FIGHT_MS = 3 * 60_000;
+// The game refuses a channel change within 30 s of fighting, and its client drops a second request for the same channel
+// within 30 s. So a refused change is tried again in Tương Dương, where no monster comes, this long after the last
+// request, and given up after TOWN_CHANNEL_TRIES refusals there in a row.
+export const CHANNEL_RETRY_MS = 31_000;
+export const TOWN_CHANNEL_TRIES = 3;
 
 // The player's choices, saved per account. All paid options are off unless set; the count is 1 to EXTRA_MAX.
 export function normalizeAssassinSettings(raw) {

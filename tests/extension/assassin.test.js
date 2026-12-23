@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { assassinPage } from '../../extension/game/assassin-page.mjs';
 import { channelPage } from '../../extension/game/channel-page.mjs';
 import {
-  REROLL_LIMIT, extrasLeft, mapProblem, nextAssassinStep, normalizeAssassinSettings, preySettings, rerollProblem, serverDay,
+  CHANNEL_RETRY_MS, REROLL_LIMIT, extrasLeft, mapProblem, nextAssassinStep, normalizeAssassinSettings, preySettings, rerollProblem, serverDay,
 } from '../../extension/routines/assassin.mjs';
 import { createAssassinSession } from '../../extension/runner/assassin-session.mjs';
 
@@ -568,6 +568,55 @@ test('Thích Khách takes a free turn, moves to the target\'s channel, defeats t
   assert.equal(fixture.game.channel.id, 1);
   assert.equal(fixture.claimBtn.clicks, 1);
   assert.equal(fixture.refresh.clicks, 0);
+});
+
+// Channel changes the game refuses while `refuses()` holds, as within 30 s of a fight.
+function refusingChannels(t, refuses, tick = 300) {
+  const fixture = gameFixture(t, {
+    state: { status: 1, taken: 1, limit: 1, target: 700 }, letters: 1,
+    order: { name: 'Kẻ Thù', channel: 2, map: 'Hoa Sơn', x: 40, y: 50, online: true },
+  });
+  fixture.scene.info = { id: 20005, name: 'Hoa Sơn' };
+  const parts = helpers(fixture);
+  const asked = [];
+  const { bus } = window.vlcm;
+  const { emit } = bus;
+  bus.emit = (name, event) => {
+    if (name !== 'channel:change') return emit(name, event);
+    asked.push({ channel: event.id, sceneId: fixture.scene.info.id, at: Date.now() });
+    if (!refuses(fixture)) emit(name, event);
+  };
+  const session = createAssassinSession({ ...parts, assassin: fixture.assassin, channeler: fixture.channeler });
+  const timer = setInterval(() => fixture.advance(tick), 20);
+  t.after(() => clearInterval(timer));
+  return { fixture, parts, asked, session };
+}
+
+test('a channel change refused in the field is tried again from Tương Dương', async t => {
+  const { parts, asked, session } = refusingChannels(t, fixture => fixture.scene.info.id !== 20002);
+  await session.start();
+  assert.equal(session.snapshot().kills, 1, session.snapshot().message);
+  assert.deepEqual(asked.slice(0, 2).map(({ channel, sceneId }) => [channel, sceneId]), [[2, 20005], [2, 20002]]);
+  assert.ok(asked[1].at - asked[0].at >= CHANNEL_RETRY_MS);
+  assert.deepEqual(parts.walker.walks.slice(0, 2), [1681, [20005, 40, 50]]);
+});
+
+test('channel changes refused in Tương Dương too end the run skipped after 3 tries there', async t => {
+  const { parts, asked, session } = refusingChannels(t, () => true, 2000);
+  await session.start();
+  assert.equal(session.snapshot().outcome, 'skipped');
+  assert.match(session.snapshot().message, /Không đổi được sang kênh 2\. Đã thử 3 lần trong Tương Dương/);
+  assert.deepEqual(asked.map(({ sceneId }) => sceneId), [20005, 20002, 20002, 20002]);
+  assert.deepEqual(parts.walker.walks, [1681]);
+  assert.equal(parts.fighter.fights.length, 0);
+});
+
+test('stopping while waiting to change channel again ends the run without another try', async t => {
+  const { asked, session } = refusingChannels(t, () => true, 2000);
+  session.subscribe(({ message }) => { if (message.startsWith('Đang chờ trong')) session.stop(); });
+  await session.start();
+  assert.equal(session.snapshot().outcome, 'stopped');
+  assert.equal(asked.length, 1);
 });
 
 test('Thích Khách jumps as Tự PK\'s saved switch and style say, and revives as Tự Đánh\'s', async t => {
