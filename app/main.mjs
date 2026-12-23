@@ -54,6 +54,8 @@ let tabStrip;
 // The one side panel, and main's side of it.
 let panel;
 let panelLink;
+// The Phím tắt card's view, while it's open.
+let shortcutsCard = null;
 // Whether the player wants the panel beside the game. Hiding it only takes it off screen: it stays loaded and
 // keeps showing the selected account, and every routine goes on. Each start shows it again.
 let panelOpen = true;
@@ -279,6 +281,7 @@ function layout() {
   const gameWidth = panelOpen ? Math.max(0, width - PANEL_WIDTH) : width;
   for (const { game } of accountViews.values()) game.setBounds({ x: 0, y: TAB_STRIP_HEIGHT, width: gameWidth, height: contentHeight });
   panel.setBounds({ x: gameWidth, y: TAB_STRIP_HEIGHT, width: width - gameWidth, height: contentHeight });
+  shortcutsCard?.setBounds({ x: 0, y: 0, width, height });
 }
 
 function state() {
@@ -302,6 +305,7 @@ function select(id) {
 // Shows or hides the panel beside the selected game, from the tab strip or the menu. The game takes the room.
 // Hiding it ends nothing: the tab strip shows which accounts run and a Stop for the selected one instead.
 function setPanelOpen(open) {
+  closeShortcuts();
   if (open === panelOpen) return;
   panelOpen = open;
   layout();
@@ -321,6 +325,7 @@ function stopAccount(id) {
 // Does what a shortcut or its menu item names, always for the selected account. Start and settings show a hidden
 // panel first, so the player sees what started and any reason it didn't.
 function runShortcut(shortcut) {
+  closeShortcuts();
   if (selected === null) return;
   if (shortcut === 'stop') {
     stopAccount(selected);
@@ -349,12 +354,48 @@ function listenForShortcuts(contents) {
   });
 }
 
+// The Phím tắt card, which explains every shortcut. It covers the window, clear but for the card, only while open.
+// `right` and `top` place the card under the tab strip's button, from the window's top right corner.
+function openShortcuts(right, top) {
+  if (shortcutsCard) return;
+  const view = new WebContentsView({ webPreferences: { ...locked, preload: here('ui/shortcuts-preload.cjs') } });
+  const contents = view.webContents;
+  shortcutsCard = view;
+  view.setBackgroundColor('#00000000');
+  listenForShortcuts(contents);
+  contents.on('before-input-event', (event, input) => {
+    if (input.type !== 'keyDown' || input.key !== 'Escape') return;
+    event.preventDefault();
+    closeShortcuts();
+  });
+  contents.setWindowOpenHandler(() => ({ action: 'deny' }));
+  contents.on('will-navigate', event => event.preventDefault());
+  contents.on('render-process-gone', closeShortcuts);
+  window.contentView.addChildView(view);
+  layout();
+  contents.loadFile(here('ui/shortcuts.html'), { query: { right: String(right), top: String(top) } }).catch(() => {
+    if (shortcutsCard === view) closeShortcuts();
+  });
+  contents.focus();
+}
+
+// Closing the card gives the keys back to the game.
+function closeShortcuts() {
+  if (!shortcutsCard) return;
+  const view = shortcutsCard;
+  shortcutsCard = null;
+  window.contentView.removeChildView(view);
+  accountViews.get(selected)?.game.webContents.focus();
+  // Later, since this can run inside one of the card's own events.
+  setImmediate(() => view.webContents?.close());
+}
+
 // The default menu, with Cài đặt, the accounts' shortcuts, and the panel's switch added. Edit stays, so copy and
 // paste keep working on macOS.
 function setMenu() {
   const item = (label, accelerator, shortcut, more) => ({ label, accelerator, click: () => runShortcut(shortcut), ...more });
-  const settings = item('Cài đặt…', 'CmdOrCtrl+,', 'settings');
   const separator = { type: 'separator' };
+  const settings = item('Cài đặt…', 'CmdOrCtrl+,', 'settings');
   Menu.setApplicationMenu(Menu.buildFromTemplate([
     ...(process.platform === 'darwin' ? [{
       label: app.name,
@@ -388,7 +429,7 @@ function setMenu() {
         separator,
         item('Tài khoản kế tiếp', 'Ctrl+Tab', 'account-next'),
         item('Tài khoản trước', 'Ctrl+Shift+Tab', 'account-previous'),
-        // As in Chrome, these work without being listed.
+        // As in Chrome, these work without being listed. The tab strip's Phím tắt card lists them.
         ...[1, 2, 3, 4, 5, 6, 7, 8].map(n => item(`Tài khoản ${n}`, `CmdOrCtrl+${n}`, `account-${n}`, { visible: false })),
         item('Tài khoản cuối', 'CmdOrCtrl+9', 'account-last', { visible: false }),
       ],
@@ -457,6 +498,10 @@ handle('tabs:remove', async (id) => {
 handle('tabs:panel', (open) => setPanelOpen(open === true));
 // Stop is always safe, so it goes to any open account the strip names, as the panel's Stop controls do.
 handle('tabs:stop', id => stopAccount(id));
+handle('tabs:shortcuts', (right, top) => openShortcuts(right, top));
+ipcMain.on('shortcuts:close', (event) => {
+  if (event.sender === shortcutsCard?.webContents) closeShortcuts();
+});
 handle('tabs:keep-awake', (on) => {
   setKeepAwake(on);
   sendState();

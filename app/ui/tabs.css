@@ -103,6 +103,9 @@ html, body {
   cursor: pointer;
 }
 
+/* Only an icon, so it takes little of the strip. */
+.icon { display: flex; padding: 5px 7px; }
+
 .add:hover { background: var(--tab); }
 .add:disabled { color: var(--muted); cursor: default; }
 .add:disabled:hover { background: transparent; }

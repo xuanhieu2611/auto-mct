@@ -53,7 +53,8 @@ export function mountTrainMode({ document, api, onChange = () => {} }) {
 
 // Returns `reveal(element)`, which opens the tab and the Cài đặt section an element sits in and brings it into view, and
 // `syncSettings()`, which updates the Cài đặt summaries that no routine's panel writes, `show(api)`, which shows
-// another account's choice of Tự Đánh or Tự PK, and for the app's shortcuts `pressStart()` and `openSettings()`.
+// another account's choice of Tự Đánh or Tự PK, and for the app's shortcuts `pressStart()`, `openSettings()`, and
+// `hintShortcuts(mac)`, which names the keys on the dock's buttons.
 export function mountUi(document, api) {
   const byId = id => document.getElementById(id);
 
@@ -121,6 +122,11 @@ export function mountUi(document, api) {
     const tab = tabFor('settings');
     if (tab.getAttribute('aria-selected') !== 'true') selectTab(tab);
     tab.focus();
+  }
+  function hintShortcuts(mac) {
+    for (const button of dock.querySelectorAll('[id^="start-"]')) button.title = `Phím tắt: ${mac ? 'Cmd' : 'Ctrl'}+Enter`;
+    // The button stops its own routine; the keys stop them all.
+    for (const button of dock.querySelectorAll('[id^="stop-"]')) button.title = `Dừng mọi việc của tài khoản này: ${mac ? 'Cmd' : 'Ctrl'}+.`;
   }
   for (const link of document.querySelectorAll('[data-goto]')) {
     link.addEventListener('click', () => reveal(link.dataset.goto, link.dataset.focus && byId(link.dataset.focus)));
@@ -191,5 +197,6 @@ export function mountUi(document, api) {
     show: mode.show,
     pressStart,
     openSettings,
+    hintShortcuts,
   };
 }

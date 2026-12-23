@@ -103,6 +103,8 @@ function mountPanel({ api, sessions }) {
   const travel = mountTravelPanel({ document, session: current.training, onChange: skill.sync });
   const showDisplay = mountDisplayPanel({ document, api, graphics: current.graphics, onChange: () => ui?.syncSettings() });
   ui = mountUi(document, api);
+  // Only the app has the shortcuts.
+  if (api.host) ui.hintShortcuts(navigator.platform.startsWith('Mac'));
 
   const version = api.runtime?.getManifest?.().version;
   const shell = api.host ? 'ứng dụng Auto MCT' : 'tiện ích Chrome';

@@ -1,5 +1,5 @@
 // The tab strip: a tab per account, double-click to rename, a close button to remove it, an Add account
-// button, total memory, keep-awake, and the switch that hides or shows the side panel. A dot marks each account
+// button, total memory, keep-awake, the Phím tắt card, and the switch that hides or shows the side panel. A dot marks each account
 // that runs a routine. While the panel is hidden and the selected account runs one, Stop stands in for the panel's
 // Stop controls. `tabs` is the preload's mctTabs, or a stand-in in tests.
 // Each update changes only what changed: a tab is made when its account is added and removed with it, so a
@@ -13,6 +13,9 @@ export async function mountTabStrip(document, tabs) {
   const keepAwake = document.getElementById('keep-awake');
   const panel = document.getElementById('panel');
   const stop = document.getElementById('stop');
+  const shortcuts = document.getElementById('shortcuts');
+  const keys = key => `${tabs.mac ? 'Cmd' : 'Ctrl'}+${key}`;
+  stop.title = `Dừng mọi việc đang chạy của tài khoản này (${keys('.')})`;
   let shown = { selected: null, panelOpen: true };
   // Per account ID: { item, tab, close, account }, where account is the one the tab shows.
   const entries = new Map();
@@ -53,9 +56,9 @@ export async function mountTabStrip(document, tabs) {
     if (dot.hidden !== !runs) dot.hidden = !runs;
     if (entry.account?.label !== account.label) {
       tab.textContent = account.label;
-      tab.title = `${account.label} - double-click to rename`;
-      close.title = `Remove ${account.label}`;
-      close.setAttribute('aria-label', `Remove ${account.label}`);
+      tab.title = `${account.label} - nhấp đúp để đổi tên`;
+      close.title = `Xóa ${account.label}`;
+      close.setAttribute('aria-label', `Xóa ${account.label}`);
     }
     entry.account = account;
     const isSelected = String(account.id === selected);
@@ -64,14 +67,14 @@ export async function mountTabStrip(document, tabs) {
   }
 
   function render({ accounts, selected, memoryMB, keepAwake: awake, panelOpen, running }) {
-    setText(memory, memoryMB == null ? 'Memory -' : `Memory ${formatMemory(memoryMB)}`);
+    setText(memory, memoryMB == null ? 'Bộ nhớ -' : `Bộ nhớ ${formatMemory(memoryMB)}`);
     if (keepAwake.checked !== awake) keepAwake.checked = awake;
     shown = { selected, panelOpen };
     const runs = new Set(running);
     setText(panel, panelOpen ? 'Ẩn bảng' : 'Hiện bảng');
     panel.title = panelOpen
-      ? 'Ẩn bảng Auto MCT để game rộng hơn. Các việc đang chạy vẫn tiếp tục.'
-      : 'Hiện bảng Auto MCT bên cạnh game.';
+      ? `Ẩn bảng Auto MCT để game rộng hơn (${keys('B')}). Các việc đang chạy vẫn tiếp tục.`
+      : `Hiện bảng Auto MCT bên cạnh game (${keys('B')}).`;
     if (panel.disabled !== (selected === null)) panel.disabled = selected === null;
     const stopHidden = panelOpen || selected === null || !runs.has(selected);
     if (stop.hidden !== stopHidden) stop.hidden = stopHidden;
@@ -100,7 +103,7 @@ export async function mountTabStrip(document, tabs) {
     input.className = 'tab-input';
     input.value = account.label;
     input.maxLength = 40;
-    input.setAttribute('aria-label', 'Account name');
+    input.setAttribute('aria-label', 'Tên tài khoản');
     let done = false;
     // The field stays until main has the new name, then the same tab comes back with it. Enter and Escape give the
     // tab focus again; clicking elsewhere leaves focus there.
@@ -127,6 +130,11 @@ export async function mountTabStrip(document, tabs) {
 
   document.getElementById('add').addEventListener('click', () => tabs.add());
   keepAwake.addEventListener('change', () => tabs.keepAwake(keepAwake.checked));
+  // Main opens the card under the button, over the game, where the strip can't draw.
+  shortcuts.addEventListener('click', () => {
+    const { right, bottom } = shortcuts.getBoundingClientRect();
+    tabs.openShortcuts(document.documentElement.clientWidth - right, bottom + 6);
+  });
   panel.addEventListener('click', () => tabs.setPanel(!shown.panelOpen));
   // Stops the account the strip shows. Main refuses a removed one.
   stop.addEventListener('click', () => {

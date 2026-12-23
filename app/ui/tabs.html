@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="en">
+<html lang="vi">
 <head>
   <meta charset="utf-8">
   <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'">
@@ -8,17 +8,20 @@
   <script type="module" src="tabs.mjs"></script>
 </head>
 <body>
-  <nav class="strip" aria-label="Accounts">
+  <nav class="strip" aria-label="Tài khoản">
     <div id="tabs" class="tabs" role="tablist"></div>
-    <button type="button" id="add" class="add">Add account</button>
-    <span id="empty" class="hint" hidden>Add an account, then log in to the game in its tab.</span>
+    <button type="button" id="add" class="add">Thêm tài khoản</button>
+    <span id="empty" class="hint" hidden>Thêm một tài khoản, rồi đăng nhập game trong tab của nó.</span>
     <div class="status">
-      <button type="button" id="stop" class="stop" title="Dừng mọi việc đang chạy của tài khoản này" hidden>Dừng</button>
+      <button type="button" id="stop" class="stop" hidden>Dừng</button>
+      <button type="button" id="shortcuts" class="add icon" title="Phím tắt" aria-label="Phím tắt" aria-haspopup="dialog">
+        <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true" focusable="false"><rect x="2" y="5.5" width="20" height="13" rx="2.5"/><path d="M6 9.5h.01M10 9.5h.01M14 9.5h.01M18 9.5h.01M6 14.5h.01M18 14.5h.01M9.5 14.5h5"/></svg>
+      </button>
       <button type="button" id="panel" class="add"></button>
-      <span id="memory" class="hint" title="Memory used by the whole app, measured every 30 seconds">Memory -</span>
-      <label class="toggle" title="Keep the computer from going to sleep while the app runs">
+      <span id="memory" class="hint" title="Bộ nhớ cả ứng dụng đang dùng, đo mỗi 30 giây">Bộ nhớ -</span>
+      <label class="toggle" title="Giữ máy không ngủ khi ứng dụng đang mở. Màn hình vẫn có thể tắt.">
         <input type="checkbox" id="keep-awake">
-        Keep awake
+        Không cho máy ngủ
       </label>
     </div>
   </nav>

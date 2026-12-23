@@ -55,6 +55,8 @@ One name per idea, so the code, the docs, the panel, and what players say all po
 | Hide or show the desktop app's side panel, so the game takes the whole width; every routine keeps running. A tab strip button and the View menu's switch, shortcut Cmd+B on macOS and Ctrl+B on Windows | **Ẩn bảng**, **Hiện bảng** (tab strip), **Hiện bảng Auto MCT** (menu) | `panelOpen`, `setPanelOpen`, `tabs:panel` | ẩn bảng, thu gọn, đóng bảng, mở rộng game |
 | The tab strip's mark on an account that runs a routine, and the Stop that stands in for the panel's while it is hidden, which stops every routine of the selected account | dot **Đang chạy**, button **Dừng** | `running`, `tabs:stop`, host message `stop` | đang treo, dừng hết |
 | The desktop app's shortcut menu, for the selected account: press the panel tab's start button, stop every routine, and go to the next or previous account | **Tài khoản** (menu), **Bắt đầu**, **Dừng**, **Tài khoản kế tiếp**, **Tài khoản trước**; **Cài đặt…** (app menu on macOS, File on Windows) | `shortcuts`, `runShortcut` | phím tắt, chuyển tab |
+| The tab strip's keyboard button: a card that lists every shortcut with its keys spelled out (Cmd or Ctrl, Shift, Enter, Tab) and says what it does | **Phím tắt** | `openShortcuts`, `tabs:shortcuts`, `app/ui/shortcuts.html` | phím nóng, xem phím tắt |
+| The rest of the tab strip: add an account, the app's total memory, and keeping the computer from sleeping | **Thêm tài khoản**, **Bộ nhớ …**, **Không cho máy ngủ** | `tabs:add`, `memoryMB`, `keepAwake` | thêm acc, RAM, treo máy không ngủ |
 | Chrome extension | **tiện ích Chrome** | `extension/` | extension, tiện ích |
 
 ## Panel layout

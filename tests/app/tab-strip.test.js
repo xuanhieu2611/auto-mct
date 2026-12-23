@@ -30,6 +30,7 @@ function fakeMain(initial) {
     keepAwake: async on => calls.push(['keepAwake', on]),
     setPanel: async open => calls.push(['setPanel', open]),
     stop: async id => calls.push(['stop', id]),
+    openShortcuts: async (right, top) => calls.push(['openShortcuts', right, top]),
     async rename(id, label) {
       calls.push(['rename', id, label]);
       main.push({ accounts: state.accounts.map(account => (account.id === id ? { ...account, label } : account)) });
@@ -59,7 +60,7 @@ test('a memory reading, a selection, or a rename keeps every tab; adding or remo
   tabOf(1).focus();
 
   main.push({ memoryMB: 2048 });
-  assert.equal(byId('memory').textContent, 'Memory 2.00 GB');
+  assert.equal(byId('memory').textContent, 'Bộ nhớ 2.00 GB');
   assert.deepEqual(strip.children, items);
   assert.equal(document.activeElement, tabIn(items[1]));
 
@@ -71,7 +72,7 @@ test('a memory reading, a selection, or a rename keeps every tab; adding or remo
   main.push({ accounts: [{ id: 'a', label: 'Main' }, { id: 'b', label: 'Account 2' }] });
   assert.deepEqual(strip.children, items);
   assert.equal(tabOf(0).textContent, 'Main');
-  assert.equal(tabOf(0).title, 'Main - double-click to rename');
+  assert.equal(tabOf(0).title, 'Main - nhấp đúp để đổi tên');
 
   main.push({ accounts: [{ id: 'a', label: 'Main' }, { id: 'b', label: 'Account 2' }, { id: 'c', label: 'Account 3' }] });
   assert.deepEqual(strip.children.slice(0, 2), items);
@@ -144,4 +145,14 @@ test('the panel switch hides and shows the panel, and Stop stands in for it only
   assert.deepEqual(main.calls.at(-1), ['setPanel', true]);
   main.push({ accounts: [], selected: null });
   assert.equal(panel.disabled, true);
+});
+
+test('Phím tắt opens the card under its button, and the hints name the keys of the system', async () => {
+  const { document, main, byId } = await mount();
+  document.documentElement = { clientWidth: 1000 };
+  byId('shortcuts').getBoundingClientRect = () => ({ right: 700, bottom: 34 });
+  byId('shortcuts').click();
+  assert.deepEqual(main.calls, [['openShortcuts', 300, 40]]);
+  assert.match(byId('panel').title, /\(Ctrl\+B\)/);
+  assert.match(byId('stop').title, /\(Ctrl\+\.\)/);
 });

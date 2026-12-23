@@ -54,7 +54,7 @@ npm install
 npm start
 ```
 
-Electron downloads its binary on the first start. Add an account with **Add account**, then log in to the game by hand in its tab. Double-click a tab to rename it. Its **×** removes the account after a confirmation. That stops its routines and deletes the account's login and panel settings from the app. The game account itself isn't affected.
+Electron downloads its binary on the first start. Add an account with **Thêm tài khoản**, then log in to the game by hand in its tab. Double-click a tab to rename it. Its **×** removes the account after a confirmation. That stops its routines and deletes the account's login and panel settings from the app. The game account itself isn't affected.
 
 The app keeps its files in Electron's user data folder, `~/Library/Application Support/Auto MCT` on macOS and `%APPDATA%\Auto MCT` on Windows:
 - `accounts.json` holds the account list.
@@ -74,9 +74,11 @@ Keyboard shortcuts work while the app is focused, wherever the focus is in its w
 | Cmd+Enter | Ctrl+Enter | Press the start button of the panel tab on screen. It never stops anything | Ours |
 | Cmd+. | Ctrl+. | Stop every routine of the selected account | The macOS key for cancel |
 
+The keyboard button in the tab strip opens **Phím tắt**, a card that lists and explains them all (`app/ui/shortcuts.html`; keep it in step with `app/shortcuts.mjs`). Escape, a click outside it, or any shortcut closes it. It is its own view, made when it opens and gone when it closes.
+
 Main takes these keys before the page does, so the game, whose attack keys are 1 to 9, never sees them (`app/shortcuts.mjs`).
 
-The tab strip shows the latest total memory. **Keep awake**, on at every start, stops the computer from going to sleep while the app runs; the screen can still turn off. Untick it to let the computer sleep.
+The tab strip shows the latest total memory. **Không cho máy ngủ**, on at every start, stops the computer from going to sleep while the app runs; the screen can still turn off. Untick it to let the computer sleep.
 
 ### Desktop benchmark
 
@@ -195,7 +197,7 @@ This is the release gate for the single panel, and it answers whether three acco
 It is a matched pair: a before run on the last build with a panel per account, commit 4d4ca2e, and an after run on the single-panel build, on the same computer with everything else the same.
 
 1. **Computer.** Use a computer with 4 GB of memory, or a virtual machine given 4 GB. Note the OS, CPU, and each build's commit. Start both builds the same way: both packaged from the [release workflow](#releasing) run by hand, or both from source with `npm start`.
-2. **Match the runs.** Use the same three accounts, the same training spot and map for each, the same Tự Đánh settings, and the same time of day, ideally back to back. Close other apps. Keep **Keep awake** on, and keep the window uncovered with the screen on: on macOS a fully covered window reports even the selected view as hidden, so the visible account would stop drawing.
+2. **Match the runs.** Use the same three accounts, the same training spot and map for each, the same Tự Đánh settings, and the same time of day, ideally back to back. Close other apps. Keep **Không cho máy ngủ** on, and keep the window uncovered with the screen on: on macOS a fully covered window reports even the selected view as hidden, so the visible account would stop drawing.
 3. **Start.** Log in to each account, start Tự Đánh on each at its spot, and note each account's level and EXP percent, đồng, and the time.
 4. **Follow the same schedule in both runs:**
    - 0:00 to 0:30: account 1 selected, the other two in the background.
@@ -219,7 +221,7 @@ Record both runs under [desktop app go/no-go runs](findings/official-automation.
 
 Whether **Đồ họa nhẹ** saves anything is unmeasured; the [findings](findings/game-client.md#low-graphics) give only the expected effect. The [desktop benchmark](#desktop-benchmark) can't measure it, because its placeholder pages have no game client or settings. It needs a user-run live session in the app:
 
-1. **Set up.** Use one computer and note its OS, CPU, memory, and the app's commit. Close other apps. Keep **Keep awake** on and the window uncovered. Log in to three accounts, put each on a training spot that stays the same for every half below, and start Tự Đánh on each with the same settings.
+1. **Set up.** Use one computer and note its OS, CPU, memory, and the app's commit. Close other apps. Keep **Không cho máy ngủ** on and the window uncovered. Log in to three accounts, put each on a training spot that stays the same for every half below, and start Tự Đánh on each with the same settings.
 2. **Off.** With Đồ họa nhẹ off on every account, select account 1 so it's the visible one and the other two are hidden. Wait 2 minutes, then for 5 minutes note CPU and memory once a minute: on macOS from Activity Monitor (the app's GPU process and each game renderer, plus memory pressure), on Windows from Task Manager. The app's [metrics CSV](#desktop-app) records each game process (`<accountId> game`) and the GPU process every 30 seconds; note when each half starts and ends so its rows can be matched.
 3. **On.** Turn Đồ họa nhẹ on for all three accounts, check that its status line on each says it is on, and repeat step 2 on the same spot with account 1 still selected.
 4. **Compare.** Compare the visible account's game renderer and the GPU process with the hidden accounts' renderers, and the totals, between the two halves. Repeat the pair once in the other order (on first, then off) to see how much the numbers vary on their own.
