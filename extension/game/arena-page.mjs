@@ -2,7 +2,9 @@
 // Liên Đấu 3vs3 through the client's own team window (game.teamPanel), its team invite, its arena windows (opened with
 // the client's own arena:open and arena:bag-open events), and the bag's own sort. `read` reports the character and
 // where it stands in the arena; inside a match, also the flags, Thần Phù, enemy players (anyone not in `names` or the
-// game's party list), and bosses in sight. `start` runs one step, advancing only on polls:
+// game's party list), and bosses in sight. A match can be played on another server, where the client logs in again and the
+// character gets another ID, so `read` answers for whoever is in the game, with its `characterId`; every step still runs
+// only for the character it was started for. `start` runs one step, advancing only on polls:
 // - roster: open the team window on Nhóm, wait for the server's fresh team (team:state), and read who is in it.
 // - create: press Tạo nhóm, confirmed by a team led by this character.
 // - invite: press Thêm, type `name` in the game's own "Nhập tên người chơi muốn mời" box, and press Mời, once.
@@ -18,10 +20,11 @@
 //   game's Chọn nhanh, each confirmed by its slot emptying, with `sort` sort the bag, and close it.
 // Inside a match only, each through the client's own click or button:
 // - capture: click flag `id` (not ours) once, the way the player does (game.onNpcClick), so the client walks up and
-//   casts. Done on the game's "Chiếm cờ thành công" or the flag turning our color; failed on any other refusal notice,
-//   the cast bar ending without success, death, or 30 s.
-// - charm: click Thần Phù `id` once the same way. Done when it leaves the scene, picked by anyone; failed on death or
-//   after 25 s.
+//   casts. Vân Đài is islands with no way between them on foot, so a flag no walk reaches is first jumped to with the
+//   client's own Khinh công, up to 60 s. Done on the game's "Chiếm cờ thành công" or the flag turning our color; failed
+//   on any other refusal notice, the cast bar ending without success, death, or 30 s after the click.
+// - charm: click Thần Phù `id` once the same way, jumping to it first if needed. Done when it leaves the scene, picked
+//   by anyone; failed on death or 25 s after the click.
 // - walk: start the client's route to tile `tx`, `ty` once. Done within 3 tiles or when the route ends; failed if the
 //   route can't start or after 30 s. Stopping halts the walk.
 // - exit: press the result window's only button, exactly "Thoát thi đấu", once, confirmed by leaving the arena or the
@@ -40,12 +43,13 @@ export function arenaPage(command, origin, characterId, runId, settings = {}) {
   const client = window.vlcm;
   const { game, scene, bus } = client ?? {};
   const panel = game?.teamPanel;
-  const tied = () => window.vlcm === client && game?.self?.id === characterId && client?.socket?.open === true;
+  const online = () => window.vlcm === client && Number.isSafeInteger(game?.self?.id) && game.self.id > 0 && client?.socket?.open === true;
+  const tied = () => online() && game.self.id === characterId;
   const visible = node => !!node && node.getClientRects().length > 0 && getComputedStyle(node).visibility === 'visible';
   const text = node => (node?.textContent ?? '').replace(/\s+/g, ' ').trim();
   const shown = (root, selector) => (root ? [...root.querySelectorAll(selector)].filter(visible) : []);
   const plain = name => String(name ?? '').trim().replace(/^\[\d+\]\s*/, '').trim();
-  if (!client || !scene || !tied() || typeof bus?.on !== 'function' || typeof bus.off !== 'function' || typeof bus.emit !== 'function'
+  if (!client || !scene || !(command === 'read' ? online() : tied()) || typeof bus?.on !== 'function' || typeof bus.off !== 'function' || typeof bus.emit !== 'function'
     || typeof panel?.open !== 'function' || typeof panel.close !== 'function' || typeof panel.isOpen !== 'function'
     || typeof game.pk?.hasTeam !== 'function') {
     return report('Chưa đọc được Liên Đấu 3vs3. Hãy vào game rồi thử lại.');
@@ -54,7 +58,7 @@ export function arenaPage(command, origin, characterId, runId, settings = {}) {
   const ARENA = [20215, 20222];
   const player = () => scene.main;
   const self = () => plain(player()?.name);
-  const inArena = () => ARENA.includes(scene.info?.id) && document.documentElement.classList.contains('vl-arena');
+  const inArena = () => ARENA.includes(scene.info?.id);
   const confirmWin = () => shown(document, '.ar-win.ar-confirm')[0] ?? null;
   // Inside a match: the flags and Thần Phù (scene actors the server adds as NPCs, kind 2 with frameMonster, keyed by
   // their server id, below the 0xc0000000 of real NPCs), whose owner shows only by the name's color; our side by our own
@@ -85,7 +89,7 @@ export function arenaPage(command, origin, characterId, runId, settings = {}) {
         flags.push({ ...where(actor), owner, ours: owner === side });
       } else if (object(actor) && color === CHARM) {
         charms.push(where(actor));
-      } else if (actor.kind === 1 && !actor.dead && actor.id !== characterId && !spared.has(plain(actor.name))
+      } else if (actor.kind === 1 && !actor.dead && !spared.has(plain(actor.name))
         && !party.has(actor.id)) {
         enemies.push(where(actor));
       } else if (actor.kind === 3 && actor.mobType === 3 && !actor.dead && actor.hp !== 0) {
@@ -101,7 +105,7 @@ export function arenaPage(command, origin, characterId, runId, settings = {}) {
     const here = player();
     const arena = inArena();
     return {
-      name: self(), server: typeof client.socket?.url === 'string' ? client.socket.url : location.origin,
+      characterId: game.self.id, name: self(), server: typeof client.socket?.url === 'string' ? client.socket.url : location.origin,
       level: game.attr?.level ?? 0, sceneId: scene.info?.id ?? null, sceneName: scene.info?.name ?? '',
       loading: game.loading === true, dead: here?.dead === true, arena, queued: shown(document, '.ar-jing').length > 0,
       confirm: !!confirmWin(), result: shown(document, '.ar-win.ar-result').length > 0, inTeam: game.pk.hasTeam() === true,
@@ -483,6 +487,63 @@ export function arenaPage(command, origin, characterId, runId, settings = {}) {
   const sideOf = actor => SIDES[actor?.nameStyle?.color] ?? null;
   const ours = flag => sideOf(player()) !== null && sideOf(flag) === sideOf(player());
   const isObject = actor => !!actor && actor.kind === 2 && actor.frameMonster === true && actor.id < 0xc0000000;
+  // Vân Đài's islands are joined only by Khinh công. A hop goes to the open tile nearest the object within HOP_TILES (the
+  // client's limit is 20), after standing still a moment, as the server checks the take-off tile. On the offline copy of
+  // the map, that reaches every island in at most 8 hops.
+  const HOP_TILES = 18;
+  const HOP_SETTLE_MS = 300;
+  const HOP_RETRY_MS = 1000;
+  const HOP_LIMIT = 15;
+  const { jump } = game;
+  const { grid } = scene;
+  const canHop = ['tryJump', 'preview', 'isFlying'].every(name => typeof jump?.[name] === 'function')
+    && ['solid', 'nearestWalkable'].every(name => typeof grid?.[name] === 'function') && typeof game.findRoute === 'function';
+  let hops = 0;
+  let stillAt = null;
+  let hopAfter = 0;
+  const gapTo = (actor, x = player().tx, y = player().ty) => Math.hypot(actor.tx - x, actor.ty - y);
+  // Whether the client's own click can take it from here: within `reach`, or on foot.
+  function clickable(actor, reach) {
+    if (!canHop || gapTo(actor) <= reach) return true;
+    const end = grid.nearestWalkable(actor.tx, actor.ty);
+    return !!end && game.findRoute(end[0], end[1])?.length >= 4;
+  }
+  // One poll of the way to `actor`. Returns 'there' once a click can take over, 'going', or 'stuck'.
+  function hopTo(actor, reach) {
+    const here = player();
+    if (here.moving || here.jumping || game.route || (canHop && jump.isFlying(here))) {
+      stillAt = null;
+      return 'going';
+    }
+    if (clickable(actor, reach)) return 'there';
+    if (hops >= HOP_LIMIT || jump.state?.permit === false) return 'stuck';
+    const at = Date.now();
+    stillAt ??= at;
+    if (at - stillAt < HOP_SETTLE_MS || at < hopAfter) return 'going';
+    let landing = null;
+    let closest = gapTo(actor) - 0.5;
+    for (let dx = -HOP_TILES; dx <= HOP_TILES; dx++) {
+      for (let dy = -HOP_TILES; dy <= HOP_TILES; dy++) {
+        const x = here.tx + dx;
+        const y = here.ty + dy;
+        const left = gapTo(actor, x, y);
+        if (left < closest && Math.hypot(dx, dy) <= HOP_TILES && !grid.solid(x, y)) {
+          landing = { x, y };
+          closest = left;
+        }
+      }
+    }
+    if (!landing) return 'stuck';
+    // Refused for now, such as while Thể lực comes back.
+    const end = jump.preview(landing.x, landing.y, {});
+    if (!end?.ok || end.x !== landing.x || end.y !== landing.y || jump.tryJump(landing.x, landing.y) !== true) {
+      hopAfter = at + HOP_RETRY_MS;
+      return 'going';
+    }
+    hops++;
+    stillAt = null;
+    return 'going';
+  }
   const click = actor => {
     try {
       game.onNpcClick(actor);
@@ -498,6 +559,14 @@ export function arenaPage(command, origin, characterId, runId, settings = {}) {
   function capture() {
     const flag = scene.chars.get(id);
     if (phase === 'start') {
+      if (flag && ours(flag)) return end('Đã chiếm cờ.', { done: true });
+      if (player().dead) return end('Nhân vật đã ngã khi đang tới cờ.', { failed: true });
+      if (!flag) return end('Cờ không còn trên bản đồ.', { failed: true });
+      const way = hopTo(flag, 3);
+      if (way === 'stuck' || (way === 'going' && late())) return end('Không tới được cờ.', { failed: true });
+      if (way === 'going') return pending();
+      captured = false;
+      refusal = null;
       if (!click(flag)) return end('Không bấm được cờ.', { failed: true });
       phase = 'going';
       after(30_000);
@@ -519,6 +588,11 @@ export function arenaPage(command, origin, characterId, runId, settings = {}) {
   }
   function charm() {
     if (phase === 'start') {
+      if (!scene.chars.has(id)) return end('Thần Phù đã được nhặt.', { done: true });
+      if (player().dead) return end('Nhân vật đã ngã khi đang tới Thần Phù.', { failed: true });
+      const way = hopTo(scene.chars.get(id), 5);
+      if (way === 'stuck' || (way === 'going' && late())) return end('Không tới được Thần Phù.', { failed: true });
+      if (way === 'going') return pending();
       if (!click(scene.chars.get(id))) return end('Không bấm được Thần Phù.', { failed: true });
       phase = 'going';
       after(25_000);
@@ -575,7 +649,13 @@ export function arenaPage(command, origin, characterId, runId, settings = {}) {
 
   function poll() {
     renew();
-    if (!tied()) return end('Kết nối hoặc nhân vật đã thay đổi.');
+    if (!tied()) {
+      // A match on another server changes the connection as it starts and as it ends, which can come before a press shows
+      // its result. The run then waits to see the match, or home, within its own time limit.
+      if (phase === 'sent' && op === 'exit') return end('Đã thoát thi đấu.', { done: true });
+      if (phase === 'sent' && ['register', 'agree'].includes(op)) return end('Đã báo danh. Đang chờ vào trận…', { done: true });
+      return end('Kết nối hoặc nhân vật đã thay đổi.');
+    }
     if (prompted()) return end('Game hiện hộp thoại khác. Đã dừng.', { uncertain: phase === 'sent' });
     if (op === 'roster') return readTeam();
     if (op === 'create') return create();
@@ -606,7 +686,8 @@ export function arenaPage(command, origin, characterId, runId, settings = {}) {
     if (op === 'capture' && !(isObject(target) && OWNERS[target.nameStyle?.color])) return report('Không thấy cờ này trên bản đồ.');
     if (op === 'capture' && ours(target)) return report('Cờ này đã là của đội mình.');
     if (op === 'charm' && !(isObject(target) && target.nameStyle?.color === CHARM)) return report('Không thấy Thần Phù này trên bản đồ.');
-    message = op === 'capture' ? 'Đang chiếm cờ…' : 'Đang nhặt Thần Phù…';
+    message = op === 'capture' ? 'Đang tới cờ…' : 'Đang tới Thần Phù…';
+    after(60_000);
   } else if (op === 'walk') {
     if (typeof game.findRoute !== 'function' || typeof game.startRoute !== 'function' || typeof game.haltHere !== 'function') {
       return report('Phiên bản game này không cho tự đi.');

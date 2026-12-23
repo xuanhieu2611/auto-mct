@@ -24,10 +24,11 @@ const TIMING = Object.freeze({
   queue: 6 * 60_000, quiet: 30_000, match: 20 * 60_000, exit: EXIT_AFTER_MS, leave: 3 * 60_000, startRetry: 300,
   startTries: 20,
 });
-// Tự Đánh may end on its own inside a match this many times and be started again.
+// Tự Đánh may fail to start this many times in a row inside a match before the run gives up. One that started and then
+// ended on its own, such as when a revive reloads the map, is always started again: a match has many deaths.
 const FIGHT_RESTARTS = 5;
 // The status while a match objective's page step starts.
-const OBJECTIVE_TEXT = Object.freeze({ capture: 'Đang chiếm cờ…', charm: 'Đang nhặt Thần Phù…', walk: 'Đang tới chỗ boss…' });
+const OBJECTIVE_TEXT = Object.freeze({ capture: 'Đang tới cờ…', charm: 'Đang tới Thần Phù…', walk: 'Đang tới chỗ boss…' });
 // A step of forming the team that leaves it exactly as it was this many times in a row isn't working.
 const SAME_STEP_LIMIT = 2;
 
@@ -134,7 +135,19 @@ export function createArenaSession({ arena, fighter, storage, team, timing = {},
   // Who a match spares: the team once found, else this account and whoever runs Liên Đấu 3vs3 now. Tự Đánh spares the
   // game's team on its own too.
   const spared = s => (s.team ? teamNames(s.team) : [s.self, ...team.others().filter(running).map(state => state.name)]);
-  const look = async s => (await arena.command(s.target, '', 'read', { names: spared(s) }).catch(() => ({}))).facts ?? null;
+  async function look(s) {
+    const { facts } = await arena.command(s.target, '', 'read', { names: spared(s) }).catch(() => ({}));
+    if (facts) followCharacter(s, facts);
+    return facts ?? null;
+  }
+
+  // A match can be played on another server, where the same character has another ID until it is back home, so the steps
+  // and Tự Đánh go on with the ID it has now. Outside the arena, only the character this run started with is followed.
+  function followCharacter(s, { characterId, arena: inMatch, name }) {
+    if (!characterId || characterId === s.target.characterId) return;
+    if (!inMatch && name !== s.self) throw new Error('Another character is in the game');
+    s.target = { ...s.target, characterId };
+  }
 
   async function read(s) {
     for (let tries = 1; !s.stopping; tries++) {
@@ -331,6 +344,12 @@ export function createArenaSession({ arena, fighter, storage, team, timing = {},
       if (Date.now() - began >= T.match) return slow();
       const facts = await look(s);
       if (ended(facts)) break;
+      // The game revives in the arena. Tự Đánh can't start on a dead character, so that isn't one of its failed starts.
+      if (facts?.dead) {
+        notify({ phase: 'fight', message: 'Đang chờ game hồi sinh…' });
+        await pause(T.look);
+        continue;
+      }
       const step = facts ? next(facts) : { kind: 'wait' };
       if (step.kind === 'wait') {
         await pause(T.look);
@@ -355,6 +374,7 @@ export function createArenaSession({ arena, fighter, storage, team, timing = {},
       if (s.stopping) return { end: ['Đã dừng.'] };
       let reason = null;
       if (started.active) {
+        restarts = 0;
         let readAt = 0;
         const followed = await follow(fighter, s, started, async () => {
           if (Date.now() - began >= T.match) return 'slow';
@@ -362,7 +382,7 @@ export function createArenaSession({ arena, fighter, storage, team, timing = {},
           readAt = Date.now();
           const now = await look(s);
           if (ended(now)) return 'over';
-          return now && next(now).kind !== 'fight' ? 'objective' : null;
+          return now && !now.dead && next(now).kind !== 'fight' ? 'objective' : null;
         });
         if (followed.stopped) return { end: ['Đã dừng. Chiêu đã xếp hàng có thể vẫn ra.'] };
         if (followed.reason === 'slow') return slow();
