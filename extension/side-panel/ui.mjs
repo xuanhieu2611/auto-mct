@@ -5,10 +5,8 @@ import { mountSettingsList } from './settings-list.mjs';
 // links between tabs, and the running bar. The bar only mirrors and forwards to each routine's own stop button, so it never decides anything.
 
 // A routine that waits on another running one says so: `note` reads "Chờ X dừng" with X the routine's name, or `idle`
-// (hidden when empty) while none holds it. A note inside a section also shrinks that section to its heading. The
-// controls stay locked by the panel's own sync.
+// (hidden when empty) while none holds it. The controls stay locked by the panel's own sync.
 export function showHolder(note, name, idle = '') {
-  note.closest('.sect')?.toggleAttribute('data-locked', Boolean(name));
   const text = name ? `Chờ ${name} dừng` : idle;
   if (note.textContent !== text) note.textContent = text;
   note.hidden = !text;

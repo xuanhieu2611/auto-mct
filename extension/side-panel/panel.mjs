@@ -1,5 +1,3 @@
-import { queueLabel } from '../routines/dungeon-queue.mjs';
-import { spotLabel } from '../routines/travel.mjs';
 import { createAccountSessions } from '../runner/account-sessions.mjs';
 import { mountAccessPanel } from './access-panel.mjs';
 import { mountArenaPanel } from './arena-panel.mjs';
@@ -10,8 +8,6 @@ import { mountDemoPanel } from './demo-panel.mjs';
 import { mountDisplayPanel } from './display-panel.mjs';
 import { mountDungeonPanel } from './dungeon-panel.mjs';
 import { mountEscortPanel } from './escort-panel.mjs';
-import { mountGiftPanel } from './gift-panel.mjs';
-import { mountMissionPanel } from './mission-panel.mjs';
 import { mountPkPanel } from './pk-panel.mjs';
 import { mountSkillPanel } from './skill-panel.mjs';
 import { mountTravelPanel } from './travel-panel.mjs';
@@ -45,7 +41,6 @@ function mountPanel({ api, sessions }) {
   let training;
   let pk;
   let dungeon;
-  let mission;
   let escort;
   let assassin;
   let arena;
@@ -55,7 +50,7 @@ function mountPanel({ api, sessions }) {
     document, session: current.skill,
     trainingBusy: othersBusy('skill'),
     onControlsChanged: () => {
-      training?.sync(); pk?.sync(); dungeon?.sync(); mission?.sync(); escort?.sync(); assassin?.sync(); arena?.sync(); daily?.sync();
+      training?.sync(); pk?.sync(); dungeon?.sync(); escort?.sync(); assassin?.sync(); arena?.sync(); daily?.sync();
       ui?.syncSettings();
     },
   });
@@ -64,7 +59,7 @@ function mountPanel({ api, sessions }) {
     otherBusy: othersBusy('training'),
     holder: () => runningElsewhere('training'),
     onChange: skill.sync,
-    onLootChanged: () => { dungeon?.sync(); mission?.sync(); daily?.sync(); },
+    onLootChanged: () => { dungeon?.sync(); daily?.sync(); },
     reveal: element => ui?.reveal(element),
   });
   pk = mountPkPanel({
@@ -81,49 +76,31 @@ function mountPanel({ api, sessions }) {
     holder: () => runningElsewhere('dungeon'),
     onChange: skill.sync,
   });
-  mission = mountMissionPanel({
-    document, session: current.mission,
-    loot: training.loot,
-    lootLabel: training.lootLabel,
-    otherBusy: othersBusy('mission'),
-    holder: () => runningElsewhere('mission'),
-    onChange: skill.sync,
-  });
+  // Hàng ngày runs the chain and each of its steps alone, so it asks about every routine by name.
   daily = mountDailyPanel({
     document, session: current.daily,
-    missionSession: () => current.mission,
+    sessions: () => current,
     loot: training.loot,
-    lootLabel: training.lootLabel,
-    dungeonSettings: () => current.dungeon.snapshot()?.settings ?? {},
-    dungeonLabel: () => queueLabel(current.dungeon.snapshot()?.list ?? []) || 'Hàng chờ trống',
-    spotLabel: () => {
-      const spot = current.training.snapshot()?.spot;
-      return spot ? spotLabel(spot) : 'Chưa có. Bắt đầu Tự Đánh ở chỗ luyện một lần.';
-    },
-    otherBusy: othersBusy('daily'),
-    holder: () => runningElsewhere('daily'),
+    otherBusy: self => othersBusy(self)(),
+    holder: runningElsewhere,
     onChange: skill.sync,
   });
   escort = mountEscortPanel({
     document, session: current.escort,
     otherBusy: othersBusy('escort'),
-    holder: () => runningElsewhere('escort'),
     onChange: skill.sync,
   });
   assassin = mountAssassinPanel({
     document, session: current.assassin,
     otherBusy: othersBusy('assassin'),
-    holder: () => runningElsewhere('assassin'),
     onChange: skill.sync,
   });
   arena = mountArenaPanel({
     document, session: current.arena,
     otherBusy: othersBusy('arena'),
-    holder: () => runningElsewhere('arena'),
     onChange: skill.sync,
   });
   const travel = mountTravelPanel({ document, session: current.training, onChange: skill.sync });
-  const showGift = mountGiftPanel({ document, session: current.gift });
   const showDisplay = mountDisplayPanel({ document, api, graphics: current.graphics, onChange: () => ui?.syncSettings() });
   ui = mountUi(document, api);
 
@@ -141,13 +118,11 @@ function mountPanel({ api, sessions }) {
     training.show(next.training, nextApi);
     pk.show(next.pk, nextApi);
     dungeon.show(next.dungeon);
-    mission.show(next.mission);
     escort.show(next.escort);
     assassin.show(next.assassin);
     arena.show(next.arena);
     daily.show(next.daily);
     travel.show(next.training);
-    showGift(next.gift);
     showDisplay(nextApi, next.graphics);
     // Every section has its new account now, so each locks against the others' actual state.
     skill.sync();

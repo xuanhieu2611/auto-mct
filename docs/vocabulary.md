@@ -77,7 +77,7 @@ The side panel has three tabs that start things and one that holds every option.
 | The dock: the tab's one main button, always in the same place | **Bắt đầu Tự Đánh**, **Bắt đầu Tự PK**, **Dừng Tự Đánh**, **Dừng Tự PK**, **Bắt đầu N phó bản**, **Hàng chờ trống**, **Bắt đầu N việc**, **Dừng**, note "Tắt Tự Đánh của game trước khi bắt đầu." | `.dock`, `data-dock` | nút bắt đầu |
 | Waiting on another routine that holds the character | "Chờ X dừng" | `runningElsewhere`, `showHolder` | |
 | A Hàng ngày row: run only that task now, ticked or not, and stop it | **Chạy**, **Dừng** | `.job-run` | chạy riêng, chạy một việc |
-| Hàng ngày row summaries | "Tới hết lượt tuần này", "Lượt miễn phí, không tốn TPoint", "Điểm danh, Hoạt động, rương Năng động", "Chỗ luyện: …", "Chỉ làm lần 10, 20 · Tăng tới Chân Long" | `.job-sum` | |
+| Hàng ngày row summaries | "Tới hết lượt hôm nay", "Tới hết lượt tuần này", "Lượt miễn phí, không tốn TPoint", "Điểm danh, Hoạt động, rương Năng động", "Chỗ luyện: …", "Chỉ làm lần 10, 20 · Tăng tới Chân Long" | `.job-sum` | |
 | Phó bản queue drag help, the empty queue, and a row's grip | "Kéo vào hàng chờ ở chỗ bạn muốn, hoặc bấm để thêm vào cuối. Kéo ⋮⋮ để đổi thứ tự.", "Kéo phó bản vào đây, hoặc bấm một phó bản bên dưới.", grip "Kéo để đổi thứ tự …, hoặc dùng phím mũi tên" | `queue-drag`, `.grip` | kéo thả |
 | Our own scrollbar: a thin bar over the right edge while there is more to scroll, and a fade at the bottom while more sits below | (no label) | `scroll-area`, `.thumb` | thanh cuộn |
 

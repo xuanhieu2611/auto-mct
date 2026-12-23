@@ -170,7 +170,6 @@ body:not([data-view='developer']) [data-dev], body:not([data-developer]) [data-d
 .dev-badge { flex: none; padding: .15rem .25rem; border: 1px dashed var(--line-strong); border-radius: 3px; font-size: .5rem; font-weight: 600; letter-spacing: .06em; text-transform: uppercase; color: var(--ink-3); }
 .dev { margin-block-start: 1.25rem; padding: .75rem; border: 1px dashed var(--line-strong); border-radius: 4px; }
 .dev > .mini-label { margin-block-end: .5rem; }
-.block.dev .group-title { margin-block-start: 0; }
 
 /* Scroll areas: the system scrollbar is hidden, so it never takes width or shifts the layout. scroll-area.mjs draws a
    thin bar over the right edge while there is more to scroll, and a fade at the bottom while more sits below. */
@@ -259,10 +258,6 @@ body:not([data-view='developer']) [data-dev], body:not([data-developer]) [data-d
 .seal-face { display: grid; place-items: center; border-radius: 3px; font-size: 1.125rem; line-height: 1; color: var(--ink-3); box-shadow: inset 0 0 0 1px var(--line-strong); opacity: .55; }
 .sect-head .switch { margin-inline-start: auto; }
 .sect-sub { margin-block-start: .375rem; font-size: .8125rem; color: var(--ink-2); }
-/* A section another routine is holding shrinks to its heading and says what to wait for. */
-.sect[data-locked] > :not(.sect-head, .watermark), .sect[data-locked] .sect-head > .q { display: none; }
-.sect[data-locked] .sect-head h2 { color: var(--ink-2); }
-.lock-note { margin-inline-start: auto; font-size: .75rem; color: var(--ink-3); text-align: end; }
 .sect:has(.state[data-mode='on']) .seal-face,
 .sect:has(.switch[data-mode='on']) .seal-face {
   background: var(--cinnabar);
@@ -454,9 +449,7 @@ select.input { appearance: none; -webkit-appearance: none; cursor: pointer; }
 /* Blocks inside a tab */
 .block { margin-block-start: 1rem; }
 .block + .block { padding-block-start: .25rem; border-top: 1px solid var(--line); }
-.block > .group-title + .row { border-top: 0; }
 .dev > .split:first-child { margin-block-start: 0; padding-block-start: 0; border-top: 0; }
-.block .group-title { margin-block-start: 1rem; }
 .about { font-size: .8125rem; color: var(--ink-2); }
 .about + .about { margin-block-start: .5rem; }
 .version { color: var(--ink-3); font-variant-numeric: tabular-nums; }
@@ -471,14 +464,6 @@ select.input { appearance: none; -webkit-appearance: none; cursor: pointer; }
 .progress { font-weight: 600; color: var(--ink); }
 .field-head { display: flex; align-items: center; gap: .45rem; margin-block-end: .25rem; }
 .field-head .field-lbl { margin: 0; }
-.dlist { margin: .25rem 0 0; padding: 0; list-style: none; }
-.dlist-item { display: flex; flex-wrap: wrap; align-items: center; gap: .25rem .45rem; padding-block: .5rem; border-top: 1px solid var(--line); }
-.dlist-item:first-child { border-top: 0; }
-.dlist-item[aria-current] { box-shadow: inset 2px 0 0 var(--cinnabar); padding-inline-start: .5rem; }
-.dlist-item .check { margin: 0; }
-.dlist-on { font-size: .875rem; font-weight: 500; color: var(--ink); }
-.dlist-on small { margin-inline-start: .45rem; font-size: .75rem; font-weight: 400; color: var(--ink-3); }
-.dlist-about { flex-basis: 100%; margin: 0; padding-inline-start: 1.55rem; }
 .field-head .link { font-weight: 600; }
 .field-head .link:not(:disabled):hover { color: var(--cinnabar-text); }
 /* Phó bản queue: drag a card in at any place or click it to add it at the end, then one row per entry with its grip,
@@ -526,9 +511,33 @@ body.dragging, body.dragging * { cursor: grabbing !important; }
 .dadd-about { margin-block: .25rem .5rem; }
 .dadd-about > p + p { margin-block-start: .375rem; }
 .dadd-help { margin-block-start: .375rem; font-size: .75rem; color: var(--ink-3); }
-.linked { display: flex; align-items: baseline; flex-wrap: wrap; gap: .25rem .625rem; margin-block-start: 1rem; padding-block-start: .75rem; border-top: 1px solid var(--line); font-size: .8125rem; }
-.linked-key { font-size: .6875rem; font-weight: 700; letter-spacing: .12em; text-transform: uppercase; color: var(--ink-3); }
-.linked-value { color: var(--ink-2); }
+/* Hàng ngày: one row per task, in the chain's order: its tick box, name, a line summing up its choices that opens
+   where they change, and Chạy, which runs only that task. While it runs alone, the row is marked, shows its status
+   with a pulsing dot, and Chạy becomes Dừng. Its last status stays, without the dot, once it ends. */
+.daily-about > p + p { margin-block-start: .375rem; }
+.jobs { margin: .75rem 0 0; padding: 0; list-style: none; border: 1px solid var(--line); border-radius: 4px; }
+.job { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; column-gap: .625rem; align-items: center; padding: .5rem .5rem .5rem .75rem; border-top: 1px solid var(--line); }
+.job:first-child { border-top: 0; }
+.job > input { grid-row: 1 / 3; width: 1.05rem; height: 1.05rem; margin: 0; accent-color: var(--jade); }
+.job-name { font-size: .875rem; font-weight: 600; color: var(--ink); }
+.job-sum { grid-column: 2; justify-self: start; min-width: 0; padding: 0; border: 0; background: none; color: var(--ink-3); font: .75rem/1.35 system-ui, -apple-system, sans-serif; text-align: start; }
+button.job-sum { cursor: pointer; text-decoration: underline dotted; text-underline-offset: 3px; text-decoration-color: var(--line-strong); }
+button.job-sum:hover { color: var(--jade); }
+.job-sum .summary-parts { display: inline-flex; gap: 0 .375rem; }
+.job-sum .summary-parts > span:not(:last-child)::after { margin-inline-start: .375rem; }
+.job-run { grid-column: 3; grid-row: 1 / 3; display: inline-flex; align-items: center; gap: .375rem; height: 2rem; padding: 0 .7rem 0 .6rem; border: 1px solid var(--line-strong); border-radius: 999px; background: transparent; color: var(--ink); font: 600 .75rem/1 system-ui, -apple-system, sans-serif; cursor: pointer; transition: background-color 160ms var(--ease-out), color 160ms var(--ease-out), border-color 160ms var(--ease-out); }
+.job-run:hover:not(:disabled) { background: var(--ink); color: var(--on-ink); border-color: var(--ink); }
+.job-run:disabled { opacity: .35; cursor: not-allowed; }
+.job-run .i-play { border-block-width: .28rem; border-left-width: .42rem; }
+.job-run .i-stop { width: .5rem; height: .5rem; }
+.job-run.is-stop { background: var(--cinnabar); border-color: var(--cinnabar); color: var(--on-cinnabar); }
+.job-run.is-stop:hover:not(:disabled) { background: var(--cinnabar); border-color: var(--cinnabar); color: var(--on-cinnabar); }
+.job-live { grid-column: 2 / 4; display: flex; align-items: center; gap: .45rem; margin-block-start: .375rem; font-size: .75rem; color: var(--ink-2); }
+.job[data-live] .job-live { font-weight: 500; color: var(--ink); }
+.job[data-live] .job-live::before { content: ''; flex: none; width: .4rem; height: .4rem; border-radius: 50%; background: var(--cinnabar); animation: breathe 2.4s ease-in-out infinite; }
+.job[data-live] { box-shadow: inset 2px 0 0 var(--cinnabar); background: var(--cinnabar-wash); }
+.job[aria-current] { box-shadow: inset 2px 0 0 var(--cinnabar); }
+.job:has(> input:not(:checked)) .job-name { color: var(--ink-3); font-weight: 500; }
 .link { margin-inline-start: auto; padding: 0; border: 0; background: none; color: var(--jade); font: 600 .75rem/1.4 system-ui, sans-serif; cursor: pointer; text-decoration: underline; text-underline-offset: 2px; }
 .link:disabled { opacity: .42; cursor: not-allowed; }
 
@@ -613,7 +622,6 @@ body.dragging, body.dragging * { cursor: grabbing !important; }
 
 /* Developer tools */
 .fold-row { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: .5rem .75rem; }
-.fold-note { flex: 1 1 12rem; font-size: .8125rem; color: var(--ink-2); }
 .dev .controls, .dev > pre { margin-block-start: .625rem; }
 .demo-title, .split { margin-block-start: 1rem; padding-block-start: .875rem; border-top: 1px solid var(--line); }
 .controls { display: flex; align-items: center; flex-wrap: wrap; gap: .45rem; }
