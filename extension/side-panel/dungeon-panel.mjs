@@ -1,5 +1,6 @@
 import { DUNGEONS, dungeonById } from '../routines/dungeon.mjs';
 import { QUEUE_MAX, queueEntry, queueProgress } from '../routines/dungeon-queue.mjs';
+import { mountQueueDrag } from './queue-drag.mjs';
 import { showHolder } from './ui.mjs';
 
 // What each run does, for the player choosing one.
@@ -16,10 +17,12 @@ const ABOUT = {
 const MARKS = { running: 'Đang chạy', done: 'Xong', skipped: 'Bỏ qua', stopped: 'Đã dừng' };
 
 // Shows a phó bản session (runner/dungeon-session.mjs) and passes the player's actions to it.
-// The player adds phó bản to the session's saved queue with one + button each, as often as wanted, orders the entries,
-// removes them, and sets each one's Một chiêu một quái and Hết lượt; every change is saved to the session at once.
-// Bắt đầu runs the queue in that order. Giữ khoảng cách với boss and Hồi sinh tại chỗ show the session's saved
-// switches, and each change is saved too. While it runs, the queue can't change and each entry shows how it stands.
+// The player adds phó bản to the session's saved queue by clicking a card (at the end) or dragging it (at any place),
+// as often as wanted, reorders the entries by dragging a row or with the arrow keys on its grip, removes them, and sets
+// each one's Một chiêu một quái and Hết lượt; every change is saved to the session at once. Bắt đầu in the dock runs the
+// queue in that order. Giữ khoảng cách với boss and Hồi sinh tại chỗ, in Cài đặt, show the session's saved switches,
+// each change is saved too, and Đang áp dụng repeats them. While it runs, the queue can't change and each entry shows
+// how it stands.
 // `loot` gives the Tự Đánh pickup filter, null with Nhặt đồ off, or undefined while it can't start.
 // `lootLabel` says in a few words what that filter picks up.
 // `show(session)` shows another account's session in the same controls, with its own saved queue.
@@ -30,6 +33,11 @@ export function mountDungeonPanel({ document, session, loot, lootLabel, otherBus
   const listNode = byId('dungeon-list');
   const countNode = byId('dungeon-count');
   const emptyNote = byId('dungeon-empty');
+  const startLabel = byId('dungeon-start-label');
+  const dockNote = byId('dungeon-dock-note');
+  const appliedNote = byId('dungeon-applied-note');
+  const reviveLine = byId('dungeon-revive-line');
+  const spacingLine = byId('dungeon-boss-line');
   const clear = byId('dungeon-clear');
   const queueLine = byId('dungeon-queue');
   const results = byId('dungeon-results');
@@ -42,9 +50,7 @@ export function mountDungeonPanel({ document, session, loot, lootLabel, otherBus
   const status = byId('dungeon-status');
   const facts = byId('dungeon-facts');
   const badge = byId('dungeon-state');
-  const lockNote = byId('dungeon-lock');
   const lootText = byId('dungeon-loot');
-  const lootLink = lootText.nextElementSibling;
   const busy = () => session.busy();
   const locked = () => busy() || otherBusy();
   let shownFacts = null;
@@ -67,41 +73,47 @@ export function mountDungeonPanel({ document, session, loot, lootLabel, otherBus
   };
   const setText = (node, text) => { if (node.textContent !== text) node.textContent = text; };
 
-  // One + button per phó bản, made once, each with its help.
+  // One card per phó bản, made once, and the help for each under one ? button.
   const adds = DUNGEONS.map(dungeon => {
-    const item = make('li', 'dadd-item');
     const add = button('dadd');
+    add.dataset.id = dungeon.id;
     add.setAttribute('aria-label', `Thêm ${dungeon.name} (cấp ${dungeon.level}) vào hàng chờ`);
     add.append(make('span', 'dadd-plus', '+'), dungeon.name, make('small', '', String(dungeon.level)));
-    const help = button('q', '?');
-    help.setAttribute('aria-expanded', 'false');
-    help.setAttribute('aria-controls', `dungeon-about-${dungeon.id}`);
-    help.setAttribute('aria-label', `Giải thích ${dungeon.name}`);
-    const about = make('p', 'hint', ABOUT[dungeon.id]);
-    about.id = `dungeon-about-${dungeon.id}`;
-    about.hidden = true;
-    item.append(add, help);
-    addList.append(item);
+    addList.append(add);
+    const about = make('p');
+    about.append(make('b', '', dungeon.name), `: ${ABOUT[dungeon.id]}`);
     aboutBox.append(about);
     add.addEventListener('click', () => {
-      if (!add.disabled && !locked() && list.length < QUEUE_MAX) save([...list, queueEntry(dungeon)]);
+      if (!add.disabled) insert(dungeon, list.length);
     });
     return add;
+  });
+  function insert(dungeon, index) {
+    if (locked() || list.length >= QUEUE_MAX) return;
+    save(list.toSpliced(index, 0, queueEntry(dungeon)));
+  }
+  function move(from, to) {
+    if (locked() || from === to) return;
+    save(list.toSpliced(from, 1).toSpliced(to, 0, list[from]));
+  }
+  const drag = mountQueueDrag({
+    document, list: listNode, cards: addList, scroller: byId('scroller'), locked,
+    add: (id, index) => insert(dungeonById(id), index),
+    move,
   });
 
   // One row per entry, by place: rows are added or removed at the end and filled from the entry at their place.
   const rows = [];
   function makeRow() {
-    const row = make('li', 'dlist-item dq-item');
+    const row = make('li', 'dq');
+    const grip = make('span', 'grip');
+    grip.tabIndex = 0;
+    grip.setAttribute('role', 'button');
     const number = make('span', 'dq-num');
     const name = make('span', 'dq-name');
     const mark = make('span', 'dq-mark');
     mark.hidden = true;
-    const up = button('dlist-move', '↑');
-    const down = button('dlist-move', '↓');
-    const remove = button('dlist-move dq-remove', '×');
-    const moves = make('span', 'dlist-moves');
-    moves.append(up, down, remove);
+    const remove = button('dq-remove', '×');
     const options = make('span', 'dq-opts');
     const oneWrap = make('label', 'check dq-one');
     const one = make('input');
@@ -112,8 +124,8 @@ export function mountDungeonPanel({ document, session, loot, lootLabel, otherBus
     repeat.type = 'checkbox';
     repeatWrap.append(repeat, make('span', '', 'Hết lượt'));
     options.append(oneWrap, repeatWrap);
-    row.append(number, name, mark, moves, options);
-    const entry = { row, number, name, mark, up, down, remove, oneWrap, one, repeat };
+    row.append(grip, number, name, mark, remove, options);
+    const entry = { row, grip, number, name, mark, remove, oneWrap, one, repeat };
     const at = () => rows.indexOf(entry);
     const edit = change => {
       const index = at();
@@ -121,20 +133,18 @@ export function mountDungeonPanel({ document, session, loot, lootLabel, otherBus
     };
     one.addEventListener('change', () => edit({ oneShot: one.checked }));
     repeat.addEventListener('change', () => edit({ untilUsedUp: repeat.checked }));
-    // The moved entry keeps the focus at its new place.
-    const move = (step, key) => () => {
+    // The arrow keys move the entry, and the focus stays on its grip at its new place.
+    grip.addEventListener('keydown', event => {
+      const step = { ArrowUp: -1, ArrowDown: 1 }[event.key];
+      if (!step) return;
+      event.preventDefault();
       const from = at();
       const to = from + step;
       if (from < 0 || to < 0 || to >= list.length || locked()) return;
-      const next = [...list];
-      [next[from], next[to]] = [next[to], next[from]];
-      save(next);
-      const target = rows[to][key].disabled ? rows[to][key === 'up' ? 'down' : 'up'] : rows[to][key];
-      target.focus();
-    };
-    up.addEventListener('click', move(-1, 'up'));
-    down.addEventListener('click', move(1, 'down'));
-    // The focus goes to the entry that takes its place, else the one before, else the first + button.
+      move(from, to);
+      rows[to].grip.focus();
+    });
+    // The focus goes to the entry that takes its place, else the one before, else the first card.
     remove.addEventListener('click', () => {
       const index = at();
       if (index < 0 || locked()) return;
@@ -171,8 +181,7 @@ export function mountDungeonPanel({ document, session, loot, lootLabel, otherBus
       // Mê Cung fights nothing.
       row.oneWrap.hidden = dungeon?.maze === true || dungeon?.ordered === true;
       row.repeat.checked = untilUsedUp === true;
-      row.up.setAttribute('aria-label', `Đưa ${place} lên`);
-      row.down.setAttribute('aria-label', `Đưa ${place} xuống`);
+      row.grip.setAttribute('aria-label', `Kéo để đổi thứ tự ${place}, hoặc dùng phím mũi tên`);
       row.remove.setAttribute('aria-label', `Bỏ ${place} khỏi hàng chờ`);
       const mark = markOf(index);
       row.mark.hidden = !mark;
@@ -196,17 +205,29 @@ export function mountDungeonPanel({ document, session, loot, lootLabel, otherBus
 
   function sync() {
     const held = locked();
-    revive.disabled = bossSpacing.disabled = check.disabled = start.disabled = held;
+    if (held) drag.cancel();
+    revive.disabled = bossSpacing.disabled = check.disabled = held;
+    start.disabled = held || !list.length;
+    setText(startLabel, list.length ? `Bắt đầu ${list.length} phó bản` : 'Hàng chờ trống');
     for (const add of adds) add.disabled = held || list.length >= QUEUE_MAX;
     clear.disabled = held || !list.length;
-    rows.forEach((row, index) => {
+    listNode.toggleAttribute('data-locked', held);
+    for (const row of rows) {
       row.one.disabled = row.repeat.disabled = row.remove.disabled = held;
-      row.up.disabled = held || index === 0;
-      row.down.disabled = held || index === rows.length - 1;
-    });
-    lootLink.disabled = busy();
-    lootText.textContent = lootLabel();
-    showHolder(lockNote, busy() ? null : holder());
+      row.grip.setAttribute('aria-disabled', String(held));
+    }
+    const loot = lootLabel();
+    setText(lootText, loot);
+    lootText.toggleAttribute('data-off', loot === 'Tắt');
+    setText(appliedNote, busy() ? 'Khóa khi đang chạy' : 'Bấm một dòng để đổi');
+    showHolder(dockNote, busy() ? null : holder());
+  }
+  // Đang áp dụng repeats the switches as shown.
+  function showApplied() {
+    setText(reviveLine, revive.checked ? 'Hồi sinh tại chỗ' : 'Tắt');
+    reviveLine.toggleAttribute('data-off', !revive.checked);
+    setText(spacingLine, bossSpacing.checked ? 'Giữ khoảng cách' : 'Không giữ khoảng cách');
+    spacingLine.toggleAttribute('data-off', !bossSpacing.checked);
   }
   function render({
     phase, message, progress: counts, queue = [], index = 0, pass = 1, count = null, results: ended = [], list: savedList,
@@ -219,6 +240,7 @@ export function mountDungeonPanel({ document, session, loot, lootLabel, otherBus
     // While a queue runs, the switches shown are the ones it started with.
     bossSpacing.checked = run ? runningSpacing === true : settings.bossSpacing === true;
     revive.checked = run ? runningRevive !== false : settings.revive !== false;
+    showApplied();
     drawList();
     queueLine.textContent = run ? queueProgress(queue, index, pass, count) : '';
     results.hidden = queue.length < 2 || !ended.length;
@@ -283,6 +305,7 @@ export function mountDungeonPanel({ document, session, loot, lootLabel, otherBus
     settings = next;
     bossSpacing.checked = settings.bossSpacing;
     revive.checked = settings.revive;
+    showApplied();
     Promise.resolve(session.saveSettings(settings)).catch(() => {});
   }
   bossSpacing.addEventListener('change', () => {
@@ -292,13 +315,14 @@ export function mountDungeonPanel({ document, session, loot, lootLabel, otherBus
     if (!locked()) saveSettings({ ...settings, revive: revive.checked });
   });
   stop.addEventListener('click', () => session.stop());
-  // Empties the queue; the first + button keeps the focus.
+  // Empties the queue; the first card keeps the focus.
   clear.addEventListener('click', () => {
     if (clear.disabled || locked() || !list.length) return;
     save([]);
     adds[0].focus();
   });
   function show(next) {
+    drag.cancel();
     detach();
     session = next;
     list = [];
