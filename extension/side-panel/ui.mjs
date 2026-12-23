@@ -1,5 +1,8 @@
-// Presentation only: tabs, hint toggles, range stepper, quality swatch, links between tabs, and the running bar.
-// The bar only mirrors and forwards to each routine's own stop button, so it never decides anything.
+import { mountScrollArea } from './scroll-area.mjs';
+
+// Presentation only: tabs, the dock, the scroll areas, hint toggles, range stepper, quality swatch, links between tabs,
+// and the running bar. The bar only mirrors and forwards to each routine's own stop button, so it never decides anything.
+
 // A section whose routine waits on another running one shrinks to its heading and names that
 // routine by its own section heading. Its controls stay locked by the panel's own sync.
 export function showHolder(note, heading) {
@@ -15,17 +18,41 @@ export function showHolder(note, heading) {
 export function mountUi(document) {
   const byId = id => document.getElementById(id);
 
-  // Tabs follow the ARIA tabs pattern: arrows, Home, and End move between them.
+  // Only the content between the top bar and the dock scrolls. The activity logs scroll on their own too.
+  const scroller = byId('scroller');
+  const scrollArea = mountScrollArea(scroller);
+  for (const list of document.querySelectorAll('.events')) mountScrollArea(list);
+
+  // Tabs follow the ARIA tabs pattern: arrows, Home, and End move between them. The dock shows the selected tab's
+  // main button, and a tab without one, such as Cài đặt, has no dock.
   const tabs = [...document.querySelectorAll('[role=tab]')];
   const tabFor = panelId => tabs.find(tab => tab.getAttribute('aria-controls') === panelId);
+  const dock = byId('dock');
   function selectTab(selected) {
+    const panelId = selected.getAttribute('aria-controls');
     for (const tab of tabs) {
       const on = tab === selected;
       tab.setAttribute('aria-selected', String(on));
       tab.tabIndex = on ? 0 : -1;
       byId(tab.getAttribute('aria-controls')).hidden = !on;
     }
+    let docked = false;
+    for (const group of dock.children) {
+      group.hidden = group.dataset.dock !== panelId;
+      docked ||= !group.hidden;
+    }
+    dock.hidden = !docked;
+    scroller.scrollTop = 0;
+    scrollArea.refresh();
   }
+  // Luyện shows Tự Đánh or Tự PK, with that routine's own controls and dock buttons.
+  const modePicks = [...document.querySelectorAll('[data-train-mode-pick]')];
+  function selectMode(mode) {
+    for (const pick of modePicks) pick.setAttribute('aria-pressed', String(pick.dataset.trainModePick === mode));
+    for (const view of document.querySelectorAll('[data-train-mode]')) view.hidden = view.dataset.trainMode !== mode;
+    scrollArea.refresh();
+  }
+  for (const pick of modePicks) pick.addEventListener('click', () => selectMode(pick.dataset.trainModePick));
   for (const tab of tabs) {
     tab.addEventListener('click', () => selectTab(tab));
     tab.addEventListener('keydown', event => {
@@ -42,8 +69,10 @@ export function mountUi(document) {
   function reveal(panelId, element) {
     selectTab(tabFor(panelId));
     if (!element) return;
+    const mode = element.closest('[data-train-mode]')?.dataset.trainMode;
+    if (mode) selectMode(mode);
     for (let parent = element.closest('details'); parent; parent = parent.parentElement?.closest('details')) parent.open = true;
-    element.scrollIntoView({ block: 'center' });
+    if (scroller.contains(element)) scrollArea.center(element);
     element.focus({ preventScroll: true });
   }
   for (const link of document.querySelectorAll('[data-goto]')) {
@@ -78,10 +107,10 @@ export function mountUi(document) {
   const quote = byId('travel-quote');
   const review = byId('running-review');
   const proxies = [...bar.querySelectorAll('[data-proxy]')].map(button => ({ button, source: byId(button.dataset.proxy) }));
-  const showQuote = () => reveal('combat', quote);
+  const showQuote = () => reveal('train', quote);
   let quoteShown = false;
   // A source is a stop button, or a switch whose data-mode says whether it is on, stopping, or off.
-  // Each running routine marks its tab. A teleport quote opens Tự Đánh since the quote expires.
+  // Each running routine marks its tab. A teleport quote opens Luyện since the quote expires.
   function syncBar() {
     let running = 0;
     for (const tab of tabs) tab.toggleAttribute('data-running', false);
@@ -94,7 +123,7 @@ export function mountUi(document) {
         tabFor(button.dataset.tab)?.toggleAttribute('data-running', true);
       }
     }
-    if (!quote.hidden) tabFor('combat').toggleAttribute('data-running', true);
+    if (!quote.hidden) tabFor('train').toggleAttribute('data-running', true);
     review.hidden = quote.hidden;
     bar.hidden = !running && quote.hidden;
     byId('running-count').textContent = running ? `${running} đang chạy` : 'Cần duyệt';

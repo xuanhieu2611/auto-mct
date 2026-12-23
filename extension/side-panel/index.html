@@ -25,887 +25,899 @@
     <div id="running-bar" class="running-bar" role="region" aria-label="Đang chạy" hidden>
       <span id="running-count" class="running-count"></span>
       <button type="button" id="running-review" class="rjump" hidden>Xem giá</button>
-      <button type="button" class="rstop" data-proxy="stop-training" data-tab="combat" hidden><span class="i-stop" aria-hidden="true"></span>Tự Đánh</button>
-      <button type="button" class="rstop" data-proxy="stop-pk" data-tab="pk" hidden><span class="i-stop" aria-hidden="true"></span>Tự PK</button>
+      <button type="button" class="rstop" data-proxy="stop-training" data-tab="train" hidden><span class="i-stop" aria-hidden="true"></span>Tự Đánh</button>
+      <button type="button" class="rstop" data-proxy="stop-pk" data-tab="train" hidden><span class="i-stop" aria-hidden="true"></span>Tự PK</button>
       <button type="button" class="rstop" data-proxy="stop-dungeon" data-tab="dungeon" hidden><span class="i-stop" aria-hidden="true"></span>Phó bản</button>
-      <button type="button" class="rstop" data-proxy="stop-mission" data-tab="mission" hidden><span class="i-stop" aria-hidden="true"></span>Nhiệm vụ</button>
+      <button type="button" class="rstop" data-proxy="stop-mission" data-tab="daily" hidden><span class="i-stop" aria-hidden="true"></span>Nhiệm vụ</button>
       <button type="button" class="rstop" data-proxy="stop-daily" data-tab="daily" hidden><span class="i-stop" aria-hidden="true"></span>Hàng ngày</button>
-      <button type="button" class="rstop" data-proxy="stop-escort" data-tab="more" hidden><span class="i-stop" aria-hidden="true"></span>Vận tiêu</button>
-      <button type="button" class="rstop" data-proxy="stop-assassin" data-tab="more" hidden><span class="i-stop" aria-hidden="true"></span>Thích Khách</button>
-      <button type="button" class="rstop" data-proxy="stop-arena" data-tab="more" hidden><span class="i-stop" aria-hidden="true"></span>Liên Đấu 3vs3</button>
-      <button type="button" class="rstop" data-proxy="stop-gifts" data-tab="more" hidden><span class="i-stop" aria-hidden="true"></span>Nhận quà</button>
-      <button type="button" class="rstop" data-proxy="auto-upgrade" data-tab="upgrade" hidden><span class="i-stop" aria-hidden="true"></span>Nâng võ công</button>
-      <button type="button" class="rstop" data-proxy="stop-travel" data-tab="combat" hidden><span class="i-stop" aria-hidden="true"></span>Chuyến đi</button>
+      <button type="button" class="rstop" data-proxy="stop-escort" data-tab="daily" hidden><span class="i-stop" aria-hidden="true"></span>Vận tiêu</button>
+      <button type="button" class="rstop" data-proxy="stop-assassin" data-tab="daily" hidden><span class="i-stop" aria-hidden="true"></span>Thích Khách</button>
+      <button type="button" class="rstop" data-proxy="stop-arena" data-tab="daily" hidden><span class="i-stop" aria-hidden="true"></span>Liên Đấu 3vs3</button>
+      <button type="button" class="rstop" data-proxy="stop-gifts" data-tab="daily" hidden><span class="i-stop" aria-hidden="true"></span>Nhận quà</button>
+      <button type="button" class="rstop" data-proxy="auto-upgrade" data-tab="train" hidden><span class="i-stop" aria-hidden="true"></span>Nâng võ công</button>
+      <button type="button" class="rstop" data-proxy="stop-travel" data-tab="train" hidden><span class="i-stop" aria-hidden="true"></span>Chuyến đi</button>
     </div>
-    <nav class="tabs" aria-label="Chức năng">
+    <nav class="bar" aria-label="Chức năng">
+      <span class="brand-seal han" aria-hidden="true">夢</span>
       <div role="tablist" class="tablist">
-        <button type="button" role="tab" id="tab-combat" aria-controls="combat" aria-selected="true">Tự Đánh</button>
-        <button type="button" role="tab" id="tab-pk" aria-controls="pk" aria-selected="false" tabindex="-1">PK</button>
+        <button type="button" role="tab" id="tab-train" aria-controls="train" aria-selected="true">Luyện</button>
         <button type="button" role="tab" id="tab-dungeon" aria-controls="dungeon" aria-selected="false" tabindex="-1">Phó bản</button>
-        <button type="button" role="tab" id="tab-mission" aria-controls="mission" aria-selected="false" tabindex="-1">Nhiệm vụ</button>
         <button type="button" role="tab" id="tab-daily" aria-controls="daily" aria-selected="false" tabindex="-1">Hàng ngày</button>
-        <button type="button" role="tab" id="tab-upgrade" aria-controls="upgrade" aria-selected="false" tabindex="-1">Võ công</button>
-        <button type="button" role="tab" id="tab-more" aria-controls="more" aria-selected="false" tabindex="-1">Khác</button>
+        <button type="button" role="tab" id="tab-settings" aria-controls="settings" aria-selected="false" tabindex="-1" class="tab-settings"><svg class="gear" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true" focusable="false"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg>Cài đặt</button>
       </div>
+      <span id="dev-badge" class="dev-badge" lang="en" data-dev-build></span>
     </nav>
   </div>
 
-  <div class="shell">
-    <header class="masthead">
-      <span class="brand-seal han" aria-hidden="true">夢</span>
-      <div>
-        <h1 class="cal">Auto MCT</h1>
-        <p>Mộng Chí Tôn</p>
-      </div>
-      <span id="dev-badge" class="dev-badge" lang="en" data-dev-build></span>
-    </header>
+  <div class="scroll-view viewport">
+    <div id="scroller" class="scroll-area scroller">
+      <div class="shell">
+        <section id="access" class="access" aria-labelledby="access-title" hidden>
+          <h2 id="access-title" class="access-title">Cần quyền truy cập trang game</h2>
+          <p>Cho phép Auto MCT đọc và điều khiển trò chơi trên h5.mongchiton.vn. Chrome sẽ hỏi bạn một lần.</p>
+          <button type="button" id="allow-h5" class="btn btn-ink btn-small">Cho phép truy cập</button>
+          <p id="access-status" class="status" role="status"></p>
+        </section>
 
-    <section id="access" class="access" aria-labelledby="access-title" hidden>
-      <h2 id="access-title" class="access-title">Cần quyền truy cập trang game</h2>
-      <p>Cho phép Auto MCT đọc và điều khiển trò chơi trên h5.mongchiton.vn. Chrome sẽ hỏi bạn một lần.</p>
-      <button type="button" id="allow-h5" class="btn btn-ink btn-small">Cho phép truy cập</button>
-      <p id="access-status" class="status" role="status"></p>
-    </section>
-
-    <main>
-      <section class="sect" id="combat" role="tabpanel" aria-labelledby="tab-combat">
-        <span class="watermark han" aria-hidden="true">戰</span>
-        <div class="sect-head">
-          <h2 id="training-heading" class="cal">Tự Đánh</h2>
-          <span class="seal" aria-hidden="true"><span class="seal-face han">戰</span></span>
-          <span id="training-state" class="state" data-mode="off" role="status" hidden>Tắt</span>
-        </div>
-        <p class="sect-sub">Tự đánh quanh chỗ bạn đang đứng bằng các chiêu trên thanh phím 1–0. Tắt Tự Đánh của game trước khi bắt đầu.</p>
-
-        <button id="start-training" class="btn btn-ink btn-hero"><span class="i-play" aria-hidden="true"></span>Bắt đầu</button>
-        <button id="stop-training" class="btn btn-stop btn-hero" disabled hidden><span class="i-stop" aria-hidden="true"></span>Dừng</button>
-        <p id="training-status" class="status" role="status" tabindex="-1"></p>
-        <div id="training-return" hidden>
-          <p id="travel-status" class="status" role="status" tabindex="-1"></p>
-          <button id="stop-travel" class="btn btn-stop btn-hero" disabled hidden><span class="i-stop" aria-hidden="true"></span>Dừng chuyến đi</button>
-          <section id="travel-quote" class="quote" aria-labelledby="travel-quote-name" tabindex="-1" hidden>
-            <span class="mini-label">Dịch chuyển · cần bạn duyệt</span>
-            <div class="q-npc">
-              <h3 id="travel-quote-name" class="cal"></h3>
-              <span id="travel-quote-level" class="lv"></span>
+        <main>
+          <div id="train" role="tabpanel" aria-labelledby="tab-train">
+            <div class="seg" role="group" aria-label="Cách luyện">
+              <button type="button" aria-pressed="true" data-train-mode-pick="training">Tự Đánh</button>
+              <button type="button" aria-pressed="false" data-train-mode-pick="pk">Tự PK</button>
             </div>
-            <dl class="ledger">
-              <dt>Phí dịch chuyển</dt><dd class="cal cost-dd"><span id="travel-quote-cost"></span><small>đồng</small></dd>
-              <dt>Đồng hiện có</dt><dd class="cal" id="travel-quote-copper"></dd>
-              <dt>Còn lại</dt><dd class="cal after-dd" id="travel-quote-after"></dd>
-            </dl>
-            <span class="warn">Không hoàn tác được · hết hạn sau 30 giây</span>
-            <div class="q-actions">
-              <button id="approve-travel" class="btn btn-ink"><span>Trả <span id="travel-approve-cost"></span> đồng</span></button>
-              <button id="cancel-travel" class="btn btn-ghost">Hủy</button>
+
+            <section class="sect" id="combat" aria-labelledby="training-heading" data-train-mode="training">
+              <span class="watermark han" aria-hidden="true">戰</span>
+              <div class="sect-head">
+                <h2 id="training-heading" class="cal">Tự Đánh</h2>
+                <span class="seal" aria-hidden="true"><span class="seal-face han">戰</span></span>
+                <span id="training-state" class="state" data-mode="off" role="status" hidden>Tắt</span>
+              </div>
+              <p class="sect-sub">Tự đánh quanh chỗ bạn đang đứng bằng các chiêu trên thanh phím 1–0. Tắt Tự Đánh của game trước khi bắt đầu.</p>
+
+              <p id="training-status" class="status" role="status" tabindex="-1"></p>
+              <div id="training-return" hidden>
+                <p id="travel-status" class="status" role="status" tabindex="-1"></p>
+                <button id="stop-travel" class="btn btn-stop btn-hero" disabled hidden><span class="i-stop" aria-hidden="true"></span>Dừng chuyến đi</button>
+                <section id="travel-quote" class="quote" aria-labelledby="travel-quote-name" tabindex="-1" hidden>
+                  <span class="mini-label">Dịch chuyển · cần bạn duyệt</span>
+                  <div class="q-npc">
+                    <h3 id="travel-quote-name" class="cal"></h3>
+                    <span id="travel-quote-level" class="lv"></span>
+                  </div>
+                  <dl class="ledger">
+                    <dt>Phí dịch chuyển</dt><dd class="cal cost-dd"><span id="travel-quote-cost"></span><small>đồng</small></dd>
+                    <dt>Đồng hiện có</dt><dd class="cal" id="travel-quote-copper"></dd>
+                    <dt>Còn lại</dt><dd class="cal after-dd" id="travel-quote-after"></dd>
+                  </dl>
+                  <span class="warn">Không hoàn tác được · hết hạn sau 30 giây</span>
+                  <div class="q-actions">
+                    <button id="approve-travel" class="btn btn-ink"><span>Trả <span id="travel-approve-cost"></span> đồng</span></button>
+                    <button id="cancel-travel" class="btn btn-ghost">Hủy</button>
+                  </div>
+                </section>
+              </div>
+              <dl id="training-stats" class="stats" hidden>
+                <div><dt>Thời gian</dt><dd id="training-stat-time"></dd></div>
+                <div><dt>Đồng</dt><dd id="training-stat-copper"></dd></div>
+                <div><dt>EXP</dt><dd id="training-stat-exp"></dd></div>
+              </dl>
+              <details id="training-log" class="settings log" hidden>
+                <summary><span class="log-title">Nhật ký</span><span id="training-latest" class="log-latest"></span><span id="training-note-count" class="log-count"></span></summary>
+                <div class="scroll-view"><ol id="training-events" class="events scroll-area"></ol></div>
+                <div class="log-actions">
+                  <button type="button" id="copy-training-log" class="btn btn-ghost btn-small">Sao chép nhật ký</button>
+                  <span id="copy-training-status" class="status" role="status"></span>
+                </div>
+                <p class="log-help">Gặp lỗi? Sao chép nhật ký rồi gửi cho người làm Auto MCT.</p>
+              </details>
+
+              <details id="training-settings" class="settings card" open>
+                <summary>
+                  <span class="set-title">Cài đặt</span>
+                  <span id="training-summary" class="sum-grid"></span>
+                  <span class="set-action" aria-hidden="true"></span>
+                </summary>
+                <div class="opts">
+                  <div class="basics">
+                    <div class="row">
+                      <span class="row-label" id="training-target-label">Mục tiêu</span>
+                      <label class="sel sel-wide">
+                        <select id="training-target-mode" class="input" aria-labelledby="training-target-label">
+                          <option value="monsters" selected>Chỉ đánh quái</option>
+                          <option value="all" data-note="Đánh cả người chơi khi luật PK cho phép.">Mọi mục tiêu</option>
+                          <option value="players" data-note="Đánh người chơi trong phạm vi người chơi trước mọi con quái. Chế độ PK của bạn quyết định đánh được ai.">Ưu tiên người chơi</option>
+                        </select>
+                      </label>
+                      <p id="training-target-note" class="hint" hidden></p>
+                    </div>
+
+                    <div class="row">
+                      <span class="row-label"><label for="training-whole-map"><span>Toàn bản đồ<small>đuổi mục tiêu khắp bản đồ</small></span></label>
+                        <button type="button" class="q" aria-expanded="false" aria-controls="training-whole-map-note" aria-label="Giải thích toàn bản đồ">?</button>
+                      </span>
+                      <input id="training-whole-map" class="switch" type="checkbox" role="switch" aria-describedby="training-whole-map-note">
+                      <p id="training-whole-map-note" class="hint" hidden>Đuổi mọi mục tiêu thấy được ở bất kỳ đâu trên bản đồ này. Khi không thấy ai, sẽ đi quét khắp bản đồ để tìm. Game chỉ hiện những gì ở gần bạn, nên mục tiêu ở xa chỉ hiện ra khi quét tới gần.</p>
+                    </div>
+
+                    <div class="row" id="training-range-row">
+                      <span class="row-label"><label for="training-range"><span>Phạm vi<small>tính từ chỗ bắt đầu</small></span></label>
+                        <button type="button" class="q" aria-expanded="false" aria-controls="training-range-note" aria-label="Giải thích phạm vi">?</button>
+                      </span>
+                      <div class="stepper">
+                        <button type="button" data-step="-1" aria-label="Giảm phạm vi">−</button>
+                        <input id="training-range" type="number" min="1" max="100" step="1" value="20" required
+                          inputmode="numeric" aria-describedby="training-range-note">
+                        <span class="unit-in" aria-hidden="true">ô</span>
+                        <button type="button" data-step="1" aria-label="Tăng phạm vi">+</button>
+                      </div>
+                      <p id="training-range-note" class="hint" hidden>Chỉ đánh trong phạm vi này tính từ ô bắt đầu, theo mỗi chiều. Nhặt đồ được xa thêm 5 ô, và Ưu tiên người chơi xa tới phạm vi người chơi.</p>
+                    </div>
+
+                    <div class="row" id="training-player-range-row" hidden>
+                      <span class="row-label"><label for="training-player-range"><span>Phạm vi người chơi<small>đuổi người chơi xa tới đây</small></span></label>
+                        <button type="button" class="q" aria-expanded="false" aria-controls="training-player-range-note" aria-label="Giải thích phạm vi người chơi">?</button>
+                      </span>
+                      <div class="stepper">
+                        <button type="button" data-step="-1" aria-label="Giảm phạm vi người chơi">−</button>
+                        <input id="training-player-range" type="number" min="1" max="100" step="1" value="15" required
+                          inputmode="numeric" aria-describedby="training-player-range-note">
+                        <span class="unit-in" aria-hidden="true">ô</span>
+                        <button type="button" data-step="1" aria-label="Tăng phạm vi người chơi">+</button>
+                      </div>
+                      <p id="training-player-range-note" class="hint" hidden>Đuổi người chơi cách ô bắt đầu tới mức này, kể cả ngoài phạm vi luyện, rồi đi bộ về lại phạm vi. Không nhỏ hơn phạm vi luyện.</p>
+                    </div>
+                  </div>
+
+                  <details class="fold" id="training-fold-fight">
+                    <summary>
+                      <span class="fold-head"><span class="fold-title">Cách đánh</span><small>Đánh quái nào trước, đổi quái ra sao</small></span>
+                      <span id="training-fold-fight-sum" class="fold-sum"></span>
+                    </summary>
+                    <div class="fold-body">
+                      <div class="row">
+                        <span class="row-label"><label for="training-elites"><span>Đánh Tinh Anh<small>và boss có tên</small></span></label>
+                          <button type="button" class="q" aria-expanded="false" aria-controls="training-elites-note" aria-label="Giải thích Tinh Anh">?</button>
+                        </span>
+                        <input id="training-elites" class="switch" type="checkbox" role="switch" checked aria-describedby="training-elites-note">
+                        <p id="training-elites-note" class="hint" hidden>Tinh Anh trong tầm của một chiêu đã sẵn sàng được đánh trước quái thường, và nhận mọi chiêu đến khi chết hoặc ra khỏi tầm.</p>
+                      </div>
+
+                      <div class="row">
+                        <span class="row-label"><label for="training-one-shot"><span>Một chiêu một quái<small>đổi quái sau mỗi chiêu</small></span></label>
+                          <button type="button" class="q" aria-expanded="false" aria-controls="training-one-shot-note" aria-label="Giải thích một chiêu một quái">?</button>
+                        </span>
+                        <input id="training-one-shot" class="switch" type="checkbox" role="switch" aria-describedby="training-one-shot-note">
+                        <p id="training-one-shot-note" class="hint" hidden>Hợp khi một chiêu thường giết được quái. Sau mỗi chiêu là đổi sang quái khác, đi bộ giữa các chiêu và dừng lại ra chiêu khi có chiêu sẵn sàng.</p>
+                      </div>
+
+                      <div class="row">
+                        <span class="row-label"><label for="training-tenth-kill"><span>Liên trảm thứ 10<small>dành cho quái nhiều máu nhất</small></span></label>
+                          <button type="button" class="q" aria-expanded="false" aria-controls="training-tenth-kill-note" aria-label="Giải thích Liên trảm thứ 10">?</button>
+                        </span>
+                        <input id="training-tenth-kill" class="switch" type="checkbox" role="switch" aria-describedby="training-tenth-kill-note">
+                        <p id="training-tenth-kill-note" class="hint" hidden>Theo gợi ý của game, Liên trảm thứ 10 mỗi đợt hạ ngay một quái thường. Khi đã chém 9 và chuỗi chưa hết giờ, chiêu tiếp theo nhắm vào quái thường còn nhiều máu nhất trong tầm của chiêu đã sẵn sàng. Không dùng cho Tinh Anh, boss hay người chơi. Chưa kiểm tra trong game thật.</p>
+                      </div>
+                    </div>
+                  </details>
+
+                  <details class="fold" id="training-fold-loot">
+                    <summary>
+                      <span class="fold-head"><span class="fold-title">Nhặt đồ</span><small>Tự nhặt đồ rơi theo loại bạn chọn</small></span>
+                      <span id="training-fold-loot-sum" class="fold-sum"></span>
+                    </summary>
+                    <div class="fold-body">
+                      <div class="row">
+                        <label class="row-label" for="training-loot"><span>Tự nhặt đồ rơi<small>trong phạm vi, xa thêm 5 ô</small></span></label>
+                        <input id="training-loot" class="switch" type="checkbox" role="switch" aria-controls="training-loot-filters">
+                      </div>
+                      <fieldset id="training-loot-filters" class="loot-filters" hidden disabled>
+                        <legend class="field-lbl">Loại vật phẩm</legend>
+                        <div class="loot-options chips">
+                          <label class="chip"><input type="checkbox" value="money" checked><span>Đồng</span></label>
+                          <label class="chip"><input type="checkbox" value="equip" checked><span>Trang bị</span></label>
+                          <label class="chip"><input type="checkbox" value="task" checked><span>Nhiệm vụ</span></label>
+                          <label class="chip"><input type="checkbox" value="drug" checked><span>Thuốc</span></label>
+                          <label class="chip"><input type="checkbox" value="material" checked><span>Nguyên liệu</span></label>
+                          <label class="chip"><input type="checkbox" value="other" checked><span>Khác</span></label>
+                        </div>
+                        <p id="training-loot-note" class="hint" role="status" hidden>Chọn ít nhất một loại vật phẩm.</p>
+                        <fieldset id="training-equip-filters" class="equip">
+                          <legend class="field-lbl">Lọc trang bị</legend>
+                          <div class="loot-options equip-grid">
+                            <label><span class="field-lbl">Cấp tối thiểu</span>
+                              <input id="training-loot-level" class="input" type="number" min="0" max="65535" step="1" value="0" inputmode="numeric">
+                            </label>
+                            <label><span class="field-lbl">Phẩm chất</span>
+                              <span class="sel" data-q="0"><i class="qdot" aria-hidden="true"></i>
+                                <select id="training-loot-quality" class="input">
+                                  <option value="0">Tất cả</option>
+                                  <option value="2">Lam+</option>
+                                  <option value="3">Lục+</option>
+                                  <option value="4">Tím+</option>
+                                </select>
+                              </span>
+                            </label>
+                          </div>
+                          <label class="check"><input id="training-loot-sect" type="checkbox"><span>Cùng môn phái hoặc không giới hạn</span></label>
+                        </fieldset>
+                      </fieldset>
+                    </div>
+                  </details>
+
+                  <details class="fold" id="training-fold-death">
+                    <summary>
+                      <span class="fold-head"><span class="fold-title">Khi chết</span><small>Hồi sinh, hoặc về thành rồi quay lại</small></span>
+                      <span id="training-fold-death-sum" class="fold-sum"></span>
+                    </summary>
+                    <div class="fold-body">
+                      <div class="row">
+                        <span class="row-label"><label for="training-revive"><span>Hồi sinh tại chỗ<small>bằng Hoa Hồng</small></span></label>
+                          <button type="button" class="q" aria-expanded="false" aria-controls="training-revive-note" aria-label="Giải thích hồi sinh">?</button>
+                        </span>
+                        <input id="training-revive" class="switch" type="checkbox" role="switch" aria-describedby="training-revive-note" checked>
+                        <p id="training-revive-note" class="hint" hidden>Mỗi lần chết có thể dùng một Hoa Hồng để hồi sinh rồi đánh tiếp. Không bao giờ mua Hoa Hồng.</p>
+                      </div>
+
+                      <div class="row">
+                        <span class="row-label"><label for="training-walk-back"><span>Quay lại chỗ luyện<small>khi chết về thành</small></span></label>
+                          <button type="button" class="q" aria-expanded="false" aria-controls="training-walk-back-note" aria-label="Giải thích quay lại chỗ luyện">?</button>
+                        </span>
+                        <input id="training-walk-back" class="switch" type="checkbox" role="switch" aria-describedby="training-walk-back-note">
+                        <p id="training-walk-back-note" class="hint" hidden>Khi Hoa Hồng không hồi sinh được, tự bấm Về thành, quay lại chỗ bắt đầu luyện rồi luyện tiếp với cùng cài đặt. Có Võ Lâm Lệnh thì game có thể dịch chuyển miễn phí trước khi đi bộ. Lần nào chết cũng quay lại, không giới hạn. Cổ Mộ Mật Thất 3 đến 5 chờ bạn duyệt trong 30 giây.</p>
+                      </div>
+                    </div>
+                  </details>
+
+                  <details class="fold" id="training-fold-items">
+                    <summary>
+                      <span class="fold-head"><span class="fold-title">Dùng đồ trong túi</span><small>Chỉ dùng đồ có sẵn, không mua thêm</small></span>
+                      <span id="training-fold-items-sum" class="fold-sum"></span>
+                    </summary>
+                    <div class="fold-body">
+                      <div class="row">
+                        <span class="row-label"><label for="training-exp-pill"><span>Tự dùng Kinh Nghiệm Đơn x2<small>khi chưa có hiệu ứng</small></span></label>
+                          <button type="button" class="q" aria-expanded="false" aria-controls="training-exp-pill-note" aria-label="Giải thích Kinh Nghiệm Đơn x2">?</button>
+                        </span>
+                        <input id="training-exp-pill" class="switch" type="checkbox" role="switch" aria-describedby="training-exp-pill-note">
+                        <p id="training-exp-pill-note" class="hint" hidden>Dùng một Kinh Nghiệm Đơn x2 có sẵn trong túi khi chưa có hiệu ứng của Kinh Nghiệm Đơn.</p>
+                      </div>
+                      <div class="row">
+                        <span class="row-label"><label for="training-repair-stone"><span>Tự dùng Đá Mài<small>khi trang bị hỏng</small></span></label>
+                          <button type="button" class="q" aria-expanded="false" aria-controls="training-repair-stone-note" aria-label="Giải thích Đá Mài">?</button>
+                        </span>
+                        <input id="training-repair-stone" class="switch" type="checkbox" role="switch" aria-describedby="training-repair-stone-note">
+                        <p id="training-repair-stone-note" class="hint" hidden>Dùng một Đá Mài có sẵn trong túi khi độ bền của trang bị đang mặc về 0.</p>
+                      </div>
+                    </div>
+                  </details>
+
+                  <details class="fold" id="training-fold-outings">
+                    <summary>
+                      <span class="fold-head"><span class="fold-title">Chuyến phụ</span><small>Tạm dừng đi việc khác, xong quay lại luyện</small></span>
+                      <span id="training-fold-outings-sum" class="fold-sum"></span>
+                    </summary>
+                    <div class="fold-body">
+                      <div class="row">
+                        <span class="row-label"><label for="training-repair"><span>Sửa đồ<small>Sửa đặc biệt, tối đa 500.000 đồng</small></span></label>
+                          <button type="button" class="q" aria-expanded="false" aria-controls="training-repair-note" aria-label="Giải thích sửa đồ">?</button>
+                        </span>
+                        <input id="training-repair" class="switch" type="checkbox" role="switch" aria-describedby="training-repair-note">
+                        <p id="training-repair-note" class="hint" hidden>Khi trang bị bị hỏng và túi không còn Đá Mài, tới Tương Dương dùng Sửa đặc biệt, tối đa 500.000 đồng, rồi quay lại luyện tiếp.</p>
+                      </div>
+
+                      <div class="row">
+                        <span class="row-label"><label for="training-potions"><span>Mua thuốc<small>khi hết một loại trong danh sách</small></span></label>
+                          <button type="button" class="q" aria-expanded="false" aria-controls="training-potions-note" aria-label="Giải thích mua thuốc">?</button>
+                        </span>
+                        <input id="training-potions" class="switch" type="checkbox" role="switch" aria-controls="training-potion-editor" aria-describedby="training-potions-note">
+                        <p id="training-potions-note" class="hint" hidden>Khi hết một loại thuốc trong danh sách, tới Tương Dương mua bổ sung các loại trong danh sách tới đúng số lượng đã ghi, không vượt quá số đồng tối đa mỗi chuyến, rồi quay lại luyện tiếp.</p>
+                      </div>
+                      <div id="training-potion-editor" class="sub" hidden>
+                        <label><span class="field-lbl">Tối đa mỗi chuyến (đồng)</span>
+                          <input id="training-potion-cap" class="input" type="number" min="1" max="9007199254740991" step="1" required inputmode="numeric">
+                        </label>
+                        <div id="training-potion-list" class="potion-list"></div>
+                      </div>
+
+                      <div class="row">
+                        <span class="row-label"><label for="training-boss-hunt"><span>Săn Boss thế giới<small>chỉ những boss bạn chọn</small></span></label>
+                          <button type="button" class="q" aria-expanded="false" aria-controls="training-boss-hunt-note" aria-label="Giải thích săn Boss thế giới">?</button>
+                        </span>
+                        <input id="training-boss-hunt" class="switch" type="checkbox" role="switch" aria-controls="training-boss-picker" aria-describedby="training-boss-hunt-note">
+                        <p id="training-boss-hunt-note" class="hint" hidden>Khi tới lượt Boss thế giới, đi qua các kênh để đánh những boss đã chọn, rồi quay lại luyện tiếp. Bỏ qua boss khi có từ 5 người chơi ở gần.</p>
+                      </div>
+                      <fieldset id="training-boss-picker" class="loot-filters sub" hidden>
+                        <legend class="field-lbl">Boss</legend>
+                        <div id="training-boss-list" class="loot-options"></div>
+                        <button type="button" id="training-refresh-bosses" class="btn btn-ghost btn-small">Làm mới</button>
+                        <p id="training-boss-status" class="hint" role="status" hidden></p>
+                      </fieldset>
+
+                      <div class="row">
+                        <span class="row-label"><label for="training-soc-bau"><span>Săn Sóc Báu<small>13:00 và 19:00, mỗi lần 30 phút</small></span></label>
+                          <button type="button" class="q" aria-expanded="false" aria-controls="training-soc-bau-note" aria-label="Giải thích săn Sóc Báu">?</button>
+                        </span>
+                        <input id="training-soc-bau" class="switch" type="checkbox" role="switch" aria-describedby="training-soc-bau-note">
+                        <p id="training-soc-bau-note" class="hint" hidden>Từ 13:00 đến 13:30 và 19:00 đến 19:30 (giờ Việt Nam), đi qua các kênh ở Tương Dương để đánh Sóc Báu, rồi quay lại luyện tiếp.</p>
+                      </div>
+
+                      <div class="row">
+                        <span class="row-label"><label for="training-spot-rotation"><span>Đổi chỗ luyện<small>khi ít quái, cần từ 2 chỗ luyện</small></span></label>
+                          <button type="button" class="q" aria-expanded="false" aria-controls="training-spot-note" aria-label="Giải thích đổi chỗ luyện">?</button>
+                        </span>
+                        <input id="training-spot-rotation" class="switch" type="checkbox" role="switch" aria-describedby="training-spot-note">
+                        <p id="training-spot-note" class="hint" hidden>Cần ít nhất 2 chỗ luyện. Khi có ít hơn 2 quái trong phạm vi suốt 30 giây, nhân vật đi tới chỗ tiếp theo.</p>
+                      </div>
+                      <div class="sub spots">
+                        <h4 id="training-spots-label" class="field-lbl">Các chỗ luyện</h4>
+                        <ol id="training-spots" class="spot-list" aria-labelledby="training-spots-label" hidden></ol>
+                        <p class="spot-help">Đứng ở chỗ muốn luyện rồi bấm Thêm chỗ này.</p>
+                        <button type="button" id="training-add-spot" class="btn btn-ghost btn-small">Thêm chỗ này</button>
+                        <p id="training-add-spot-status" class="hint" role="status" hidden></p>
+                      </div>
+                    </div>
+                  </details>
+
+                  <details class="fold" id="training-fold-pk">
+                    <summary>
+                      <span class="fold-head"><span class="fold-title">Người chơi (PK)</span><small>Chặn hoặc chừa người chơi, nhảy khi PK</small></span>
+                      <span id="training-fold-pk-sum" class="fold-sum"></span>
+                    </summary>
+                    <div class="fold-body">
+                      <div class="row" id="training-intercept-row">
+                        <span class="row-label"><label for="training-intercept-name"><span>Chặn nhân vật theo tên<small>bỏ trống để tắt</small></span></label>
+                          <button type="button" class="q" aria-expanded="false" aria-controls="training-intercept-note" aria-label="Giải thích chặn nhân vật theo tên">?</button>
+                        </span>
+                        <textarea id="training-intercept-name" class="input" rows="2" spellcheck="false" autocomplete="off" aria-describedby="training-intercept-note"></textarea>
+                        <p id="training-intercept-note" class="hint" hidden>Nhập đúng tên nhân vật, kể cả chữ hoa và dấu, mỗi tên một dòng hoặc cách nhau bằng dấu phẩy. Trong Chỉ đánh quái, chỉ những người trong danh sách được chọn làm mục tiêu ngoài quái. Tự Đánh đuổi từng người một, kể cả ngoài phạm vi luyện. Nếu mục tiêu chết mà còn trong tầm nhìn, Tự Đánh nhảy quanh chờ hồi sinh.</p>
+                      </div>
+
+                      <div class="row" id="training-jump-row" hidden>
+                        <span class="row-label"><label for="training-jump"><span>Nhảy liên tục khi PK<small>bằng Khinh công</small></span></label>
+                          <button type="button" class="q" aria-expanded="false" aria-controls="training-jump-note" aria-label="Giải thích nhảy liên tục khi PK">?</button>
+                        </span>
+                        <input id="training-jump" class="switch" type="checkbox" role="switch" aria-describedby="training-jump-note">
+                        <p id="training-jump-note" class="hint" hidden>Trong lúc đánh người chơi, nhảy liên tục theo kiểu đã chọn, gần như không đáp đất. Chiêu vẫn ra trên không. Người chơi ngoài tầm thì nhảy tới gần. Hết Thể lực thì đánh dưới đất cho tới khi đủ để nhảy lại. Liên Đấu 3vs3 và Thích Khách nhảy theo cài đặt của tab PK.</p>
+                      </div>
+                      <div class="row" id="training-pk-jump-style-row" hidden>
+                        <label class="row-label" for="training-pk-jump-style">Kiểu nhảy</label>
+                        <span class="sel sel-wide"><select id="training-pk-jump-style" class="input">
+                          <option value="around">Quanh mục tiêu</option>
+                          <option value="retreat">Lùi giữ tầm</option>
+                        </select></span>
+                      </div>
+
+                      <div class="row" id="training-spare-row" hidden>
+                        <span class="row-label"><span id="training-spare-label">Chừa người chơi<small>không nhắm, không đánh trả</small></span>
+                          <button type="button" class="q" aria-expanded="false" aria-controls="training-spare-note" aria-label="Giải thích chừa người chơi">?</button>
+                        </span>
+                        <div id="training-spare" class="spare-options" role="group" aria-labelledby="training-spare-label" aria-describedby="training-spare-note">
+                          <div class="chips">
+                            <label class="chip"><input type="checkbox" value="guild"><span>Chừa bang hội</span></label>
+                            <label class="chip"><input type="checkbox" value="party"><span>Chừa tổ đội</span></label>
+                            <label class="chip"><input type="checkbox" value="spouse"><span>Chừa phu thê</span></label>
+                          </div>
+                          <label for="training-spare-names" class="field-lbl">Chừa theo tên</label>
+                          <textarea id="training-spare-names" class="input" rows="3" spellcheck="false" aria-describedby="training-spare-name-format"></textarea>
+                          <p id="training-spare-name-format" class="field-note">Nhập đúng tên nhân vật, mỗi tên một dòng hoặc cách nhau bằng dấu phẩy.</p>
+                        </div>
+                        <p id="training-spare-note" class="hint" hidden>Có thể chọn nhiều mục cùng lúc. Người khớp với bất kỳ lựa chọn hoặc tên nào sẽ không bị nhắm, đuổi hay đánh trả, kể cả ở nơi PK Toàn thể như Cổ Mộ. Nếu không đọc được thông tin đã chọn, Tự Đánh sẽ không bắt đầu hoặc sẽ ngừng nhắm người chơi. Luật PK vẫn áp dụng, và chiêu diện rộng vẫn có thể trúng người được chừa.</p>
+                      </div>
+                    </div>
+                  </details>
+                  <p class="opts-foot">Cài đặt được lưu tự động và khóa lại trong lúc Tự Đánh chạy.</p>
+                </div>
+              </details>
+            </section>
+
+            <section class="sect" id="pk" aria-labelledby="pk-heading" data-train-mode="pk" hidden>
+              <span class="watermark han" aria-hidden="true">鬥</span>
+              <div class="sect-head">
+                <h2 id="pk-heading" class="cal">Tự PK</h2>
+                <span class="seal" aria-hidden="true"><span class="seal-face han">鬥</span></span>
+                <span id="pk-state" class="state" data-mode="off" role="status" hidden>Tắt</span>
+                <span id="pk-lock" class="lock-note" hidden></span>
+              </div>
+              <p class="sect-sub">Chỉ đánh người chơi mà chế độ PK của bạn cho phép, bằng các chiêu trên thanh phím 1–0, không bao giờ đánh quái. Không tự hồi sinh. Tắt Tự Đánh của game trước khi bắt đầu.</p>
+
+              <p id="pk-status" class="status" role="status" tabindex="-1"></p>
+              <details id="pk-log" class="settings log" hidden>
+                <summary><span class="log-title">Nhật ký</span><span id="pk-latest" class="log-latest"></span><span id="pk-note-count" class="log-count"></span></summary>
+                <div class="scroll-view"><ol id="pk-events" class="events scroll-area"></ol></div>
+                <div class="log-actions">
+                  <button type="button" id="copy-pk-log" class="btn btn-ghost btn-small">Sao chép nhật ký</button>
+                  <span id="copy-pk-status" class="status" role="status"></span>
+                </div>
+                <p class="log-help">Gặp lỗi? Sao chép nhật ký rồi gửi cho người làm Auto MCT.</p>
+              </details>
+
+              <details id="pk-settings" class="settings card" open>
+                <summary>
+                  <span class="set-title">Cài đặt</span>
+                  <span id="pk-summary" class="sum-grid"></span>
+                  <span class="set-action" aria-hidden="true"></span>
+                </summary>
+                <div class="opts">
+                  <div class="basics">
+                    <div class="row">
+                      <span class="row-label"><label for="pk-whole-map"><span>Toàn bản đồ<small>đi tìm người chơi khắp bản đồ</small></span></label>
+                        <button type="button" class="q" aria-expanded="false" aria-controls="pk-whole-map-note" aria-label="Giải thích toàn bản đồ">?</button>
+                      </span>
+                      <input id="pk-whole-map" class="switch" type="checkbox" role="switch" checked aria-describedby="pk-whole-map-note">
+                      <p id="pk-whole-map-note" class="hint" hidden>Đuổi người chơi thấy được ở bất kỳ đâu trên bản đồ này. Khi không thấy ai, tới chỗ vừa thấy người chơi trong 30 giây qua, rồi ra giữa bản đồ, rồi quét khắp bản đồ để tìm. Game chỉ hiện những gì ở gần bạn, nên người ở xa chỉ hiện ra khi tới gần.</p>
+                    </div>
+
+                    <div class="row" id="pk-range-row" hidden>
+                      <span class="row-label"><label for="pk-range"><span>Phạm vi<small>tính từ chỗ bắt đầu</small></span></label>
+                        <button type="button" class="q" aria-expanded="false" aria-controls="pk-range-note" aria-label="Giải thích phạm vi">?</button>
+                      </span>
+                      <div class="stepper">
+                        <button type="button" data-step="-1" aria-label="Giảm phạm vi">−</button>
+                        <input id="pk-range" type="number" min="1" max="100" step="1" value="20" required
+                          inputmode="numeric" aria-describedby="pk-range-note">
+                        <span class="unit-in" aria-hidden="true">ô</span>
+                        <button type="button" data-step="1" aria-label="Tăng phạm vi">+</button>
+                      </div>
+                      <p id="pk-range-note" class="hint" hidden>Chỉ đánh người chơi trong phạm vi này tính từ ô bắt đầu, theo mỗi chiều. Không thấy ai thì đứng chờ.</p>
+                    </div>
+
+                    <div class="row">
+                      <span class="row-label"><label for="pk-jump"><span>Nhảy liên tục khi PK<small>bằng Khinh công</small></span></label>
+                        <button type="button" class="q" aria-expanded="false" aria-controls="pk-jump-note" aria-label="Giải thích nhảy liên tục khi PK">?</button>
+                      </span>
+                      <input id="pk-jump" class="switch" type="checkbox" role="switch" aria-describedby="pk-jump-note">
+                      <p id="pk-jump-note" class="hint" hidden>Trong lúc đánh người chơi, nhảy liên tục theo kiểu đã chọn, gần như không đáp đất. Chiêu vẫn ra trên không. Người chơi ngoài tầm thì nhảy tới gần, kể cả từ lúc đang đi tìm. Hết Thể lực thì đánh dưới đất cho tới khi đủ để nhảy lại. Cũng dùng cho Liên Đấu 3vs3 và Thích Khách.</p>
+                    </div>
+                    <div class="row" id="pk-jump-style-row" hidden>
+                      <label class="row-label" for="pk-jump-style">Kiểu nhảy</label>
+                      <span class="sel sel-wide"><select id="pk-jump-style" class="input">
+                        <option value="around">Quanh mục tiêu</option>
+                        <option value="retreat">Lùi giữ tầm</option>
+                      </select></span>
+                    </div>
+
+                    <div class="row">
+                      <span class="row-label"><span id="pk-spare-label">Chừa người chơi<small>không nhắm, không đánh trả</small></span>
+                        <button type="button" class="q" aria-expanded="false" aria-controls="pk-spare-note" aria-label="Giải thích chừa người chơi">?</button>
+                      </span>
+                      <div id="pk-spare" class="spare-options" role="group" aria-labelledby="pk-spare-label" aria-describedby="pk-spare-note">
+                        <div class="chips">
+                          <label class="chip"><input type="checkbox" value="guild"><span>Chừa bang hội</span></label>
+                          <label class="chip"><input type="checkbox" value="party" checked><span>Chừa tổ đội</span></label>
+                          <label class="chip"><input type="checkbox" value="spouse"><span>Chừa phu thê</span></label>
+                        </div>
+                        <label for="pk-spare-names" class="field-lbl">Chừa theo tên</label>
+                        <textarea id="pk-spare-names" class="input" rows="3" spellcheck="false" aria-describedby="pk-spare-name-format"></textarea>
+                        <p id="pk-spare-name-format" class="field-note">Nhập đúng tên nhân vật, mỗi tên một dòng hoặc cách nhau bằng dấu phẩy.</p>
+                      </div>
+                      <p id="pk-spare-note" class="hint" hidden>Có thể chọn nhiều mục cùng lúc. Người khớp với bất kỳ lựa chọn hoặc tên nào sẽ không bị nhắm, đuổi hay đánh trả, kể cả ở nơi PK Toàn thể như Cổ Mộ. Nếu không đọc được thông tin đã chọn, Tự PK sẽ không bắt đầu hoặc sẽ ngừng nhắm người chơi. Luật PK vẫn áp dụng, và chiêu diện rộng vẫn có thể trúng người được chừa.</p>
+                    </div>
+                  </div>
+                  <p class="opts-foot">Cài đặt được lưu tự động và khóa lại trong lúc Tự PK chạy.</p>
+                </div>
+              </details>
+            </section>
+
+            <section class="sect" id="upgrade" aria-labelledby="upgrade-heading">
+              <span class="watermark han" aria-hidden="true">修</span>
+              <div class="sect-head">
+                <h2 id="upgrade-heading" class="cal">Võ công</h2>
+                <span class="seal" aria-hidden="true"><span class="seal-face han">修</span></span>
+              </div>
+
+              <div class="block">
+                <div class="row row-top">
+                  <span class="row-label"><label for="auto-upgrade" id="auto-heading"><span>Tự nâng võ công<small>khi độ luyện đầy</small></span></label>
+                    <button type="button" class="q" aria-expanded="false" aria-controls="auto-note" aria-label="Giải thích tự nâng võ công">?</button>
+                  </span>
+                  <input id="auto-upgrade" class="switch" type="checkbox" role="switch" data-mode="off" aria-describedby="auto-cost">
+                  <p id="auto-note" class="hint" hidden>Nâng các võ công đã luyện đầy trước, rồi đến từng thông báo “Độ luyện … đã đạt tối đa” mới. Mỗi lần một võ công, không bao giờ dùng Võ Công Đơn, và không thử lại một lần nâng chưa chắc chắn. Tự Đánh vẫn chạy song song.</p>
+                </div>
+                <p id="auto-cost" class="sect-sub">Tốn đồng, không bao giờ dùng chân khí.</p>
+                <p id="auto-line" class="status up-line" hidden><span id="auto-status" role="status" tabindex="-1"></span><span id="auto-count" class="count" hidden></span></p>
+              </div>
+            </section>
+          </div>
+
+          <section class="sect" id="dungeon" role="tabpanel" aria-labelledby="tab-dungeon" hidden>
+            <span class="watermark han" aria-hidden="true">副</span>
+            <div class="sect-head">
+              <h2 id="dungeon-heading" class="cal">Phó bản</h2>
+              <span class="seal" aria-hidden="true"><span class="seal-face han">副</span></span>
+              <button type="button" class="q" aria-expanded="false" aria-controls="dungeon-note" aria-label="Giải thích phó bản">?</button>
+              <span id="dungeon-state" class="state" data-mode="off" role="status" hidden>Tắt</span>
+              <span id="dungeon-lock" class="lock-note" hidden></span>
+            </div>
+            <p class="sect-sub">Thêm phó bản vào hàng chờ rồi bấm Bắt đầu, ở Tương Dương hoặc trong phó bản đầu tiên.</p>
+            <p id="dungeon-note" class="hint" hidden>Auto MCT không mua gì và chỉ vào phó bản bằng lượt Thường, độ khó Sơ. Nó chỉ tự xác nhận “Đồng ý rời khỏi bản đồ?” ở cổng sau khi đã hết quái (Vạn Thú tính cả 4 phút không thấy quái sống), hoặc ở tầng 16 của Mê Cung, và ở Thiên Quan, “Vào bản đồ này cần tốn một Hoa Hồng” ở cổng sang ải sau.</p>
+
+            <div class="field">
+              <span id="dungeon-add-label" class="field-lbl">Thêm vào hàng chờ</span>
+              <ul id="dungeon-add" class="dadd-list" aria-labelledby="dungeon-add-label"></ul>
+              <div id="dungeon-about" class="dadd-about"></div>
+            </div>
+
+            <div class="field">
+              <span class="field-head">
+                <span id="dungeon-list-label" class="field-lbl">Hàng chờ <span id="dungeon-count"></span></span>
+                <button type="button" class="q" aria-expanded="false" aria-controls="dungeon-list-note" aria-label="Giải thích hàng chờ">?</button>
+                <button type="button" id="dungeon-clear" class="link">Xóa hết</button>
+              </span>
+              <p id="dungeon-list-note" class="hint" hidden>Bắt đầu chạy lần lượt từng dòng của hàng chờ, từ trên xuống, mỗi dòng một lần. Bấm + nhiều lần để chạy một phó bản nhiều lần, hoặc xen kẽ các phó bản, rồi đổi thứ tự bằng ↑ ↓ và bỏ dòng bằng ×. Dòng nào hết lượt, chưa đủ cấp hoặc không vào được thì bỏ qua và sang dòng sau. Nếu một phó bản phải dừng giữa chừng, cả hàng chờ dừng theo. Hết lượt: chạy phó bản của dòng đó lặp lại tới khi danh sách của Truyền Tống báo đã hết lượt, rồi sang dòng sau. Mỗi lần vào lại, số lượt đã dùng phải tăng so với lần trước, nếu không thì thôi lặp. Một chiêu một quái: bật nếu một chiêu thường đủ hạ quái của phó bản đó. Tự đổi mục tiêu sau mỗi chiêu, rồi có thể quay lại đánh quái còn sống. Boss và Tinh Anh vẫn nhận mọi chiêu.</p>
+              <ol id="dungeon-list" class="dlist" aria-labelledby="dungeon-list-label"></ol>
+              <p id="dungeon-empty" class="about">Hàng chờ trống. Bấm một nút + ở trên để thêm phó bản.</p>
+            </div>
+
+            <div class="row">
+              <span class="row-label"><label for="dungeon-boss-spacing"><span>Giữ khoảng cách với boss<small>ra chiêu rồi lùi khi boss ở gần</small></span></label>
+                <button type="button" class="q" aria-expanded="false" aria-controls="dungeon-boss-spacing-note" aria-label="Giải thích giữ khoảng cách với boss">?</button>
+              </span>
+              <input id="dungeon-boss-spacing" class="switch" type="checkbox" role="switch" aria-describedby="dungeon-boss-spacing-note">
+              <p id="dungeon-boss-spacing-note" class="hint" hidden>Sau khi ra chiêu vào boss hoặc Tinh Anh ở gần, nhân vật lùi tối đa 2 ô nếu có đường an toàn và vẫn trong tầm của ít nhất một chiêu. Quái thường không đổi cách đánh.</p>
+            </div>
+
+            <div class="row">
+              <span class="row-label"><label for="dungeon-revive"><span>Hồi sinh tại chỗ<small>bằng Hoa Hồng</small></span></label>
+                <button type="button" class="q" aria-expanded="false" aria-controls="dungeon-revive-note" aria-label="Giải thích hồi sinh trong phó bản">?</button>
+              </span>
+              <input id="dungeon-revive" class="switch" type="checkbox" role="switch" aria-describedby="dungeon-revive-note" checked>
+              <p id="dungeon-revive-note" class="hint" hidden>Mỗi lần chết khi đang đánh trong phó bản, bấm Hồi sinh của game một lần, dùng một Hoa Hồng, rồi đánh tiếp. Hết Hoa Hồng thì chờ bạn chọn. Không bao giờ mua Hoa Hồng.</p>
+            </div>
+
+            <p id="dungeon-queue" class="status progress"></p>
+            <p id="dungeon-progress" class="status progress"></p>
+            <p id="dungeon-status" class="status" role="status" tabindex="-1"></p>
+            <ul id="dungeon-results" class="capabilities" hidden></ul>
+
+            <p class="linked">
+              <span class="linked-key">Nhặt đồ</span>
+              <span id="dungeon-loot" class="linked-value"></span>
+              <button type="button" class="link" data-goto="train" data-focus="training-loot">Đổi trong Tự Đánh</button>
+            </p>
+
+            <div class="dev" lang="en" data-dev>
+              <h3 class="mini-label">Developer · map probe</h3>
+              <button id="check-dungeon" class="btn btn-ghost btn-small">Check map</button>
+              <ul id="dungeon-facts" class="capabilities" hidden></ul>
             </div>
           </section>
-        </div>
-        <dl id="training-stats" class="stats" hidden>
-          <div><dt>Thời gian</dt><dd id="training-stat-time"></dd></div>
-          <div><dt>Đồng</dt><dd id="training-stat-copper"></dd></div>
-          <div><dt>EXP</dt><dd id="training-stat-exp"></dd></div>
-        </dl>
-        <details id="training-log" class="settings log" hidden>
-          <summary><span class="log-title">Nhật ký</span><span id="training-latest" class="log-latest"></span><span id="training-note-count" class="log-count"></span></summary>
-          <ol id="training-events" class="events"></ol>
-          <div class="log-actions">
-            <button type="button" id="copy-training-log" class="btn btn-ghost btn-small">Sao chép nhật ký</button>
-            <span id="copy-training-status" class="status" role="status"></span>
-          </div>
-          <p class="log-help">Gặp lỗi? Sao chép nhật ký rồi gửi cho người làm Auto MCT.</p>
-        </details>
 
-        <details id="training-settings" class="settings card" open>
-          <summary>
-            <span class="set-title">Cài đặt</span>
-            <span id="training-summary" class="sum-grid"></span>
-            <span class="set-action" aria-hidden="true"></span>
-          </summary>
-          <div class="opts">
-            <div class="basics">
-              <div class="row">
-                <span class="row-label" id="training-target-label">Mục tiêu</span>
-                <label class="sel sel-wide">
-                  <select id="training-target-mode" class="input" aria-labelledby="training-target-label">
-                    <option value="monsters" selected>Chỉ đánh quái</option>
-                    <option value="all" data-note="Đánh cả người chơi khi luật PK cho phép.">Mọi mục tiêu</option>
-                    <option value="players" data-note="Đánh người chơi trong phạm vi người chơi trước mọi con quái. Chế độ PK của bạn quyết định đánh được ai.">Ưu tiên người chơi</option>
-                  </select>
-                </label>
-                <p id="training-target-note" class="hint" hidden></p>
+          <div id="daily" role="tabpanel" aria-labelledby="tab-daily" hidden>
+            <section class="sect" aria-labelledby="daily-heading">
+              <span class="watermark han" aria-hidden="true">日</span>
+              <div class="sect-head">
+                <h2 id="daily-heading" class="cal">Hàng ngày</h2>
+                <span class="seal" aria-hidden="true"><span class="seal-face han">日</span></span>
+                <button type="button" class="q" aria-expanded="false" aria-controls="daily-note" aria-label="Giải thích hàng ngày">?</button>
+                <span id="daily-state" class="state" data-mode="off" role="status" hidden>Tắt</span>
+                <span id="daily-lock" class="lock-note" hidden></span>
+              </div>
+              <p class="sect-sub">Bật các bước rồi bấm Bắt đầu. Auto MCT chạy lần lượt từng bước đã bật, từ trên xuống.</p>
+              <p id="daily-note" class="hint" hidden>Mỗi bước chạy như ở tab của nó, với cài đặt của tab đó. Bước nào xong, hết lượt, hoặc không làm được lúc này thì bỏ qua và sang bước sau. Một lần Nhiệm vụ quá 15 phút cũng sang bước sau. Bước nào phải dừng để chờ bạn, như gặp hộp thoại lạ hoặc nhân vật chết, thì cả chuỗi dừng theo. Dừng sẽ dừng bước đang chạy.</p>
+
+              <div class="field">
+                <span id="daily-steps-label" class="field-lbl">Các bước</span>
+                <ol id="daily-steps" class="dlist" aria-labelledby="daily-steps-label"></ol>
+              </div>
+
+              <div class="field">
+                <label class="field-lbl" for="daily-raise">Tăng phần thưởng</label>
+                <span class="sel"><select id="daily-raise" class="input" aria-describedby="daily-raise-about">
+                  <option value="off">Không tăng</option>
+                  <option value="prize">Lần 10, 20: tới khi có Chân Long Đồng Nhân</option>
+                  <option value="top">Mọi lần: lên mức 10</option>
+                </select></span>
+                <p id="daily-raise-about" class="about"></p>
               </div>
 
               <div class="row">
-                <span class="row-label"><label for="training-whole-map"><span>Toàn bản đồ<small>đuổi mục tiêu khắp bản đồ</small></span></label>
-                  <button type="button" class="q" aria-expanded="false" aria-controls="training-whole-map-note" aria-label="Giải thích toàn bản đồ">?</button>
+                <span class="row-label"><label for="daily-skip"><span>Chỉ làm lần 10, 20<small>hủy các lần khác</small></span></label>
+                  <button type="button" class="q" aria-expanded="false" aria-controls="daily-skip-note" aria-label="Giải thích chỉ làm lần 10, 20">?</button>
                 </span>
-                <input id="training-whole-map" class="switch" type="checkbox" role="switch" aria-describedby="training-whole-map-note">
-                <p id="training-whole-map-note" class="hint" hidden>Đuổi mọi mục tiêu thấy được ở bất kỳ đâu trên bản đồ này. Khi không thấy ai, sẽ đi quét khắp bản đồ để tìm. Game chỉ hiện những gì ở gần bạn, nên mục tiêu ở xa chỉ hiện ra khi quét tới gần.</p>
+                <input id="daily-skip" class="switch" type="checkbox" role="switch" aria-describedby="daily-skip-note">
+                <p id="daily-skip-note" class="hint" hidden>Chỉ cho Nhiệm vụ ngày. Ngay sau khi nhận một lần không phải lần 10 hoặc 20, mở lần đó trong Bảng nhiệm vụ của game, bấm Hủy rồi Xác nhận một lần, để đi thẳng tới lần 10 và 20. Lần đã đủ mục tiêu thì vẫn trả. Game cảnh báo hủy nhiệm vụ tuần hoàn có thể làm mất phần thưởng cuối cùng. Nếu game không tính lần đã hủy thì dừng ngay.</p>
               </div>
 
-              <div class="row" id="training-range-row">
-                <span class="row-label"><label for="training-range"><span>Phạm vi<small>tính từ chỗ bắt đầu</small></span></label>
-                  <button type="button" class="q" aria-expanded="false" aria-controls="training-range-note" aria-label="Giải thích phạm vi">?</button>
+              <p id="daily-progress" class="status progress"></p>
+              <p id="daily-status" class="status" role="status" tabindex="-1"></p>
+              <ul id="daily-results" class="capabilities" hidden></ul>
+
+              <p class="linked">
+                <span class="linked-key">Nhặt đồ</span>
+                <span id="daily-loot" class="linked-value"></span>
+                <button type="button" class="link" data-goto="train" data-focus="training-loot">Đổi trong Tự Đánh</button>
+              </p>
+              <p class="linked">
+                <span class="linked-key">Phó bản</span>
+                <span id="daily-dungeons" class="linked-value"></span>
+                <button type="button" class="link" data-goto="dungeon" data-focus="dungeon-list-label">Đổi trong Phó bản</button>
+              </p>
+              <p class="linked">
+                <span class="linked-key">Chỗ luyện</span>
+                <span id="daily-spot" class="linked-value"></span>
+                <button type="button" class="link" data-goto="train" data-focus="start-training">Mở Tự Đánh</button>
+              </p>
+            </section>
+
+            <section class="sect" id="mission" aria-labelledby="mission-heading">
+              <span class="watermark han" aria-hidden="true">任</span>
+              <div class="sect-head">
+                <h2 id="mission-heading" class="cal">Nhiệm vụ</h2>
+                <span class="seal" aria-hidden="true"><span class="seal-face han">任</span></span>
+                <button type="button" class="q" aria-expanded="false" aria-controls="mission-note" aria-label="Giải thích nhiệm vụ">?</button>
+                <span id="mission-state" class="state" data-mode="off" role="status" hidden>Tắt</span>
+                <span id="mission-lock" class="lock-note" hidden></span>
+              </div>
+              <p class="sect-sub">Chọn nhiệm vụ rồi bấm Bắt đầu. Auto MCT làm từng lần cho tới khi hết lượt.</p>
+              <p id="mission-note" class="hint" hidden>Auto MCT nhận và trả nhiệm vụ ở Trưởng Lão, chỉ đánh đúng quái của nhiệm vụ, và đi bằng tự tìm đường của game, chỉ bay khi được miễn phí. Lần Thu thập thì nó mua đúng số cần ở NPC bán tại chỗ của nhiệm vụ, tối đa 20.000 đồng kể cả thuế, rồi bấm Nộp khi trả. Lần Bắt thì nó bắt thú cưỡi hoang đúng tên ở chỗ của nhiệm vụ khi chuồng ngựa còn chỗ, rồi nộp đúng một con khi trả. Lần nào cần Mua thì nó dừng để bạn tự làm.</p>
+
+              <div class="field">
+                <label class="field-lbl" for="mission-choice">Nhiệm vụ</label>
+                <span class="sel"><select id="mission-choice" class="input"></select></span>
+                <p id="mission-about" class="about"></p>
+              </div>
+
+              <div class="field">
+                <label class="field-lbl" for="mission-raise">Tăng phần thưởng</label>
+                <span class="sel"><select id="mission-raise" class="input" aria-describedby="mission-raise-about">
+                  <option value="off">Không tăng</option>
+                  <option value="prize">Lần 10, 20: tới khi có Chân Long Đồng Nhân</option>
+                  <option value="top">Mọi lần: lên mức 10</option>
+                </select></span>
+                <p id="mission-raise-about" class="about"></p>
+              </div>
+
+              <div class="row">
+                <span class="row-label"><label for="mission-skip"><span>Chỉ làm lần 10, 20<small>hủy các lần khác</small></span></label>
+                  <button type="button" class="q" aria-expanded="false" aria-controls="mission-skip-note" aria-label="Giải thích chỉ làm lần 10, 20">?</button>
                 </span>
-                <div class="stepper">
-                  <button type="button" data-step="-1" aria-label="Giảm phạm vi">−</button>
-                  <input id="training-range" type="number" min="1" max="100" step="1" value="20" required
-                    inputmode="numeric" aria-describedby="training-range-note">
-                  <span class="unit-in" aria-hidden="true">ô</span>
-                  <button type="button" data-step="1" aria-label="Tăng phạm vi">+</button>
-                </div>
-                <p id="training-range-note" class="hint" hidden>Chỉ đánh trong phạm vi này tính từ ô bắt đầu, theo mỗi chiều. Nhặt đồ được xa thêm 5 ô, và Ưu tiên người chơi xa tới phạm vi người chơi.</p>
+                <input id="mission-skip" class="switch" type="checkbox" role="switch" aria-describedby="mission-skip-note">
+                <p id="mission-skip-note" class="hint" hidden>Chỉ cho Nhiệm vụ ngày. Ngay sau khi nhận một lần không phải lần 10 hoặc 20, mở lần đó trong Bảng nhiệm vụ của game, bấm Hủy rồi Xác nhận một lần, để đi thẳng tới lần 10 và 20. Lần đã đủ mục tiêu thì vẫn trả. Game cảnh báo hủy nhiệm vụ tuần hoàn có thể làm mất phần thưởng cuối cùng. Nếu game không tính lần đã hủy thì dừng ngay.</p>
               </div>
 
-              <div class="row" id="training-player-range-row" hidden>
-                <span class="row-label"><label for="training-player-range"><span>Phạm vi người chơi<small>đuổi người chơi xa tới đây</small></span></label>
-                  <button type="button" class="q" aria-expanded="false" aria-controls="training-player-range-note" aria-label="Giải thích phạm vi người chơi">?</button>
-                </span>
-                <div class="stepper">
-                  <button type="button" data-step="-1" aria-label="Giảm phạm vi người chơi">−</button>
-                  <input id="training-player-range" type="number" min="1" max="100" step="1" value="15" required
-                    inputmode="numeric" aria-describedby="training-player-range-note">
-                  <span class="unit-in" aria-hidden="true">ô</span>
-                  <button type="button" data-step="1" aria-label="Tăng phạm vi người chơi">+</button>
+              <button id="start-mission" class="btn btn-ink btn-hero"><span class="i-play" aria-hidden="true"></span>Bắt đầu</button>
+              <button id="stop-mission" class="btn btn-stop btn-hero" disabled hidden><span class="i-stop" aria-hidden="true"></span>Dừng</button>
+              <p id="mission-progress" class="status progress"></p>
+              <p id="mission-status" class="status" role="status" tabindex="-1"></p>
+
+              <p class="linked">
+                <span class="linked-key">Nhặt đồ</span>
+                <span id="mission-loot" class="linked-value"></span>
+                <button type="button" class="link" data-goto="train" data-focus="training-loot">Đổi trong Tự Đánh</button>
+              </p>
+            </section>
+
+            <div class="sect">
+              <div class="block">
+                <h3 class="group-title">Quà</h3>
+                <div class="fold-row">
+                  <p class="fold-note">Nhận mọi quà miễn phí đang nhận được trong Điểm danh và Hoạt động của game.
+                    <button type="button" class="q" aria-expanded="false" aria-controls="gifts-note" aria-label="Giải thích nhận quà">?</button>
+                  </p>
+                  <button type="button" id="start-gifts" class="btn btn-ghost btn-small">Nhận quà</button>
+                  <button type="button" id="stop-gifts" class="btn btn-stop btn-small" hidden><span class="i-stop" aria-hidden="true"></span>Dừng</button>
                 </div>
-                <p id="training-player-range-note" class="hint" hidden>Đuổi người chơi cách ô bắt đầu tới mức này, kể cả ngoài phạm vi luyện, rồi đi bộ về lại phạm vi. Không nhỏ hơn phạm vi luyện.</p>
+                <p id="gifts-note" class="hint" hidden>Auto MCT mở Điểm danh rồi Hoạt động của game và bấm nhận từng quà đang nhận được: Tích lũy hôm nay, quà tích lũy, báo danh và rương Năng động, quà đăng nhập trong tuần, và Hộp quà online khi đã hết giờ chờ. Mỗi quà được kiểm tra đã nhận và đã vào hành trang trước khi sang quà sau. Không tốn gì và không bấm xác nhận hộp thoại nào; gặp hộp thoại khác thì dừng. Hành trang cần hơn 1 ô trống.</p>
+                <p id="gifts-status" class="status" role="status" tabindex="-1"></p>
               </div>
-            </div>
 
-            <details class="fold" id="training-fold-fight">
-              <summary>
-                <span class="fold-head"><span class="fold-title">Cách đánh</span><small>Đánh quái nào trước, đổi quái ra sao</small></span>
-                <span id="training-fold-fight-sum" class="fold-sum"></span>
-              </summary>
-              <div class="fold-body">
-                <div class="row">
-                  <span class="row-label"><label for="training-elites"><span>Đánh Tinh Anh<small>và boss có tên</small></span></label>
-                    <button type="button" class="q" aria-expanded="false" aria-controls="training-elites-note" aria-label="Giải thích Tinh Anh">?</button>
-                  </span>
-                  <input id="training-elites" class="switch" type="checkbox" role="switch" checked aria-describedby="training-elites-note">
-                  <p id="training-elites-note" class="hint" hidden>Tinh Anh trong tầm của một chiêu đã sẵn sàng được đánh trước quái thường, và nhận mọi chiêu đến khi chết hoặc ra khỏi tầm.</p>
+              <div class="block">
+                <h3 id="escort-heading" class="group-title">Vận tiêu</h3>
+                <div class="fold-row">
+                  <p class="fold-note">Đi tiêu cá nhân ở Hàn Nã Sơn tới hết lượt hôm nay, hoặc theo vận tiêu bang hội khi bang chủ mời.
+                    <button type="button" class="q" aria-expanded="false" aria-controls="escort-note" aria-label="Giải thích vận tiêu">?</button>
+                  </p>
+                  <button type="button" id="start-escort" class="btn btn-ghost btn-small">Vận tiêu</button>
+                  <button type="button" id="stop-escort" class="btn btn-stop btn-small" hidden><span class="i-stop" aria-hidden="true"></span>Dừng</button>
                 </div>
-
-                <div class="row">
-                  <span class="row-label"><label for="training-one-shot"><span>Một chiêu một quái<small>đổi quái sau mỗi chiêu</small></span></label>
-                    <button type="button" class="q" aria-expanded="false" aria-controls="training-one-shot-note" aria-label="Giải thích một chiêu một quái">?</button>
-                  </span>
-                  <input id="training-one-shot" class="switch" type="checkbox" role="switch" aria-describedby="training-one-shot-note">
-                  <p id="training-one-shot-note" class="hint" hidden>Hợp khi một chiêu thường giết được quái. Sau mỗi chiêu là đổi sang quái khác, đi bộ giữa các chiêu và dừng lại ra chiêu khi có chiêu sẵn sàng.</p>
-                </div>
-
-                <div class="row">
-                  <span class="row-label"><label for="training-tenth-kill"><span>Liên trảm thứ 10<small>dành cho quái nhiều máu nhất</small></span></label>
-                    <button type="button" class="q" aria-expanded="false" aria-controls="training-tenth-kill-note" aria-label="Giải thích Liên trảm thứ 10">?</button>
-                  </span>
-                  <input id="training-tenth-kill" class="switch" type="checkbox" role="switch" aria-describedby="training-tenth-kill-note">
-                  <p id="training-tenth-kill-note" class="hint" hidden>Theo gợi ý của game, Liên trảm thứ 10 mỗi đợt hạ ngay một quái thường. Khi đã chém 9 và chuỗi chưa hết giờ, chiêu tiếp theo nhắm vào quái thường còn nhiều máu nhất trong tầm của chiêu đã sẵn sàng. Không dùng cho Tinh Anh, boss hay người chơi. Chưa kiểm tra trong game thật.</p>
-                </div>
-              </div>
-            </details>
-
-            <details class="fold" id="training-fold-loot">
-              <summary>
-                <span class="fold-head"><span class="fold-title">Nhặt đồ</span><small>Tự nhặt đồ rơi theo loại bạn chọn</small></span>
-                <span id="training-fold-loot-sum" class="fold-sum"></span>
-              </summary>
-              <div class="fold-body">
-                <div class="row">
-                  <label class="row-label" for="training-loot"><span>Tự nhặt đồ rơi<small>trong phạm vi, xa thêm 5 ô</small></span></label>
-                  <input id="training-loot" class="switch" type="checkbox" role="switch" aria-controls="training-loot-filters">
-                </div>
-                <fieldset id="training-loot-filters" class="loot-filters" hidden disabled>
-                  <legend class="field-lbl">Loại vật phẩm</legend>
-                  <div class="loot-options chips">
-                    <label class="chip"><input type="checkbox" value="money" checked><span>Đồng</span></label>
-                    <label class="chip"><input type="checkbox" value="equip" checked><span>Trang bị</span></label>
-                    <label class="chip"><input type="checkbox" value="task" checked><span>Nhiệm vụ</span></label>
-                    <label class="chip"><input type="checkbox" value="drug" checked><span>Thuốc</span></label>
-                    <label class="chip"><input type="checkbox" value="material" checked><span>Nguyên liệu</span></label>
-                    <label class="chip"><input type="checkbox" value="other" checked><span>Khác</span></label>
-                  </div>
-                  <p id="training-loot-note" class="hint" role="status" hidden>Chọn ít nhất một loại vật phẩm.</p>
-                  <fieldset id="training-equip-filters" class="equip">
-                    <legend class="field-lbl">Lọc trang bị</legend>
-                    <div class="loot-options equip-grid">
-                      <label><span class="field-lbl">Cấp tối thiểu</span>
-                        <input id="training-loot-level" class="input" type="number" min="0" max="65535" step="1" value="0" inputmode="numeric">
-                      </label>
-                      <label><span class="field-lbl">Phẩm chất</span>
-                        <span class="sel" data-q="0"><i class="qdot" aria-hidden="true"></i>
-                          <select id="training-loot-quality" class="input">
-                            <option value="0">Tất cả</option>
-                            <option value="2">Lam+</option>
-                            <option value="3">Lục+</option>
-                            <option value="4">Tím+</option>
-                          </select>
-                        </span>
-                      </label>
-                    </div>
-                    <label class="check"><input id="training-loot-sect" type="checkbox"><span>Cùng môn phái hoặc không giới hạn</span></label>
-                  </fieldset>
-                </fieldset>
-              </div>
-            </details>
-
-            <details class="fold" id="training-fold-death">
-              <summary>
-                <span class="fold-head"><span class="fold-title">Khi chết</span><small>Hồi sinh, hoặc về thành rồi quay lại</small></span>
-                <span id="training-fold-death-sum" class="fold-sum"></span>
-              </summary>
-              <div class="fold-body">
-                <div class="row">
-                  <span class="row-label"><label for="training-revive"><span>Hồi sinh tại chỗ<small>bằng Hoa Hồng</small></span></label>
-                    <button type="button" class="q" aria-expanded="false" aria-controls="training-revive-note" aria-label="Giải thích hồi sinh">?</button>
-                  </span>
-                  <input id="training-revive" class="switch" type="checkbox" role="switch" aria-describedby="training-revive-note" checked>
-                  <p id="training-revive-note" class="hint" hidden>Mỗi lần chết có thể dùng một Hoa Hồng để hồi sinh rồi đánh tiếp. Không bao giờ mua Hoa Hồng.</p>
-                </div>
-
-                <div class="row">
-                  <span class="row-label"><label for="training-walk-back"><span>Quay lại chỗ luyện<small>khi chết về thành</small></span></label>
-                    <button type="button" class="q" aria-expanded="false" aria-controls="training-walk-back-note" aria-label="Giải thích quay lại chỗ luyện">?</button>
-                  </span>
-                  <input id="training-walk-back" class="switch" type="checkbox" role="switch" aria-describedby="training-walk-back-note">
-                  <p id="training-walk-back-note" class="hint" hidden>Khi Hoa Hồng không hồi sinh được, tự bấm Về thành, quay lại chỗ bắt đầu luyện rồi luyện tiếp với cùng cài đặt. Có Võ Lâm Lệnh thì game có thể dịch chuyển miễn phí trước khi đi bộ. Lần nào chết cũng quay lại, không giới hạn. Cổ Mộ Mật Thất 3 đến 5 chờ bạn duyệt trong 30 giây.</p>
-                </div>
-              </div>
-            </details>
-
-            <details class="fold" id="training-fold-items">
-              <summary>
-                <span class="fold-head"><span class="fold-title">Dùng đồ trong túi</span><small>Chỉ dùng đồ có sẵn, không mua thêm</small></span>
-                <span id="training-fold-items-sum" class="fold-sum"></span>
-              </summary>
-              <div class="fold-body">
-                <div class="row">
-                  <span class="row-label"><label for="training-exp-pill"><span>Tự dùng Kinh Nghiệm Đơn x2<small>khi chưa có hiệu ứng</small></span></label>
-                    <button type="button" class="q" aria-expanded="false" aria-controls="training-exp-pill-note" aria-label="Giải thích Kinh Nghiệm Đơn x2">?</button>
-                  </span>
-                  <input id="training-exp-pill" class="switch" type="checkbox" role="switch" aria-describedby="training-exp-pill-note">
-                  <p id="training-exp-pill-note" class="hint" hidden>Dùng một Kinh Nghiệm Đơn x2 có sẵn trong túi khi chưa có hiệu ứng của Kinh Nghiệm Đơn.</p>
-                </div>
-                <div class="row">
-                  <span class="row-label"><label for="training-repair-stone"><span>Tự dùng Đá Mài<small>khi trang bị hỏng</small></span></label>
-                    <button type="button" class="q" aria-expanded="false" aria-controls="training-repair-stone-note" aria-label="Giải thích Đá Mài">?</button>
-                  </span>
-                  <input id="training-repair-stone" class="switch" type="checkbox" role="switch" aria-describedby="training-repair-stone-note">
-                  <p id="training-repair-stone-note" class="hint" hidden>Dùng một Đá Mài có sẵn trong túi khi độ bền của trang bị đang mặc về 0.</p>
-                </div>
-              </div>
-            </details>
-
-            <details class="fold" id="training-fold-outings">
-              <summary>
-                <span class="fold-head"><span class="fold-title">Chuyến phụ</span><small>Tạm dừng đi việc khác, xong quay lại luyện</small></span>
-                <span id="training-fold-outings-sum" class="fold-sum"></span>
-              </summary>
-              <div class="fold-body">
-                <div class="row">
-                  <span class="row-label"><label for="training-repair"><span>Sửa đồ<small>Sửa đặc biệt, tối đa 500.000 đồng</small></span></label>
-                    <button type="button" class="q" aria-expanded="false" aria-controls="training-repair-note" aria-label="Giải thích sửa đồ">?</button>
-                  </span>
-                  <input id="training-repair" class="switch" type="checkbox" role="switch" aria-describedby="training-repair-note">
-                  <p id="training-repair-note" class="hint" hidden>Khi trang bị bị hỏng và túi không còn Đá Mài, tới Tương Dương dùng Sửa đặc biệt, tối đa 500.000 đồng, rồi quay lại luyện tiếp.</p>
-                </div>
-
-                <div class="row">
-                  <span class="row-label"><label for="training-potions"><span>Mua thuốc<small>khi hết một loại trong danh sách</small></span></label>
-                    <button type="button" class="q" aria-expanded="false" aria-controls="training-potions-note" aria-label="Giải thích mua thuốc">?</button>
-                  </span>
-                  <input id="training-potions" class="switch" type="checkbox" role="switch" aria-controls="training-potion-editor" aria-describedby="training-potions-note">
-                  <p id="training-potions-note" class="hint" hidden>Khi hết một loại thuốc trong danh sách, tới Tương Dương mua bổ sung các loại trong danh sách tới đúng số lượng đã ghi, không vượt quá số đồng tối đa mỗi chuyến, rồi quay lại luyện tiếp.</p>
-                </div>
-                <div id="training-potion-editor" class="sub" hidden>
-                  <label><span class="field-lbl">Tối đa mỗi chuyến (đồng)</span>
-                    <input id="training-potion-cap" class="input" type="number" min="1" max="9007199254740991" step="1" required inputmode="numeric">
-                  </label>
-                  <div id="training-potion-list" class="potion-list"></div>
-                </div>
-
-                <div class="row">
-                  <span class="row-label"><label for="training-boss-hunt"><span>Săn Boss thế giới<small>chỉ những boss bạn chọn</small></span></label>
-                    <button type="button" class="q" aria-expanded="false" aria-controls="training-boss-hunt-note" aria-label="Giải thích săn Boss thế giới">?</button>
-                  </span>
-                  <input id="training-boss-hunt" class="switch" type="checkbox" role="switch" aria-controls="training-boss-picker" aria-describedby="training-boss-hunt-note">
-                  <p id="training-boss-hunt-note" class="hint" hidden>Khi tới lượt Boss thế giới, đi qua các kênh để đánh những boss đã chọn, rồi quay lại luyện tiếp. Bỏ qua boss khi có từ 5 người chơi ở gần.</p>
-                </div>
-                <fieldset id="training-boss-picker" class="loot-filters sub" hidden>
-                  <legend class="field-lbl">Boss</legend>
-                  <div id="training-boss-list" class="loot-options"></div>
-                  <button type="button" id="training-refresh-bosses" class="btn btn-ghost btn-small">Làm mới</button>
-                  <p id="training-boss-status" class="hint" role="status" hidden></p>
-                </fieldset>
-
-                <div class="row">
-                  <span class="row-label"><label for="training-soc-bau"><span>Săn Sóc Báu<small>13:00 và 19:00, mỗi lần 30 phút</small></span></label>
-                    <button type="button" class="q" aria-expanded="false" aria-controls="training-soc-bau-note" aria-label="Giải thích săn Sóc Báu">?</button>
-                  </span>
-                  <input id="training-soc-bau" class="switch" type="checkbox" role="switch" aria-describedby="training-soc-bau-note">
-                  <p id="training-soc-bau-note" class="hint" hidden>Từ 13:00 đến 13:30 và 19:00 đến 19:30 (giờ Việt Nam), đi qua các kênh ở Tương Dương để đánh Sóc Báu, rồi quay lại luyện tiếp.</p>
-                </div>
-
-                <div class="row">
-                  <span class="row-label"><label for="training-spot-rotation"><span>Đổi chỗ luyện<small>khi ít quái, cần từ 2 chỗ luyện</small></span></label>
-                    <button type="button" class="q" aria-expanded="false" aria-controls="training-spot-note" aria-label="Giải thích đổi chỗ luyện">?</button>
-                  </span>
-                  <input id="training-spot-rotation" class="switch" type="checkbox" role="switch" aria-describedby="training-spot-note">
-                  <p id="training-spot-note" class="hint" hidden>Cần ít nhất 2 chỗ luyện. Khi có ít hơn 2 quái trong phạm vi suốt 30 giây, nhân vật đi tới chỗ tiếp theo.</p>
-                </div>
-                <div class="sub spots">
-                  <h4 id="training-spots-label" class="field-lbl">Các chỗ luyện</h4>
-                  <ol id="training-spots" class="spot-list" aria-labelledby="training-spots-label" hidden></ol>
-                  <p class="spot-help">Đứng ở chỗ muốn luyện rồi bấm Thêm chỗ này.</p>
-                  <button type="button" id="training-add-spot" class="btn btn-ghost btn-small">Thêm chỗ này</button>
-                  <p id="training-add-spot-status" class="hint" role="status" hidden></p>
-                </div>
-              </div>
-            </details>
-
-            <details class="fold" id="training-fold-pk">
-              <summary>
-                <span class="fold-head"><span class="fold-title">Người chơi (PK)</span><small>Chặn hoặc chừa người chơi, nhảy khi PK</small></span>
-                <span id="training-fold-pk-sum" class="fold-sum"></span>
-              </summary>
-              <div class="fold-body">
-                <div class="row" id="training-intercept-row">
-                  <span class="row-label"><label for="training-intercept-name"><span>Chặn nhân vật theo tên<small>bỏ trống để tắt</small></span></label>
-                    <button type="button" class="q" aria-expanded="false" aria-controls="training-intercept-note" aria-label="Giải thích chặn nhân vật theo tên">?</button>
-                  </span>
-                  <textarea id="training-intercept-name" class="input" rows="2" spellcheck="false" autocomplete="off" aria-describedby="training-intercept-note"></textarea>
-                  <p id="training-intercept-note" class="hint" hidden>Nhập đúng tên nhân vật, kể cả chữ hoa và dấu, mỗi tên một dòng hoặc cách nhau bằng dấu phẩy. Trong Chỉ đánh quái, chỉ những người trong danh sách được chọn làm mục tiêu ngoài quái. Tự Đánh đuổi từng người một, kể cả ngoài phạm vi luyện. Nếu mục tiêu chết mà còn trong tầm nhìn, Tự Đánh nhảy quanh chờ hồi sinh.</p>
-                </div>
-
-                <div class="row" id="training-jump-row" hidden>
-                  <span class="row-label"><label for="training-jump"><span>Nhảy liên tục khi PK<small>bằng Khinh công</small></span></label>
-                    <button type="button" class="q" aria-expanded="false" aria-controls="training-jump-note" aria-label="Giải thích nhảy liên tục khi PK">?</button>
-                  </span>
-                  <input id="training-jump" class="switch" type="checkbox" role="switch" aria-describedby="training-jump-note">
-                  <p id="training-jump-note" class="hint" hidden>Trong lúc đánh người chơi, nhảy liên tục theo kiểu đã chọn, gần như không đáp đất. Chiêu vẫn ra trên không. Người chơi ngoài tầm thì nhảy tới gần. Hết Thể lực thì đánh dưới đất cho tới khi đủ để nhảy lại. Liên Đấu 3vs3 và Thích Khách nhảy theo cài đặt của tab PK.</p>
-                </div>
-                <div class="row" id="training-pk-jump-style-row" hidden>
-                  <label class="row-label" for="training-pk-jump-style">Kiểu nhảy</label>
-                  <span class="sel sel-wide"><select id="training-pk-jump-style" class="input">
-                    <option value="around">Quanh mục tiêu</option>
-                    <option value="retreat">Lùi giữ tầm</option>
+                <p id="escort-note" class="hint" hidden>Cá nhân: Auto MCT tới Hàn Nã Sơn ở Tương Dương, chọn đúng Tiêu Xa và điểm đến, nộp đúng tiền bảo đảm game ghi rồi bấm Nhận nhiệm vụ vận tiêu một lần. Tiêu bị cướp hoặc thất bại thì mất tiền bảo đảm. Nó dẫn Tiêu Xa bằng tự tìm đường của game, dừng chờ khi xe tụt lại, rồi giao tiêu và chọn phần thưởng đã chọn. Bang hội: nó chờ lời mời của bang chủ tối đa 2 phút, bấm Nhận nhiệm vụ một lần, đi theo Tiêu Xa của bang rồi giao tiêu. Nó không bấm hộp thoại nào khác và chỉ bay khi được miễn phí.</p>
+                <span id="escort-lock" class="lock-note" hidden></span>
+                <div class="field">
+                  <label class="field-lbl" for="escort-mode">Loại</label>
+                  <span class="sel"><select id="escort-mode" class="input">
+                    <option value="personal">Cá nhân</option>
+                    <option value="guild">Bang hội</option>
                   </select></span>
                 </div>
-
-                <div class="row" id="training-spare-row" hidden>
-                  <span class="row-label"><span id="training-spare-label">Chừa người chơi<small>không nhắm, không đánh trả</small></span>
-                    <button type="button" class="q" aria-expanded="false" aria-controls="training-spare-note" aria-label="Giải thích chừa người chơi">?</button>
+                <div class="field" data-escort-personal>
+                  <label class="field-lbl" for="escort-cart">Tiêu Xa</label>
+                  <span class="sel"><select id="escort-cart" class="input"></select></span>
+                </div>
+                <div class="field" data-escort-personal>
+                  <label class="field-lbl" for="escort-destination">Điểm đến</label>
+                  <span class="sel"><select id="escort-destination" class="input"></select></span>
+                </div>
+                <div class="field">
+                  <label class="field-lbl" for="escort-reward">Phần thưởng</label>
+                  <span class="sel"><select id="escort-reward" class="input"></select></span>
+                </div>
+                <div class="row" data-escort-personal>
+                  <span class="row-label"><label for="escort-peace">Chỉ đi khi hòa bình</label>
+                    <button type="button" class="q" aria-expanded="false" aria-controls="escort-peace-note" aria-label="Giải thích chỉ đi khi hòa bình">?</button>
                   </span>
-                  <div id="training-spare" class="spare-options" role="group" aria-labelledby="training-spare-label" aria-describedby="training-spare-note">
-                    <div class="chips">
-                      <label class="chip"><input type="checkbox" value="guild"><span>Chừa bang hội</span></label>
-                      <label class="chip"><input type="checkbox" value="party"><span>Chừa tổ đội</span></label>
-                      <label class="chip"><input type="checkbox" value="spouse"><span>Chừa phu thê</span></label>
-                    </div>
-                    <label for="training-spare-names" class="field-lbl">Chừa theo tên</label>
-                    <textarea id="training-spare-names" class="input" rows="3" spellcheck="false" aria-describedby="training-spare-name-format"></textarea>
-                    <p id="training-spare-name-format" class="field-note">Nhập đúng tên nhân vật, mỗi tên một dòng hoặc cách nhau bằng dấu phẩy.</p>
-                  </div>
-                  <p id="training-spare-note" class="hint" hidden>Có thể chọn nhiều mục cùng lúc. Người khớp với bất kỳ lựa chọn hoặc tên nào sẽ không bị nhắm, đuổi hay đánh trả, kể cả ở nơi PK Toàn thể như Cổ Mộ. Nếu không đọc được thông tin đã chọn, Tự Đánh sẽ không bắt đầu hoặc sẽ ngừng nhắm người chơi. Luật PK vẫn áp dụng, và chiêu diện rộng vẫn có thể trúng người được chừa.</p>
+                  <input id="escort-peace" class="switch" type="checkbox" role="switch" aria-describedby="escort-peace-note">
+                  <p id="escort-peace-note" class="hint" hidden>Chỉ nhận tiêu cá nhân khi nhân vật đang ở Trạng thái hòa bình và còn hơn 15 phút.</p>
                 </div>
-              </div>
-            </details>
-            <p class="opts-foot">Cài đặt được lưu tự động và khóa lại trong lúc Tự Đánh chạy.</p>
-          </div>
-        </details>
-      </section>
-
-      <section class="sect" id="pk" role="tabpanel" aria-labelledby="tab-pk" hidden>
-        <span class="watermark han" aria-hidden="true">鬥</span>
-        <div class="sect-head">
-          <h2 id="pk-heading" class="cal">Tự PK</h2>
-          <span class="seal" aria-hidden="true"><span class="seal-face han">鬥</span></span>
-          <span id="pk-state" class="state" data-mode="off" role="status" hidden>Tắt</span>
-          <span id="pk-lock" class="lock-note" hidden></span>
-        </div>
-        <p class="sect-sub">Chỉ đánh người chơi mà chế độ PK của bạn cho phép, bằng các chiêu trên thanh phím 1–0, không bao giờ đánh quái. Không tự hồi sinh. Tắt Tự Đánh của game trước khi bắt đầu.</p>
-
-        <button id="start-pk" class="btn btn-ink btn-hero"><span class="i-play" aria-hidden="true"></span>Bắt đầu</button>
-        <button id="stop-pk" class="btn btn-stop btn-hero" disabled hidden><span class="i-stop" aria-hidden="true"></span>Dừng</button>
-        <p id="pk-status" class="status" role="status" tabindex="-1"></p>
-        <details id="pk-log" class="settings log" hidden>
-          <summary><span class="log-title">Nhật ký</span><span id="pk-latest" class="log-latest"></span><span id="pk-note-count" class="log-count"></span></summary>
-          <ol id="pk-events" class="events"></ol>
-          <div class="log-actions">
-            <button type="button" id="copy-pk-log" class="btn btn-ghost btn-small">Sao chép nhật ký</button>
-            <span id="copy-pk-status" class="status" role="status"></span>
-          </div>
-          <p class="log-help">Gặp lỗi? Sao chép nhật ký rồi gửi cho người làm Auto MCT.</p>
-        </details>
-
-        <details id="pk-settings" class="settings card" open>
-          <summary>
-            <span class="set-title">Cài đặt</span>
-            <span id="pk-summary" class="sum-grid"></span>
-            <span class="set-action" aria-hidden="true"></span>
-          </summary>
-          <div class="opts">
-            <div class="basics">
-              <div class="row">
-                <span class="row-label"><label for="pk-whole-map"><span>Toàn bản đồ<small>đi tìm người chơi khắp bản đồ</small></span></label>
-                  <button type="button" class="q" aria-expanded="false" aria-controls="pk-whole-map-note" aria-label="Giải thích toàn bản đồ">?</button>
-                </span>
-                <input id="pk-whole-map" class="switch" type="checkbox" role="switch" checked aria-describedby="pk-whole-map-note">
-                <p id="pk-whole-map-note" class="hint" hidden>Đuổi người chơi thấy được ở bất kỳ đâu trên bản đồ này. Khi không thấy ai, tới chỗ vừa thấy người chơi trong 30 giây qua, rồi ra giữa bản đồ, rồi quét khắp bản đồ để tìm. Game chỉ hiện những gì ở gần bạn, nên người ở xa chỉ hiện ra khi tới gần.</p>
+                <p id="escort-status" class="status" role="status" tabindex="-1"></p>
               </div>
 
-              <div class="row" id="pk-range-row" hidden>
-                <span class="row-label"><label for="pk-range"><span>Phạm vi<small>tính từ chỗ bắt đầu</small></span></label>
-                  <button type="button" class="q" aria-expanded="false" aria-controls="pk-range-note" aria-label="Giải thích phạm vi">?</button>
-                </span>
-                <div class="stepper">
-                  <button type="button" data-step="-1" aria-label="Giảm phạm vi">−</button>
-                  <input id="pk-range" type="number" min="1" max="100" step="1" value="20" required
-                    inputmode="numeric" aria-describedby="pk-range-note">
-                  <span class="unit-in" aria-hidden="true">ô</span>
-                  <button type="button" data-step="1" aria-label="Tăng phạm vi">+</button>
+              <div class="block">
+                <h3 id="assassin-heading" class="group-title">Thích Khách</h3>
+                <div class="fold-row">
+                  <p class="fold-note">Nhận Thích Khách ở Lục Tiểu Phụng, tìm và hạ đúng người chơi ghi trên mật lệnh rồi trả nhiệm vụ, tới hết lượt miễn phí hôm nay.
+                    <button type="button" class="q" aria-expanded="false" aria-controls="assassin-note" aria-label="Giải thích Thích Khách">?</button>
+                  </p>
+                  <button type="button" id="start-assassin" class="btn btn-ghost btn-small">Thích Khách</button>
+                  <button type="button" id="stop-assassin" class="btn btn-stop btn-small" hidden><span class="i-stop" aria-hidden="true"></span>Dừng</button>
                 </div>
-                <p id="pk-range-note" class="hint" hidden>Chỉ đánh người chơi trong phạm vi này tính từ ô bắt đầu, theo mỗi chiều. Không thấy ai thì đứng chờ.</p>
-              </div>
-
-              <div class="row">
-                <span class="row-label"><label for="pk-jump"><span>Nhảy liên tục khi PK<small>bằng Khinh công</small></span></label>
-                  <button type="button" class="q" aria-expanded="false" aria-controls="pk-jump-note" aria-label="Giải thích nhảy liên tục khi PK">?</button>
-                </span>
-                <input id="pk-jump" class="switch" type="checkbox" role="switch" aria-describedby="pk-jump-note">
-                <p id="pk-jump-note" class="hint" hidden>Trong lúc đánh người chơi, nhảy liên tục theo kiểu đã chọn, gần như không đáp đất. Chiêu vẫn ra trên không. Người chơi ngoài tầm thì nhảy tới gần, kể cả từ lúc đang đi tìm. Hết Thể lực thì đánh dưới đất cho tới khi đủ để nhảy lại. Cũng dùng cho Liên Đấu 3vs3 và Thích Khách.</p>
-              </div>
-              <div class="row" id="pk-jump-style-row" hidden>
-                <label class="row-label" for="pk-jump-style">Kiểu nhảy</label>
-                <span class="sel sel-wide"><select id="pk-jump-style" class="input">
-                  <option value="around">Quanh mục tiêu</option>
-                  <option value="retreat">Lùi giữ tầm</option>
-                </select></span>
-              </div>
-
-              <div class="row">
-                <span class="row-label"><span id="pk-spare-label">Chừa người chơi<small>không nhắm, không đánh trả</small></span>
-                  <button type="button" class="q" aria-expanded="false" aria-controls="pk-spare-note" aria-label="Giải thích chừa người chơi">?</button>
-                </span>
-                <div id="pk-spare" class="spare-options" role="group" aria-labelledby="pk-spare-label" aria-describedby="pk-spare-note">
-                  <div class="chips">
-                    <label class="chip"><input type="checkbox" value="guild"><span>Chừa bang hội</span></label>
-                    <label class="chip"><input type="checkbox" value="party" checked><span>Chừa tổ đội</span></label>
-                    <label class="chip"><input type="checkbox" value="spouse"><span>Chừa phu thê</span></label>
-                  </div>
-                  <label for="pk-spare-names" class="field-lbl">Chừa theo tên</label>
-                  <textarea id="pk-spare-names" class="input" rows="3" spellcheck="false" aria-describedby="pk-spare-name-format"></textarea>
-                  <p id="pk-spare-name-format" class="field-note">Nhập đúng tên nhân vật, mỗi tên một dòng hoặc cách nhau bằng dấu phẩy.</p>
+                <p id="assassin-note" class="hint" hidden>Auto MCT nhận thưởng còn chờ, tới Lục Tiểu Phụng ở Tương Dương nhận lượt miễn phí, mở Thích Khách Mật Lệnh trong túi để xem mục tiêu, đổi sang kênh của mục tiêu, đi tới chỗ mật lệnh ghi và chỉ đánh đúng người đó bằng Tự Đánh. Chết thì hồi sinh hoặc về thành theo cài đặt của tab Tự Đánh. Xong thì về Lục Tiểu Phụng trả nhiệm vụ, bấm Nhận thưởng, rồi làm lượt tiếp. Hết việc thì về lại kênh lúc đầu. Nó chỉ bay khi được miễn phí. Các lựa chọn tốn TPoint hoặc mật lệnh dưới đây đều tắt sẵn.</p>
+                <span id="assassin-lock" class="lock-note" hidden></span>
+                <div class="row">
+                  <span class="row-label"><label for="assassin-reroll-map">Đổi mục tiêu khi không vào được map (5 TPoint)</label>
+                    <button type="button" class="q" aria-expanded="false" aria-controls="assassin-reroll-map-note" aria-label="Giải thích đổi mục tiêu khi không vào được map">?</button>
+                  </span>
+                  <input id="assassin-reroll-map" class="switch" type="checkbox" role="switch" aria-describedby="assassin-reroll-map-note">
+                  <p id="assassin-reroll-map-note" class="hint" hidden>Khi không đi bộ tới được bản đồ của mục tiêu, bấm "5 tpoint tạo mới mục tiêu" trong mật lệnh một lần, tốn 5 TPoint. Tối đa 3 lần mỗi lượt chạy.</p>
                 </div>
-                <p id="pk-spare-note" class="hint" hidden>Có thể chọn nhiều mục cùng lúc. Người khớp với bất kỳ lựa chọn hoặc tên nào sẽ không bị nhắm, đuổi hay đánh trả, kể cả ở nơi PK Toàn thể như Cổ Mộ. Nếu không đọc được thông tin đã chọn, Tự PK sẽ không bắt đầu hoặc sẽ ngừng nhắm người chơi. Luật PK vẫn áp dụng, và chiêu diện rộng vẫn có thể trúng người được chừa.</p>
+                <div class="row">
+                  <span class="row-label"><label for="assassin-reroll-deaths">Đổi mục tiêu khi chết quá 3 lần (5 TPoint)</label>
+                    <button type="button" class="q" aria-expanded="false" aria-controls="assassin-reroll-deaths-note" aria-label="Giải thích đổi mục tiêu khi chết quá 3 lần">?</button>
+                  </span>
+                  <input id="assassin-reroll-deaths" class="switch" type="checkbox" role="switch" aria-describedby="assassin-reroll-deaths-note">
+                  <p id="assassin-reroll-deaths-note" class="hint" hidden>Khi đã chết hơn 3 lần trước cùng một mục tiêu, bấm "5 tpoint tạo mới mục tiêu" một lần, tốn 5 TPoint. Tối đa 3 lần mỗi lượt chạy.</p>
+                </div>
+                <div class="row">
+                  <span class="row-label"><label for="assassin-extras">Dùng thêm Thích Khách Mật Lệnh</label>
+                    <button type="button" class="q" aria-expanded="false" aria-controls="assassin-extras-note" aria-label="Giải thích dùng thêm Thích Khách Mật Lệnh">?</button>
+                  </span>
+                  <input id="assassin-extras" class="switch" type="checkbox" role="switch" aria-describedby="assassin-extras-note">
+                  <p id="assassin-extras-note" class="hint" hidden>Hết lượt miễn phí thì dùng Thích Khách Mật Lệnh đã có trong túi để làm thêm lượt, tới số đã chọn mỗi ngày. Không bao giờ mua mật lệnh.</p>
+                </div>
+                <div class="field" id="assassin-extra-count-row" hidden>
+                  <label class="field-lbl" for="assassin-extra-count">Số mật lệnh mỗi ngày</label>
+                  <span class="sel"><select id="assassin-extra-count" class="input"></select></span>
+                </div>
+                <p id="assassin-status" class="status" role="status" tabindex="-1"></p>
+              </div>
+
+              <div class="block" id="arena-block" hidden>
+                <h3 id="arena-heading" class="group-title">Liên Đấu 3vs3</h3>
+                <div class="fold-row">
+                  <p class="fold-note">Ba tài khoản trong ứng dụng cùng đánh Liên Đấu 3vs3: đội trưởng lập nhóm và báo danh, hai thành viên vào nhóm và đồng ý, rồi cả ba tự đánh từng trận.
+                    <button type="button" class="q" aria-expanded="false" aria-controls="arena-note" aria-label="Giải thích Liên Đấu 3vs3">?</button>
+                  </p>
+                  <button type="button" id="start-arena" class="btn btn-ghost btn-small">Liên Đấu 3vs3</button>
+                  <button type="button" id="stop-arena" class="btn btn-stop btn-small" hidden><span class="i-stop" aria-hidden="true"></span>Dừng</button>
+                </div>
+                <p id="arena-note" class="hint" hidden>Bấm Liên Đấu 3vs3 ở cả ba tài khoản trong ứng dụng và bật Làm đội trưởng ở đúng một tài khoản. Không cần điền tên: ba tài khoản tự báo tên nhân vật cho nhau qua ứng dụng và chờ nhau tối đa 2 phút. Đội trưởng bấm Tạo nhóm nếu chưa có nhóm, đưa người khác ra khỏi nhóm, mời hai tài khoản kia, rồi bấm Bắt đầu trong Liên Đấu 3vs3. Hai tài khoản kia bấm Đồng ý một lần với lời mời vào nhóm và một lần với lời báo danh của đội trưởng. Bắt đầu lúc nào cũng được: đã có nhóm, đang chờ ghép trận hay đang trong trận thì Auto MCT làm tiếp từ đó. Trong trận, mỗi tài khoản đánh đối thủ bằng Tự Đánh trên cả bản đồ và chờ game tự hồi sinh. Sau trận, có thể lấy vật phẩm Túi Liên Đấu vào hành lý và sắp xếp hành lý. Chỉ chạy trong giờ mở: 01:00-02:00, 09:00-12:00, 14:00-17:00 và 22:30-23:30. Đang ở nhóm của người khác thì Auto MCT không tự rời nhóm.</p>
+                <span id="arena-lock" class="lock-note" hidden></span>
+                <div class="row">
+                  <span class="row-label"><label for="arena-lead">Làm đội trưởng</label>
+                    <button type="button" class="q" aria-expanded="false" aria-controls="arena-lead-note" aria-label="Giải thích làm đội trưởng">?</button>
+                  </span>
+                  <input id="arena-lead" class="switch" type="checkbox" role="switch" aria-describedby="arena-lead-note">
+                  <p id="arena-lead-note" class="hint" hidden>Bật ở đúng một trong ba tài khoản. Tài khoản này lập nhóm, mời hai tài khoản kia và bấm Bắt đầu. Hai tài khoản kia để tắt và đồng ý lời mời vào nhóm cùng lời báo danh của tài khoản này. Hai tài khoản cùng bật, không tài khoản nào bật, hoặc hơn ba tài khoản cùng chạy thì Liên Đấu 3vs3 dừng và báo lý do.</p>
+                </div>
+                <div class="row">
+                  <span class="row-label"><label for="arena-prefer-boss">Ưu tiên đánh Boss</label>
+                    <button type="button" class="q" aria-expanded="false" aria-controls="arena-prefer-boss-note" aria-label="Giải thích ưu tiên đánh Boss">?</button>
+                  </span>
+                  <input id="arena-prefer-boss" class="switch" type="checkbox" role="switch" aria-describedby="arena-prefer-boss-note">
+                  <p id="arena-prefer-boss-note" class="hint" hidden>Trong trận, đánh boss của đối thủ trước rồi mới tới người chơi. Tắt thì chỉ đánh người chơi.</p>
+                </div>
+                <div class="row">
+                  <span class="row-label"><label for="arena-charms">Nhặt Thần Phù</label>
+                    <button type="button" class="q" aria-expanded="false" aria-controls="arena-charms-note" aria-label="Giải thích nhặt Thần Phù">?</button>
+                  </span>
+                  <input id="arena-charms" class="switch" type="checkbox" role="switch" checked aria-describedby="arena-charms-note">
+                  <p id="arena-charms-note" class="hint" hidden>Trong trận, nhặt Thần Phù ở gần (trong 10 ô) khi không có đối thủ sát bên.</p>
+                </div>
+                <div class="row">
+                  <span class="row-label"><label for="arena-loot">Lấy vật phẩm Túi Liên Đấu</label>
+                    <button type="button" class="q" aria-expanded="false" aria-controls="arena-loot-note" aria-label="Giải thích lấy vật phẩm Túi Liên Đấu">?</button>
+                  </span>
+                  <input id="arena-loot" class="switch" type="checkbox" role="switch" aria-describedby="arena-loot-note">
+                  <p id="arena-loot-note" class="hint" hidden>Sau mỗi trận, mở Túi Liên Đấu, bấm Chọn nhanh và đưa từng vật phẩm vào hành lý. Hành lý đầy thì để phần còn lại trong túi.</p>
+                </div>
+                <div class="row">
+                  <span class="row-label"><label for="arena-sort">Sắp xếp hành lý</label></span>
+                  <input id="arena-sort" class="switch" type="checkbox" role="switch">
+                </div>
+                <div class="row">
+                  <span class="row-label"><label for="arena-stop-at-limit">Dừng khi đủ chân khí hôm nay</label>
+                    <button type="button" class="q" aria-expanded="false" aria-controls="arena-stop-at-limit-note" aria-label="Giải thích dừng khi đủ chân khí hôm nay">?</button>
+                  </span>
+                  <input id="arena-stop-at-limit" class="switch" type="checkbox" role="switch" checked aria-describedby="arena-stop-at-limit-note">
+                  <p id="arena-stop-at-limit-note" class="hint" hidden>Dừng khi Túi Liên Đấu báo đã đạt giới hạn chân khí hôm nay. Tắt thì đánh tới hết giờ mở.</p>
+                </div>
+                <p id="arena-status" class="status" role="status" tabindex="-1"></p>
               </div>
             </div>
-            <p class="opts-foot">Cài đặt được lưu tự động và khóa lại trong lúc Tự PK chạy.</p>
           </div>
-        </details>
-      </section>
 
-      <section class="sect" id="dungeon" role="tabpanel" aria-labelledby="tab-dungeon" hidden>
-        <span class="watermark han" aria-hidden="true">副</span>
-        <div class="sect-head">
-          <h2 id="dungeon-heading" class="cal">Phó bản</h2>
-          <span class="seal" aria-hidden="true"><span class="seal-face han">副</span></span>
-          <button type="button" class="q" aria-expanded="false" aria-controls="dungeon-note" aria-label="Giải thích phó bản">?</button>
-          <span id="dungeon-state" class="state" data-mode="off" role="status" hidden>Tắt</span>
-          <span id="dungeon-lock" class="lock-note" hidden></span>
-        </div>
-        <p class="sect-sub">Thêm phó bản vào hàng chờ rồi bấm Bắt đầu, ở Tương Dương hoặc trong phó bản đầu tiên.</p>
-        <p id="dungeon-note" class="hint" hidden>Auto MCT không mua gì và chỉ vào phó bản bằng lượt Thường, độ khó Sơ. Nó chỉ tự xác nhận “Đồng ý rời khỏi bản đồ?” ở cổng sau khi đã hết quái (Vạn Thú tính cả 4 phút không thấy quái sống), hoặc ở tầng 16 của Mê Cung, và ở Thiên Quan, “Vào bản đồ này cần tốn một Hoa Hồng” ở cổng sang ải sau.</p>
+          <section id="settings" class="sect" role="tabpanel" aria-labelledby="tab-settings" hidden>
+            <div class="block">
+              <h3 class="group-title">Hiển thị</h3>
+              <div class="row">
+                <span class="row-label"><label for="hide-broadcasts">Ẩn thông báo đầu màn hình</label>
+                  <button type="button" class="q" aria-expanded="false" aria-controls="hide-broadcasts-note" aria-label="Giải thích thông báo đầu màn hình">?</button>
+                </span>
+                <input id="hide-broadcasts" class="switch" type="checkbox" role="switch" checked aria-describedby="hide-broadcasts-note">
+                <p id="hide-broadcasts-note" class="hint" hidden>Ẩn các dòng chữ vàng chạy ngang đầu màn hình, cả ngắn lẫn dài. Tiếng loa và thông báo bảo trì vẫn hiện.</p>
+              </div>
+              <div class="row">
+                <span class="row-label"><label for="low-graphics">Đồ họa nhẹ</label>
+                  <button type="button" class="q" aria-expanded="false" aria-controls="low-graphics-note" aria-label="Giải thích đồ họa nhẹ">?</button>
+                </span>
+                <input id="low-graphics" class="switch" type="checkbox" role="switch" aria-describedby="low-graphics-note">
+                <p id="low-graphics-note" class="hint" hidden>Giảm tải máy khi treo nhiều tài khoản: giới hạn 30 khung hình, ẩn hiệu ứng chiêu thức, ẩn hình ảnh và tên người chơi khác, ẩn tên quái, tắt rung màn hình. Chỉ đổi trong cửa sổ game này, không lưu lên máy chủ, và tự áp dụng lại khi tải lại trang. Tắt đi thì trả lại như cũ. Độ nét hình ảnh giữ nguyên vì đổi nó thì game lưu lên máy chủ. Trong tiện ích Chrome, bảng Auto MCT cần đang mở.</p>
+              </div>
+              <p id="low-graphics-status" class="status" role="status" tabindex="-1"></p>
+            </div>
 
-        <div class="field">
-          <span id="dungeon-add-label" class="field-lbl">Thêm vào hàng chờ</span>
-          <ul id="dungeon-add" class="dadd-list" aria-labelledby="dungeon-add-label"></ul>
-          <div id="dungeon-about" class="dadd-about"></div>
-        </div>
+            <div class="block">
+              <h3 class="group-title">Giới thiệu</h3>
+              <p class="about">Auto MCT là ứng dụng do người chơi tự phát triển cho Mộng Chí Tôn, không thuộc nhà phát hành. Tụi mình làm Auto MCT để bạn có thể tùy chỉnh cách tự luyện, chạy phó bản và nâng võ công ngay trong game gốc.</p>
+              <p id="about-version" class="about version"></p>
+            </div>
 
-        <div class="field">
-          <span class="field-head">
-            <span id="dungeon-list-label" class="field-lbl">Hàng chờ <span id="dungeon-count"></span></span>
-            <button type="button" class="q" aria-expanded="false" aria-controls="dungeon-list-note" aria-label="Giải thích hàng chờ">?</button>
-            <button type="button" id="dungeon-clear" class="link">Xóa hết</button>
-          </span>
-          <p id="dungeon-list-note" class="hint" hidden>Bắt đầu chạy lần lượt từng dòng của hàng chờ, từ trên xuống, mỗi dòng một lần. Bấm + nhiều lần để chạy một phó bản nhiều lần, hoặc xen kẽ các phó bản, rồi đổi thứ tự bằng ↑ ↓ và bỏ dòng bằng ×. Dòng nào hết lượt, chưa đủ cấp hoặc không vào được thì bỏ qua và sang dòng sau. Nếu một phó bản phải dừng giữa chừng, cả hàng chờ dừng theo. Hết lượt: chạy phó bản của dòng đó lặp lại tới khi danh sách của Truyền Tống báo đã hết lượt, rồi sang dòng sau. Mỗi lần vào lại, số lượt đã dùng phải tăng so với lần trước, nếu không thì thôi lặp. Một chiêu một quái: bật nếu một chiêu thường đủ hạ quái của phó bản đó. Tự đổi mục tiêu sau mỗi chiêu, rồi có thể quay lại đánh quái còn sống. Boss và Tinh Anh vẫn nhận mọi chiêu.</p>
-          <ol id="dungeon-list" class="dlist" aria-labelledby="dungeon-list-label"></ol>
-          <p id="dungeon-empty" class="about">Hàng chờ trống. Bấm một nút + ở trên để thêm phó bản.</p>
-        </div>
+            <div class="block dev" lang="en" data-dev-build>
+              <h3 class="group-title">Developer</h3>
+              <div class="row">
+                <span class="row-label"><label for="preview-user-view"><span>Preview the user view<small>what a release shows</small></span></label></span>
+                <input id="preview-user-view" class="switch" type="checkbox" role="switch">
+              </div>
+            </div>
 
-        <div class="row">
-          <span class="row-label"><label for="dungeon-boss-spacing"><span>Giữ khoảng cách với boss<small>ra chiêu rồi lùi khi boss ở gần</small></span></label>
-            <button type="button" class="q" aria-expanded="false" aria-controls="dungeon-boss-spacing-note" aria-label="Giải thích giữ khoảng cách với boss">?</button>
-          </span>
-          <input id="dungeon-boss-spacing" class="switch" type="checkbox" role="switch" aria-describedby="dungeon-boss-spacing-note">
-          <p id="dungeon-boss-spacing-note" class="hint" hidden>Sau khi ra chiêu vào boss hoặc Tinh Anh ở gần, nhân vật lùi tối đa 2 ô nếu có đường an toàn và vẫn trong tầm của ít nhất một chiêu. Quái thường không đổi cách đánh.</p>
-        </div>
+            <div class="block dev" lang="en" data-dev>
 
-        <div class="row">
-          <span class="row-label"><label for="dungeon-revive"><span>Hồi sinh tại chỗ<small>bằng Hoa Hồng</small></span></label>
-            <button type="button" class="q" aria-expanded="false" aria-controls="dungeon-revive-note" aria-label="Giải thích hồi sinh trong phó bản">?</button>
-          </span>
-          <input id="dungeon-revive" class="switch" type="checkbox" role="switch" aria-describedby="dungeon-revive-note" checked>
-          <p id="dungeon-revive-note" class="hint" hidden>Mỗi lần chết khi đang đánh trong phó bản, bấm Hồi sinh của game một lần, dùng một Hoa Hồng, rồi đánh tiếp. Hết Hoa Hồng thì chờ bạn chọn. Không bao giờ mua Hoa Hồng.</p>
-        </div>
+              <div class="fold-row split">
+                <h4 class="mini-label">Compatibility</h4>
+                <button id="inspect" class="btn btn-ghost btn-small" aria-controls="capabilities">Check game tab</button>
+              </div>
+              <p id="compat-status" class="status" role="status"></p>
+              <ul id="capabilities" class="capabilities" hidden></ul>
 
-        <button id="start-dungeon" class="btn btn-ink btn-hero"><span class="i-play" aria-hidden="true"></span>Bắt đầu</button>
-        <button id="stop-dungeon" class="btn btn-stop btn-hero" disabled hidden><span class="i-stop" aria-hidden="true"></span>Dừng</button>
-        <p id="dungeon-queue" class="status progress"></p>
-        <p id="dungeon-progress" class="status progress"></p>
-        <p id="dungeon-status" class="status" role="status" tabindex="-1"></p>
-        <ul id="dungeon-results" class="capabilities" hidden></ul>
+              <h4 class="mini-label demo-title">Skill demo · Simulated</h4>
+              <output id="status" class="status demo-status" aria-live="polite"></output>
+              <div class="controls">
+                <button id="dry-run" class="btn btn-ghost btn-small">Dry run</button>
+                <button id="approve" class="btn btn-ghost btn-small" disabled>Approve demo</button>
+                <button id="stop" class="btn btn-ghost btn-small" disabled>Take over</button>
+                <button id="reset" class="btn btn-ghost btn-small">Reset</button>
+              </div>
+              <pre id="log"></pre>
+              <div class="controls">
+                <button id="copy" class="btn btn-ghost btn-small" disabled>Copy log</button>
+                <span id="copy-status" class="status" role="status"></span>
+              </div>
+            </div>
+          </section>
+        </main>
+      </div>
+    </div>
+  </div>
 
-        <p class="linked">
-          <span class="linked-key">Nhặt đồ</span>
-          <span id="dungeon-loot" class="linked-value"></span>
-          <button type="button" class="link" data-goto="combat" data-focus="training-loot">Đổi trong Tự Đánh</button>
-        </p>
-
-        <div class="dev" lang="en" data-dev>
-          <h3 class="mini-label">Developer · map probe</h3>
-          <button id="check-dungeon" class="btn btn-ghost btn-small">Check map</button>
-          <ul id="dungeon-facts" class="capabilities" hidden></ul>
-        </div>
-      </section>
-
-      <section class="sect" id="mission" role="tabpanel" aria-labelledby="tab-mission" hidden>
-        <span class="watermark han" aria-hidden="true">任</span>
-        <div class="sect-head">
-          <h2 id="mission-heading" class="cal">Nhiệm vụ</h2>
-          <span class="seal" aria-hidden="true"><span class="seal-face han">任</span></span>
-          <button type="button" class="q" aria-expanded="false" aria-controls="mission-note" aria-label="Giải thích nhiệm vụ">?</button>
-          <span id="mission-state" class="state" data-mode="off" role="status" hidden>Tắt</span>
-          <span id="mission-lock" class="lock-note" hidden></span>
-        </div>
-        <p class="sect-sub">Chọn nhiệm vụ rồi bấm Bắt đầu. Auto MCT làm từng lần cho tới khi hết lượt.</p>
-        <p id="mission-note" class="hint" hidden>Auto MCT nhận và trả nhiệm vụ ở Trưởng Lão, chỉ đánh đúng quái của nhiệm vụ, và đi bằng tự tìm đường của game, chỉ bay khi được miễn phí. Lần Thu thập thì nó mua đúng số cần ở NPC bán tại chỗ của nhiệm vụ, tối đa 20.000 đồng kể cả thuế, rồi bấm Nộp khi trả. Lần Bắt thì nó bắt thú cưỡi hoang đúng tên ở chỗ của nhiệm vụ khi chuồng ngựa còn chỗ, rồi nộp đúng một con khi trả. Lần nào cần Mua thì nó dừng để bạn tự làm.</p>
-
-        <div class="field">
-          <label class="field-lbl" for="mission-choice">Nhiệm vụ</label>
-          <span class="sel"><select id="mission-choice" class="input"></select></span>
-          <p id="mission-about" class="about"></p>
-        </div>
-
-        <div class="field">
-          <label class="field-lbl" for="mission-raise">Tăng phần thưởng</label>
-          <span class="sel"><select id="mission-raise" class="input" aria-describedby="mission-raise-about">
-            <option value="off">Không tăng</option>
-            <option value="prize">Lần 10, 20: tới khi có Chân Long Đồng Nhân</option>
-            <option value="top">Mọi lần: lên mức 10</option>
-          </select></span>
-          <p id="mission-raise-about" class="about"></p>
-        </div>
-
-        <div class="row">
-          <span class="row-label"><label for="mission-skip"><span>Chỉ làm lần 10, 20<small>hủy các lần khác</small></span></label>
-            <button type="button" class="q" aria-expanded="false" aria-controls="mission-skip-note" aria-label="Giải thích chỉ làm lần 10, 20">?</button>
-          </span>
-          <input id="mission-skip" class="switch" type="checkbox" role="switch" aria-describedby="mission-skip-note">
-          <p id="mission-skip-note" class="hint" hidden>Chỉ cho Nhiệm vụ ngày. Ngay sau khi nhận một lần không phải lần 10 hoặc 20, mở lần đó trong Bảng nhiệm vụ của game, bấm Hủy rồi Xác nhận một lần, để đi thẳng tới lần 10 và 20. Lần đã đủ mục tiêu thì vẫn trả. Game cảnh báo hủy nhiệm vụ tuần hoàn có thể làm mất phần thưởng cuối cùng. Nếu game không tính lần đã hủy thì dừng ngay.</p>
-        </div>
-
-        <button id="start-mission" class="btn btn-ink btn-hero"><span class="i-play" aria-hidden="true"></span>Bắt đầu</button>
-        <button id="stop-mission" class="btn btn-stop btn-hero" disabled hidden><span class="i-stop" aria-hidden="true"></span>Dừng</button>
-        <p id="mission-progress" class="status progress"></p>
-        <p id="mission-status" class="status" role="status" tabindex="-1"></p>
-
-        <p class="linked">
-          <span class="linked-key">Nhặt đồ</span>
-          <span id="mission-loot" class="linked-value"></span>
-          <button type="button" class="link" data-goto="combat" data-focus="training-loot">Đổi trong Tự Đánh</button>
-        </p>
-      </section>
-
-      <section class="sect" id="daily" role="tabpanel" aria-labelledby="tab-daily" hidden>
-        <span class="watermark han" aria-hidden="true">日</span>
-        <div class="sect-head">
-          <h2 id="daily-heading" class="cal">Hàng ngày</h2>
-          <span class="seal" aria-hidden="true"><span class="seal-face han">日</span></span>
-          <button type="button" class="q" aria-expanded="false" aria-controls="daily-note" aria-label="Giải thích hàng ngày">?</button>
-          <span id="daily-state" class="state" data-mode="off" role="status" hidden>Tắt</span>
-          <span id="daily-lock" class="lock-note" hidden></span>
-        </div>
-        <p class="sect-sub">Bật các bước rồi bấm Bắt đầu. Auto MCT chạy lần lượt từng bước đã bật, từ trên xuống.</p>
-        <p id="daily-note" class="hint" hidden>Mỗi bước chạy như ở tab của nó, với cài đặt của tab đó. Bước nào xong, hết lượt, hoặc không làm được lúc này thì bỏ qua và sang bước sau. Một lần Nhiệm vụ quá 15 phút cũng sang bước sau. Bước nào phải dừng để chờ bạn, như gặp hộp thoại lạ hoặc nhân vật chết, thì cả chuỗi dừng theo. Dừng sẽ dừng bước đang chạy.</p>
-
-        <div class="field">
-          <span id="daily-steps-label" class="field-lbl">Các bước</span>
-          <ol id="daily-steps" class="dlist" aria-labelledby="daily-steps-label"></ol>
-        </div>
-
-        <div class="field">
-          <label class="field-lbl" for="daily-raise">Tăng phần thưởng</label>
-          <span class="sel"><select id="daily-raise" class="input" aria-describedby="daily-raise-about">
-            <option value="off">Không tăng</option>
-            <option value="prize">Lần 10, 20: tới khi có Chân Long Đồng Nhân</option>
-            <option value="top">Mọi lần: lên mức 10</option>
-          </select></span>
-          <p id="daily-raise-about" class="about"></p>
-        </div>
-
-        <div class="row">
-          <span class="row-label"><label for="daily-skip"><span>Chỉ làm lần 10, 20<small>hủy các lần khác</small></span></label>
-            <button type="button" class="q" aria-expanded="false" aria-controls="daily-skip-note" aria-label="Giải thích chỉ làm lần 10, 20">?</button>
-          </span>
-          <input id="daily-skip" class="switch" type="checkbox" role="switch" aria-describedby="daily-skip-note">
-          <p id="daily-skip-note" class="hint" hidden>Chỉ cho Nhiệm vụ ngày. Ngay sau khi nhận một lần không phải lần 10 hoặc 20, mở lần đó trong Bảng nhiệm vụ của game, bấm Hủy rồi Xác nhận một lần, để đi thẳng tới lần 10 và 20. Lần đã đủ mục tiêu thì vẫn trả. Game cảnh báo hủy nhiệm vụ tuần hoàn có thể làm mất phần thưởng cuối cùng. Nếu game không tính lần đã hủy thì dừng ngay.</p>
-        </div>
-
-        <button id="start-daily" class="btn btn-ink btn-hero"><span class="i-play" aria-hidden="true"></span>Bắt đầu</button>
-        <button id="stop-daily" class="btn btn-stop btn-hero" disabled hidden><span class="i-stop" aria-hidden="true"></span>Dừng</button>
-        <p id="daily-progress" class="status progress"></p>
-        <p id="daily-status" class="status" role="status" tabindex="-1"></p>
-        <ul id="daily-results" class="capabilities" hidden></ul>
-
-        <p class="linked">
-          <span class="linked-key">Nhặt đồ</span>
-          <span id="daily-loot" class="linked-value"></span>
-          <button type="button" class="link" data-goto="combat" data-focus="training-loot">Đổi trong Tự Đánh</button>
-        </p>
-        <p class="linked">
-          <span class="linked-key">Phó bản</span>
-          <span id="daily-dungeons" class="linked-value"></span>
-          <button type="button" class="link" data-goto="dungeon" data-focus="dungeon-list-label">Đổi trong Phó bản</button>
-        </p>
-        <p class="linked">
-          <span class="linked-key">Chỗ luyện</span>
-          <span id="daily-spot" class="linked-value"></span>
-          <button type="button" class="link" data-goto="combat" data-focus="start-training">Mở Tự Đánh</button>
-        </p>
-      </section>
-
-      <section class="sect" id="upgrade" role="tabpanel" aria-labelledby="tab-upgrade" hidden>
-        <span class="watermark han" aria-hidden="true">修</span>
-        <div class="sect-head">
-          <h2 id="upgrade-heading" class="cal">Võ công</h2>
-          <span class="seal" aria-hidden="true"><span class="seal-face han">修</span></span>
-        </div>
-
-        <div class="block">
-          <div class="row row-top">
-            <span class="row-label"><label for="auto-upgrade" id="auto-heading"><span>Tự nâng võ công<small>khi độ luyện đầy</small></span></label>
-              <button type="button" class="q" aria-expanded="false" aria-controls="auto-note" aria-label="Giải thích tự nâng võ công">?</button>
-            </span>
-            <input id="auto-upgrade" class="switch" type="checkbox" role="switch" data-mode="off" aria-describedby="auto-cost">
-            <p id="auto-note" class="hint" hidden>Nâng các võ công đã luyện đầy trước, rồi đến từng thông báo “Độ luyện … đã đạt tối đa” mới. Mỗi lần một võ công, không bao giờ dùng Võ Công Đơn, và không thử lại một lần nâng chưa chắc chắn. Tự Đánh vẫn chạy song song.</p>
-          </div>
-          <p id="auto-cost" class="sect-sub">Tốn đồng, không bao giờ dùng chân khí.</p>
-          <p id="auto-line" class="status up-line" hidden><span id="auto-status" role="status" tabindex="-1"></span><span id="auto-count" class="count" hidden></span></p>
-        </div>
-      </section>
-
-      <section class="sect" id="more" role="tabpanel" aria-labelledby="tab-more" hidden>
-        <span class="watermark han" aria-hidden="true">雜</span>
-        <div class="sect-head">
-          <h2 id="more-heading" class="cal">Khác</h2>
-          <span class="seal" aria-hidden="true"><span class="seal-face han">雜</span></span>
-        </div>
-
-        <div class="block">
-          <h3 class="group-title">Quà</h3>
-          <div class="fold-row">
-            <p class="fold-note">Nhận mọi quà miễn phí đang nhận được trong Điểm danh và Hoạt động của game.
-              <button type="button" class="q" aria-expanded="false" aria-controls="gifts-note" aria-label="Giải thích nhận quà">?</button>
-            </p>
-            <button type="button" id="start-gifts" class="btn btn-ghost btn-small">Nhận quà</button>
-            <button type="button" id="stop-gifts" class="btn btn-stop btn-small" hidden><span class="i-stop" aria-hidden="true"></span>Dừng</button>
-          </div>
-          <p id="gifts-note" class="hint" hidden>Auto MCT mở Điểm danh rồi Hoạt động của game và bấm nhận từng quà đang nhận được: Tích lũy hôm nay, quà tích lũy, báo danh và rương Năng động, quà đăng nhập trong tuần, và Hộp quà online khi đã hết giờ chờ. Mỗi quà được kiểm tra đã nhận và đã vào hành trang trước khi sang quà sau. Không tốn gì và không bấm xác nhận hộp thoại nào; gặp hộp thoại khác thì dừng. Hành trang cần hơn 1 ô trống.</p>
-          <p id="gifts-status" class="status" role="status" tabindex="-1"></p>
-        </div>
-
-        <div class="block">
-          <h3 id="escort-heading" class="group-title">Vận tiêu</h3>
-          <div class="fold-row">
-            <p class="fold-note">Đi tiêu cá nhân ở Hàn Nã Sơn tới hết lượt hôm nay, hoặc theo vận tiêu bang hội khi bang chủ mời.
-              <button type="button" class="q" aria-expanded="false" aria-controls="escort-note" aria-label="Giải thích vận tiêu">?</button>
-            </p>
-            <button type="button" id="start-escort" class="btn btn-ghost btn-small">Vận tiêu</button>
-            <button type="button" id="stop-escort" class="btn btn-stop btn-small" hidden><span class="i-stop" aria-hidden="true"></span>Dừng</button>
-          </div>
-          <p id="escort-note" class="hint" hidden>Cá nhân: Auto MCT tới Hàn Nã Sơn ở Tương Dương, chọn đúng Tiêu Xa và điểm đến, nộp đúng tiền bảo đảm game ghi rồi bấm Nhận nhiệm vụ vận tiêu một lần. Tiêu bị cướp hoặc thất bại thì mất tiền bảo đảm. Nó dẫn Tiêu Xa bằng tự tìm đường của game, dừng chờ khi xe tụt lại, rồi giao tiêu và chọn phần thưởng đã chọn. Bang hội: nó chờ lời mời của bang chủ tối đa 2 phút, bấm Nhận nhiệm vụ một lần, đi theo Tiêu Xa của bang rồi giao tiêu. Nó không bấm hộp thoại nào khác và chỉ bay khi được miễn phí.</p>
-          <span id="escort-lock" class="lock-note" hidden></span>
-          <div class="field">
-            <label class="field-lbl" for="escort-mode">Loại</label>
-            <span class="sel"><select id="escort-mode" class="input">
-              <option value="personal">Cá nhân</option>
-              <option value="guild">Bang hội</option>
-            </select></span>
-          </div>
-          <div class="field" data-escort-personal>
-            <label class="field-lbl" for="escort-cart">Tiêu Xa</label>
-            <span class="sel"><select id="escort-cart" class="input"></select></span>
-          </div>
-          <div class="field" data-escort-personal>
-            <label class="field-lbl" for="escort-destination">Điểm đến</label>
-            <span class="sel"><select id="escort-destination" class="input"></select></span>
-          </div>
-          <div class="field">
-            <label class="field-lbl" for="escort-reward">Phần thưởng</label>
-            <span class="sel"><select id="escort-reward" class="input"></select></span>
-          </div>
-          <div class="row" data-escort-personal>
-            <span class="row-label"><label for="escort-peace">Chỉ đi khi hòa bình</label>
-              <button type="button" class="q" aria-expanded="false" aria-controls="escort-peace-note" aria-label="Giải thích chỉ đi khi hòa bình">?</button>
-            </span>
-            <input id="escort-peace" class="switch" type="checkbox" role="switch" aria-describedby="escort-peace-note">
-            <p id="escort-peace-note" class="hint" hidden>Chỉ nhận tiêu cá nhân khi nhân vật đang ở Trạng thái hòa bình và còn hơn 15 phút.</p>
-          </div>
-          <p id="escort-status" class="status" role="status" tabindex="-1"></p>
-        </div>
-
-        <div class="block">
-          <h3 id="assassin-heading" class="group-title">Thích Khách</h3>
-          <div class="fold-row">
-            <p class="fold-note">Nhận Thích Khách ở Lục Tiểu Phụng, tìm và hạ đúng người chơi ghi trên mật lệnh rồi trả nhiệm vụ, tới hết lượt miễn phí hôm nay.
-              <button type="button" class="q" aria-expanded="false" aria-controls="assassin-note" aria-label="Giải thích Thích Khách">?</button>
-            </p>
-            <button type="button" id="start-assassin" class="btn btn-ghost btn-small">Thích Khách</button>
-            <button type="button" id="stop-assassin" class="btn btn-stop btn-small" hidden><span class="i-stop" aria-hidden="true"></span>Dừng</button>
-          </div>
-          <p id="assassin-note" class="hint" hidden>Auto MCT nhận thưởng còn chờ, tới Lục Tiểu Phụng ở Tương Dương nhận lượt miễn phí, mở Thích Khách Mật Lệnh trong túi để xem mục tiêu, đổi sang kênh của mục tiêu, đi tới chỗ mật lệnh ghi và chỉ đánh đúng người đó bằng Tự Đánh. Chết thì hồi sinh hoặc về thành theo cài đặt của tab Tự Đánh. Xong thì về Lục Tiểu Phụng trả nhiệm vụ, bấm Nhận thưởng, rồi làm lượt tiếp. Hết việc thì về lại kênh lúc đầu. Nó chỉ bay khi được miễn phí. Các lựa chọn tốn TPoint hoặc mật lệnh dưới đây đều tắt sẵn.</p>
-          <span id="assassin-lock" class="lock-note" hidden></span>
-          <div class="row">
-            <span class="row-label"><label for="assassin-reroll-map">Đổi mục tiêu khi không vào được map (5 TPoint)</label>
-              <button type="button" class="q" aria-expanded="false" aria-controls="assassin-reroll-map-note" aria-label="Giải thích đổi mục tiêu khi không vào được map">?</button>
-            </span>
-            <input id="assassin-reroll-map" class="switch" type="checkbox" role="switch" aria-describedby="assassin-reroll-map-note">
-            <p id="assassin-reroll-map-note" class="hint" hidden>Khi không đi bộ tới được bản đồ của mục tiêu, bấm "5 tpoint tạo mới mục tiêu" trong mật lệnh một lần, tốn 5 TPoint. Tối đa 3 lần mỗi lượt chạy.</p>
-          </div>
-          <div class="row">
-            <span class="row-label"><label for="assassin-reroll-deaths">Đổi mục tiêu khi chết quá 3 lần (5 TPoint)</label>
-              <button type="button" class="q" aria-expanded="false" aria-controls="assassin-reroll-deaths-note" aria-label="Giải thích đổi mục tiêu khi chết quá 3 lần">?</button>
-            </span>
-            <input id="assassin-reroll-deaths" class="switch" type="checkbox" role="switch" aria-describedby="assassin-reroll-deaths-note">
-            <p id="assassin-reroll-deaths-note" class="hint" hidden>Khi đã chết hơn 3 lần trước cùng một mục tiêu, bấm "5 tpoint tạo mới mục tiêu" một lần, tốn 5 TPoint. Tối đa 3 lần mỗi lượt chạy.</p>
-          </div>
-          <div class="row">
-            <span class="row-label"><label for="assassin-extras">Dùng thêm Thích Khách Mật Lệnh</label>
-              <button type="button" class="q" aria-expanded="false" aria-controls="assassin-extras-note" aria-label="Giải thích dùng thêm Thích Khách Mật Lệnh">?</button>
-            </span>
-            <input id="assassin-extras" class="switch" type="checkbox" role="switch" aria-describedby="assassin-extras-note">
-            <p id="assassin-extras-note" class="hint" hidden>Hết lượt miễn phí thì dùng Thích Khách Mật Lệnh đã có trong túi để làm thêm lượt, tới số đã chọn mỗi ngày. Không bao giờ mua mật lệnh.</p>
-          </div>
-          <div class="field" id="assassin-extra-count-row" hidden>
-            <label class="field-lbl" for="assassin-extra-count">Số mật lệnh mỗi ngày</label>
-            <span class="sel"><select id="assassin-extra-count" class="input"></select></span>
-          </div>
-          <p id="assassin-status" class="status" role="status" tabindex="-1"></p>
-        </div>
-
-        <div class="block" id="arena-block" hidden>
-          <h3 id="arena-heading" class="group-title">Liên Đấu 3vs3</h3>
-          <div class="fold-row">
-            <p class="fold-note">Ba tài khoản trong ứng dụng cùng đánh Liên Đấu 3vs3: đội trưởng lập nhóm và báo danh, hai thành viên vào nhóm và đồng ý, rồi cả ba tự đánh từng trận.
-              <button type="button" class="q" aria-expanded="false" aria-controls="arena-note" aria-label="Giải thích Liên Đấu 3vs3">?</button>
-            </p>
-            <button type="button" id="start-arena" class="btn btn-ghost btn-small">Liên Đấu 3vs3</button>
-            <button type="button" id="stop-arena" class="btn btn-stop btn-small" hidden><span class="i-stop" aria-hidden="true"></span>Dừng</button>
-          </div>
-          <p id="arena-note" class="hint" hidden>Bấm Liên Đấu 3vs3 ở cả ba tài khoản trong ứng dụng và bật Làm đội trưởng ở đúng một tài khoản. Không cần điền tên: ba tài khoản tự báo tên nhân vật cho nhau qua ứng dụng và chờ nhau tối đa 2 phút. Đội trưởng bấm Tạo nhóm nếu chưa có nhóm, đưa người khác ra khỏi nhóm, mời hai tài khoản kia, rồi bấm Bắt đầu trong Liên Đấu 3vs3. Hai tài khoản kia bấm Đồng ý một lần với lời mời vào nhóm và một lần với lời báo danh của đội trưởng. Bắt đầu lúc nào cũng được: đã có nhóm, đang chờ ghép trận hay đang trong trận thì Auto MCT làm tiếp từ đó. Trong trận, mỗi tài khoản đánh đối thủ bằng Tự Đánh trên cả bản đồ và chờ game tự hồi sinh. Sau trận, có thể lấy vật phẩm Túi Liên Đấu vào hành lý và sắp xếp hành lý. Chỉ chạy trong giờ mở: 01:00-02:00, 09:00-12:00, 14:00-17:00 và 22:30-23:30. Đang ở nhóm của người khác thì Auto MCT không tự rời nhóm.</p>
-          <span id="arena-lock" class="lock-note" hidden></span>
-          <div class="row">
-            <span class="row-label"><label for="arena-lead">Làm đội trưởng</label>
-              <button type="button" class="q" aria-expanded="false" aria-controls="arena-lead-note" aria-label="Giải thích làm đội trưởng">?</button>
-            </span>
-            <input id="arena-lead" class="switch" type="checkbox" role="switch" aria-describedby="arena-lead-note">
-            <p id="arena-lead-note" class="hint" hidden>Bật ở đúng một trong ba tài khoản. Tài khoản này lập nhóm, mời hai tài khoản kia và bấm Bắt đầu. Hai tài khoản kia để tắt và đồng ý lời mời vào nhóm cùng lời báo danh của tài khoản này. Hai tài khoản cùng bật, không tài khoản nào bật, hoặc hơn ba tài khoản cùng chạy thì Liên Đấu 3vs3 dừng và báo lý do.</p>
-          </div>
-          <div class="row">
-            <span class="row-label"><label for="arena-prefer-boss">Ưu tiên đánh Boss</label>
-              <button type="button" class="q" aria-expanded="false" aria-controls="arena-prefer-boss-note" aria-label="Giải thích ưu tiên đánh Boss">?</button>
-            </span>
-            <input id="arena-prefer-boss" class="switch" type="checkbox" role="switch" aria-describedby="arena-prefer-boss-note">
-            <p id="arena-prefer-boss-note" class="hint" hidden>Trong trận, đánh boss của đối thủ trước rồi mới tới người chơi. Tắt thì chỉ đánh người chơi.</p>
-          </div>
-          <div class="row">
-            <span class="row-label"><label for="arena-charms">Nhặt Thần Phù</label>
-              <button type="button" class="q" aria-expanded="false" aria-controls="arena-charms-note" aria-label="Giải thích nhặt Thần Phù">?</button>
-            </span>
-            <input id="arena-charms" class="switch" type="checkbox" role="switch" checked aria-describedby="arena-charms-note">
-            <p id="arena-charms-note" class="hint" hidden>Trong trận, nhặt Thần Phù ở gần (trong 10 ô) khi không có đối thủ sát bên.</p>
-          </div>
-          <div class="row">
-            <span class="row-label"><label for="arena-loot">Lấy vật phẩm Túi Liên Đấu</label>
-              <button type="button" class="q" aria-expanded="false" aria-controls="arena-loot-note" aria-label="Giải thích lấy vật phẩm Túi Liên Đấu">?</button>
-            </span>
-            <input id="arena-loot" class="switch" type="checkbox" role="switch" aria-describedby="arena-loot-note">
-            <p id="arena-loot-note" class="hint" hidden>Sau mỗi trận, mở Túi Liên Đấu, bấm Chọn nhanh và đưa từng vật phẩm vào hành lý. Hành lý đầy thì để phần còn lại trong túi.</p>
-          </div>
-          <div class="row">
-            <span class="row-label"><label for="arena-sort">Sắp xếp hành lý</label></span>
-            <input id="arena-sort" class="switch" type="checkbox" role="switch">
-          </div>
-          <div class="row">
-            <span class="row-label"><label for="arena-stop-at-limit">Dừng khi đủ chân khí hôm nay</label>
-              <button type="button" class="q" aria-expanded="false" aria-controls="arena-stop-at-limit-note" aria-label="Giải thích dừng khi đủ chân khí hôm nay">?</button>
-            </span>
-            <input id="arena-stop-at-limit" class="switch" type="checkbox" role="switch" checked aria-describedby="arena-stop-at-limit-note">
-            <p id="arena-stop-at-limit-note" class="hint" hidden>Dừng khi Túi Liên Đấu báo đã đạt giới hạn chân khí hôm nay. Tắt thì đánh tới hết giờ mở.</p>
-          </div>
-          <p id="arena-status" class="status" role="status" tabindex="-1"></p>
-        </div>
-
-        <div class="block">
-          <h3 class="group-title">Hiển thị</h3>
-          <div class="row">
-            <span class="row-label"><label for="hide-broadcasts">Ẩn thông báo đầu màn hình</label>
-              <button type="button" class="q" aria-expanded="false" aria-controls="hide-broadcasts-note" aria-label="Giải thích thông báo đầu màn hình">?</button>
-            </span>
-            <input id="hide-broadcasts" class="switch" type="checkbox" role="switch" checked aria-describedby="hide-broadcasts-note">
-            <p id="hide-broadcasts-note" class="hint" hidden>Ẩn các dòng chữ vàng chạy ngang đầu màn hình, cả ngắn lẫn dài. Tiếng loa và thông báo bảo trì vẫn hiện.</p>
-          </div>
-          <div class="row">
-            <span class="row-label"><label for="low-graphics">Đồ họa nhẹ</label>
-              <button type="button" class="q" aria-expanded="false" aria-controls="low-graphics-note" aria-label="Giải thích đồ họa nhẹ">?</button>
-            </span>
-            <input id="low-graphics" class="switch" type="checkbox" role="switch" aria-describedby="low-graphics-note">
-            <p id="low-graphics-note" class="hint" hidden>Giảm tải máy khi treo nhiều tài khoản: giới hạn 30 khung hình, ẩn hiệu ứng chiêu thức, ẩn hình ảnh và tên người chơi khác, ẩn tên quái, tắt rung màn hình. Chỉ đổi trong cửa sổ game này, không lưu lên máy chủ, và tự áp dụng lại khi tải lại trang. Tắt đi thì trả lại như cũ. Độ nét hình ảnh giữ nguyên vì đổi nó thì game lưu lên máy chủ. Trong tiện ích Chrome, bảng Auto MCT cần đang mở.</p>
-          </div>
-          <p id="low-graphics-status" class="status" role="status" tabindex="-1"></p>
-        </div>
-
-        <div class="block">
-          <h3 class="group-title">Giới thiệu</h3>
-          <p class="about">Auto MCT là ứng dụng do người chơi tự phát triển cho Mộng Chí Tôn, không thuộc nhà phát hành. Tụi mình làm Auto MCT để bạn có thể tùy chỉnh cách tự luyện, chạy phó bản và nâng võ công ngay trong game gốc.</p>
-          <p id="about-version" class="about version"></p>
-        </div>
-
-        <div class="block dev" lang="en" data-dev-build>
-          <h3 class="group-title">Developer</h3>
-          <div class="row">
-            <span class="row-label"><label for="preview-user-view"><span>Preview the user view<small>what a release shows</small></span></label></span>
-            <input id="preview-user-view" class="switch" type="checkbox" role="switch">
-          </div>
-        </div>
-
-        <div class="block dev" lang="en" data-dev>
-
-          <div class="fold-row split">
-            <h4 class="mini-label">Compatibility</h4>
-            <button id="inspect" class="btn btn-ghost btn-small" aria-controls="capabilities">Check game tab</button>
-          </div>
-          <p id="compat-status" class="status" role="status"></p>
-          <ul id="capabilities" class="capabilities" hidden></ul>
-
-          <h4 class="mini-label demo-title">Skill demo · Simulated</h4>
-          <output id="status" class="status demo-status" aria-live="polite"></output>
-          <div class="controls">
-            <button id="dry-run" class="btn btn-ghost btn-small">Dry run</button>
-            <button id="approve" class="btn btn-ghost btn-small" disabled>Approve demo</button>
-            <button id="stop" class="btn btn-ghost btn-small" disabled>Take over</button>
-            <button id="reset" class="btn btn-ghost btn-small">Reset</button>
-          </div>
-          <pre id="log"></pre>
-          <div class="controls">
-            <button id="copy" class="btn btn-ghost btn-small" disabled>Copy log</button>
-            <span id="copy-status" class="status" role="status"></span>
-          </div>
-        </div>
-      </section>
-    </main>
+  <div id="dock" class="dock">
+    <div data-dock="train">
+      <div data-train-mode="training">
+        <button id="start-training" class="btn btn-ink btn-hero"><span class="i-play" aria-hidden="true"></span>Bắt đầu Tự Đánh</button>
+        <button id="stop-training" class="btn btn-stop btn-hero" disabled hidden><span class="i-stop" aria-hidden="true"></span>Dừng Tự Đánh</button>
+      </div>
+      <div data-train-mode="pk" hidden>
+        <button id="start-pk" class="btn btn-ink btn-hero"><span class="i-play" aria-hidden="true"></span>Bắt đầu Tự PK</button>
+        <button id="stop-pk" class="btn btn-stop btn-hero" disabled hidden><span class="i-stop" aria-hidden="true"></span>Dừng Tự PK</button>
+      </div>
+    </div>
+    <div data-dock="dungeon" hidden>
+      <button id="start-dungeon" class="btn btn-ink btn-hero"><span class="i-play" aria-hidden="true"></span>Bắt đầu</button>
+      <button id="stop-dungeon" class="btn btn-stop btn-hero" disabled hidden><span class="i-stop" aria-hidden="true"></span>Dừng</button>
+    </div>
+    <div data-dock="daily" hidden>
+      <button id="start-daily" class="btn btn-ink btn-hero"><span class="i-play" aria-hidden="true"></span>Bắt đầu</button>
+      <button id="stop-daily" class="btn btn-stop btn-hero" disabled hidden><span class="i-stop" aria-hidden="true"></span>Dừng</button>
+    </div>
   </div>
 </body>
 </html>
