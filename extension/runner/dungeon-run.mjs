@@ -23,6 +23,8 @@ const NATIVE_STOP_POLL_MS = 500;
 const NATIVE_RESTARTS = 3;
 const NATIVE_STEADY_MS = 60_000;
 const NATIVE_RESTART_PAUSE_MS = 3000;
+// A finished walk can still leave the character off a floor's gate. It is walked to the gate at most this many times.
+const GATE_WALKS = 3;
 const UNVERIFIED_STOP = 'Chưa xác nhận Tự Đánh của game đã dừng. Hãy kiểm tra trong game.';
 
 // Runs a queue of phó bản in turn (see runList), each entered from Tương Dương or cleared from inside. On one map: every
@@ -383,7 +385,8 @@ export function createDungeonRun({ fighter, walker, leaver, prober, crosser, ent
       if (at !== floor.sceneId) return quit(`Đã rời ${floor.mapName} trước khi tới cổng. Đã dừng.`);
 
       update({ phase: next ? 'gate' : 'exit', message: `Đang đi tới cổng của ${floor.mapName}…` });
-      const walk = await trip(walker, s, gateSpot(target, floor));
+      const toGate = () => trip(walker, s, gateSpot(target, floor));
+      let walk = await toGate();
       if (walk.stopped) return quit('Đã dừng. Nhân vật đứng lại ở ô hiện tại.');
       if (s.stopping) return quit('Đã dừng.');
       // At the gate, the client goes through on its own. The walk can end once the next map has loaded,
@@ -396,9 +399,18 @@ export function createDungeonRun({ fighter, walker, leaver, prober, crosser, ent
           ? done(`Đã xong ${dungeon.name}. ${leave.result.message}`)
           : quit(`${walk.result.arrived ? '' : `${walk.result.message} `}${leave.result.message}`);
       }
-      const cross = await trip(crosser, s, crossSettings(floor, next, dungeon.paidGates));
-      if (cross.stopped) return quit('Đã dừng. Game có thể vẫn đưa bạn qua cổng.');
-      if (s.stopping) return quit('Đã dừng.');
+      let cross;
+      for (let walks = 1; ; walks++) {
+        cross = await trip(crosser, s, crossSettings(floor, next, dungeon.paidGates));
+        if (cross.stopped) return quit('Đã dừng. Game có thể vẫn đưa bạn qua cổng.');
+        if (s.stopping) return quit('Đã dừng.');
+        // Only a walk that ran to its end is repeated. One the player or a dialog ended keeps its reason.
+        if (!cross.result.stuck || walks >= GATE_WALKS || !(walk.result.arrived || walk.result.short)) break;
+        update({ message: `${cross.result.message} Đang đi lại tới cổng…` });
+        walk = await toGate();
+        if (walk.stopped) return quit('Đã dừng. Nhân vật đứng lại ở ô hiện tại.');
+        if (s.stopping) return quit('Đã dừng.');
+      }
       if (!cross.result.arrived) {
         return quit(`${walk.result.arrived ? '' : `${walk.result.message} `}${cross.result.message}`);
       }

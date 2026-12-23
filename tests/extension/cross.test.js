@@ -87,7 +87,7 @@ test('a prompt at the gate is left unanswered, and a gate that does nothing stop
   moved.start();
   moved.scene.main.tx = 80;
   moved.step();
-  assert.equal(moved.status().message, 'Đã rời khỏi cổng của Doanh Trại 1.');
+  assert.deepEqual(moved.status(), { active: false, message: 'Không ở cổng của Doanh Trại 1.', arrived: false, stuck: true });
 
   const elsewhere = fixture(crossPage);
   elsewhere.start();
@@ -102,7 +102,12 @@ test('starts only at an open gate on the right floor', async () => {
   const unknown = fixture(crossPage);
   delete unknown.trans[1].closed;
   assert.equal(unknown.start().message, "Cổng sang Doanh Trại 2 chưa mở.", 'before the server has said');
-  assert.equal(fixture(crossPage, { at: [84, 29] }).start().message, 'Không ở cổng của Doanh Trại 1.');
+  assert.deepEqual(fixture(crossPage, { at: [84, 29] }).start(),
+    { active: false, message: 'Không ở cổng của Doanh Trại 1.', arrived: false, stuck: true });
+  const askedAway = fixture(crossPage, { at: [84, 29] });
+  askedAway.dialog('Đồng ý rời khỏi bản đồ?');
+  assert.match(askedAway.start().message, /Auto MCT không trả lời/);
+  assert.equal(askedAway.start().stuck, undefined, 'a prompt is never walked away from');
   let t = fixture(crossPage);
   t.scene.info.id = 20110;
   assert.deepEqual(t.start(), { active: false, message: 'Đã ở Doanh Trại 2 rồi.', arrived: true });
@@ -117,9 +122,11 @@ test('Thiên Quan presses Xác nhận once on the exact paid prompt, even two ti
     nextSceneId: 20040, nextName: 'Thiên Quan 3', paidGate: true };
   const prompt = 'Vào bản đồ này cần tốn một Hoa Hồng';
   const t = fixture(crossPage, { gateSettings, at: [18, 15] });
-  assert.match(t.start().message, /Không ở cổng/);
+  assert.equal(t.start().active, true, 'the prompt can show a moment after the game moves the character off the gate');
+  t.play(2000);
   t.dialog(prompt);
-  assert.deepEqual(t.start(), { active: true, arrived: false, message: 'Đã dùng 1 Hoa Hồng. Đang chờ Thiên Quan 3 tải xong…' });
+  t.step();
+  assert.deepEqual(t.status(), { active: true, arrived: false, message: 'Đã dùng 1 Hoa Hồng. Đang chờ Thiên Quan 3 tải xong…' });
   assert.deepEqual(t.clicks, ['Xác nhận']);
   t.step();
   assert.deepEqual(t.clicks, ['Xác nhận'], 'a prompt still closing is not pressed again');
@@ -149,6 +156,39 @@ test('Thiên Quan presses Xác nhận once on the exact paid prompt, even two ti
   stuck.play(15_000);
   assert.match(stuck.status().message, /vẫn chưa tới Thiên Quan 3. Không xác nhận lại/);
   assert.deepEqual(stuck.clicks, ['Xác nhận']);
+});
+
+test('Thiên Quan off its gate asks for another walk only while nothing was pressed', async () => {
+  const { crossPage } = await loadPage;
+  const gateSettings = { sceneId: 20039, mapName: 'Thiên Quan 2', gate: { tx: 16, ty: 15 },
+    nextSceneId: 20040, nextName: 'Thiên Quan 3', paidGate: true };
+  const prompt = 'Vào bản đồ này cần tốn một Hoa Hồng';
+  const off = { active: false, message: 'Không ở cổng của Thiên Quan 2.', arrived: false, stuck: true };
+  const silent = fixture(crossPage, { gateSettings, at: [18, 15] });
+  silent.start();
+  silent.play(3000);
+  silent.step();
+  assert.deepEqual(silent.status(), off);
+
+  // Too far away, even the exact prompt is not answered.
+  const far = fixture(crossPage, { gateSettings, at: [19, 15] });
+  far.dialog(prompt);
+  far.start();
+  far.play(3000);
+  far.step();
+  assert.deepEqual(far.status(), off);
+  assert.deepEqual(far.clicks, []);
+
+  const pressed = fixture(crossPage, { gateSettings });
+  pressed.start();
+  pressed.dialog(prompt);
+  pressed.step();
+  pressed.dismiss();
+  pressed.scene.main.tx = 30;
+  pressed.play(15_000);
+  assert.match(pressed.status().message, /Không xác nhận lại/);
+  assert.equal(pressed.status().stuck, undefined);
+  assert.deepEqual(pressed.clicks, ['Xác nhận']);
 });
 
 test('Thiên Quan leaves any other prompt, extra buttons, or a closed gate to the player', async () => {

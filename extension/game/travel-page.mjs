@@ -98,6 +98,8 @@ export function travelPage(command, origin, characterId, runId, spot = {}) {
   let arrived = false;
   // Set when the client's walk was halted by something other than the player; see finished().
   let halted = false;
+  // Set when the client's walk finished on the right map but too far from the spot to count as there.
+  let short = false;
   // Set when the game has no way there on foot: no route, a level too low, an unknown map, a refused gate, or only a
   // teleport NPC.
   let blocked = false;
@@ -212,6 +214,7 @@ export function travelPage(command, origin, characterId, runId, spot = {}) {
     }
     const off = distance(here, destination);
     arrived = off <= 2;
+    short = !arrived;
     stop(arrived ? `Đã tới ${label}.` : `Dừng cách ${label} ${off} ô. Ô đó có thể bị chặn.`);
   }
 
@@ -256,7 +259,7 @@ export function travelPage(command, origin, characterId, runId, spot = {}) {
       : `Đang đi tới ${label}…`;
   }
 
-  const status = () => ({ active, message, arrived, ...(timedOut && { timedOut }), ...(halted ? { halted } : {}), ...(blocked ? { blocked } : {}), ...(active && flightWaiting ? { vipPending: true } : {}) });
+  const status = () => ({ active, message, arrived, ...(timedOut && { timedOut }), ...(halted ? { halted } : {}), ...(short ? { short } : {}), ...(blocked ? { blocked } : {}), ...(active && flightWaiting ? { vipPending: true } : {}) });
   window[key] = {
     runId, stop, status,
     renew() {

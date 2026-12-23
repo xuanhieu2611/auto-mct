@@ -201,6 +201,7 @@ test('reports a stop away from the spot instead of claiming arrival', async () =
   t.step();
   assert.match(t.command('status').message, /Dừng cách .* 10 ô/);
   assert.equal(t.command('status').arrived, false);
+  assert.equal(t.command('status').short, true);
   t.command('start', spot());
   t.arrive(20006, 120, 40, 'Ngư Thôn');
   t.end(true, 'arrived');

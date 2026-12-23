@@ -582,6 +582,33 @@ test('Thiên Quan crosses the paid gate and resumes after the expected next stag
   assert.ok(f.calls.indexOf(starts[1]) > f.calls.findIndex(([who, name]) => who === 'cross' && name === 'status'));
 });
 
+test('a floor gate the character ended off is walked to again, at most 3 times and only after a finished walk', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const { dungeonById } = await loadRoutine;
+  const { createDungeonRun } = await loadRunner;
+  const off = { active: false, arrived: false, stuck: true, message: 'Không ở cổng của Thiên Quan 2.' };
+  const there = { active: false, arrived: true, message: 'Đã tới cổng.' };
+  const short = { active: false, arrived: false, short: true, message: 'Dừng cách cổng 3 ô.' };
+  const manual = { active: false, arrived: false, message: 'Bạn tự di chuyển. Đã dừng chuyến đi.' };
+  const paid = { active: false, arrived: false, message: 'Đã xác nhận dùng 1 Hoa Hồng. Không xác nhận lại.' };
+  const drop = { statuses: [{ active: false, message: 'Stopped on the next stage.' }] };
+  for (const [walks, crosses, tries, message] of [
+    [[there, short, there], [off, off], 3, /Stopped on the next stage/],
+    [[there, there, there], [off, off, off, off], 3, /Không ở cổng của Thiên Quan 2/],
+    [[there, manual], [off, off], 2, /Bạn tự di chuyển.*Không ở cổng/],
+    [[there], [paid], 1, /Không xác nhận lại/],
+  ]) {
+    const f = runFixture({ scenes: [20039, 20039, 20040], walks: [...walks], crosses: [...crosses],
+      sessions: [{ last: { gateOpen: true } }, drop] });
+    const running = createDungeonRun(f).start(dungeonById('thien-quan'));
+    await drive(t, running);
+    await running;
+    assert.deepEqual(named(f.calls, 'walk'), Array(tries).fill('start'));
+    assert.deepEqual(named(f.calls, 'cross'), Array(tries).fill('start'));
+    assert.match(f.states.at(-1).message, message);
+  }
+});
+
 test('Thiên Quan stops inside if gate state or the final kill count is unverified', async t => {
   t.mock.timers.enable({ apis: ['setTimeout'] });
   const { dungeonById, FLOOR_WAIT_MS } = await loadRoutine;
