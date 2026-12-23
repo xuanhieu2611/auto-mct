@@ -33,7 +33,7 @@ export const DEFAULT_TRAINING_SETTINGS = Object.freeze({
   spotRotation: false,
   spots: Object.freeze([]),
   potions: Object.freeze({ enabled: false, items: Object.freeze([]), cap: 100_000 }),
-  loot: Object.freeze({ enabled: false, categories: CATEGORIES, minLevel: 0, minQuality: 0, ownSect: false }),
+  loot: Object.freeze({ enabled: true, categories: CATEGORIES, minLevel: 0, minQuality: 0, ownSect: false }),
 });
 
 const integer = (value, min, max, fallback) => (Number.isInteger(value) && value >= min && value <= max ? value : fallback);

@@ -46,6 +46,13 @@ function fakeSession(initial) {
 async function mount(session, prepare = () => {}, { otherBusy = () => false, holder = () => null } = {}) {
   const { mountCombatPanel } = await load;
   const document = createDocument();
+  // The item type chips, all checked, as index.html has them.
+  const lootChips = ['money', 'equip', 'task', 'drug', 'material', 'other'].map((value) => {
+    const option = document.createElement('input');
+    Object.assign(option, { value, nextElementSibling: { textContent: value } });
+    return option;
+  });
+  document.getElementById('training-loot-filters').querySelectorAll = () => lootChips;
   prepare(document);
   const copied = [];
   const panel = mountCombatPanel({
@@ -206,7 +213,7 @@ test('each Cài đặt section header names what inside it is on, marks spending
   assert.equal(byId('set-items-sum').textContent, 'Tắt');
   assert.equal(byId('set-items-sum').getAttribute('data-off'), '');
   assert.equal(byId('set-items-ico').getAttribute('data-on'), null);
-  assert.equal(byId('set-loot-sum').textContent, 'Tắt');
+  assert.deepEqual(parts('loot'), [['Mọi loại vật phẩm', false]]);
 
   // A change in a Cài đặt section is heard there, as one on Luyện is heard on Luyện.
   byId('training-exp-pill').checked = true;

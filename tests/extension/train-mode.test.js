@@ -88,6 +88,9 @@ async function mountLuyen(storage) {
   for (const option of spare.pk) byId('pk-players').append(option);
   byId('training-spare').querySelectorAll = () => spare.training;
   byId('pk-spare').querySelectorAll = () => spare.pk;
+  // One item type chip, so Nhặt đồ, on by default, lets Tự Đánh start.
+  const lootChip = Object.assign(document.createElement('input'), { value: 'money', nextElementSibling: { textContent: 'Đồng' } });
+  byId('training-loot-filters').querySelectorAll = () => [lootChip];
   document.querySelectorAll = selector => ({ '[data-train-mode-pick]': picks, '[data-train-mode]': views }[selector] ?? []);
 
   const training = fakeSession({
