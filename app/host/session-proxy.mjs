@@ -6,8 +6,8 @@
 // - sessionCommand({ accountId, view, id, session, action, args }): sends one action, tagged with the account and
 //   the showing it was rendered for.
 // - onMessage(listener): calls listener with { type: 'show', accountId, view, fresh }, { type: 'update', accountId,
-//   session, snapshot, busy }, { type: 'reply', accountId, id, value?, error? }, or { type: 'host-gone' }, in the order main sent
-//   them, so a reply comes after the updates it caused.
+//   session, snapshot, busy }, { type: 'reply', accountId, id, value?, error? }, { type: 'shortcut', name }, or
+//   { type: 'host-gone' }, in the order main sent them, so a reply comes after the updates it caused.
 const SESSIONS = {
   training: { actions: ['saveSettings', 'readCurrentSpot', 'refreshBosses', 'start', 'stop', 'approveTrip', 'stopTrip'], busy: ['busy', 'trainingBusy', 'tripBusy'] },
   pk: { actions: ['saveSettings', 'start', 'stop'], busy: ['busy'] },
@@ -26,8 +26,8 @@ const SESSIONS = {
 // is in hand: at once when main says the panel's last ones for it are still its latest, else once the host has sent
 // them. Until then `loading(accountId)` runs, with null for no account, so nothing of the account shown before stays
 // on screen. A showing replaced before it shows never shows, and stand-ins of an earlier showing hear no more
-// updates; their commands still settle.
-export function connectPanel(bridge, { loading, show }) {
+// updates; their commands still settle. `shortcut(name)` runs for a keyboard shortcut, only while an account shows.
+export function connectPanel(bridge, { loading, show, shortcut }) {
   const pending = new Map();
   let nextId = 1;
   let current = null;
@@ -103,6 +103,9 @@ export function connectPanel(bridge, { loading, show }) {
         else entry.resolve(message.value);
         return;
       }
+      case 'shortcut':
+        if (current?.shown) shortcut(message.name);
+        return;
       case 'host-gone':
         latest.clear();
         for (const { reject } of pending.values()) reject(new Error('The session host stopped.'));

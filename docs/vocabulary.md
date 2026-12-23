@@ -54,6 +54,7 @@ One name per idea, so the code, the docs, the panel, and what players say all po
 | Desktop app | **ứng dụng Auto MCT** | `app/` | app, bản máy tính |
 | Hide or show the desktop app's side panel, so the game takes the whole width; every routine keeps running. A tab strip button and the View menu's switch, shortcut Cmd+B on macOS and Ctrl+B on Windows | **Ẩn bảng**, **Hiện bảng** (tab strip), **Hiện bảng Auto MCT** (menu) | `panelOpen`, `setPanelOpen`, `tabs:panel` | ẩn bảng, thu gọn, đóng bảng, mở rộng game |
 | The tab strip's mark on an account that runs a routine, and the Stop that stands in for the panel's while it is hidden, which stops every routine of the selected account | dot **Đang chạy**, button **Dừng** | `running`, `tabs:stop`, host message `stop` | đang treo, dừng hết |
+| The desktop app's shortcut menu, for the selected account: press the panel tab's start button, stop every routine, and go to the next or previous account | **Tài khoản** (menu), **Bắt đầu**, **Dừng**, **Tài khoản kế tiếp**, **Tài khoản trước**; **Cài đặt…** (app menu on macOS, File on Windows) | `shortcuts`, `runShortcut` | phím tắt, chuyển tab |
 | Chrome extension | **tiện ích Chrome** | `extension/` | extension, tiện ích |
 
 ## Panel layout

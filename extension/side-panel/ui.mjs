@@ -52,8 +52,8 @@ export function mountTrainMode({ document, api, onChange = () => {} }) {
 }
 
 // Returns `reveal(element)`, which opens the tab and the Cài đặt section an element sits in and brings it into view, and
-// `syncSettings()`, which updates the Cài đặt summaries that no routine's panel writes, and `show(api)`, which shows
-// another account's choice of Tự Đánh or Tự PK.
+// `syncSettings()`, which updates the Cài đặt summaries that no routine's panel writes, `show(api)`, which shows
+// another account's choice of Tự Đánh or Tự PK, and for the app's shortcuts `pressStart()` and `openSettings()`.
 export function mountUi(document, api) {
   const byId = id => document.getElementById(id);
 
@@ -111,6 +111,16 @@ export function mountUi(document, api) {
     for (let parent = element.closest('details'); parent; parent = parent.parentElement?.closest('details')) parent.open = true;
     if (scroller.contains(element)) scrollArea.center(element);
     element.focus({ preventScroll: true });
+  }
+  // Presses the dock's start button on screen. There is none to press on Cài đặt or while the tab's routine runs, and a
+  // disabled one, such as one waiting for another routine, does nothing, so this never does more than a click would.
+  function pressStart() {
+    [...dock.querySelectorAll('[id^="start-"]')].find(button => !button.closest('[hidden]'))?.click();
+  }
+  function openSettings() {
+    const tab = tabFor('settings');
+    if (tab.getAttribute('aria-selected') !== 'true') selectTab(tab);
+    tab.focus();
   }
   for (const link of document.querySelectorAll('[data-goto]')) {
     link.addEventListener('click', () => reveal(link.dataset.goto, link.dataset.focus && byId(link.dataset.focus)));
@@ -179,5 +189,7 @@ export function mountUi(document, api) {
     reveal: element => reveal(element.closest('[role=tabpanel]').id, element),
     syncSettings: settings.sync,
     show: mode.show,
+    pressStart,
+    openSettings,
   };
 }

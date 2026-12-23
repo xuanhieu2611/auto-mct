@@ -63,6 +63,19 @@ The app keeps its files in Electron's user data folder, `~/Library/Application S
 
 **Ẩn bảng** in the tab strip, or Cmd+B (Ctrl+B on Windows), hides the side panel so the game gets the whole width; **Hiện bảng** brings it back. Routines keep running either way. A green dot marks each tab whose account runs a routine, and while the panel is hidden, **Dừng** in the tab strip stops every routine of the selected account. The panel is shown again at every start.
 
+Keyboard shortcuts work while the app is focused, wherever the focus is in its window:
+
+| macOS | Windows | Action | From |
+|---|---|---|---|
+| Cmd+1 to Cmd+8 | Ctrl+1 to Ctrl+8 | Go to that account's tab | Chrome |
+| Cmd+9 | Ctrl+9 | Go to the last tab | Chrome |
+| Ctrl+Tab, Ctrl+Shift+Tab | Ctrl+Tab, Ctrl+Shift+Tab | Next or previous tab, wrapping around | Chrome |
+| Cmd+, | Ctrl+, | Open **Cài đặt** | Chrome on macOS. Chrome has none on Windows, so there it follows other apps |
+| Cmd+Enter | Ctrl+Enter | Press the start button of the panel tab on screen. It never stops anything | Ours |
+| Cmd+. | Ctrl+. | Stop every routine of the selected account | The macOS key for cancel |
+
+Main takes these keys before the page does, so the game, whose attack keys are 1 to 9, never sees them (`app/shortcuts.mjs`).
+
 The tab strip shows the latest total memory. **Keep awake**, on at every start, stops the computer from going to sleep while the app runs; the screen can still turn off. Untick it to let the computer sleep.
 
 ### Desktop benchmark

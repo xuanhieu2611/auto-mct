@@ -15,6 +15,7 @@ import { PANEL_URL, panelResponse } from './panel-files.mjs';
 import { createPanelLink } from './panel-link.mjs';
 import { createPortRelay } from './ports.mjs';
 import { createSessionLink } from './session-link.mjs';
+import { accountFor, shortcutFor } from './shortcuts.mjs';
 import { createStorageArea } from './storage.mjs';
 
 // Hidden accounts keep full-speed timers. Game views keep backgroundThrottling on, so they still stop drawing.
@@ -91,6 +92,7 @@ function createGameView(account, views) {
     webPreferences: { ...locked, partition: `persist:${account.id}`, preload: here('game/preload.cjs') },
   });
   const contents = view.webContents;
+  listenForShortcuts(contents);
   contents.setWindowOpenHandler(({ url }) => {
     const target = newTabTarget(url);
     if (target === 'blank') return { action: 'allow', overrideBrowserWindowOptions: { show: false } };
@@ -152,6 +154,7 @@ function createPanelView() {
     webPreferences: { ...locked, preload: here('panel/preload.cjs'), additionalArguments: [`--mct-version=${app.getVersion()}`] },
   });
   const contents = view.webContents;
+  listenForShortcuts(contents);
   contents.setWindowOpenHandler(({ url }) => {
     openExternal(url);
     return { action: 'deny' };
@@ -310,11 +313,56 @@ function setPanelOpen(open) {
   sendState();
 }
 
-// The default menu, with the panel's switch added to View. Edit stays, so copy and paste keep working on macOS.
+// Stops every routine of one account, as the tab strip's Stop does.
+function stopAccount(id) {
+  if (accountViews.has(id)) postToHost({ type: 'stop', accountId: id });
+}
+
+// Does what a shortcut or its menu item names, always for the selected account. Start and settings show a hidden
+// panel first, so the player sees what started and any reason it didn't.
+function runShortcut(shortcut) {
+  if (selected === null) return;
+  if (shortcut === 'stop') {
+    stopAccount(selected);
+  } else if (shortcut === 'start' || shortcut === 'settings') {
+    setPanelOpen(true);
+    if (shortcut === 'settings') panel.webContents.focus();
+    panelLink.shortcut(shortcut);
+  } else {
+    const id = accountFor(shortcut, accounts, selected);
+    if (id === null) return;
+    if (id !== selected) select(id);
+    // The keys go to the game now on screen, not to the hidden one.
+    accountViews.get(id)?.game.webContents.focus();
+  }
+}
+
+// Takes the shortcuts before the page and the menu see them. The menu shows the same keys, and gets them only while
+// no view has focus. A held key presses Start and Stop once.
+function listenForShortcuts(contents) {
+  contents.on('before-input-event', (event, input) => {
+    const shortcut = shortcutFor(input, process.platform === 'darwin');
+    if (!shortcut) return;
+    event.preventDefault();
+    if (input.isAutoRepeat && (shortcut === 'start' || shortcut === 'stop')) return;
+    runShortcut(shortcut);
+  });
+}
+
+// The default menu, with Cài đặt, the accounts' shortcuts, and the panel's switch added. Edit stays, so copy and
+// paste keep working on macOS.
 function setMenu() {
+  const item = (label, accelerator, shortcut, more) => ({ label, accelerator, click: () => runShortcut(shortcut), ...more });
+  const settings = item('Cài đặt…', 'CmdOrCtrl+,', 'settings');
+  const separator = { type: 'separator' };
   Menu.setApplicationMenu(Menu.buildFromTemplate([
-    ...(process.platform === 'darwin' ? [{ role: 'appMenu' }] : []),
-    { role: 'fileMenu' },
+    ...(process.platform === 'darwin' ? [{
+      label: app.name,
+      submenu: [
+        { role: 'about' }, separator, settings, separator, { role: 'services' }, separator,
+        { role: 'hide' }, { role: 'hideOthers' }, { role: 'unhide' }, separator, { role: 'quit' },
+      ],
+    }, { role: 'fileMenu' }] : [{ label: 'File', submenu: [settings, separator, { role: 'quit' }] }]),
     { role: 'editMenu' },
     {
       label: 'View',
@@ -330,6 +378,19 @@ function setMenu() {
         { role: 'zoomOut' },
         { type: 'separator' },
         { role: 'togglefullscreen' },
+      ],
+    },
+    {
+      label: 'Tài khoản',
+      submenu: [
+        item('Bắt đầu', 'CmdOrCtrl+Enter', 'start'),
+        item('Dừng', 'CmdOrCtrl+.', 'stop'),
+        separator,
+        item('Tài khoản kế tiếp', 'Ctrl+Tab', 'account-next'),
+        item('Tài khoản trước', 'Ctrl+Shift+Tab', 'account-previous'),
+        // As in Chrome, these work without being listed.
+        ...[1, 2, 3, 4, 5, 6, 7, 8].map(n => item(`Tài khoản ${n}`, `CmdOrCtrl+${n}`, `account-${n}`, { visible: false })),
+        item('Tài khoản cuối', 'CmdOrCtrl+9', 'account-last', { visible: false }),
       ],
     },
     { role: 'windowMenu' },
@@ -395,9 +456,7 @@ handle('tabs:remove', async (id) => {
 });
 handle('tabs:panel', (open) => setPanelOpen(open === true));
 // Stop is always safe, so it goes to any open account the strip names, as the panel's Stop controls do.
-handle('tabs:stop', (id) => {
-  if (accountViews.has(id)) postToHost({ type: 'stop', accountId: id });
-});
+handle('tabs:stop', id => stopAccount(id));
 handle('tabs:keep-awake', (on) => {
   setKeepAwake(on);
   sendState();
@@ -536,6 +595,7 @@ function createWindow() {
   setMenu();
   window = new BaseWindow({ width: 1400, height: 900, minWidth: 800, minHeight: 500, title: 'Auto MCT', backgroundColor: '#15171c' });
   tabStrip = new WebContentsView({ webPreferences: { ...locked, preload: here('ui/preload.cjs') } });
+  listenForShortcuts(tabStrip.webContents);
   tabStrip.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
   tabStrip.webContents.on('will-navigate', event => event.preventDefault());
   window.contentView.addChildView(tabStrip);

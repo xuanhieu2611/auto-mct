@@ -4,7 +4,7 @@
 // - hasAccount(accountId): whether the account is still open.
 // - toHost(message): posts to the session host.
 // - toPanel(message): sends to the panel on its one ordered channel: { type: 'show', accountId, view, fresh },
-//   { type: 'update', accountId, session, snapshot, busy }, { type: 'reply', accountId, id, error }, or { type: 'host-gone' }.
+//   { type: 'update', accountId, session, snapshot, busy }, { type: 'reply', accountId, id, error }, { type: 'shortcut', name }, or { type: 'host-gone' }.
 //   `view` numbers each showing, and the panel tags every command with the one it was rendered for. `fresh` says the
 //   panel already has the account's latest snapshots, so it can show them before the host sends them again.
 
@@ -55,6 +55,10 @@ export function createPanelLink({ hasAccount, toHost, toPanel }) {
       view++;
       received.clear();
       toHost({ type: 'panel-gone' });
+    },
+    // A keyboard shortcut the panel carries out, 'start' or 'settings'. It comes after the showing it was pressed for.
+    shortcut(name) {
+      if (ready) toPanel({ type: 'shortcut', name });
     },
     // A restarted session host has every account open again, all stopped.
     hostStarted() {

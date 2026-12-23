@@ -15,7 +15,7 @@ import { mountUi } from './ui.mjs';
 import { mountView } from './view.mjs';
 
 // Renders one account's sessions with that account's `api`, and returns `show({ api, sessions })`, which renders
-// another account's in the same controls. Each routine's session keeps going whatever the panel shows; the controls
+// another account's in the same controls, and `shortcuts`, what each of the app's keyboard shortcuts does here. Each routine's session keeps going whatever the panel shows; the controls
 // render it and pass actions to it.
 function mountPanel({ api, sessions }) {
   let current = sessions;
@@ -109,7 +109,7 @@ function mountPanel({ api, sessions }) {
   document.getElementById('about-version').textContent = version ? `Phiên bản ${version}, ${shell}.` : '';
   document.getElementById('set-about-sum').textContent = version ? `v${version}` : '';
 
-  return ({ api: nextApi, sessions: next }) => {
+  const show = ({ api: nextApi, sessions: next }) => {
     current = next;
     showView(nextApi);
     ui.show(nextApi);
@@ -127,6 +127,7 @@ function mountPanel({ api, sessions }) {
     // Every section has its new account now, so each locks against the others' actual state.
     skill.sync();
   };
+  return { show, shortcuts: { start: ui.pressStart, settings: ui.openSettings } };
 }
 
 if (chrome.host?.showAccounts) {
@@ -134,18 +135,19 @@ if (chrome.host?.showAccounts) {
   // session host, so switching accounts only changes what the panel shows: nothing stops or starts. The controls
   // mount once and then show each account in place. While an account's snapshots are on their way the panel is
   // hidden, so nothing of the account shown before passes for it.
-  let show = null;
+  let panel = null;
   chrome.host.showAccounts({
     loading() {
       document.body.hidden = true;
       delete document.body.dataset.account;
     },
     show({ accountId, api, sessions }) {
-      if (show) show({ api, sessions });
-      else show = mountPanel({ api, sessions });
+      if (panel) panel.show({ api, sessions });
+      else panel = mountPanel({ api, sessions });
       document.body.dataset.account = accountId;
       document.body.hidden = false;
     },
+    shortcut: name => panel?.shortcuts[name]?.(),
   });
 } else {
   // The extension builds its sessions here, and they end with the panel: closing it stops every routine.

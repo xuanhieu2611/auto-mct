@@ -24,8 +24,9 @@ globalThis.chrome = {
   runtime: { lastError: undefined, getManifest: () => ({ version: bridge.version }) },
   host: {
     hiddenPagesRunFullSpeed: true,
-    showAccounts: ({ loading, show }) => connectPanel(bridge, {
+    showAccounts: ({ loading, show, shortcut }) => connectPanel(bridge, {
       loading,
+      shortcut,
       show: ({ accountId, sessions }) => show({ accountId, sessions, api: accountApi(accountId) }),
     }),
   },
