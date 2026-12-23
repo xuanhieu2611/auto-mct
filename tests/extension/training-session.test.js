@@ -19,6 +19,7 @@ function memoryStorage(initial = {}) {
 // to town on status check `dieAt`.
 function combatFixture(name, { copper = 100, dieAt = 0, spot = trainingSpot, live = () => undefined } = {}) {
   const calls = [];
+  const targets = [];
   const target = { origin, characterId: 3, tabId: 1, documentId: name };
   let checks = 0;
   const reply = (patch = {}) => ({
@@ -28,9 +29,12 @@ function combatFixture(name, { copper = 100, dieAt = 0, spot = trainingSpot, liv
   });
   return {
     calls,
+    targets,
+    target,
     prepare: async () => ({ target }),
-    async command(_target, _id, command, given) {
+    async command(to, _id, command, given) {
       calls.push([command, given]);
+      targets.push([command, to]);
       if (command === 'start') { checks = 0; return reply({ spot }); }
       if (command === 'stop') return reply({ active: false, message: 'Đã dừng Tự Đánh.' });
       checks++;
@@ -230,6 +234,8 @@ test('a death walks back to where training started and trains again with the sam
   const starts = combat.calls.filter(([name]) => name === 'start');
   assert.equal(starts.length, 2);
   assert.deepEqual(starts[1][1], settings);
+  // The restart goes to the game page, not to the saved spot.
+  assert.deepEqual(combat.targets.filter(([name]) => name === 'start').map(([, target]) => target), [combat.target, combat.target]);
   assert.equal(s.snapshot().training.phase, 'on');
   assert.equal(s.snapshot().trip.phase, 'off');
   await s.stop();

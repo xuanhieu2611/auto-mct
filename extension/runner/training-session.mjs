@@ -85,7 +85,8 @@ export function createTrainingSession({ combat, walker, teleport, supplier, boss
     }
   });
   const trip = createReturnTrip({ walker, teleport, onState: state => notify({ trip: state }) });
-  const walkBacks = createWalkBack({ goBack, resume });
+  // A walk back ends near the spot, so training finds the game page again rather than pinning one.
+  const walkBacks = createWalkBack({ goBack, resume: (settings, home) => resume(settings, undefined, home) });
   snap = { settings: null, spot: null, training: runner.getState(), trip: trip.getState(), outing: null,
     bosses: [], refreshingBosses: false, bossMessage: '' };
   const fighting = () => runner.getState().phase !== 'off';
