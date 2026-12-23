@@ -5,8 +5,8 @@ const KEY = 'hideBroadcasts'; // Shared with game/broadcast-filter.js.
 // Presentation only. The broadcast switch is saved in this Chrome profile, and the injected filter follows it live.
 // The Đồ họa nhẹ switch belongs to the account's graphics session (runner/graphics-session.mjs), which saves it and
 // keeps it applied. Returns `show(api, graphics)`, which shows another account's switches; an account's broadcast
-// switch is remembered once read.
-export function mountDisplayPanel({ document, api, graphics }) {
+// switch is remembered once read. `onChange` hears when either switch shows a new state.
+export function mountDisplayPanel({ document, api, graphics, onChange = () => {} }) {
   const toggle = document.getElementById('hide-broadcasts');
   const low = document.getElementById('low-graphics');
   const lowStatus = document.getElementById('low-graphics-status');
@@ -17,6 +17,7 @@ export function mountDisplayPanel({ document, api, graphics }) {
   function render({ on, message }) {
     low.checked = on;
     if (message !== lowStatus.textContent) lowStatus.textContent = message;
+    onChange();
   }
 
   function show(next, nextGraphics) {
@@ -25,7 +26,9 @@ export function mountDisplayPanel({ document, api, graphics }) {
     toggle.checked = known.get(storage) ?? true;
     storage.get(KEY).then((saved) => {
       known.set(storage, saved[KEY] !== false);
-      if (current === shown) toggle.checked = known.get(storage);
+      if (current !== shown) return;
+      toggle.checked = known.get(storage);
+      onChange();
     }, () => {});
     attachBroadcastFilter(shown);
     detach();

@@ -1,6 +1,6 @@
 # Thích Khách findings
 
-The game's assassin missions, which **Thích Khách** runs from the Khác tab or as a Hàng ngày step (see [extension guide](../../extension/README.md#thích-khách)). Nothing here has run against the live game yet.
+The game's assassin missions, which **Thích Khách** runs from its row in Hàng ngày or as a step of the chain (see [extension guide](../../extension/README.md#thích-khách)). Nothing here has run against the live game yet.
 
 ## Evidence
 

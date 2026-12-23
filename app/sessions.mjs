@@ -87,6 +87,8 @@ function commandsFor({ training, pk, dungeon, mission, skill, escort, assassin, 
         }
         return dungeon.saveList(list);
       },
+      // The player's queue-wide switches. The session keeps only known switches.
+      saveSettings: settings => dungeon.saveSettings(settingsArg(settings)),
       stop: () => dungeon.stop(),
       check: () => dungeon.check(),
     },
@@ -100,6 +102,8 @@ function commandsFor({ training, pk, dungeon, mission, skill, escort, assassin, 
         if (typeof skip !== 'boolean') throw new Error('Invalid mission skip setting');
         return mission.start(chosen, loot, raise, skip);
       },
+      // The player's Nhiệm vụ choices. The session keeps only known choices.
+      saveSettings: settings => mission.saveSettings(settingsArg(settings)),
       stop: () => mission.stop(),
     },
     escort: {
@@ -131,9 +135,9 @@ function commandsFor({ training, pk, dungeon, mission, skill, escort, assassin, 
       },
     },
     daily: {
-      // The player's steps and Tăng phần thưởng choice. The session keeps only known steps and choices.
+      // The player's steps. The session keeps only known steps.
       saveSettings: settings => daily.saveSettings(settingsArg(settings)),
-      // `loot` is null with Nhặt đồ off, or undefined while it can't start; the rest are the Phó bản tab's switches.
+      // `loot` is null with Nhặt đồ off, or undefined while it can't start; the rest are the Phó bản switches.
       start(loot, bossSpacing, revive) {
         dungeonRunArgs(loot, undefined, bossSpacing, revive);
         return daily.start(loot, bossSpacing, revive);
@@ -141,11 +145,7 @@ function commandsFor({ training, pk, dungeon, mission, skill, escort, assassin, 
       stop: () => daily.stop(),
     },
     skill: {
-      check: includeSkills => skill.check(includeSkills === true),
-      select: id => skill.select(String(id)),
-      prepare: allowTestChi => skill.prepare(allowTestChi === true),
-      approve: () => skill.approve(),
-      cancel: () => skill.cancel(),
+      check: () => skill.check(),
       setAuto: on => skill.setAuto(on === true),
       stopAuto: () => skill.stopAuto(),
     },
@@ -168,15 +168,13 @@ const BUSY = {
   graphics: () => ({}),
 };
 
-// What the extension's panel does when it closes: stop every routine of the account and drop a quote nobody can approve.
+// What the extension's panel does when it closes: stop every routine of the account.
 // An upgrade already sent finishes and is verified under its own rules. Hàng ngày stops first, so it starts no step after
 // the one that stops. Đồ họa nhẹ is a setting, not a routine, so it stays on.
 function stopAll({ training, pk, dungeon, mission, skill, escort, assassin, arena, gift, daily }) {
   for (const stop of [daily.stop, training.stop, training.stopTrip, pk.stop, dungeon.stop, mission.stop, escort.stop, assassin.stop, arena.stop, gift.stop, skill.stopAuto]) {
     Promise.resolve().then(stop).catch(() => {});
   }
-  const { plan, upgrading } = skill.snapshot();
-  if (plan && !upgrading) skill.cancel();
 }
 
 export function createSessionHost({ modules, post, version = '' }) {

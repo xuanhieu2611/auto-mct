@@ -822,11 +822,11 @@ test('the extension has no Liên Đấu 3vs3: the session is unavailable, the ch
 
   const panel = (shown) => {
     const document = createDocument();
-    mountArenaPanel({ document, session: shown, otherBusy: () => false, holder: () => null, onChange() {} });
-    return document.getElementById('arena-block');
+    mountArenaPanel({ document, session: shown, otherBusy: () => false, onChange() {} });
+    return [document.getElementById('arena-about').hidden, document.getElementById('set-arena').hidden];
   };
-  assert.equal(panel(session).hidden, true);
-  assert.equal(panel(appSession).hidden, false);
+  assert.deepEqual(panel(session), [true, true]);
+  assert.deepEqual(panel(appSession), [false, false]);
 });
 
 test('the panel saves Làm đội trưởng and the switches as set', async () => {
@@ -835,7 +835,7 @@ test('the panel saves Làm đội trưởng and the switches as set', async () =
   const world = arenaWorld();
   const { arena, fighter } = world.account(LEADER);
   const session = createArenaSession({ arena, fighter, storage, team: createTeam().join('a') });
-  mountArenaPanel({ document, session, otherBusy: () => false, holder: () => null, onChange() {} });
+  mountArenaPanel({ document, session, otherBusy: () => false, onChange() {} });
   assert.equal(document.getElementById('arena-lead').checked, false);
   document.getElementById('arena-lead').checked = true;
   document.getElementById('arena-loot').checked = true;

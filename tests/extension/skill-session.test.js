@@ -77,74 +77,51 @@ test('a skill notice reaches only the session that watches that account', async 
   b.session.stopAuto();
 });
 
-test('a quote stays with the account that asked for it, and a later panel sees it', async () => {
-  const a = await account('A');
-  const b = await account('B');
-  await a.session.check(true);
-  a.session.select('100');
-  await a.session.prepare(false);
-  assert.deepEqual(a.prepared, [[a.target, 100, { allowTestChi: false }]]);
-  const quoted = a.session.snapshot();
-  assert.equal(quoted.plan.skillId, 100);
-  assert.equal(quoted.readTarget, true);
-  assert.equal(a.session.busy(), true, 'a quote holds the character for its approval');
-  assert.equal(b.session.snapshot().plan, null);
-  assert.equal(b.session.busy(), false);
-
-  await b.session.approve();
-  assert.deepEqual(b.sent, [], 'approving on another account sends nothing');
-  await a.session.approve();
-  assert.deepEqual(a.sent, [100]);
-  const done = a.session.snapshot();
-  assert.equal(done.message, 'Đã xác minh Chiến Ý lên cấp 51.');
-  assert.equal(done.skills.skills[0].level, 51);
-  assert.equal(done.skills.skills[0].details, 'unknown', 'the next level needs a fresh read');
-  assert.equal(done.readTarget, false);
-});
-
 test('an uncertain upgrade locks only its own account', async () => {
   const a = await account('A', { submit: () => ({ kind: 'uncertain', message: 'Chưa xác minh được lần nâng.' }) });
   const b = await account('B');
-  await a.session.check(true);
-  a.session.select('100');
-  await a.session.prepare(false);
+  a.session.setAuto(true);
+  b.session.setAuto(true);
+  await settle();
   const seen = [];
   const detach = a.session.subscribe(snap => seen.push(snap));
   detach();
-  await a.session.approve();
+  a.notice(skill.name);
+  await settle();
   assert.equal(seen.length, 0);
+  assert.deepEqual(a.sent, [100]);
   const locked = a.session.snapshot();
   assert.equal(locked.locked, true);
-  assert.equal(locked.upgrading, false);
-  assert.equal(locked.message, 'Chưa xác minh được lần nâng.');
+  assert.equal(locked.auto.active, false);
+  assert.equal(locked.auto.message, 'Tạm dừng tự nâng: Chưa xác minh được lần nâng.');
 
   assert.equal(b.session.snapshot().locked, false);
-  await b.session.check(true);
-  b.session.select('100');
-  await b.session.prepare(false);
-  assert.equal(b.session.snapshot().plan.skillId, 100, 'the other account can still upgrade');
-
-  a.session.select('100');
-  assert.equal(a.session.snapshot().message, null);
-  assert.equal(a.session.snapshot().locked, true, 'a new choice keeps the lock');
+  b.notice(skill.name);
+  await settle();
+  assert.deepEqual(b.sent, [100], 'the other account can still upgrade');
+  b.session.stopAuto();
 });
 
-test('the compatibility check keeps its result and cancelling a quote says nothing was sent', async () => {
+test('the compatibility check holds the character while it runs and keeps its result', async () => {
   const a = await account('A');
-  const checking = a.session.check(false);
+  const checking = a.session.check();
   assert.equal(a.session.snapshot().checking, true);
+  assert.equal(a.session.busy(), true);
   assert.equal(a.session.snapshot().compatMessage, 'Checking…');
   await checking;
+  assert.equal(a.session.busy(), false);
   assert.equal(a.session.snapshot().capabilities.clientFound, true);
-  assert.equal(a.session.snapshot().skills, null, 'the compatibility check reads no skills');
-
-  await a.session.check(true);
-  assert.equal(a.session.snapshot().capabilities, null);
-  a.session.select('100');
-  await a.session.prepare(false);
-  a.session.cancel();
-  assert.equal(a.session.snapshot().plan, null);
-  assert.equal(a.session.snapshot().message, 'Đã hủy. Chưa gửi gì.');
-  await a.session.approve();
   assert.deepEqual(a.sent, []);
+});
+
+test('automatic upgrades never hold the character', async () => {
+  const a = await account('A');
+  a.session.setAuto(true);
+  await settle();
+  assert.equal(a.session.busy(), false);
+  a.notice(skill.name);
+  assert.equal(a.session.busy(), false);
+  await settle();
+  assert.deepEqual(a.sent, [100]);
+  a.session.stopAuto();
 });

@@ -1,6 +1,6 @@
 # Escort findings
 
-The game's Vận tiêu, which **Vận tiêu** runs from the Khác tab or as a Hàng ngày step (see [extension guide](../../extension/README.md#vận-tiêu)). Nothing here has run against the live game yet.
+The game's Vận tiêu, which **Vận tiêu** runs from its row in Hàng ngày or as a step of the chain (see [extension guide](../../extension/README.md#vận-tiêu)). Nothing here has run against the live game yet.
 
 ## Evidence
 

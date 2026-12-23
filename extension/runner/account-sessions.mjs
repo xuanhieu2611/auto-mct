@@ -50,6 +50,7 @@ export function createAccountSessions(api) {
   });
   const mission = createMissionSession({
     fighter: createCombatAdapter(api), walker: createPageAdapter(api, travelPage), missioner: createPageAdapter(api, missionPage),
+    storage: api.storage.local,
   });
   const escort = createEscortSession({
     walker: createPageAdapter(api, travelPage), escorter: createPageAdapter(api, escortPage), storage: api.storage.local,
@@ -85,6 +86,7 @@ export function createAccountSessions(api) {
   const daily = createDailySession({
     steps: dailySteps({ mission, dungeon, escort, assassin, arena, gift, training }),
     storage: api.storage.local,
+    missionSettings: () => mission.snapshot().settings,
     otherBusy: () => characterBusy() || training.busy(),
   });
   return { training, pk, dungeon, mission, skill, escort, assassin, arena, gift, daily, graphics };

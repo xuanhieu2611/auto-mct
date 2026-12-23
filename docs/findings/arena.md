@@ -1,6 +1,6 @@
 # Liên Đấu 3vs3 findings
 
-The game's cross-server 3v3 arena, which **Liên Đấu 3vs3** runs from the Khác tab or as a Hàng ngày step, in the desktop app only (see [extension guide](../../extension/README.md#liên-đấu-3vs3)). Three of the player's accounts in the app play it together through the app's team channel (`app/team.mjs`, see [architecture](../architecture.md#desktop-app)). Nothing here has run against the live game yet.
+The game's cross-server 3v3 arena, which **Liên Đấu 3vs3** runs from its row in Hàng ngày or as a step of the chain, in the desktop app only (see [extension guide](../../extension/README.md#liên-đấu-3vs3)). Three of the player's accounts in the app play it together through the app's team channel (`app/team.mjs`, see [architecture](../architecture.md#desktop-app)). Nothing here has run against the live game yet.
 
 ## Evidence
 

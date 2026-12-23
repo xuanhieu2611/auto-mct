@@ -1,5 +1,3 @@
-import { RAISES } from './mission.mjs';
-
 // Hàng ngày runs the steps the player turned on, one after another. Each step ends as one of:
 // - done: it finished, such as every round of a mission or every entry of the phó bản queue.
 // - skipped: there was nothing it could do now, such as an empty phó bản queue or a mission the character can't take, or it
@@ -7,16 +5,12 @@ import { RAISES } from './mission.mjs';
 // - stopped: it needs the player, such as an unexpected dialog, a death, or Dừng. This ends the chain.
 export const continues = ({ outcome }) => outcome !== 'stopped';
 
-// The player's choices, saved per account: which steps are on, by step ID, and Nhiệm vụ ngày's Tăng phần thưởng and
-// Chỉ làm lần 10, 20. Anything missing or malformed is off.
+// The player's choices, saved per account: which steps are on, by step ID. Anything missing or malformed is off.
+// Nhiệm vụ ngày's Tăng phần thưởng and Chỉ làm lần 10, 20 are the Nhiệm vụ session's own.
 export function normalizeDailySettings(raw, ids) {
   const settings = raw && typeof raw === 'object' ? raw : {};
   const on = settings.on && typeof settings.on === 'object' ? settings.on : {};
-  return {
-    on: Object.fromEntries(ids.map(id => [id, on[id] === true])),
-    raise: RAISES.includes(settings.raise) ? settings.raise : 'off',
-    skip: settings.skip === true,
-  };
+  return { on: Object.fromEntries(ids.map(id => [id, on[id] === true])) };
 }
 
 // How a mission run ended, from the session's last snapshot. A run that never reported an outcome stopped.

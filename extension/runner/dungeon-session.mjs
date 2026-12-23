@@ -2,16 +2,25 @@ import { dungeonById } from '../routines/dungeon.mjs';
 import { normalizeDungeonQueue, savedQueue } from '../routines/dungeon-queue.mjs';
 import { createDungeonRun } from './dungeon-run.mjs';
 
-// Where the player's Phó bản queue is saved, in the account's own `storage.local`, and where an earlier version saved
-// its list, which becomes the queue once.
+// Where the player's Phó bản queue and switches are saved, in the account's own `storage.local`, and where an earlier
+// version saved its list, which becomes the queue once.
 const QUEUE_KEY = 'dungeonQueue';
+const SETTINGS_KEY = 'dungeonSettings';
 const OLD_LIST_KEY = 'dungeonList';
 
-// One account's Phó bản, apart from any panel. It owns the player's saved queue (`list` in the snapshot), the run with
+// The queue-wide switches: Giữ khoảng cách với boss, off unless on, and Hồi sinh tại chỗ, on unless off.
+export function normalizeDungeonSettings(raw) {
+  const settings = raw && typeof raw === 'object' ? raw : {};
+  return { bossSpacing: settings.bossSpacing === true, revive: settings.revive !== false };
+}
+
+// One account's Phó bản, apart from any panel. It owns the player's saved queue (`list` in the snapshot) and switches
+// (`settings`: { bossSpacing, revive }), the run with
 // its phase, progress, message, and the progress of the queue it runs (`queue`, `index`, `pass`, `count`, `results`),
 // which phó bản is running and the settings it started with, and the developer map check with its facts. A panel
 // renders `snapshot()` and hears of changes through `subscribe`; with none attached, the run goes on all the same.
-// `prober` reads the map and handles ordered preflight; the other adapters are dungeon-run.mjs's. `storage` keeps the queue.
+// `prober` reads the map and handles ordered preflight; the other adapters are dungeon-run.mjs's. `storage` keeps the
+// queue and switches.
 export function createDungeonSession({ fighter, walker, leaver, prober, crosser, entrant, mazeReward, storage }) {
   const listeners = new Set();
   let snap;
@@ -28,14 +37,16 @@ export function createDungeonSession({ fighter, walker, leaver, prober, crosser,
   });
   snap = {
     ...runner.getState(), dungeonId: null, loot: null, oneShot: null, bossSpacing: null, revive: null, checking: false, facts: null,
-    list: [],
+    list: [], settings: normalizeDungeonSettings(null),
   };
   const busy = () => snap.checking || runner.getState().phase !== 'off';
-  // The saved queue arrives once read. A queue saved before then wins. An earlier version's list becomes the queue and
-  // is saved as one, so it is migrated only once.
-  let saved = false;
-  void Promise.resolve().then(() => storage.get([QUEUE_KEY, OLD_LIST_KEY])).then(stored => {
-    if (saved) return;
+  // The saved queue and switches arrive once read. Ones saved before then win. An earlier version's list becomes the
+  // queue and is saved as one, so it is migrated only once.
+  let savedList = false;
+  let savedSettings = false;
+  void Promise.resolve().then(() => storage.get([QUEUE_KEY, OLD_LIST_KEY, SETTINGS_KEY])).then(stored => {
+    if (!savedSettings) notify({ settings: normalizeDungeonSettings(stored?.[SETTINGS_KEY]) });
+    if (savedList) return;
     const { queue, migrated } = savedQueue({ dungeonQueue: stored?.[QUEUE_KEY], dungeonList: stored?.[OLD_LIST_KEY] });
     notify({ list: queue });
     if (migrated) return storage.set({ [QUEUE_KEY]: queue });
@@ -69,16 +80,23 @@ export function createDungeonSession({ fighter, walker, leaver, prober, crosser,
     // Keeps the player's queue, normalized, for the next panel to attach and saves it. Not while it runs.
     saveList(list) {
       if (busy()) return;
-      saved = true;
+      savedList = true;
       notify({ list: normalizeDungeonQueue(list) });
       return storage.set({ [QUEUE_KEY]: snap.list });
+    },
+    // Keeps the player's switches, normalized, for the next panel to attach and the next queue, and saves them.
+    saveSettings(settings) {
+      savedSettings = true;
+      notify({ settings: normalizeDungeonSettings(settings) });
+      return storage.set({ [SETTINGS_KEY]: snap.settings });
     },
     // One phó bản. `loot` is the Tự Đánh pickup filter, null with Nhặt đồ off, or undefined while it can't start.
     start: (dungeon, loot, oneShot = dungeon.oneShot, bossSpacing = false, revive = false) =>
       startList([{ dungeon, oneShot }], loot, bossSpacing, revive),
     startList,
-    // The saved queue, as the panel's Bắt đầu and Hàng ngày's Phó bản step run it.
-    startQueue: (loot, bossSpacing = false, revive = false) => startList(
+    // The saved queue, as the panel's Bắt đầu and Hàng ngày's Phó bản step run it, with the saved switches unless
+    // given others.
+    startQueue: (loot, bossSpacing = snap.settings.bossSpacing, revive = snap.settings.revive) => startList(
       snap.list.map(({ id, oneShot, untilUsedUp }) => ({ dungeon: dungeonById(id), oneShot, untilUsedUp })), loot, bossSpacing, revive,
     ),
     stop: () => runner.stop(),
