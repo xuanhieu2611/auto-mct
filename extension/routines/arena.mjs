@@ -48,13 +48,16 @@ export const playing = state => state?.phase === MATCH || state?.phase === AFTER
 export const plainName = name => String(name ?? '').trim().replace(/^\[\d+\]\s*/, '').trim();
 
 // The player's choices, saved per account: Làm đội trưởng (`lead`), on for exactly one account of the team, and the
-// switches. Names aren't saved: the team is the accounts running Liên Đấu 3vs3 at once.
+// switches. `matchPower` and `matchLevel` are the game's two Bắt cặp boxes, which only the leader sets. Names aren't saved: the team is the accounts running Liên Đấu 3vs3 at once.
 export function normalizeArenaSettings(raw) {
   const settings = raw && typeof raw === 'object' ? raw : {};
   return {
     lead: settings.lead === true,
+    matchPower: settings.matchPower !== false,
+    matchLevel: settings.matchLevel !== false,
     preferBoss: settings.preferBoss === true,
     charms: settings.charms !== false,
+    drops: settings.drops !== false,
     loot: settings.loot === true,
     sort: settings.sort === true,
     stopAtLimit: settings.stopAtLimit !== false,
@@ -137,10 +140,13 @@ export function joinStep(team, self, roster) {
 }
 
 // Tự Đánh in a match: the whole arena map, enemy players only (and, with Ưu tiên đánh Boss, the enemy boss first),
-// teammates spared, no loot, and no revive of ours: the arena revives on its own. It jumps as the player's Tự PK
+// teammates spared, and no revive of ours: the arena revives on its own. With Nhặt đồ trong trận it also picks up every
+// kind of item within DROP_RANGE, but only with no enemy within ENEMY_NEAR and no boss being fought. It jumps as the player's Tự PK
 // switch Nhảy liên tục khi PK and its style say.
 export const arenaFight = (settings, { jumpToPlayers, pkJumpStyle = 'around' }) => ({
-  targetMode: 'playersOnly', wholeMap: true, bossFirst: settings.preferBoss, loot: null, revive: false, townOnDeath: false,
+  targetMode: 'playersOnly', wholeMap: true, bossFirst: settings.preferBoss, revive: false, townOnDeath: false,
+  loot: settings.drops ? { categories: ['money', 'equip', 'task', 'drug', 'material', 'other'], minLevel: 0, minQuality: 0, ownSect: false } : null,
+  lootAside: settings.drops ? { reach: DROP_RANGE, clear: ENEMY_NEAR } : null,
   oneShot: false, elites: true, jumpToPlayers, pkJumpStyle, spare: 'party',
 });
 
@@ -151,6 +157,7 @@ export const arenaFight = (settings, { jumpToPlayers, pkJumpStyle = 'around' }) 
 // window shows, if the game hasn't sent the character back by then.
 export const ENEMY_NEAR = 6;
 export const CHARM_RANGE = 10;
+export const DROP_RANGE = 10;
 export const BOSS_SPOT = Object.freeze({ tx: 60, ty: 30 });
 export const BOSS_NEAR = 6;
 export const FLAG_SKIP_MS = 20_000;
@@ -165,7 +172,8 @@ const tiles = (a, b) => Math.max(Math.abs(a.tx - b.tx), Math.abs(a.ty - b.ty));
 // - fight: an enemy is within ENEMY_NEAR, or there is nothing else to do.
 // - capture: on Vân Đài, the nearest flag that isn't ours.
 // - charm: with Nhặt Thần Phù, the nearest Thần Phù within CHARM_RANGE.
-// - walk: with Ưu tiên đánh Boss, on Thập Tự with no boss or enemy in sight, toward BOSS_SPOT.
+// - walk: with Ưu tiên đánh Boss, on Thập Tự with no boss or enemy in sight, toward BOSS_SPOT. With Nhặt đồ
+//   trong trận, items within DROP_RANGE come first: Tự Đánh picks them up.
 export function matchStep(match, settings, sceneId, skips, now) {
   if (match.casting) return { kind: 'wait' };
   const here = match.at;
@@ -181,7 +189,8 @@ export function matchStep(match, settings, sceneId, skips, now) {
     if (charm) return { kind: 'charm', id: charm.id };
   }
   if (sceneId === THAP_TU && settings.preferBoss && !match.bosses.length && !match.enemies.length
-    && tiles(here, BOSS_SPOT) > BOSS_NEAR) {
+    && tiles(here, BOSS_SPOT) > BOSS_NEAR
+    && !(settings.drops && match.drops?.some(drop => tiles(here, drop) <= DROP_RANGE))) {
     return { kind: 'walk', ...BOSS_SPOT };
   }
   return { kind: 'fight' };

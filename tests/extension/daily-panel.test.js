@@ -64,7 +64,7 @@ function accountSessions({ daily = fakeSession({ steps: STEPS, settings: { on: {
     dungeon: fakeSession({ list: [], settings: { bossSpacing: false, revive: true } }),
     escort: fakeSession({ settings: { mode: 'personal', cart: 'Tiêu Xa Hắc Mã', destination: 'Hoa Sơn', reward: '', peaceOnly: false } }),
     assassin: fakeSession({ settings: { rerollMap: false, rerollDeaths: false, extras: false, extraCount: 1 } }),
-    arena: fakeSession({ settings: { lead: false, preferBoss: false, charms: true, loot: false, sort: false, stopAtLimit: true }, available: false }),
+    arena: fakeSession({ settings: { lead: false, matchPower: true, matchLevel: true, preferBoss: false, charms: true, drops: true, loot: false, sort: false, stopAtLimit: true }, available: false }),
     gift: fakeSession(),
     training: fakeSession({ spot: null }),
   };

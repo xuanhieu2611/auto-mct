@@ -1,7 +1,7 @@
 // Runs in the game's main world. Keep this function self-contained for Chrome scripting.
 // Liên Đấu 3vs3 through the client's own team window (game.teamPanel), its team invite, its arena windows (opened with
 // the client's own arena:open and arena:bag-open events), and the bag's own sort. `read` reports the character and
-// where it stands in the arena; inside a match, also the flags, Thần Phù, enemy players (anyone not in `names` or the
+// where it stands in the arena; inside a match, also the flags, Thần Phù, items on the ground, enemy players (anyone not in `names` or the
 // game's party list), and bosses in sight. A match can be played on another server, where the client logs in again and the
 // character gets another ID, so `read` answers for whoever is in the game, with its `characterId`; every step still runs
 // only for the character it was started for. `start` runs one step, advancing only on polls:
@@ -13,7 +13,9 @@
 // - join: wait for `leader`'s invite, open it, and press Đồng ý once on exactly the game's "Mời tổ đội" prompt: lines
 //   "Tên: <leader>", "Cấp: <n>", "mời bạn vào nhóm", "Đồng ý chứ?", and only Đồng ý and Từ chối. Confirmed by being in a
 //   team. A character the game lets join on its own (its own setting) needs no press.
-// - register: open Liên Đấu 3vs3 and press Bắt đầu once, confirmed by the queue icon or the match.
+// - register: open Liên Đấu 3vs3, wait for the server's answer to the window (up to 3 s), set its two Bắt cặp boxes to `matchPower`
+//   and `matchLevel`, each clicked at most once, and press Bắt đầu, confirmed by the queue icon or the match. If neither
+//   comes in 10 s, with no refusal or prompt from the game, press it once more. The end says the game's last refusal.
 // - agree: wait for the game's registration prompt from `leader` naming exactly `names`, with only Đồng ý and Từ chối,
 //   and press Đồng ý once, confirmed by the prompt closing into the queue or the match.
 // - bag: open the Túi Liên Đấu, read today's chân khí limit, with `loot` take every item into the bag through the
@@ -29,7 +31,7 @@
 //   route can't start or after 30 s. Stopping halts the walk.
 // - exit: press the result window's only button, exactly "Thoát thi đấu", once, confirmed by leaving the arena or the
 //   window closing. Any other window or label is skipped without a press.
-// Any other dialog stops a step. Nothing is retried: a press whose result isn't confirmed ends the step as uncertain.
+// Any other dialog stops a step. Nothing else is retried: a press whose result isn't confirmed ends the step as uncertain.
 export function arenaPage(command, origin, characterId, runId, settings = {}) {
   const report = (message, extra = {}) => ({ active: false, message, ...extra });
   if (location.origin !== origin || !['/choi', '/choi/'].includes(location.pathname)) return report('Trang game đã thay đổi.');
@@ -96,8 +98,13 @@ export function arenaPage(command, origin, characterId, runId, settings = {}) {
         bosses.push(where(actor));
       }
     }
+    // Items on the ground the server doesn't still hold for someone else.
+    const ground = game.items?.ground;
+    const drops = typeof ground?.items?.values !== 'function' ? [] : [...ground.items.values()]
+      .filter(drop => Number.isFinite(drop?.tx) && Number.isFinite(drop.ty) && !(ground.waitLeft?.(drop.id) > 0))
+      .map(({ id: dropId, tx: x, ty: y }) => ({ id: dropId, tx: x, ty: y }));
     return {
-      flagMap: scene.info?.id === 20215, side, at: { tx: here.tx, ty: here.ty }, flags, charms, enemies, bosses,
+      flagMap: scene.info?.id === 20215, side, at: { tx: here.tx, ty: here.ty }, flags, charms, enemies, bosses, drops,
       casting: shown(document, '.ar-cast').length > 0,
     };
   }
@@ -118,7 +125,7 @@ export function arenaPage(command, origin, characterId, runId, settings = {}) {
   }
   if (window[key]) return report('Một thao tác Liên Đấu 3vs3 đang chạy.');
 
-  const { op, name, leader, names, loot, sort, id, tx, ty, waitMs = 0, runsHidden } = settings ?? {};
+  const { op, name, leader, names, loot, sort, matchPower, matchLevel, id, tx, ty, waitMs = 0, runsHidden } = settings ?? {};
   const named = value => typeof value === 'string' && plain(value) === value && value.length > 0;
   const tile = value => Number.isSafeInteger(value) && value >= 0;
   const MATCH_OPS = ['capture', 'charm', 'walk', 'exit'];
@@ -161,8 +168,14 @@ export function arenaPage(command, origin, characterId, runId, settings = {}) {
   // The game's word on a capture: its success line, or any refusal (type 1) while the step runs.
   let captured = false;
   let refusal = null;
+  // The server's last refusal after Bắt đầu, such as why the team can't register.
+  let denied = '';
   const onNotice = event => {
     const said = String(event?.text ?? '').normalize('NFC').trim();
+    if (op === 'register') {
+      if (phase === 'sent' && event?.type === 1 && event.srv && said) denied = said.replace(/<[^>]*>/g, '').slice(0, 200);
+      return;
+    }
     if (said === 'Chiếm cờ thành công') captured = true;
     else if (event?.type === 1 && refusal === null) refusal = said;
   };
@@ -347,23 +360,58 @@ export function arenaPage(command, origin, characterId, runId, settings = {}) {
     return late() ? end('Đã đồng ý vào nhóm nhưng chưa xác nhận được. Hãy kiểm tra trong game.', { uncertain: true }) : pending();
   }
 
-  // Register: the Chinh phục window on Liên Đấu 3vs3, then Bắt đầu, once.
+  // Register: the Chinh phục window on Liên Đấu 3vs3, the Bắt cặp boxes, then Bắt đầu. Opening the
+  // window asks the server for the ranking and the leader's boxes, and Bắt đầu sends the boxes as the window has them,
+  // so a press before the answer sends them unticked, in one burst with those requests. The boxes' note names the wait
+  // in seconds once the answer is in; it stays from an earlier opening, hence also a minimum wait.
+  const SETTLE_MS = 1000;
+  const ANSWER_MS = 3000;
+  const RETRY_MS = 10_000;
+  let settledAt = null;
+  let presses = 0;
+  const ticked = new Set();
+  // Clicks one Bắt cặp box that isn't as chosen, unless the client hides or locks it, and says whether it did.
+  function setBoxes(win) {
+    for (const [label, on] of [['Bắt cặp theo lực chiến', matchPower], ['Bắt cặp theo cấp', matchLevel]]) {
+      const box = shown(win, '.ar-bc-tk:not(.ar-bc-off):not(.is-lock)').find(node => text(node) === label);
+      if (typeof on !== 'boolean' || !box || ticked.has(label) || box.classList.contains('is-on') === on) continue;
+      ticked.add(label);
+      box.click();
+      return true;
+    }
+    return false;
+  }
+  const startButton = win => shown(win, '.ar-btn.ar-cq-foot').filter(node => text(node) === 'Bắt đầu');
+  const pressable = node => !node.disabled && !node.classList.contains('is-off');
+  function press(node) {
+    presses++;
+    phase = 'sent';
+    after(presses === 1 ? RETRY_MS : 20_000);
+    message = `Đã bấm Bắt đầu${presses > 1 ? ' lần 2' : ''}. Đang chờ game xếp hàng…`;
+    node.click();
+    return pending();
+  }
   const conquer = () => shown(document, '.ar-win.ar-conquer')[0] ?? null;
   const queued = () => shown(document, '.ar-jing').length > 0 || inArena();
   function register() {
     if (phase === 'start') {
       const win = conquer();
       const tab = shown(win, '.ar-tab.is-active').map(text);
-      const start = shown(win, '.ar-btn.ar-cq-foot').filter(node => text(node) === 'Bắt đầu');
+      const start = startButton(win);
       if (!win || tab.join('|') !== 'Liên Đấu 3vs3' || start.length !== 1) {
         return late() ? end('Không mở được Liên Đấu 3vs3 hoặc không thấy nút Bắt đầu.') : pending();
       }
-      if (start[0].disabled || start[0].classList.contains('is-off')) return end('Nút Bắt đầu đang tắt.');
-      phase = 'sent';
-      after(20_000);
-      message = 'Đã bấm Bắt đầu. Đang chờ game xếp hàng…';
-      start[0].click();
-      return pending();
+      if (!pressable(start[0])) return end('Nút Bắt đầu đang tắt.');
+      settledAt ??= Date.now();
+      const waited = Date.now() - settledAt;
+      const answered = shown(win, '.ar-bc-note').some(node => /\d+ giây/.test(text(node)));
+      if (waited < (answered ? SETTLE_MS : ANSWER_MS)) return pending();
+      // A box changed is sent to the server too, so the wait starts over after it.
+      if (setBoxes(win)) {
+        settledAt = Date.now();
+        return pending();
+      }
+      return press(start[0]);
     }
     if (queued()) {
       const close = shown(conquer(), '.ar-close');
@@ -371,7 +419,16 @@ export function arenaPage(command, origin, characterId, runId, settings = {}) {
       return end('Đã báo danh Liên Đấu 3vs3.', { done: true });
     }
     if (prompted()) return end('Game hiện hộp thoại khác. Auto MCT không bấm; hãy tự chọn trong game.', { uncertain: true });
-    return late() ? end('Đã bấm Bắt đầu nhưng game chưa xếp hàng. Hãy kiểm tra trong game.', { uncertain: true }) : pending();
+    // Registering costs nothing. Once more, only if the game gave no sign at all: no refusal, no prompt, and the window
+    // still open with its button on.
+    if (late() && presses === 1) {
+      const start = startButton(conquer());
+      if (!denied && !confirmWin() && start.length === 1 && pressable(start[0])) return press(start[0]);
+      presses++;
+      after(RETRY_MS);
+    }
+    return late() ? end(`Đã bấm Bắt đầu nhưng game chưa xếp hàng. ${denied ? `Game báo: ${denied}` : 'Hãy kiểm tra trong game.'}`, { uncertain: true })
+      : pending();
   }
 
   // Agree: the registration prompt from the leader for exactly the three, then Đồng ý, once.
@@ -678,7 +735,7 @@ export function arenaPage(command, origin, characterId, runId, settings = {}) {
     after(waitMs);
     message = op === 'join' ? `Đang chờ lời mời vào nhóm của ${leader}…` : `Đang chờ ${leader} báo danh…`;
   } else if (op === 'register') {
-    after(5000);
+    after(8000);
     message = 'Đang mở Liên Đấu 3vs3…';
   } else if (op === 'capture' || op === 'charm') {
     const target = scene.chars?.get?.(id);
@@ -710,7 +767,7 @@ export function arenaPage(command, origin, characterId, runId, settings = {}) {
   };
   renew();
   bus.on('team:state', onTeam);
-  if (op === 'capture') bus.on('notice', onNotice);
+  if (['capture', 'register'].includes(op)) bus.on('notice', onNotice);
   try {
     if (['roster', 'create', 'invite', 'kick'].includes(op)) openTeam();
     if (op === 'register') bus.emit('arena:open');

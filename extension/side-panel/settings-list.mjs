@@ -38,10 +38,13 @@ export const assassinSummary = ({ rerollMap, rerollDeaths, extras, extraCount })
   extras && [`Thêm ${extraCount} mật lệnh`, true],
 ].filter(Boolean);
 
-export const arenaSummary = ({ lead, preferBoss, charms, loot, sort, stopAtLimit }) => [
+export const arenaSummary = ({ lead, matchPower, matchLevel, preferBoss, charms, drops, loot, sort, stopAtLimit }) => [
   [lead ? 'Đội trưởng' : 'Thành viên'],
+  lead && matchPower && ['Bắt cặp theo lực chiến'],
+  lead && matchLevel && ['Bắt cặp theo cấp'],
   preferBoss && ['Ưu tiên đánh Boss'],
   charms && ['Nhặt Thần Phù'],
+  drops && ['Nhặt đồ trong trận'],
   loot && ['Lấy vật phẩm Túi Liên Đấu'],
   sort && ['Sắp xếp hành lý'],
   stopAtLimit && ['Dừng khi đủ chân khí'],
@@ -219,8 +222,9 @@ export function mountSettingsList({ document, scroller }) {
       extras: checked('assassin-extras'), extraCount: value('assassin-extra-count'),
     }), 'Mặc định');
     summarize('arena', arenaSummary({
-      lead: checked('arena-lead'), preferBoss: checked('arena-prefer-boss'), charms: checked('arena-charms'),
-      loot: checked('arena-loot'), sort: checked('arena-sort'), stopAtLimit: checked('arena-stop-at-limit'),
+      lead: checked('arena-lead'), matchPower: checked('arena-match-power'), matchLevel: checked('arena-match-level'),
+      preferBoss: checked('arena-prefer-boss'), charms: checked('arena-charms'),
+      drops: checked('arena-drops'), loot: checked('arena-loot'), sort: checked('arena-sort'), stopAtLimit: checked('arena-stop-at-limit'),
     }));
     summarize('display', displaySummary({ hideBroadcasts: checked('hide-broadcasts'), lowGraphics: checked('low-graphics') }));
   }

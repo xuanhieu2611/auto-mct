@@ -22,9 +22,9 @@ const OPEN = Date.UTC(2026, 11, 20, 3, 0);
 
 test('the choices are normalized to Làm đội trưởng and the switches, and old saved names are dropped', () => {
   const settings = normalizeArenaSettings({ leader: LEADER, members: MEMBERS, lead: 'yes', loot: 'yes', stopAtLimit: false });
-  assert.deepEqual(settings, { lead: false, preferBoss: false, charms: true, loot: false, sort: false, stopAtLimit: false });
+  assert.deepEqual(settings, { lead: false, matchPower: true, matchLevel: true, preferBoss: false, charms: true, drops: true, loot: false, sort: false, stopAtLimit: false });
   assert.deepEqual(normalizeArenaSettings(null), {
-    lead: false, preferBoss: false, charms: true, loot: false, sort: false, stopAtLimit: true,
+    lead: false, matchPower: true, matchLevel: true, preferBoss: false, charms: true, drops: true, loot: false, sort: false, stopAtLimit: true,
   });
   assert.equal(normalizeArenaSettings({ lead: true }).lead, true);
   assert.equal(normalizeArenaSettings({ charms: false }).charms, false);
@@ -120,6 +120,18 @@ test('with Ưu tiên đánh Boss on Thập Tự and nothing in sight, it walks t
   assert.deepEqual(step({ at: { tx: 53, ty: 36 } }), { kind: 'walk', tx: 60, ty: 30 });
   assert.deepEqual(step({ bosses: [{ id: 5, name: 'Boss', tx: 20, ty: 20 }] }), { kind: 'fight' });
   assert.deepEqual(step({ enemies: [{ id: 9, name: 'Địch', tx: 20, ty: 20 }] }), { kind: 'fight' });
+});
+
+test('items on the ground nearby come before the walk to the boss spot, unless Nhặt đồ trong trận is off', () => {
+  const step = (drops, settings = {}) => matchStep(matchFacts({ drops }), normalizeArenaSettings({ preferBoss: true, ...settings }), THAP_TU, new Map(), 0).kind;
+  const { at } = matchFacts({});
+  assert.equal(step([{ id: 1, tx: at.tx + 10, ty: at.ty }]), 'fight');
+  assert.equal(step([{ id: 1, tx: at.tx + 11, ty: at.ty }]), 'walk');
+  assert.equal(step([{ id: 1, tx: at.tx, ty: at.ty }], { drops: false }), 'walk');
+  const jump = { jumpToPlayers: false };
+  assert.deepEqual(arenaFight(normalizeArenaSettings({}), jump).lootAside, { reach: 10, clear: 6 });
+  const off = arenaFight(normalizeArenaSettings({ drops: false }), jump);
+  assert.deepEqual([off.loot, off.lootAside], [null, null]);
 });
 
 test('the arena is open only in its hours, Vietnam time', () => {
@@ -894,13 +906,18 @@ test('the panel saves Làm đội trưởng and the switches as set', async () =
   await new Promise(resolve => setImmediate(resolve));
   assert.equal(document.getElementById('arena-charms').checked, true);
   assert.deepEqual(storage.data.arenaSettings, {
-    lead: true, preferBoss: false, charms: true, loot: true, sort: false, stopAtLimit: true,
+    lead: true, matchPower: true, matchLevel: true, preferBoss: false, charms: true, drops: true, loot: true, sort: false, stopAtLimit: true,
   });
   assert.equal(session.snapshot().settings.lead, true);
   document.getElementById('arena-charms').checked = false;
   document.getElementById('arena-charms').dispatchEvent({ type: 'change' });
   await new Promise(resolve => setImmediate(resolve));
   assert.equal(storage.data.arenaSettings.charms, false);
+  document.getElementById('arena-match-level').checked = false;
+  document.getElementById('arena-match-level').dispatchEvent({ type: 'change' });
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(storage.data.arenaSettings.matchLevel, false);
+  assert.equal(storage.data.arenaSettings.matchPower, true);
 });
 
 // ---- The arena page against a tiny game DOM ------------------------------------------------------------------------
@@ -1176,7 +1193,7 @@ test('the leader invites by name through the game\'s own Thêm box, pressing M�
   assert.equal(fixture.box.buttons[0].clicks, 1);
 });
 
-test('the leader presses Bắt đầu once in Liên Đấu 3vs3, confirmed by the queue', async t => {
+test('the leader presses Bắt đầu in Liên Đấu 3vs3, confirmed by the queue', async t => {
   const fixture = pageFixture(t, { self: LEADER });
   const win = el('div', { classes: ['ar-win', 'ar-win-panel-btn', 'ar-conquer'], parent: fixture.root });
   win.shown = false;
@@ -1193,6 +1210,107 @@ test('the leader presses Bắt đầu once in Liên Đấu 3vs3, confirmed by th
   assert.equal(start.clicks, 1);
   assert.equal(close.clicks, 1);
   assert.deepEqual(fixture.emits.filter(name => name === 'arena:open'), ['arena:open']);
+});
+
+// The Chinh phục window, whose Bắt cặp boxes and wait come from the server `answerMs` after it opens.
+function conquerWindow(fixture, { answerMs = 600, boxes = [], onStart = () => {} } = {}) {
+  const win = el('div', { classes: ['ar-win', 'ar-conquer'], parent: fixture.root });
+  win.shown = false;
+  let openedAt = 0;
+  fixture.handlers['arena:open'] = () => { win.shown = true; openedAt = Date.now(); };
+  el('button', { text: 'Liên Đấu 3vs3', classes: ['ar-tab', 'is-active'], parent: win });
+  const note = el('div', { classes: ['ar-bc-note', 'ar-cq-foot'], parent: win });
+  Object.defineProperty(note, 'textContent', {
+    get: () => `Không tích ô nào: ghép tự do, nhanh có trận.${Date.now() - openedAt >= answerMs ? ' Quá 90 giây chưa có đội sẽ gặp đội máy.' : ''}`,
+  });
+  for (const [text, ...classes] of boxes) {
+    el('button', { text, classes: ['ar-bc-tk', 'ar-cq-foot', ...classes], parent: win, onClick: node => node.classList.toggle('is-on', !node.classList.contains('is-on')) });
+  }
+  return el('button', { text: 'Bắt đầu', classes: ['ar-btn', 'ar-cq-foot'], parent: win, onClick: () => onStart(Date.now() - openedAt) });
+}
+
+for (const [answerMs, from, to] of [[600, 1000, 1500], [2000, 2000, 2500], [Infinity, 3000, 3500]]) {
+  test(`Bắt đầu waits for the server's answer to the window (${answerMs} ms), at most 3 s`, async t => {
+    const fixture = pageFixture(t, { self: LEADER });
+    let at = null;
+    const start = conquerWindow(fixture, { answerMs, onStart: (ms) => {
+      at = ms;
+      el('button', { classes: ['ar-jing'], parent: fixture.root });
+    } });
+    const started = fixture.command('start', { op: 'register' });
+    assert.equal(start.clicks, 0, 'not in the same instant the window opens');
+    const result = started.active ? await settle(fixture) : started;
+    assert.equal(result.done, true, result.message);
+    assert.equal(start.clicks, 1);
+    assert.ok(at >= from && at <= to, `pressed after ${at} ms`);
+  });
+}
+
+for (const [power, level, classes, clicks] of [
+  [true, true, [[], []], [1, 1]],
+  [true, false, [['is-on'], ['is-on']], [0, 1]],
+  [true, true, [['is-lock'], ['ar-bc-off']], [0, 0]],
+]) {
+  test(`the leader sets the Bắt cặp boxes to ${power}, ${level} before Bắt đầu, from ${JSON.stringify(classes)}`, async t => {
+    const fixture = pageFixture(t, { self: LEADER });
+    let on = null;
+    const labels = ['Bắt cặp theo lực chiến', 'Bắt cặp theo cấp'];
+    const boxes = () => fixture.root.querySelectorAll('.ar-bc-tk');
+    const start = conquerWindow(fixture, { boxes: labels.map((label, index) => [label, ...classes[index]]), onStart: () => {
+      on = boxes().map(box => box.classList.contains('is-on'));
+      el('button', { classes: ['ar-jing'], parent: fixture.root });
+    } });
+    const started = fixture.command('start', { op: 'register', matchPower: power, matchLevel: level });
+    const result = started.active ? await settle(fixture) : started;
+    assert.equal(result.done, true, result.message);
+    assert.equal(start.clicks, 1);
+    assert.deepEqual(boxes().map(box => box.clicks), clicks);
+    if (!classes.flat().includes('is-lock')) assert.deepEqual(on, [power, level]);
+  });
+}
+
+for (const works of [true, false]) {
+  test(`a Bắt đầu the game gives no sign of is pressed once more after 10 s, which ${works ? 'works' : 'ends the step'}`, async t => {
+    const fixture = pageFixture(t, { self: LEADER });
+    const times = [];
+    const start = conquerWindow(fixture, { onStart: (ms) => {
+      times.push(ms);
+      if (works && times.length === 2) el('button', { classes: ['ar-jing'], parent: fixture.root });
+    } });
+    const started = fixture.command('start', { op: 'register' });
+    const result = started.active ? await settle(fixture, 'fixture', 200) : started;
+    assert.equal(start.clicks, 2);
+    assert.ok(times[1] - times[0] >= 10_000);
+    assert.equal(result.done, works ? true : undefined, result.message);
+    if (!works) assert.equal(result.uncertain, true);
+  });
+}
+
+for (const sign of ['the registration prompt shows', 'the window is gone']) {
+  test(`Bắt đầu isn't pressed again once ${sign}`, async t => {
+    const fixture = pageFixture(t, { self: LEADER });
+    const start = conquerWindow(fixture, { onStart: () => {
+      if (sign === 'the window is gone') start.parent.shown = false;
+      else el('div', { classes: ['ar-win', 'ar-confirm'], parent: fixture.root });
+    } });
+    const started = fixture.command('start', { op: 'register' });
+    const result = started.active ? await settle(fixture, 'fixture', 200) : started;
+    assert.equal(result.uncertain, true);
+    assert.equal(start.clicks, 1);
+  });
+}
+
+test('a registration the game refuses ends with the game\'s reason, pressed only once', async t => {
+  const fixture = pageFixture(t, { self: LEADER });
+  const start = conquerWindow(fixture, { onStart: () => {
+    fixture.bus.emit('notice', { type: 1, text: 'Lỗi của riêng client' });
+    fixture.bus.emit('notice', { type: 1, text: '<font color="#f00">Đội có người đang trong phó bản</font>', srv: true });
+  } });
+  const started = fixture.command('start', { op: 'register' });
+  const result = started.active ? await settle(fixture) : started;
+  assert.equal(result.uncertain, true);
+  assert.match(result.message, /game chưa xếp hàng\. Game báo: Đội có người đang trong phó bản$/);
+  assert.equal(start.clicks, 1);
 });
 
 test('the Túi Liên Đấu is read for today\'s limit, its items taken one by one through Chọn nhanh, and the bag sorted', async t => {
@@ -1257,6 +1375,10 @@ test('in a Vân Đài match, the read lists the flags with their owners, the Th�
   fixture.actor({ id: 31, kind: 3, mobType: 3, name: 'Thủ Lĩnh', hp: 5000, tx: 60, ty: 30 });
   fixture.actor({ id: 32, kind: 3, mobType: 0, name: 'Quái', hp: 100, tx: 61, ty: 30 });
   const cast = el('div', { classes: ['ar-cast'], parent: fixture.root });
+  fixture.game.items.ground = {
+    items: new Map([[901, { id: 901, item: 201, tx: 83, ty: 111 }], [902, { id: 902, item: -1, tx: 84, ty: 111 }]]),
+    waitLeft: id => (id === 902 ? 20 : 0),
+  };
 
   const { facts } = fixture.command('read', { names: [LEADER, 'Nhị Đệ', 'Tam Muội'] });
   assert.equal(facts.arena, true);
@@ -1270,6 +1392,7 @@ test('in a Vân Đài match, the read lists the flags with their owners, the Th�
     charms: [{ id: 601, name: 'Thần Phù', tx: 82, ty: 112 }],
     enemies: [{ id: 7, name: 'Kẻ Địch', tx: 84, ty: 110 }],
     bosses: [{ id: 31, name: 'Thủ Lĩnh', tx: 60, ty: 30 }],
+    drops: [{ id: 901, tx: 83, ty: 111 }],
     casting: true,
   });
 
