@@ -115,7 +115,7 @@ function fakeModules() {
             port?.disconnect();
             port = null;
           },
-          check() {}, select() {}, prepare() {}, approve() {}, cancel() {},
+          check() {},
         };
       });
       const daily = fakeSession({ phase: 'off', started: null }, session => ({

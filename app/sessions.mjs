@@ -145,11 +145,7 @@ function commandsFor({ training, pk, dungeon, mission, skill, escort, assassin, 
       stop: () => daily.stop(),
     },
     skill: {
-      check: includeSkills => skill.check(includeSkills === true),
-      select: id => skill.select(String(id)),
-      prepare: allowTestChi => skill.prepare(allowTestChi === true),
-      approve: () => skill.approve(),
-      cancel: () => skill.cancel(),
+      check: () => skill.check(),
       setAuto: on => skill.setAuto(on === true),
       stopAuto: () => skill.stopAuto(),
     },
@@ -172,15 +168,13 @@ const BUSY = {
   graphics: () => ({}),
 };
 
-// What the extension's panel does when it closes: stop every routine of the account and drop a quote nobody can approve.
+// What the extension's panel does when it closes: stop every routine of the account.
 // An upgrade already sent finishes and is verified under its own rules. Hàng ngày stops first, so it starts no step after
 // the one that stops. Đồ họa nhẹ is a setting, not a routine, so it stays on.
 function stopAll({ training, pk, dungeon, mission, skill, escort, assassin, arena, gift, daily }) {
   for (const stop of [daily.stop, training.stop, training.stopTrip, pk.stop, dungeon.stop, mission.stop, escort.stop, assassin.stop, arena.stop, gift.stop, skill.stopAuto]) {
     Promise.resolve().then(stop).catch(() => {});
   }
-  const { plan, upgrading } = skill.snapshot();
-  if (plan && !upgrading) skill.cancel();
 }
 
 export function createSessionHost({ modules, post, version = '' }) {

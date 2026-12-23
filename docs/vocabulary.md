@@ -44,7 +44,6 @@ One name per idea, so the code, the docs, the panel, and what players say all po
 | Hunt Sóc Báu as a training outing | **Săn Sóc Báu** | `socBau` | săn sóc, đánh sóc |
 | Move to the next saved spot when too few monsters remain in range | **Đổi chỗ luyện** | `spotRotation` | đổi bãi, xoay bãi |
 | Auto-upgrade | **Tự nâng võ công** | `auto-upgrade`, `notification-upgrades` | auto nâng skill, tự up skill |
-| Manual upgrade | **Nâng thủ công** | `native-upgrade` | nâng skill tay |
 | Hide top announcements | **Ẩn thông báo đầu màn hình** | `hideBroadcasts`, `broadcast-filter` | tắt chữ vàng, tắt thông báo chạy |
 | Low graphics: the game's own lighter settings (30 frames per second, no skill effects, other players and all names hidden, no screen shake) for this game window only, off by default, kept on across reloads and put back when switched off | **Đồ họa nhẹ** (switch in **Khác**, **Hiển thị**) | `lowGraphics`, `graphics-session`, `graphics-page` | giảm đồ họa, đồ họa thấp, chế độ máy yếu, giảm lag |
 | Activity log | **Nhật ký** | `events`, `training-log` | log |
@@ -197,7 +196,6 @@ Tự PK reuses Tự Đánh's labels where the idea is the same. Its choices are 
 | Cancel | Hủy |
 | Remember here | Lưu điểm này |
 | Go back | Đi về |
-| Read skills | Đọc võ công |
 | Preview upgrade | Xem trước |
 | Needs approval | Cần duyệt |
 | Review cost | Xem giá |

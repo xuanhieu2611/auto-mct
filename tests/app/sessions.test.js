@@ -100,7 +100,7 @@ function fakeModules() {
         saveSettings: settings => session.notify({ settings }),
         stop() {},
       }));
-      const skill = fakeSession({ notices: [], plan: null, upgrading: false, ended: null }, (session) => {
+      const skill = fakeSession({ notices: [], ended: null }, (session) => {
         let port = null;
         return {
           async setAuto(on) {
@@ -114,7 +114,7 @@ function fakeModules() {
             port?.disconnect();
             port = null;
           },
-          check() {}, select() {}, prepare() {}, approve() {}, cancel() {},
+          check() {},
         };
       });
       const daily = fakeSession({ phase: 'off', started: null, settings: null, stops: 0 }, session => ({

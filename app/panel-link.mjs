@@ -13,7 +13,7 @@
 // show that same rendering of that account; otherwise it is refused, never redirected.
 const ANY_TIME = new Set([
   'training.saveSettings', 'training.stop', 'training.stopTrip', 'pk.saveSettings', 'pk.stop', 'dungeon.saveList', 'dungeon.saveSettings', 'dungeon.stop', 'mission.saveSettings', 'mission.stop', 'escort.saveSettings', 'escort.stop', 'assassin.saveSettings', 'assassin.stop', 'arena.saveSettings', 'arena.stop', 'gift.stop', 'daily.saveSettings', 'daily.stop', 'graphics.setOn',
-  'skill.cancel', 'skill.stopAuto',
+  'skill.stopAuto',
 ]);
 const anyTime = (session, action, args) => ANY_TIME.has(`${session}.${action}`) || (session === 'skill' && action === 'setAuto' && args[0] !== true);
 

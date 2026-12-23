@@ -6,8 +6,7 @@ const load = import('../../extension/game/native-upgrade.mjs');
 const target = { tabId: 7, documentId: 'doc-game', characterId: 42, origin: 'https://h5.mongchiton.vn' };
 
 async function setup({
-  callback = true, applies = true, desktop = false, queue = true,
-  chiCost = 0, chiBalance = 300, chiCharged = chiCost, copperReward = 0,
+  callback = true, applies = true, desktop = false, queue = true, chiCost = 0, copperReward = 0,
 } = {}) {
   const { createNativeUpgrade } = await load;
   let activeId = target.tabId, time = Date.now(), submitted = 0;
@@ -27,8 +26,6 @@ async function setup({
     desktop,
     queue,
     chiCost,
-    chiBalance,
-    chiCharged,
     copperReward,
   });
   const run = js => vm.runInContext(js, context);
@@ -37,14 +34,12 @@ async function setup({
       defs: new Map([[100, { id: 100, name: 'Fixture Skill', tab: 2 }]]),
       known: new Map([[100, { level: 4 }]]),
       up: new Map([[100, { id: 100, level: 4, top: false, need: 10, copper: 400, train: 30, total: 30 + chiCost }]]),
-      zhenqi: chiBalance,
     };
     const game = { self: { id: 42 }, attr: { copper: 3000, level: 20 }, skills: { model } };
     function applyUpgrade(id) {
       if (!applies) return;
       model.known.get(id).level++;
       game.attr.copper += copperReward - 400;
-      model.zhenqi -= chiCharged;
     }
     if (callback) game.skillPanels = { ui: { model, panelOpen: false, actions: {
       upgrade(id, usePill) {
@@ -77,9 +72,16 @@ async function setup({
   return { action, run, submitted: () => submitted, expire: () => { time += 31000; }, switchTab: () => { activeId++; } };
 }
 
-test('normal action is called once only after approval and confirmed by level and balance', async () => {
+test('only automatic upgrades are prepared', async () => {
   const { action, submitted } = await setup();
-  const preview = await action.prepare(target, 100);
+  assert.equal((await action.prepare(target, 100)).kind, 'blocked');
+  assert.equal((await action.submit()).kind, 'blocked');
+  assert.equal(submitted(), 0);
+});
+
+test('an upgrade is sent once only after its price is read, and confirmed by its level', async () => {
+  const { action, submitted } = await setup();
+  const preview = await action.prepare(target, 100, { automatic: true });
   assert.equal(preview.kind, 'preview');
   assert.equal(preview.plan.copperCost, 400);
   assert.equal(submitted(), 0);
@@ -89,18 +91,13 @@ test('normal action is called once only after approval and confirmed by level an
   assert.equal(submitted(), 1);
 });
 
-test('auto-upgrade verifies the intended level despite racing loot rewards, but manual still checks the exact debit', async () => {
+test('auto-upgrade verifies the intended level despite racing loot rewards', async () => {
   const automatic = await setup({ copperReward: 50 });
   assert.equal((await automatic.action.prepare(target, 100, { automatic: true })).kind, 'preview');
   automatic.run('game.attr.copper += 15; game.attr.level++');
   assert.equal((await automatic.action.submit()).kind, 'verified');
   assert.equal(automatic.submitted(), 1);
   assert.equal(automatic.run('game.attr.copper'), 2665);
-
-  const manual = await setup({ copperReward: 50 });
-  assert.equal((await manual.action.prepare(target, 100)).kind, 'preview');
-  assert.equal((await manual.action.submit()).kind, 'uncertain');
-  assert.equal(manual.submitted(), 1);
 });
 
 test('automatic upgrades use the original document when another tab is active, but still block dialogs', async () => {
@@ -108,7 +105,6 @@ test('automatic upgrades use the original document when another tab is active, b
     const f = await setup();
     f.switchTab();
     f.run('document.visibilityState = "hidden"');
-    assert.equal((await f.action.prepare(target, 100)).kind, 'blocked');
     assert.equal((await f.action.prepare(target, 100, { automatic: true })).kind, 'preview');
     if (dialogOpen) f.run('document.querySelectorAll = selector => selector.includes(".it-prompt") ? [{ getClientRects: () => [1] }] : []');
     assert.equal((await f.action.submit()).kind, dialogOpen ? 'blocked' : 'verified');
@@ -118,7 +114,7 @@ test('automatic upgrades use the original document when another tab is active, b
 
 test('auto-upgrade still blocks nonzero chân khí, changed costs, and insufficient đồng', async () => {
   const positiveChi = await setup({ chiCost: 1 });
-  assert.equal((await positiveChi.action.prepare(target, 100, { automatic: true, allowTestChi: true })).kind, 'blocked');
+  assert.equal((await positiveChi.action.prepare(target, 100, { automatic: true })).kind, 'blocked');
   assert.equal(positiveChi.submitted(), 0);
   for (const change of ['model.up.get(100).copper++', 'model.up.get(100).train--', 'game.attr.copper = 399']) {
     const { action, run, submitted } = await setup();
@@ -140,7 +136,7 @@ test('auto-upgrade never retries if the level gain is not observed, even if the 
 
 test('touch without the normal callback cannot prepare or send', async () => {
   const { action, submitted } = await setup({ callback: false });
-  const preview = await action.prepare(target, 100);
+  const preview = await action.prepare(target, 100, { automatic: true });
   assert.equal(preview.kind, 'blocked');
   assert.match(preview.message, /không hỗ trợ/);
   assert.equal((await action.submit()).kind, 'blocked');
@@ -180,62 +176,16 @@ test('the desktop action still blocks a lost sender, pending menus, or a closed 
     'document.querySelectorAll = selector => selector === ".skill-panel" ? [{ getClientRects: () => [1] }] : []',
   ]) {
     const { action, run, submitted } = await setup({ callback: false, desktop: true });
-    assert.equal((await action.prepare(target, 100)).kind, 'preview');
+    assert.equal((await action.prepare(target, 100, { automatic: true })).kind, 'preview');
     run(change);
     assert.equal((await action.submit()).kind, 'blocked', change);
     assert.equal(submitted(), 0, change);
   }
 });
 
-test('one-time test mode accepts 200 and 999 chân khí while the default still blocks both', async () => {
-  for (const chiCost of [200, 999]) {
-    const { action, submitted, run } = await setup({ callback: false, desktop: true, chiCost, chiBalance: chiCost });
-    assert.equal((await action.prepare(target, 100)).kind, 'blocked');
-    const preview = await action.prepare(target, 100, { allowTestChi: true });
-    assert.equal(preview.kind, 'preview');
-    assert.equal(preview.plan.chiCost, chiCost);
-    assert.equal(submitted(), 0);
-    assert.equal((await action.submit()).kind, 'verified');
-    assert.equal(submitted(), 1);
-    assert.equal(run('model.zhenqi'), 0);
-  }
-});
-
-test('one-time test mode blocks costs of 1000 or more and insufficient or unknown chân khí', async () => {
-  for (const fixture of [
-    { chiCost: 1000, chiBalance: 1500 }, { chiCost: 1001, chiBalance: 1500 }, { chiCost: 999, chiBalance: 998 },
-    { chiCost: 1, chiBalance: -1 }, { chiCost: 1, chiBalance: null },
-  ]) {
-    const { action, submitted } = await setup({ ...fixture, callback: false, desktop: true });
-    assert.equal((await action.prepare(target, 100, { allowTestChi: true })).kind, 'blocked');
-    assert.equal((await action.submit()).kind, 'blocked');
-    assert.equal(submitted(), 0);
-  }
-});
-
-test('a change in chân khí cost or balance invalidates the approval', async () => {
-  for (const change of ['model.up.get(100).train++', 'model.up.get(100).total++', 'model.zhenqi++']) {
-    const { action, submitted, run } = await setup({ callback: false, desktop: true, chiCost: 75 });
-    assert.equal((await action.prepare(target, 100, { allowTestChi: true })).kind, 'preview');
-    run(change);
-    const result = await action.submit();
-    assert.equal(result.kind, 'blocked', change);
-    assert.equal(submitted(), 0, change);
-  }
-});
-
-test('a level increase without the expected chân khí deduction is not verified or retried', async () => {
-  const { action, submitted } = await setup({ callback: false, desktop: true, chiCost: 75, chiCharged: 74 });
-  assert.equal((await action.prepare(target, 100, { allowTestChi: true })).kind, 'preview');
-  assert.equal((await action.submit()).kind, 'uncertain');
-  assert.equal(action.locked, true);
-  assert.equal((await action.submit()).kind, 'blocked');
-  assert.equal(submitted(), 1);
-});
-
 test('desktop sender rejection reports not queued rather than retrying', async () => {
   const { action, submitted } = await setup({ callback: false, desktop: true, queue: false });
-  assert.equal((await action.prepare(target, 100)).kind, 'preview');
+  assert.equal((await action.prepare(target, 100, { automatic: true })).kind, 'preview');
   const result = await action.submit();
   assert.equal(result.kind, 'blocked');
   assert.match(result.message, /không nhận lần nâng/);
@@ -244,24 +194,24 @@ test('desktop sender rejection reports not queued rather than retrying', async (
 
 test('in-page checks block changes to costs, character, access, or game UI', async () => {
   for (const change of [
-    'model.up.get(100).copper++', 'model.up.get(100).train--', 'game.self.id++', 'game.attr.copper++',
-    'game.skillPanels.ui.panelOpen = true', 'game.xserver = { onHost: true }', 'document.visibilityState = "hidden"',
+    'model.up.get(100).copper++', 'model.up.get(100).train--', 'game.self.id++',
+    'game.skillPanels.ui.panelOpen = true', 'game.xserver = { onHost: true }',
     'document.querySelectorAll = () => [{ getClientRects: () => [1] }]',
     'delete game.skillPanels.ui.actions.upgrade',
   ]) {
     const { action, run, submitted } = await setup();
-    assert.equal((await action.prepare(target, 100)).kind, 'preview');
+    assert.equal((await action.prepare(target, 100, { automatic: true })).kind, 'preview');
     run(change);
     assert.equal((await action.submit()).kind, 'blocked', change);
     assert.equal(submitted(), 0, change);
   }
 });
 
-test('expired, cancelled, and wrong-tab approvals cannot send', async () => {
-  for (const invalidate of ['expire', 'cancel', 'switchTab']) {
+test('expired and cancelled upgrades cannot send', async () => {
+  for (const invalidate of ['expire', 'cancel']) {
     const fixture = await setup();
     const { action, submitted } = fixture;
-    assert.equal((await action.prepare(target, 100)).kind, 'preview');
+    assert.equal((await action.prepare(target, 100, { automatic: true })).kind, 'preview');
     if (invalidate === 'cancel') action.clear();
     else fixture[invalidate]();
     assert.equal((await action.submit()).kind, 'blocked', invalidate);
@@ -271,10 +221,10 @@ test('expired, cancelled, and wrong-tab approvals cannot send', async () => {
 
 test('a missing result never retries the submitted action', async () => {
   const { action, submitted } = await setup({ applies: false });
-  assert.equal((await action.prepare(target, 100)).kind, 'preview');
+  assert.equal((await action.prepare(target, 100, { automatic: true })).kind, 'preview');
   assert.equal((await action.submit()).kind, 'uncertain');
   assert.equal(action.locked, true);
-  assert.equal((await action.prepare(target, 100)).kind, 'blocked');
+  assert.equal((await action.prepare(target, 100, { automatic: true })).kind, 'blocked');
   assert.equal((await action.submit()).kind, 'blocked');
   assert.equal(submitted(), 1);
 });

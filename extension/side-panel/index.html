@@ -694,49 +694,6 @@
           <p id="auto-cost" class="sect-sub">Tốn đồng, không bao giờ dùng chân khí.</p>
           <p id="auto-line" class="status up-line" hidden><span id="auto-status" role="status" tabindex="-1"></span><span id="auto-count" class="count" hidden></span></p>
         </div>
-
-        <div class="block">
-          <h3 class="group-title">Nâng thủ công</h3>
-          <div class="fold-row">
-            <p id="manual-hint" class="fold-note">Đọc võ công, chọn một võ công, xem giá rồi đồng ý một lần.</p>
-            <button id="read-skills" class="btn btn-ghost btn-small" aria-controls="skill-preview">Đọc võ công</button>
-          </div>
-          <p id="inspect-status" class="status" role="status"></p>
-          <div id="skill-preview" class="skill-preview" hidden>
-            <label class="field-lbl" for="learned-skill">Võ công đã học</label>
-            <span class="sel"><select id="learned-skill" class="input"></select></span>
-            <div id="skill-facts">
-              <p id="skill-snapshot-note" class="status"></p>
-              <dl id="skill-values" class="skill-values"></dl>
-              <p id="skill-detail-note" class="status" role="status"></p>
-            </div>
-            <div id="native-controls" class="native-controls" hidden>
-              <details id="test-options" class="test-options" lang="en" data-dev>
-                <summary>Developer · test options</summary>
-                <label class="check">
-                  <input type="checkbox" id="allow-test-chi"> <span id="test-chi-label"></span>
-                </label>
-              </details>
-              <button id="prepare-native" class="btn btn-ink btn-wide" disabled>Xem giá nâng cấp</button>
-              <p id="native-status" class="status" role="status" tabindex="-1"></p>
-              <section id="native-quote" class="quote" aria-labelledby="quote-name" tabindex="-1" hidden>
-                <div class="q-npc">
-                  <h3 id="quote-name" class="cal"></h3>
-                  <span id="quote-level" class="lv"></span>
-                </div>
-                <dl class="ledger">
-                  <dt>Đồng</dt><dd class="cal" id="quote-copper"></dd>
-                  <dt>Chân khí</dt><dd class="cal" id="quote-chi"></dd>
-                </dl>
-                <span class="warn">Không dùng Võ Công Đơn · hết hạn sau 30 giây</span>
-              </section>
-              <div class="q-actions">
-                <button id="approve-native" class="btn btn-ink" hidden>Đồng ý nâng</button>
-                <button id="cancel-native" class="btn btn-ghost" hidden>Hủy</button>
-              </div>
-            </div>
-          </div>
-        </div>
       </section>
 
       <section class="sect" id="more" role="tabpanel" aria-labelledby="tab-more" hidden>

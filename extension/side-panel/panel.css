@@ -425,7 +425,7 @@ select.input { appearance: none; -webkit-appearance: none; cursor: pointer; }
 .check { display: flex; align-items: flex-start; gap: .55rem; margin-block-start: .75rem; font-size: .8125rem; color: var(--ink-2); cursor: pointer; }
 .check input { width: 1rem; height: 1rem; margin: .0625rem 0 0; accent-color: var(--jade); flex: none; }
 
-/* Blocks inside a tab, such as auto and manual upgrades */
+/* Blocks inside a tab */
 .block { margin-block-start: 1rem; }
 .block + .block { padding-block-start: .25rem; border-top: 1px solid var(--line); }
 .row-top { border-top: 0; }
@@ -510,25 +510,17 @@ select.input { appearance: none; -webkit-appearance: none; cursor: pointer; }
 .warn::before { content: '!'; display: grid; place-items: center; width: .9375rem; height: .9375rem; border-radius: 2px; background: var(--cinnabar); color: var(--on-cinnabar); font-size: .625rem; transform: rotate(45deg); }
 .q-actions { display: grid; grid-template-columns: minmax(0, 1.55fr) minmax(0, 1fr); gap: .5rem; }
 .q-actions:not(:has(> :not([hidden]))) { display: none; }
-.quote + .q-actions, .native-controls .q-actions { margin-block-start: .625rem; }
+.quote + .q-actions { margin-block-start: .625rem; }
 
-/* Manual upgrade and developer tools */
+/* Developer tools */
 .fold-row { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: .5rem .75rem; }
 .fold-note { flex: 1 1 12rem; font-size: .8125rem; color: var(--ink-2); }
-.dev .controls, .dev > pre, .skill-preview { margin-block-start: .625rem; }
+.dev .controls, .dev > pre { margin-block-start: .625rem; }
 .demo-title, .split { margin-block-start: 1rem; padding-block-start: .875rem; border-top: 1px solid var(--line); }
 .controls { display: flex; align-items: center; flex-wrap: wrap; gap: .45rem; }
 .capabilities { padding-inline-start: 1.2rem; margin-block-start: .45rem; color: var(--ink-2); font-size: .8125rem; }
 .demo-status { display: block; }
 pre { padding: .5rem .625rem; border: 1px solid var(--line); border-radius: 4px; font: .75rem/1.5 ui-monospace, monospace; color: var(--ink-2); white-space: pre-wrap; overflow-wrap: anywhere; max-height: 10rem; overflow: auto; }
-.skill-values { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .5rem; }
-.skill-values:not(:empty) { margin-block-start: .75rem; }
-.skill-values > div { padding: .45rem .6rem; border: 1px solid var(--line); border-radius: 4px; }
-.skill-values dt { color: var(--ink-3); font-size: .75rem; }
-.skill-values dd { font-weight: 600; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
-.native-controls { margin-block-start: .625rem; }
-.test-options { margin-block-end: .5rem; font-size: .8125rem; color: var(--ink-2); }
-.test-options summary { cursor: pointer; padding-block: .25rem; }
 
 
 @media (prefers-reduced-motion: reduce) {

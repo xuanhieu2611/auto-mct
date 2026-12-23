@@ -33,8 +33,9 @@ function mountPanel({ api, sessions }) {
       .find(([name]) => name !== self && current[name].busy())?.[1];
     return id ? document.getElementById(id) : null;
   }
-  // Training, Tự PK, phó bản, missions, Vận tiêu, Thích Khách, Liên Đấu 3vs3, Hàng ngày, trips, and manual upgrades all
-  // control the character, so only one runs at a time. Hàng ngày counts as running while any of its steps does.
+  // Training, Tự PK, phó bản, missions, Vận tiêu, Thích Khách, Liên Đấu 3vs3, Hàng ngày, trips, and the developer
+  // compatibility check all control the character, so only one runs at a time. Hàng ngày counts as running while any
+  // of its steps does.
   // `othersBusy(self)` says one of them other than `self` runs.
   const othersBusy = self => () => ['skill', 'training', 'pk', 'dungeon', 'mission', 'escort', 'assassin', 'arena', 'daily']
     .some(name => name !== self && current[name].busy());

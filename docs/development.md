@@ -16,7 +16,7 @@ Load [`extension/`](../extension/) unpacked in Chrome. After a change, reload th
 
 ## Developer view
 
-A source checkout shows the panel's developer view: Check map under **Phó bản**, the chân khí test option under **Võ công**, and the compatibility check and simulated skill demo under **Khác**. These controls have a dashed border and English labels, since they are for us. A **Developer** badge sits in the header, and **Khác → Preview the user view** hides them to show what players get. The switch is saved per profile or account.
+A source checkout shows the panel's developer view: Check map under **Phó bản**, and the compatibility check and simulated skill demo under **Khác**. These controls have a dashed border and English labels, since they are for us. A **Developer** badge sits in the header, and **Khác → Preview the user view** hides them to show what players get. The switch is saved per profile or account.
 
 [`extension/build.mjs`](../extension/build.mjs) decides it: `RELEASE` is `false` in the repository, so loading `extension/` unpacked or running the app with `npm start` gives the developer view. The [release workflow](#releasing) runs [`scripts/stamp-release.mjs`](../scripts/stamp-release.mjs) before it zips the extension and before it packages the app, so both shipped files show only the user view.
 
