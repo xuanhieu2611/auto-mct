@@ -162,11 +162,14 @@ test('the leader creates the team, kicks an outsider, invites each member once, 
 // flag in `failOnce` fails on each account's first try. `advance(ms)`, when set, moves the clock on each renewal.
 // With `formed` the game's team is already the three; `inMatch` lists who is already in a match (the team formed); with
 // `registered` the leader already pressed Bắt đầu (the team formed), so each member sees the registration prompt.
+// With `otherServer`, a match gives each character another ID, and a command naming the other ID finds nobody. For its
+// first `deadLooks` reads in a match, each character is dead, and Tự Đánh won't start.
+// The first `reloads` renewals of Tự Đánh each end it, as a death whose revive reloads the map does.
 // `onRegister` and `onMatchEnd`, when set, run as Bắt đầu is pressed and as everyone goes home.
 function arenaWorld({
   outsider = true, formed = false, inMatch = null, registered = false, limit = 10_000, perMatch = 5_000, items = 2,
   map = THAP_TU, flags = [], charms = [], enemies = [], at = { tx: 60, ty: 30 }, until = () => true, result = false,
-  exit = 'done', failOnce = [],
+  exit = 'done', failOnce = [], otherServer = false, deadLooks = 0, reloads = 0,
 } = {}) {
   const full = formed || !!inMatch || registered;
   const w = {
@@ -199,6 +202,10 @@ function arenaWorld({
   const here = name => w.arena && !w.game.left.has(name);
   w.account = (name) => {
     let step = null;
+    let looks = 0;
+    const homeId = 1 + [LEADER, ...MEMBERS].indexOf(name);
+    const idNow = () => (otherServer && here(name) ? 1000 + homeId : homeId);
+    const dead = () => here(name) && looks <= deadLooks;
     const done = (message, extra = {}) => {
       step = null;
       return { active: false, message, done: true, ...extra };
@@ -289,8 +296,8 @@ function arenaWorld({
       // A member of the team sees the leader's registration until it agrees.
       const confirm = w.registered && !w.queued && !arena && inTeam(name) && name !== w.team.leader && !w.agreed.has(name);
       return {
-        name, server: 'ws://s1', level: 60, sceneId: arena ? map : 20002, sceneName: arena ? 'Đấu trường' : 'Tương Dương',
-        loading: false, dead: false, arena, queued: w.queued, confirm, result: arena && w.game.result, inTeam: inTeam(name),
+        characterId: idNow(), name, server: 'ws://s1', level: 60, sceneId: arena ? map : 20002, sceneName: arena ? 'Đấu trường' : 'Tương Dương',
+        loading: false, dead: dead(), arena, queued: w.queued, confirm, result: arena && w.game.result, inTeam: inTeam(name),
         ...(arena ? {
           match: {
             flagMap: map === VAN_DAI, side: 'yellow', at: { ...w.at[name] },
@@ -302,15 +309,21 @@ function arenaWorld({
     };
     return {
       arena: {
-        prepare: async () => ({ target: { name } }),
-        async command(_target, _runId, command, settings) {
+        prepare: async () => ({ target: { name, characterId: idNow() } }),
+        async command(target, _runId, command, settings) {
           if (command === 'read') {
+            if (here(name)) looks++;
             w.names = settings?.names;
             return { active: false, message: '', facts: facts() };
           }
           if (command === 'stop') {
             step = null;
             return { active: false, message: 'Đã dừng.' };
+          }
+          if (target.characterId !== idNow()) {
+            // As the page does once it has pressed Bắt đầu, Đồng ý, or Thoát thi đấu.
+            return command === 'status' && ['register', 'agree', 'exit'].includes(step?.op) ? done('Đã đổi máy chủ.')
+              : fail('Chưa đọc được Liên Đấu 3vs3.');
           }
           if (command === 'start') {
             w.ops.push([name, settings.op, settings.name].filter(Boolean));
@@ -321,10 +334,19 @@ function arenaWorld({
       },
       // Tự Đánh in the match: a few renewals, then the match ends and everyone goes home.
       fighter: {
-        async command(_target, _runId, command, settings) {
+        async command(target, _runId, command, settings) {
+          if (target.characterId !== idNow()) return { active: false, message: 'Chưa đọc được điều khiển chiến đấu.' };
+          if (command === 'start' && dead()) {
+            w.deadStarts = (w.deadStarts ?? 0) + 1;
+            return { active: false, message: 'Hãy hồi sinh nhân vật trước khi bắt đầu.' };
+          }
           if (command === 'start') {
             w.fights.push([name, settings]);
             return { active: here(name), message: 'Đang đánh…' };
+          }
+          if (command === 'status' && here(name) && (w.reloaded ?? 0) < reloads) {
+            w.reloaded = (w.reloaded ?? 0) + 1;
+            return { active: false, message: 'Đã về thành sau khi chết. Tự Đánh đã dừng.', sentToTown: true };
           }
           if (command === 'status' && here(name)) {
             w.advance?.(1000);
@@ -611,6 +633,35 @@ test('three accounts started inside a match play it first, then find the team an
   // Only the second match was registered.
   assert.equal(opsOf(world, LEADER, 'register').length, 1);
   for (const member of MEMBERS) assert.equal(opsOf(world, member, 'agree').length, 1, member);
+});
+
+test('a match on another server, where each character has another ID, is played, and the next one after it', async () => {
+  const world = arenaWorld({ otherServer: true, result: true, map: VAN_DAI, flags: [{ id: 1, name: 'Cờ 1', owner: 'blue', tx: 62, ty: 30 }] });
+  const sessions = await playTeam(world, {}, { exit: 10 });
+  for (const session of sessions) {
+    assert.equal(session.snapshot().outcome, 'done', session.snapshot().message);
+    assert.equal(session.snapshot().matches, 2);
+  }
+  assert.equal(world.matches, 2);
+  for (const name of [LEADER, ...MEMBERS]) assert.ok(world.fights.some(([who]) => who === name), `${name} fought`);
+  assert.ok(world.objectives.some(({ op }) => op === 'capture'), 'the flag was captured');
+});
+
+test('a character dead for longer than Tự Đánh\'s restarts waits for the game\'s revive, then fights', async () => {
+  const world = arenaWorld({ inMatch: [LEADER], deadLooks: 20 });
+  const session = await accountSession(world, createTeam(), 'a', LEADER, {}, {}, {}, () => Date.UTC(2026, 11, 20, 6, 0));
+  await session.start();
+  assert.equal(session.snapshot().outcome, 'done', session.snapshot().message);
+  assert.equal(world.deadStarts, undefined, 'Tự Đánh is not started on a dead character');
+  assert.equal(world.fights.length, 1);
+});
+
+test('a match goes on however many deaths end Tự Đánh, as when each revive reloads the map', async () => {
+  const world = arenaWorld({ inMatch: [LEADER], reloads: 30 });
+  const session = await accountSession(world, createTeam(), 'a', LEADER, {}, {}, {}, () => Date.UTC(2026, 11, 20, 6, 0));
+  await session.start();
+  assert.equal(session.snapshot().outcome, 'done', session.snapshot().message);
+  assert.equal(world.fights.length, 31, 'started again after every death');
 });
 
 test('a run started in a match plays it even outside the arena\'s hours, without teammates, then ends as closed', async () => {
@@ -1284,6 +1335,112 @@ test('a capture clicks the flag once and is confirmed by the game\'s success not
   const result = await settle(fixture);
   assert.equal(result.done, true, result.message);
   assert.deepEqual(clicks, [502]);
+});
+
+// Vân Đài's islands: open tiles only where `island(x, y)` names one, walkable only within it, and jumps of up to 20 tiles
+// that land after `flight` polls.
+function islands(fixture, island) {
+  const { game, scene } = fixture;
+  const { main } = scene;
+  const jumps = [];
+  let flying = 0;
+  scene.grid = { solid: (x, y) => island(x, y) === null, nearestWalkable: (x, y) => (island(x, y) === null ? null : [x, y]) };
+  game.findRoute = (x, y) => (island(x, y) === island(main.tx, main.ty) ? Int16Array.from([main.tx, main.ty, x, y]) : null);
+  game.jump = {
+    state: { permit: true },
+    preview: (x, y, out) => Object.assign(out, { x, y, ok: game.jump.ready !== false }),
+    tryJump(x, y) {
+      assert.ok(Math.hypot(x - main.tx, y - main.ty) <= 20, 'within the game\'s limit');
+      assert.notEqual(island(x, y), null, 'onto an island');
+      jumps.push([x, y]);
+      [main.tx, main.ty] = [x, y];
+      flying = 2;
+      return true;
+    },
+    isFlying: () => flying > 0 && flying-- > 0,
+  };
+  return jumps;
+}
+const strips = x => (x >= 0 && x % 15 < 8 ? Math.floor(x / 15) : null);
+
+test('a flag on another Vân Đài island is jumped to, island by island, then clicked once', async t => {
+  const { fixture, clicks } = matchFixture(t);
+  Object.assign(fixture.scene.main, { tx: 5, ty: 40 });
+  arenaObject(fixture, 504, 'Cờ Xa', '#1e90ff', 63, 40);
+  const jumps = islands(fixture, strips);
+  assert.equal(fixture.command('start', { op: 'capture', id: 504 }).message, 'Đang tới cờ…');
+  for (let at = 0; at < 60 && !clicks.length; at++) {
+    fixture.advance(300);
+    assert.equal(fixture.command('status').active, true);
+  }
+  assert.deepEqual(clicks, [504]);
+  assert.ok(jumps.length >= 3 && jumps.length <= 5, `${jumps.length} jumps`);
+  assert.equal(strips(fixture.scene.main.tx), strips(63));
+  fixture.bus.emit('notice', { type: 0, text: 'Chiếm cờ thành công' });
+  assert.equal((await settle(fixture)).done, true);
+  assert.deepEqual(clicks, [504]);
+});
+
+test('a flag the client can walk to is clicked without a jump', t => {
+  const { fixture, clicks } = matchFixture(t);
+  Object.assign(fixture.scene.main, { tx: 0, ty: 40 });
+  arenaObject(fixture, 504, 'Cờ Gần', '#1e90ff', 7, 40);
+  const jumps = islands(fixture, strips);
+  fixture.command('start', { op: 'capture', id: 504 });
+  assert.deepEqual(clicks, [504]);
+  assert.deepEqual(jumps, []);
+});
+
+test('a flag on another island is given up without a click when the map allows no jump, or none can go in time', async t => {
+  const { fixture, clicks } = matchFixture(t);
+  Object.assign(fixture.scene.main, { tx: 5, ty: 40 });
+  arenaObject(fixture, 504, 'Cờ Xa', '#1e90ff', 63, 40);
+  const jumps = islands(fixture, strips);
+  fixture.game.jump.state.permit = false;
+  assert.equal(fixture.command('start', { op: 'capture', id: 504 }, 'a').failed, true);
+  // No Thể lực: it waits for it, up to the step's limit.
+  Object.assign(fixture.game.jump, { state: { permit: true }, ready: false });
+  assert.equal(fixture.command('start', { op: 'capture', id: 504 }, 'b').active, true);
+  assert.equal((await settle(fixture, 'b', 300)).failed, true);
+  assert.deepEqual(jumps, []);
+  assert.deepEqual(clicks, []);
+});
+
+test('a read names the character\'s ID now, which a match on another server changes, while steps keep to theirs', t => {
+  const { fixture } = matchFixture(t);
+  fixture.html.classList.toggle('vl-arena', false);
+  fixture.game.self = { id: 9042 };
+  const { facts } = fixture.command('read', {});
+  assert.equal(facts.characterId, 9042);
+  assert.equal(facts.arena, true, 'the map alone says it is a match');
+  assert.equal(fixture.command('start', { op: 'capture', id: 502 }).active, false);
+  fixture.scene.main.name = 'Nhị Đệ';
+  fixture.game.self = { id: 0 };
+  assert.equal(fixture.command('read', {}).facts, undefined);
+});
+
+test('a registration agreed to counts once the match\'s server takes over, but not before Đồng ý is pressed', async t => {
+  const fixture = pageFixture(t);
+  fixture.command('start', { op: 'agree', leader: LEADER, names: [LEADER, ...MEMBERS], waitMs: 5000 }, 'a');
+  fixture.game.self = { id: 9042 };
+  assert.equal((await settle(fixture, 'a')).done, undefined);
+  fixture.game.self = { id: 42 };
+  const { agree } = confirmWindow(fixture);
+  fixture.command('start', { op: 'agree', leader: LEADER, names: [LEADER, ...MEMBERS], waitMs: 5000 }, 'b');
+  fixture.game.self = { id: 9042 };
+  assert.equal((await settle(fixture, 'b')).done, true);
+  assert.equal(agree.clicks, 1);
+});
+
+test('an exit that drops the match server\'s connection counts as having left', async t => {
+  const { fixture } = matchFixture(t);
+  const { exit } = resultWindow(fixture);
+  exit.onClick = null;
+  exit.click = () => { exit.clicks++; fixture.game.self = { id: 9042 }; };
+  fixture.command('start', { op: 'exit' });
+  const result = await settle(fixture);
+  assert.equal(result.done, true, result.message);
+  assert.equal(exit.clicks, 1);
 });
 
 test('a capture fails on the server\'s refusal notice, with its text', async t => {

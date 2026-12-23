@@ -228,8 +228,12 @@ export function combatPage(command, origin, characterId, runId, settings = {}) {
   }
   // H5's Khinh công plugin (game.jump), the same calls its jump button and treo máy use.
   const jumps = jumpToPlayers && !monstersOnly;
-  const pkLeaps = jumps || watchesPlayers;
   const leaper = game.jump;
+  // Vân Đài (20215), Liên Đấu 3vs3's flags map, is islands with no way between them on foot. There Players only jumps to a
+  // player no walk reaches even with Nhảy liên tục khi PK off, and otherwise still fights from the ground.
+  const hopsIslands = playersOnly && sceneId === 20215 && typeof leaper?.tryJump === 'function'
+    && typeof leaper.preview === 'function' && typeof leaper.isFlying === 'function';
+  const pkLeaps = jumps || watchesPlayers || hopsIslands;
   if (pkLeaps && (typeof leaper?.tryJump !== 'function' || typeof leaper.preview !== 'function'
     || typeof leaper.isFlying !== 'function')) {
     return report('Phiên bản game này không cho nhảy.');
@@ -1462,7 +1466,7 @@ export function combatPage(command, origin, characterId, runId, settings = {}) {
   }
 
   function approachTo(actor, def, at) {
-    if (leapAt(actor, at)) return;
+    if (leapAt(actor, at, false, hopsIslands && !routeTo(actor, def, chaseLimit(actor)))) return;
     message = `Đang tới gần ${actor.name || targetLabel}…`;
     if (approach?.actor === actor && player.moving
       && (at < approach.at + 400 || (approach.tx === actor.tx && approach.ty === actor.ty))) return;
@@ -1496,8 +1500,9 @@ export function combatPage(command, origin, characterId, runId, settings = {}) {
   // Returns true while a jump is sent or waiting for the
   // character to settle, and false to walk or fight from the ground instead: no Thể lực, a map
   // without jumping, a refused jump, a landing outside the area, or nothing gained.
-  function leapAt(actor, at, waitingForRevive = false) {
-    if ((!jumps && actor !== intercept) || !isPlayer(actor) || looting() || (leg && !pkFromSearch()) || leap || hotbar.pending()
+  // `cutOff` says no walk reaches the player (see hopsIslands): then it only jumps toward them, whatever the switch.
+  function leapAt(actor, at, waitingForRevive = false, cutOff = false) {
+    if ((!jumps && !cutOff && actor !== intercept) || !isPlayer(actor) || looting() || (leg && !pkFromSearch()) || leap || hotbar.pending()
       || game.canAct !== true || at < jumpAfter) return false;
     const { state } = leaper;
     const cost = finite(leaper.cost, 1) ? leaper.cost : 20;
@@ -1511,7 +1516,7 @@ export function combatPage(command, origin, characterId, runId, settings = {}) {
     const dy = player.ty - actor.ty;
     const gap = Math.hypot(dx, dy);
     // Back off only from nearby players, leaving at least two affordable ranged attacks in reach.
-    const ranged = !waitingForRevive && pkJumpStyle === 'retreat'
+    const ranged = !waitingForRevive && !cutOff && pkJumpStyle === 'retreat'
       ? reaches.filter(range => range > 2).sort((a, b) => b - a) : [];
     const retreatReach = Math.min(ranged[1] ?? 0, 20);
     const away = gap > 0 && gap <= 12 && gap < retreatReach - 0.5;

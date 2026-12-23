@@ -4357,3 +4357,25 @@ test('a start refused while moving says it can be retried', async () => {
   assert.match(result.message, /Hãy đứng yên/);
   assert.equal(t.command('start', 'other', 'all').retry, true);
 });
+
+test('on Vân Đài, Players only jumps to a player no walk reaches with jumping off, and walks where it can', async () => {
+  const { combatPage } = await loadPage;
+  for (const [sceneId, cutOff, jumps] of [[20215, true, 1], [20215, false, 0], [20222, true, 0]]) {
+    const t = fixture(combatPage);
+    t.game.sceneId = sceneId;
+    Object.assign(t.scene.grid, { w: 60, h: 40 });
+    if (cutOff) t.game.findRoute = () => null;
+    const rival = t.addMonster(20, 24, 10, { kind: 1, name: 'Keo Quai' });
+    assert.equal(t.startWith({ targetMode: 'playersOnly', wholeMap: true, jumpToPlayers: false }).active, true);
+    t.step();
+    t.step(400);
+    t.step(400);
+    const label = `${sceneId}, ${cutOff ? 'cut off' : 'on foot'}`;
+    assert.equal(t.jumps.length, jumps, label);
+    if (jumps) {
+      assert.equal(t.scene.target, rival);
+      assert.match(t.command('status').message, /Đang nhảy tới Keo Quai/);
+    }
+    if (!cutOff) assert.ok(t.routes.length > 0, `${label}: walks`);
+  }
+});

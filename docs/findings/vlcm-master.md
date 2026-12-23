@@ -33,6 +33,8 @@ Lines and functions below are in `TGameLoader.as`.
 
 **What we took from it:** the experimental [Đi tới quái gần nhất](../../extension/README.md#đi-tới-quái-gần-nhất-experimental) walks from monster to monster instead of around our fixed loop. Our own code, not theirs.
 
+**Liên Đấu 3vs3:** this build has no routine for it (see [arena findings](arena.md#evidence)).
+
 **Ideas not built:** protecting a Liên trảm streak that is about to run out, and putting area skills first when they would hit several monsters. We already have saved spots through **Đổi chỗ luyện**.
 
 ## What the analysis covers
