@@ -91,7 +91,7 @@ export function createDungeonSession({ fighter, walker, leaver, prober, crosser,
       return storage.set({ [SETTINGS_KEY]: snap.settings });
     },
     // One phó bản. `loot` is the Tự Đánh pickup filter, null with Nhặt đồ off, or undefined while it can't start.
-    start: (dungeon, loot, oneShot = dungeon.oneShot, bossSpacing = false, revive = false) =>
+    start: (dungeon, loot, oneShot = true, bossSpacing = false, revive = false) =>
       startList([{ dungeon, oneShot }], loot, bossSpacing, revive),
     startList,
     // The saved queue, as the panel's Bắt đầu and Hàng ngày's Phó bản step run it, with the saved switches unless

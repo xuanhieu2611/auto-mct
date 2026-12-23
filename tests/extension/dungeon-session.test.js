@@ -483,8 +483,8 @@ test('the queue is saved per account and restored, keeping duplicates and droppi
   const saved = [
     { id: 'luong-nghi', oneShot: false, untilUsedUp: true },
     { id: 'lien-tram', oneShot: false, untilUsedUp: false },
-    { id: 'luong-nghi', oneShot: dungeonById('luong-nghi').oneShot, untilUsedUp: false },
-    { id: 'me-cung', oneShot: dungeonById('me-cung').oneShot, untilUsedUp: false },
+    { id: 'luong-nghi', oneShot: true, untilUsedUp: false },
+    { id: 'me-cung', oneShot: true, untilUsedUp: false },
   ];
   assert.deepEqual(first.session.snapshot().list, saved);
   assert.deepEqual(first.stored.dungeonQueue, saved);

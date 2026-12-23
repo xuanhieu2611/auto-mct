@@ -87,9 +87,9 @@ test('clicking a card adds it at the end, the same phó bản as often as wanted
   for (const name of ['+Liên Trảm15', '+Doanh Trại25', '+Liên Trảm15', '+Mê Cung40']) adds()[name].click();
   assert.deepEqual(session.saved.at(-1), [
     { id: 'lien-tram', oneShot: true, untilUsedUp: false },
-    { id: 'doanh-trai', oneShot: false, untilUsedUp: false },
+    { id: 'doanh-trai', oneShot: true, untilUsedUp: false },
     { id: 'lien-tram', oneShot: true, untilUsedUp: false },
-    { id: 'me-cung', oneShot: false, untilUsedUp: false },
+    { id: 'me-cung', oneShot: true, untilUsedUp: false },
   ]);
   assert.deepEqual(rows().map(({ number, name }) => `${number} ${name}`), ['1. Liên Trảm', '2. Doanh Trại', '3. Liên Trảm', '4. Mê Cung']);
   assert.equal(byId('dungeon-count').textContent, '(4)');
@@ -109,7 +109,7 @@ test('clicking a card adds it at the end, the same phó bản as often as wanted
   assert.equal(document.activeElement, rows()[2].remove, 'the focus goes to the entry before the one removed');
   assert.deepEqual(session.saved.at(-1), [
     { id: 'lien-tram', oneShot: false, untilUsedUp: false },
-    { id: 'doanh-trai', oneShot: false, untilUsedUp: false },
+    { id: 'doanh-trai', oneShot: true, untilUsedUp: false },
     { id: 'lien-tram', oneShot: true, untilUsedUp: true },
   ]);
   assert.deepEqual(rows().map(({ repeat }) => repeat.checked), [false, false, true]);

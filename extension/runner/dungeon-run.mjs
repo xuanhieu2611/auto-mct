@@ -536,7 +536,7 @@ export function createDungeonRun({ fighter, walker, leaver, prober, crosser, ent
   // bản's own, and `untilUsedUp` (Hết lượt) to off. The same phó bản can be in it more than once.
   async function startList(entries, loot = null, bossSpacing = false, revive = false) {
     if (session || !entries.length) return;
-    const queue = entries.map(({ dungeon, oneShot = dungeon.oneShot, untilUsedUp = false }) => ({ dungeon, oneShot, untilUsedUp }));
+    const queue = entries.map(({ dungeon, oneShot = true, untilUsedUp = false }) => ({ dungeon, oneShot, untilUsedUp }));
     const s = { id: crypto.randomUUID(), stopping: false, target: null, page: null, oneShot: null, count: null, bossSpacing, revive };
     session = s;
     update({
@@ -554,7 +554,7 @@ export function createDungeonRun({ fighter, walker, leaver, prober, crosser, ent
   return {
     getState: () => state,
     // One phó bản.
-    start: (dungeon, loot = null, oneShot = dungeon.oneShot, bossSpacing = false, revive = false) =>
+    start: (dungeon, loot = null, oneShot = true, bossSpacing = false, revive = false) =>
       startList([{ dungeon, oneShot }], loot, bossSpacing, revive),
     startList,
     stop() {

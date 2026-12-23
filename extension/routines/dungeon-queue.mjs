@@ -8,8 +8,8 @@ import { dungeonById } from './dungeon.mjs';
 // The most entries a queue holds, so a stray run of clicks can't make it endless.
 export const QUEUE_MAX = 20;
 
-// A new entry for a phó bản: Một chiêu một quái as the phó bản's own default, and Hết lượt off.
-export const queueEntry = dungeon => ({ id: dungeon.id, oneShot: dungeon.oneShot, untilUsedUp: false });
+// A new entry for a phó bản: Một chiêu một quái on, and Hết lượt off.
+export const queueEntry = dungeon => ({ id: dungeon.id, oneShot: true, untilUsedUp: false });
 
 // The player's saved queue: known phó bản only, in order, at most QUEUE_MAX. A missing or malformed choice falls back
 // to the entry's default.
@@ -20,7 +20,7 @@ export function normalizeDungeonQueue(raw) {
     if (!dungeon) continue;
     queue.push({
       id: dungeon.id,
-      oneShot: typeof item.oneShot === 'boolean' ? item.oneShot : dungeon.oneShot,
+      oneShot: item.oneShot !== false,
       untilUsedUp: item.untilUsedUp === true,
     });
     if (queue.length === QUEUE_MAX) break;

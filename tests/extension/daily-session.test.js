@@ -136,7 +136,7 @@ test('the chain runs the missions, then the phó bản list, then claims gifts, 
   assert.deepEqual(log, [
     ['mission', 'daily', loot, 'prize', true],
     ['mission', 'weekly', loot, 'off', false],
-    ['dungeons', [['lien-tram', true, false], ['thien-quan', false, false], ['lien-tram', true, true]], loot, true, false],
+    ['dungeons', [['lien-tram', true, false], ['thien-quan', true, false], ['lien-tram', true, true]], loot, true, false],
     ['gifts'],
     ['train'],
   ]);

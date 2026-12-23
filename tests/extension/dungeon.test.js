@@ -472,7 +472,7 @@ test('Lưỡng Nghi clears 5 rounds, only then fights its boss, and leaves once 
   }, 'clearing never fights the boss back');
   assert.deepEqual(phaseSettings(dungeon, 'bosses').map,
     { sceneId: 20176, name: 'Lưỡng Nghi Trận', bossNames: ['Chủ Lưỡng Nghi'], normals: true, elites: true, idle: 'rally' });
-  assert.deepEqual([phaseSettings(dungeon, 'clear').oneShot, phaseSettings(dungeon, 'bosses').oneShot], [false, false]);
+  assert.deepEqual([phaseSettings(dungeon, 'clear').oneShot, phaseSettings(dungeon, 'bosses').oneShot], [true, false]);
 
   const idle = { emptySweeps: 0, idleMs: 0 };
   const at = (hud, normals = 40, elites = 0) => ({ normals, elites, hud });
@@ -739,7 +739,7 @@ test('Doanh Trại is 20 floors on two maps, each cleared once its next gate ope
   assert.deepEqual(settings.map,
     { sceneId: 20061, name: 'Doanh Trại 3', bossNames: [], normals: true, elites: true, idle: 'sweep', gate: { tx: 86, ty: 29 } },
     'every monster on the floor, and whether its gate has opened');
-  assert.deepEqual([settings.oneShot, settings.revive, settings.loot], [false, false, null]);
+  assert.deepEqual([settings.oneShot, settings.revive, settings.loot], [true, false, null]);
   assert.equal(floorSettings(dungeon, 19).map.gate, undefined, 'an open exit is not a final-floor clear signal');
 
   const idle = { normals: 3, elites: 0, emptySweeps: 0, idleMs: 0, gateOpen: false, hud: null };

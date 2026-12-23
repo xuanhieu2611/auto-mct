@@ -22,14 +22,14 @@ const thienQuanFloors = Object.freeze(Array.from({ length: 13 }, (_, i) => Objec
 export const DUNGEONS = Object.freeze([
   Object.freeze({
     id: 'lien-tram', name: 'Liên Trảm', mapName: 'Khu Liên Trảm', sceneId: 20032, level: 15,
-    normals: 1200, bosses: 8, bossNames: Object.freeze(['Quan Liên Trảm']), oneShot: true,
+    normals: 1200, bosses: 8, bossNames: Object.freeze(['Quan Liên Trảm']),
     exit: TUONG_DUONG, gate: Object.freeze({ tx: 133, ty: 17 }),
   }),
-  Object.freeze({ id: 'thien-quan', name: 'Thiên Quan', level: 20, floors: thienQuanFloors, oneShot: false, paidGates: true, exit: TUONG_DUONG }),
-  Object.freeze({ id: 'doanh-trai', name: 'Doanh Trại', level: 25, floors: campFloors, oneShot: false, exit: TUONG_DUONG }),
+  Object.freeze({ id: 'thien-quan', name: 'Thiên Quan', level: 20, floors: thienQuanFloors, paidGates: true, exit: TUONG_DUONG }),
+  Object.freeze({ id: 'doanh-trai', name: 'Doanh Trại', level: 25, floors: campFloors, exit: TUONG_DUONG }),
   Object.freeze({
     id: 'phu-tu', name: 'Phu Tử Trận', mapName: 'Phu Tử Trận', sceneId: 20175, level: 30,
-    ordered: true, oneShot: false, exit: TUONG_DUONG,
+    ordered: true, exit: TUONG_DUONG,
   }),
   // A party dungeon in 5 rounds of Thủ Vệ Lưỡng Nghi, each starting once the last is cleared, with
   // Chủ Lưỡng Nghi standing near the middle the whole time. The HUD shows `Lượt: n/5` and no kill
@@ -37,14 +37,14 @@ export const DUNGEONS = Object.freeze([
   // user reports it is far too strong before. The monsters' gender rule is ignored, as the user chose.
   Object.freeze({
     id: 'luong-nghi', name: 'Lưỡng Nghi', mapName: 'Lưỡng Nghi Trận', sceneId: 20176, level: 35,
-    rounds: 5, bosses: 1, bossNames: Object.freeze(['Chủ Lưỡng Nghi']), bossesLast: true, oneShot: false,
+    rounds: 5, bosses: 1, bossNames: Object.freeze(['Chủ Lưỡng Nghi']), bossesLast: true,
     exit: TUONG_DUONG, gate: Object.freeze({ tx: 45, ty: 111 }),
   }),
   // 16 floors walked without fighting. Each floor's two gates can lead up, back, or to the secret room, so the
   // run learns which one goes up. Reaching floor 16 finishes it, and its gate to Tương Dương leads out.
-  Object.freeze({ id: 'me-cung', name: 'Mê Cung', level: 40, maze: true, mazeFloors: 16, oneShot: false, exit: TUONG_DUONG }),
+  Object.freeze({ id: 'me-cung', name: 'Mê Cung', level: 40, maze: true, mazeFloors: 16, exit: TUONG_DUONG }),
   Object.freeze({
-    id: 'van-thu', name: 'Vạn Thú', mapName: 'Vạn thú tập kích', sceneId: 20195, level: 50, oneShot: false,
+    id: 'van-thu', name: 'Vạn Thú', mapName: 'Vạn thú tập kích', sceneId: 20195, level: 50,
     rally: Object.freeze({ tx: 54, ty: 54 }), exit: TUONG_DUONG, gate: Object.freeze({ tx: 42, ty: 30 }),
   }),
 ]);
@@ -74,7 +74,7 @@ export const emptyTotals = () => ({ normals: 0, elites: 0, hud: null, rewarded: 
 // them one shot each, moving on at once. The boss phase also takes any monster clearing left behind,
 // and bosses always get every shot. `loot` is the Tự Đánh pickup filter, or null to pick nothing up.
 // `revive` presses the phó bản's Hồi sinh once per death, spending a Hoa Hồng.
-export function phaseSettings(dungeon, phase, loot = null, oneShot = dungeon.oneShot, bossSpacing = false, revive = false) {
+export function phaseSettings(dungeon, phase, loot = null, oneShot = true, bossSpacing = false, revive = false) {
   const clearing = phase === 'clear';
   return {
     targetMode: 'monsters', loot, revive, oneShot: clearing && oneShot, bossSpacing, jumpToPlayers: false,
@@ -238,7 +238,7 @@ export const FLOOR_WAIT_MS = 120_000;
 
 // One Tự Đánh session per floor, fighting every monster on it. A floor with a next gate reports
 // whether the server has opened it.
-export function floorSettings(dungeon, index, loot = null, oneShot = dungeon.oneShot, bossSpacing = false, revive = false) {
+export function floorSettings(dungeon, index, loot = null, oneShot = true, bossSpacing = false, revive = false) {
   const floor = dungeon.floors[index];
   const last = index === dungeon.floors.length - 1;
   return {

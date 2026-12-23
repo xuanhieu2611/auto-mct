@@ -15,7 +15,7 @@ export const DEFAULT_TRAINING_SETTINGS = Object.freeze({
   wholeMap: false,
   range: 20,
   playerRange: 15,
-  oneShot: false,
+  oneShot: true,
   elites: true,
   tenthKill: false,
   jumpToPlayers: false,

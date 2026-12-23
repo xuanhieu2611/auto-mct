@@ -118,7 +118,7 @@ export function mountDungeonPanel({ document, session, loot, lootLabel, otherBus
     const oneWrap = make('label', 'check dq-one');
     const one = make('input');
     one.type = 'checkbox';
-    oneWrap.append(one, make('span', '', 'Một chiêu một quái'));
+    oneWrap.append(one, make('span', '', 'Một chiêu một quái (vừa di chuyển vừa đánh)'));
     const repeatWrap = make('label', 'chip dq-repeat');
     const repeat = make('input');
     repeat.type = 'checkbox';
