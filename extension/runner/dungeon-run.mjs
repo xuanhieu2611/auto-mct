@@ -15,6 +15,15 @@ const START_RETRY_MS = 300;
 const WALK_LEASE_MS = 2000;
 const FLOOR_LOAD_TRIES = 61;
 const FLOOR_LOAD_POLL_MS = 500;
+// The page sends the game's Stop again every few seconds while its Tự Đánh stays on.
+const NATIVE_STOP_TRIES = 30;
+const NATIVE_STOP_POLL_MS = 500;
+// A money floor starts the game's Tự Đánh again whenever it goes off or its settings change, for example after a
+// death, a click, or Z. A session that ran this long counts as working, so only quick failures in a row add up.
+const NATIVE_RESTARTS = 3;
+const NATIVE_STEADY_MS = 60_000;
+const NATIVE_RESTART_PAUSE_MS = 3000;
+const UNVERIFIED_STOP = 'Chưa xác nhận Tự Đánh của game đã dừng. Hãy kiểm tra trong game.';
 
 // Runs a queue of phó bản in turn (see runList), each entered from Tương Dương or cleared from inside. On one map: every
 // normal monster, then the bosses, then the walk out through the dungeon's gate. Each phase is its own Tự Đánh
@@ -71,21 +80,20 @@ export function createDungeonRun({ fighter, walker, leaver, prober, crosser, ent
     return { message: 'Đã dừng.' };
   }
 
-  // Stops the running page and returns its final status. If the game can't be reached, the page
-  // stops on its own once the lease runs out, so wait for that before saying so.
-  async function waitForNativeStop(adapter, s, result) {
+  // Waits for the game's own Tự Đánh to confirm it stopped. Unconfirmed, the message keeps why the floor ended.
+  async function waitForNativeStop(adapter, s, result, why = result.message) {
     if (!result.nativeStopPending) return result;
     update({ message: 'Đang chờ Tự Đánh của game dừng…' });
-    for (let tries = 0; tries < 10 && result.nativeStopPending; tries++) {
-      await pause(500);
+    for (let tries = 0; tries < NATIVE_STOP_TRIES && result.nativeStopPending; tries++) {
+      await pause(NATIVE_STOP_POLL_MS);
       result = await adapter.command(s.target, s.id, 'status');
     }
-    return result.nativeStopPending ? { ...result, message: 'Chưa xác nhận Tự Đánh của game đã dừng. Hãy kiểm tra trong game.' } : result;
+    return result.nativeStopPending ? { ...result, message: why ? `${why} ${UNVERIFIED_STOP}` : UNVERIFIED_STOP } : result;
   }
 
   async function halt(adapter, s, last) {
     try {
-      return await waitForNativeStop(adapter, s, await adapter.command(s.target, s.id, 'stop'));
+      return await waitForNativeStop(adapter, s, await adapter.command(s.target, s.id, 'stop'), '');
     } catch {
       update({ message: 'Không liên lạc được với game. Đang chờ nó dừng…' });
       await pause(adapter === fighter ? COMBAT_LEASE_MS : WALK_LEASE_MS);
@@ -334,21 +342,32 @@ export function createDungeonRun({ fighter, walker, leaver, prober, crosser, ent
       update({ phase: 'clear', message: `Đang dọn ${floor.mapName}…` });
       show(null);
       const settings = floorSettings(dungeon, index, loot, s.oneShot, s.bossSpacing, s.revive);
-      const started = await begin(fighter, s, settings);
-      if (!started.active) {
-        const ended = await waitForNativeStop(fighter, s, started);
-        return quit(s.stopping && !ended.nativeStopPending ? 'Đã dừng.' : ended.message);
-      }
-      const { result, reason, stopped } = await follow(fighter, s, started, status => {
-        update({ message: status.message });
-        show(status.progress);
-        return floorRunningOutcome(dungeon, index, shown);
-      });
-      show(result.progress);
-      if (settings.nativeMoneyFloor) {
+      let result, reason, stopped;
+      for (let quick = 0; ;) {
+        const started = await begin(fighter, s, settings);
+        if (!started.active) {
+          const ended = await waitForNativeStop(fighter, s, started);
+          return quit(s.stopping && !ended.nativeStopPending ? 'Đã dừng.' : ended.message);
+        }
+        ({ result, reason, stopped } = await follow(fighter, s, started, status => {
+          update({ message: status.message });
+          show(status.progress);
+          return floorRunningOutcome(dungeon, index, shown);
+        }));
+        show(result.progress);
+        if (!settings.nativeMoneyFloor) break;
         const ended = stopped || reason ? result : await waitForNativeStop(fighter, s, result);
         if (ended.nativeStopPending || ended.nativeRestoreFailed) return quit(ended.message);
-        if (ended.stopUnverified) return quit('Chưa xác nhận Tự Đánh của game đã dừng. Hãy kiểm tra trong game.');
+        if (ended.stopUnverified) return quit(UNVERIFIED_STOP);
+        // The game's Tự Đánh went off or its settings changed. Still on this floor, start it again.
+        quick = result.stats?.ms >= NATIVE_STEADY_MS ? 0 : quick + 1;
+        if (stopped || reason || !ended.nativeEnded || quick > NATIVE_RESTARTS || s.stopping) break;
+        update({ message: `${ended.message} Đang bật lại Tự Đánh của game…` });
+        await pause(NATIVE_RESTART_PAUSE_MS);
+        if (s.stopping) return quit('Đã dừng.');
+        const here = await readFloor(s);
+        if (s.stopping) return quit('Đã dừng.');
+        if (here.facts?.sceneId !== floor.sceneId) break;
       }
       if (stopped) return quit('Đã dừng. Chiêu đã xếp hàng có thể vẫn ra.');
       const outcome = settings.nativeMoneyFloor ? reason : (floorOutcome(dungeon, index, shown) ?? reason);

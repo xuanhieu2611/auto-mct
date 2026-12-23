@@ -300,8 +300,11 @@ export function combatPage(command, origin, characterId, runId, settings = {}) {
   // Reasons to end the session: the player's own choice, or a game that is no longer the one it started in.
   const gameChanged = 'Game hoặc bản đồ đã thay đổi.';
   const native = nativeMoneyFloor ? game.auto : null;
+  const NATIVE_STOP_RESEND_MS = 3000, NATIVE_STOP_QUIET_MS = 2000;
   let nativeOriginal = null, nativeConfig = null, nativeRequestedAt = null, nativeConfirmed = false, nativeStopPending = false;
-  let nativeRestoreFailed = false, nativeGateAt = null, cashCount = 0, cashChangedAt = null;
+  let nativeRestoreFailed = false, nativeGateAt = null, cashCount = 0, cashChangedAt = null, nativeStopSentAt = null;
+  // The game's own Tự Đánh turning itself off on a money floor, which the runner can start the floor again after.
+  let nativeEnded = false;
   function guard() {
     if (window.vlcm !== client || !tiedToCharacter() || scene !== client.scene || player !== scene.main
       || hotbar !== game.skillBar || model !== game.skills?.model || buffs !== game.buffStore || buffs.selfId !== characterId
@@ -570,6 +573,11 @@ export function combatPage(command, origin, characterId, runId, settings = {}) {
     return window.vlcm === client && tiedToCharacter() && game.auto === native && client.socket?.open === true;
   }
 
+  function sendNativeStop() {
+    nativeStopSentAt = now();
+    native.stop();
+  }
+
   function stopNative() {
     if (!nativeConfig) return;
     nativeStopPending = nativeRequestedAt !== null || native.state.isStart === true;
@@ -579,7 +587,7 @@ export function combatPage(command, origin, characterId, runId, settings = {}) {
       return;
     }
     try {
-      if (nativeStopPending) native.stop();
+      if (nativeStopPending) sendNativeStop();
     } finally {
       // Don't overwrite a newer config from the player or another game feature.
       if (native.state.cfg === nativeConfig) native.saveQuiet(nativeOriginal);
@@ -1930,13 +1938,17 @@ export function combatPage(command, origin, characterId, runId, settings = {}) {
   }
 
   function nativeTick(at, revived) {
-    if (native.state.cfg !== nativeConfig) return stop('Cài đặt Tự Đánh của game đã thay đổi. Đã dừng.');
+    if (native.state.cfg !== nativeConfig) {
+      nativeEnded = true;
+      return stop('Cài đặt Tự Đánh của game đã thay đổi. Đã dừng.');
+    }
     if (bagUsePrompt()) return stop('Game hiện hộp thoại. Tự Đánh đã dừng.');
     if (native.state.isStart === true) nativeConfirmed = true;
     else if (revived || nativeRequestedAt === null) {
       if (game.canAct === true) startNative(at);
       if (revived && game.canAct === true) lastSeenAt = at;
     } else if (nativeConfirmed || at - nativeRequestedAt >= 5000) {
+      nativeEnded = true;
       return stop('Game không tiếp tục Tự Đánh. Đã dừng.');
     }
     message = nativeConfirmed ? 'Tự Đánh của game đang đánh và nhặt tiền…' : 'Đang chờ Tự Đánh của game…';
@@ -2333,16 +2345,32 @@ export function combatPage(command, origin, characterId, runId, settings = {}) {
     }
   }
 
+  // Native Start and Stop requests go out in order on one socket, and the server answers each with its state.
+  // Still on: Stop is sent again now and then, which is harmless. Off after being seen on: the answer to Stop
+  // came. Off and never seen on: the server refused or hasn't answered the Start yet, and whatever it answers,
+  // the later Stop wins, so once Stop has had time to come back nothing is left running.
   function waitingForNativeStop() {
     if (!nativeOwned()) return true;
-    nativeConfirmed ||= native.state.isStart === true;
-    return !nativeConfirmed || native.state.isStart !== false;
+    const at = now();
+    if (native.state.isStart === true) {
+      nativeConfirmed = true;
+      if (nativeStopSentAt === null || at - nativeStopSentAt >= NATIVE_STOP_RESEND_MS) {
+        try {
+          sendNativeStop();
+        } catch {
+          // The next status tries again.
+        }
+      }
+      return true;
+    }
+    return native.state.isStart !== false || (!nativeConfirmed && (nativeStopSentAt === null || at - nativeStopSentAt < NATIVE_STOP_QUIET_MS));
   }
 
   const status = () => ({
     active, message, casts, sentToTown, deaths, events: events.map(event => ({ ...event })),
     ...(nativeStopPending && { nativeStopPending: waitingForNativeStop() }),
     ...(nativeRestoreFailed && { nativeRestoreFailed }),
+    ...(nativeEnded && { nativeEnded }),
     ...(!anywhere && { liveInRange: liveInRange() }),
     ...(watchesPlayers && { intercepting: !!intercept || interceptReturning }),
     ...(quarry?.id !== undefined && {

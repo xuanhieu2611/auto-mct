@@ -150,7 +150,7 @@ test('Doanh Trại 15 will not walk to the open gate if native Stop is unverifie
   const { createDungeonRun } = await loadRunner;
   const pending = { active: false, progress: { gateOpen: true }, nativeStopPending: true };
   const f = runFixture({ scenes: [20067], sessions: [{
-    start: { active: true, progress: pending.progress }, statuses: Array(10).fill(pending), stop: pending,
+    start: { active: true, progress: pending.progress }, statuses: Array(40).fill(pending), stop: pending,
   }] });
   const runner = createDungeonRun(f);
   const running = runner.start(dungeonById('doanh-trai'));
@@ -158,6 +158,38 @@ test('Doanh Trại 15 will not walk to the open gate if native Stop is unverifie
   await running;
   assert.deepEqual(named(f.calls, 'walk'), []);
   assert.match(f.states.at(-1).message, /Chưa xác nhận Tự Đánh của game đã dừng/);
+});
+
+test('Doanh Trại 5 starts again when the game\'s Tự Đánh goes off, until it fails quickly 4 times in a row', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const { dungeonById } = await loadRoutine;
+  const { createDungeonRun } = await loadRunner;
+  const off = { active: false, message: 'Game không tiếp tục Tự Đánh. Đã dừng.', progress: {}, nativeEnded: true };
+  const session = ms => ({ start: { active: true, progress: {} }, statuses: [{ ...off, stats: { ms } }] });
+  // Two quick failures, one that ran long enough to count as working, then four quick ones.
+  const f = runFixture({ scenes: [20062], sessions: [10_000, 10_000, 90_000, 10_000, 10_000, 10_000, 10_000].map(session) });
+  const runner = createDungeonRun(f);
+  const running = runner.start(dungeonById('doanh-trai'));
+  await drive(t, running);
+  await running;
+  assert.equal(named(f.calls, 'fight').filter(name => name === 'start').length, 7);
+  assert.deepEqual(named(f.calls, 'walk'), []);
+  assert.match(f.states.at(-1).message, /Game không tiếp tục Tự Đánh/);
+});
+
+test('an unconfirmed native Stop keeps why the money floor ended', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const { dungeonById } = await loadRoutine;
+  const { createDungeonRun } = await loadRunner;
+  const pending = { active: false, message: 'Game hiện hộp thoại. Tự Đánh đã dừng.', progress: {}, nativeStopPending: true };
+  const f = runFixture({ scenes: [20062], sessions: [{ start: { active: true, progress: {} }, statuses: Array(40).fill(pending) }] });
+  const runner = createDungeonRun(f);
+  const running = runner.start(dungeonById('doanh-trai'));
+  await drive(t, running);
+  await running;
+  assert.equal(f.states.at(-1).message,
+    'Game hiện hộp thoại. Tự Đánh đã dừng. Chưa xác nhận Tự Đánh của game đã dừng. Hãy kiểm tra trong game.');
+  assert.equal(named(f.calls, 'fight').filter(name => name === 'start').length, 1, 'a dialog is no reason to start again');
 });
 
 test('runs each phase as its own session and adds up the kills', async t => {

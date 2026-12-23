@@ -480,6 +480,50 @@ test('money floor uses the native config without casts, then restores it and wai
   assert.equal(f.command('status').nativeStopPending, false);
 });
 
+test('money floor confirms Stop when the game never turned its Tự Đánh on, and sends Stop again while it stays on', async () => {
+  const f = moneyFloorFixture((await loadPage).combatPage);
+  assert.equal(f.start().active, true);
+  // The game never answers the Start, so the floor ends as one the game's Tự Đánh left.
+  f.step(5100);
+  const ended = f.command('status');
+  assert.equal(ended.active, false);
+  assert.equal(ended.nativeEnded, true);
+  assert.match(ended.message, /Game không tiếp tục Tự Đánh/);
+  assert.equal(ended.nativeStopPending, true, 'the answer to Stop has had no time to come back');
+  f.step(2000, false);
+  assert.equal(f.command('status').nativeStopPending, false, 'off since, and Stop went out after Start');
+
+  const g = moneyFloorFixture((await loadPage).combatPage);
+  assert.equal(g.start().active, true);
+  g.native.state.isStart = true;
+  g.step();
+  assert.equal(g.command('stop').nativeStopPending, true);
+  assert.deepEqual(g.calls, ['save', 'start', 'stop', 'save']);
+  g.step(1000, false);
+  assert.equal(g.command('status').nativeStopPending, true);
+  assert.deepEqual(g.calls, ['save', 'start', 'stop', 'save'], 'waits for the answer first');
+  g.step(2000, false);
+  assert.equal(g.command('status').nativeStopPending, true);
+  assert.deepEqual(g.calls, ['save', 'start', 'stop', 'save', 'stop'], 'still on: Stop again');
+  g.native.state.isStart = false;
+  assert.equal(g.command('status').nativeStopPending, false);
+  assert.equal(g.command('status').nativeEnded, undefined, 'a floor the runner stopped did not end by itself');
+});
+
+test('money floor ends as one the runner can start again when the game\'s Tự Đánh settings change', async () => {
+  const f = moneyFloorFixture((await loadPage).combatPage);
+  assert.equal(f.start().active, true);
+  f.native.state.isStart = true;
+  f.step();
+  const mine = { ...f.native.state.cfg, afkRangeCount: 5 };
+  f.native.state.cfg = mine;
+  f.step();
+  const ended = f.command('status');
+  assert.equal(ended.active, false);
+  assert.equal(ended.nativeEnded, true);
+  assert.equal(f.native.state.cfg, mine, 'the player\'s own settings stay');
+});
+
 test('money floor refuses an already running native session and stops its own session on map change', async () => {
   const f = moneyFloorFixture((await loadPage).combatPage, 20067);
   f.native.state.isStart = true;
