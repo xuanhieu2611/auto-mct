@@ -155,7 +155,7 @@ Tự PK reuses Tự Đánh's labels where the idea is the same. Its choices are 
 | World boss outing progress | **Boss thế giới: … ở … (kênh n)** | Shows the current boss, map, and channel. |
 | gate | cổng | |
 | floor (Doanh Trại, Mê Cung) | tầng | |
-| Doanh Trại money floors | tầng 5 và 15 | Use **Tự Đánh của game**, **Nhặt tiền** only, **phạm vi 99**. |
+| Doanh Trại money floors | tầng 5 và 15 | Our Tự Đánh, one kill at a time with single-target skills when the bar has one, its drops picked up before the next. Đồng is always picked up, plus the player's loot choices. |
 | Mê Cung's gates | **cổng 1**, **cổng 2** | Each floor's two gates besides the one to Tương Dương. The game labels neither, so cổng 1 is the left one. One leads up; the run learns which. |
 | Mê Cung's secret room | Mê Cung Thần Bí | The game's name. A gate can lead there; its own gate leads back to a floor. |
 | Mê Cung floor-16 reward | phần thưởng tầng 16 | The run checks for an XP or level gain before leaving. The success status **Đã ghi nhận kinh nghiệm ở tầng 16** reports the gain without attributing it to the NPC. |

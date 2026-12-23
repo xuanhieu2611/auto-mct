@@ -426,117 +426,45 @@ test('named PK intercept wins over retaliation but respects exact names, spares,
   }
 });
 
-function moneyFloorFixture(combatPage, sceneId = 20062) {
+function moneyFloorFixture(combatPage) {
   const f = fixture(combatPage);
-  const gate = { x: 86, y: 29, closed: true };
-  f.scene.info = { id: sceneId, trans: [gate] };
-  f.game.sceneId = sceneId;
-  f.game.skillBar.bar = [];
-  const original = { charSkill: 123, afkRangeCount: 12, isAutoPickUpMoney: 0, isAutoPickUpEquip: 1, isAutoUseFlower: 1 };
-  const calls = [];
-  const native = f.game.auto = {
-    state: { isStart: false, ready: true, cfg: original },
-    saveQuiet(cfg) { calls.push('save'); this.state.cfg = cfg; },
-    start() { calls.push('start'); },
-    stop() { calls.push('stop'); },
-  };
-  const start = () => f.startWith({ nativeMoneyFloor: true, leaseMs: 75_000,
-    map: { sceneId, name: 'Doanh Trại', gate: { tx: 86, ty: 29 }, bossNames: [], normals: true, elites: true, idle: 'sweep' } });
+  f.scene.info = { id: 20062, trans: [{ x: 86, y: 29, closed: true }] };
+  f.game.sceneId = 20062;
   Object.assign(f.scene.grid, { w: 160, h: 120 });
-  return { ...f, gate, original, calls, native, start };
+  const start = () => f.startWith({ moneyFirst: true, loot: { categories: ['money'], minLevel: 0, minQuality: 0, ownSect: false },
+    map: { sceneId: 20062, name: 'Doanh Trại', gate: { tx: 86, ty: 29 }, bossNames: [], normals: true, elites: true, idle: 'sweep' } });
+  return { ...f, start };
 }
 
-test('money floor uses the native config without casts, then restores it and waits for Stop confirmation', async () => {
+test('money floor holds the next attack after a kill until its drops are picked up', async () => {
   const f = moneyFloorFixture((await loadPage).combatPage);
+  const first = f.addMonster(11, 11);
+  f.addMonster(12, 13);
   assert.equal(f.start().active, true);
-  assert.deepEqual(f.calls, ['save', 'start']);
-  const { state } = f.native;
-  assert.deepEqual({ ...state.cfg }, {
-    ...f.original, afkRangeCount: 99, isAutoPickUpMoney: 1, isAutoPickUpEquip: 0, isAutoUseFlower: 0,
-    isAutoPickUpTask: 0, isAutoPickUpDrug: 0, isAutoPickUpCaiLiao: 0, isAutoPickUpOther: 0,
-    isAfkOverComeback: 0, isAutoUseDaMoShi: 0, isAutoUseCharExp: 0, isAutoUseCharZhenqi: 0,
-    isAutoUseMountExp: 0, isAutoUseMountCaoLiao: 0, isAutoUseHuoLiShenDan: 0, isSupplyHP: 0, isSupplyMP: 0, isSupplySP: 0,
-  });
-  state.isStart = true;
-  f.addMonster(11, 13);
-  f.drop(1, -1);
-  f.drop(2, 500);
   f.step();
-  assert.deepEqual(f.attempts, []);
-  assert.deepEqual(f.picks, []);
-  assert.deepEqual(f.routes, []);
-  f.gate.closed = false;
+  assert.equal(f.scene.target, first);
+  const casts = f.attempts.length;
+  first.dead = true;
+  f.step(300);
+  assert.equal(f.attempts.length, casts, 'the drop has time to land');
   assert.equal(f.command('status').progress.looting, true);
-  f.step(2200);
-  assert.equal(f.command('status').progress.looting, true, 'money is still visible');
-  f.ground.items.delete(1);
-  assert.equal(f.command('status').progress.looting, true, 'late drops have a chance to appear');
-  f.step(1500);
-  assert.equal(f.command('status').progress.looting, false, 'other items do not hold the floor');
-  assert.equal(f.command('stop').nativeStopPending, true);
-  assert.deepEqual(f.calls, ['save', 'start', 'stop', 'save']);
-  assert.deepEqual({ ...state.cfg }, f.original);
-  state.isStart = false;
-  assert.equal(f.command('status').nativeStopPending, false);
+  f.drop(101, -1, 11);
+  f.step(300);
+  assert.deepEqual(f.picks, [101]);
+  assert.equal(f.attempts.length, casts);
 });
 
-test('money floor confirms Stop when the game never turned its Tự Đánh on, and sends Stop again while it stays on', async () => {
-  const f = moneyFloorFixture((await loadPage).combatPage);
-  assert.equal(f.start().active, true);
-  // The game never answers the Start, so the floor ends as one the game's Tự Đánh left.
-  f.step(5100);
-  const ended = f.command('status');
-  assert.equal(ended.active, false);
-  assert.equal(ended.nativeEnded, true);
-  assert.match(ended.message, /Game không tiếp tục Tự Đánh/);
-  assert.equal(ended.nativeStopPending, true, 'the answer to Stop has had no time to come back');
-  f.step(2000, false);
-  assert.equal(f.command('status').nativeStopPending, false, 'off since, and Stop went out after Start');
-
-  const g = moneyFloorFixture((await loadPage).combatPage);
-  assert.equal(g.start().active, true);
-  g.native.state.isStart = true;
-  g.step();
-  assert.equal(g.command('stop').nativeStopPending, true);
-  assert.deepEqual(g.calls, ['save', 'start', 'stop', 'save']);
-  g.step(1000, false);
-  assert.equal(g.command('status').nativeStopPending, true);
-  assert.deepEqual(g.calls, ['save', 'start', 'stop', 'save'], 'waits for the answer first');
-  g.step(2000, false);
-  assert.equal(g.command('status').nativeStopPending, true);
-  assert.deepEqual(g.calls, ['save', 'start', 'stop', 'save', 'stop'], 'still on: Stop again');
-  g.native.state.isStart = false;
-  assert.equal(g.command('status').nativeStopPending, false);
-  assert.equal(g.command('status').nativeEnded, undefined, 'a floor the runner stopped did not end by itself');
-});
-
-test('money floor ends as one the runner can start again when the game\'s Tự Đánh settings change', async () => {
-  const f = moneyFloorFixture((await loadPage).combatPage);
-  assert.equal(f.start().active, true);
-  f.native.state.isStart = true;
-  f.step();
-  const mine = { ...f.native.state.cfg, afkRangeCount: 5 };
-  f.native.state.cfg = mine;
-  f.step();
-  const ended = f.command('status');
-  assert.equal(ended.active, false);
-  assert.equal(ended.nativeEnded, true);
-  assert.equal(f.native.state.cfg, mine, 'the player\'s own settings stay');
-});
-
-test('money floor refuses an already running native session and stops its own session on map change', async () => {
-  const f = moneyFloorFixture((await loadPage).combatPage, 20067);
-  f.native.state.isStart = true;
-  assert.equal(f.start().active, false);
-  assert.deepEqual(f.calls, []);
-  f.native.state.isStart = false;
-  assert.equal(f.start().active, true);
-  f.native.state.isStart = true;
-  f.game.sceneId = 20117;
-  f.step();
-  assert.equal(f.command('status').active, false);
-  assert.deepEqual(f.calls, ['save', 'start', 'stop', 'save']);
-  assert.deepEqual({ ...f.native.state.cfg }, f.original);
+test('money floor attacks with its single-target skill, and with what there is without one', async () => {
+  const { combatPage } = await loadPage;
+  for (const [ids, expected] of [[[3, 1], 1], [[3], 3]]) {
+    const f = moneyFloorFixture(combatPage);
+    const bar = f.game.skillBar.bar;
+    f.game.skillBar.bar = ids.map(id => bar.find(slot => slot.known?.def.id === id));
+    f.addMonster(11, 11);
+    assert.equal(f.start().active, true);
+    f.step();
+    assert.equal(f.attempts[0][1], expected);
+  }
 });
 
 test('opt-in training continues at low HP and resumes after an automatic revive', async () => {

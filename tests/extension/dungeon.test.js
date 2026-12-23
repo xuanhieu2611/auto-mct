@@ -120,78 +120,6 @@ async function drive(t, running, check = () => false) {
 }
 const named = (calls, who) => calls.filter(([w]) => w === who).map(([, name]) => name);
 
-test('Doanh Trại 5 waits for native loot and for Stop before walking to the gate', async t => {
-  t.mock.timers.enable({ apis: ['setTimeout'] });
-  const { dungeonById } = await loadRoutine;
-  const { createDungeonRun } = await loadRunner;
-  const cleared = { gateOpen: true, looting: false };
-  const f = runFixture({
-    scenes: [20062, 20062],
-    sessions: [{
-      start: { active: true, progress: { ...cleared, looting: true } },
-      statuses: [{ active: true, progress: cleared }, { active: false, progress: cleared, nativeStopPending: false }],
-      stop: { active: false, progress: cleared, nativeStopPending: true },
-    }],
-    crosses: [{ active: false, arrived: false, message: 'Test ends at the gate.' }],
-  });
-  const runner = createDungeonRun(f);
-  const running = runner.start(dungeonById('doanh-trai'));
-  await drive(t, running);
-  await running;
-  assert.deepEqual(f.calls.map(([who, cmd]) => `${who}:${cmd}`), [
-    'probe:read', 'fight:start', 'fight:status', 'fight:stop', 'fight:status', 'probe:read', 'walk:start', 'cross:start',
-  ]);
-  assert.equal(f.calls[1][2].nativeMoneyFloor, true);
-});
-
-test('Doanh Trại 15 will not walk to the open gate if native Stop is unverified', async t => {
-  t.mock.timers.enable({ apis: ['setTimeout'] });
-  const { dungeonById } = await loadRoutine;
-  const { createDungeonRun } = await loadRunner;
-  const pending = { active: false, progress: { gateOpen: true }, nativeStopPending: true };
-  const f = runFixture({ scenes: [20067], sessions: [{
-    start: { active: true, progress: pending.progress }, statuses: Array(40).fill(pending), stop: pending,
-  }] });
-  const runner = createDungeonRun(f);
-  const running = runner.start(dungeonById('doanh-trai'));
-  await drive(t, running);
-  await running;
-  assert.deepEqual(named(f.calls, 'walk'), []);
-  assert.match(f.states.at(-1).message, /Chưa xác nhận Tự Đánh của game đã dừng/);
-});
-
-test('Doanh Trại 5 starts again when the game\'s Tự Đánh goes off, until it fails quickly 4 times in a row', async t => {
-  t.mock.timers.enable({ apis: ['setTimeout'] });
-  const { dungeonById } = await loadRoutine;
-  const { createDungeonRun } = await loadRunner;
-  const off = { active: false, message: 'Game không tiếp tục Tự Đánh. Đã dừng.', progress: {}, nativeEnded: true };
-  const session = ms => ({ start: { active: true, progress: {} }, statuses: [{ ...off, stats: { ms } }] });
-  // Two quick failures, one that ran long enough to count as working, then four quick ones.
-  const f = runFixture({ scenes: [20062], sessions: [10_000, 10_000, 90_000, 10_000, 10_000, 10_000, 10_000].map(session) });
-  const runner = createDungeonRun(f);
-  const running = runner.start(dungeonById('doanh-trai'));
-  await drive(t, running);
-  await running;
-  assert.equal(named(f.calls, 'fight').filter(name => name === 'start').length, 7);
-  assert.deepEqual(named(f.calls, 'walk'), []);
-  assert.match(f.states.at(-1).message, /Game không tiếp tục Tự Đánh/);
-});
-
-test('an unconfirmed native Stop keeps why the money floor ended', async t => {
-  t.mock.timers.enable({ apis: ['setTimeout'] });
-  const { dungeonById } = await loadRoutine;
-  const { createDungeonRun } = await loadRunner;
-  const pending = { active: false, message: 'Game hiện hộp thoại. Tự Đánh đã dừng.', progress: {}, nativeStopPending: true };
-  const f = runFixture({ scenes: [20062], sessions: [{ start: { active: true, progress: {} }, statuses: Array(40).fill(pending) }] });
-  const runner = createDungeonRun(f);
-  const running = runner.start(dungeonById('doanh-trai'));
-  await drive(t, running);
-  await running;
-  assert.equal(f.states.at(-1).message,
-    'Game hiện hộp thoại. Tự Đánh đã dừng. Chưa xác nhận Tự Đánh của game đã dừng. Hãy kiểm tra trong game.');
-  assert.equal(named(f.calls, 'fight').filter(name => name === 'start').length, 1, 'a dialog is no reason to start again');
-});
-
 test('runs each phase as its own session and adds up the kills', async t => {
   t.mock.timers.enable({ apis: ['setTimeout'] });
   const { dungeonById } = await loadRoutine;
@@ -758,7 +686,11 @@ test('Doanh Trại is 20 floors on two maps, each cleared once its next gate ope
   assert.deepEqual(plain(dungeon.floors[0]), { sceneId: 20060, mapName: 'Doanh Trại 1', gate: { tx: 86, ty: 29 } });
   assert.deepEqual(plain(dungeon.floors[19]), { sceneId: 20119, mapName: 'Doanh Trại 20', gate: { tx: 79, ty: 46 } });
   assert.deepEqual(dungeon.floors.flatMap((floor, index) =>
-    floorSettings(dungeon, index).nativeMoneyFloor ? [floor.sceneId] : []), [20062, 20067]);
+    floorSettings(dungeon, index).moneyFirst ? [floor.sceneId] : []), [20062, 20067]);
+  assert.deepEqual(plain(floorSettings(dungeon, 4).loot.categories), ['money']);
+  const own = { categories: ['equip'], minLevel: 0, minQuality: 0, ownSect: false };
+  assert.deepEqual(plain(floorSettings(dungeon, 14, own).loot.categories), ['money', 'equip']);
+  assert.equal(floorSettings(dungeon, 14, own, true).oneShot, false);
   assert.equal(floorIndex(dungeon, 20111), 3);
   assert.equal(floorIndex(dungeon, 20002), -1);
 

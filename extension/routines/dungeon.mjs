@@ -236,6 +236,10 @@ export const floorIndex = (dungeon, sceneId) => dungeon.floors.findIndex(floor =
 // If nothing is in sight for this long and the floor still isn't cleared, something else is going on.
 export const FLOOR_WAIT_MS = 120_000;
 
+// The player's pickup filter with money always in it.
+const withMoney = loot => loot ? { ...loot, categories: [...new Set(['money', ...loot.categories])] }
+  : { categories: ['money'], minLevel: 0, minQuality: 0, ownSect: false };
+
 // One Tự Đánh session per floor, fighting every monster on it. A floor with a next gate reports
 // whether the server has opened it.
 export function floorSettings(dungeon, index, loot = null, oneShot = true, bossSpacing = false, revive = false) {
@@ -243,7 +247,9 @@ export function floorSettings(dungeon, index, loot = null, oneShot = true, bossS
   const last = index === dungeon.floors.length - 1;
   return {
     targetMode: 'monsters', loot, revive, oneShot, bossSpacing, jumpToPlayers: false,
-    ...(dungeon.id === 'doanh-trai' && (index === 4 || index === 14) && { nativeMoneyFloor: true, loot: null }),
+    // Doanh Trại 5 and 15 hold money monsters. One-shot farming would move on before their drops are picked up.
+    ...(dungeon.id === 'doanh-trai' && (index === 4 || index === 14)
+      && { moneyFirst: true, oneShot: false, loot: withMoney(loot) }),
     map: {
       sceneId: floor.sceneId, name: floor.mapName, bossNames: [], normals: true, elites: true, idle: 'sweep',
       ...(!last && { gate: { ...floor.gate } }),
