@@ -5,19 +5,24 @@ const load = import('../../app/host/chrome-api.mjs');
 
 // Stands in for main: evaluates code like executeJavaScript, records file injections and port traffic,
 // and keeps each storage area in memory. portEvent(event) delivers an event from main to the panel.
+// Each document has its own global object, as each page load does. navigate() starts a new document.
 function fakeBridge({ documentId = 'a1:1', url = 'https://h5.mongchiton.vn/choi/' } = {}) {
   const areas = { local: {}, session: {} };
   const calls = [];
   const sent = [];
+  const globals = new Map();
   let onPort;
   return {
     areas, calls, sent, tabId: 7,
+    get documentId() { return documentId; },
+    navigate(next) { documentId = next; },
     portEvent: event => onPort(event),
     url: async () => url,
     async run(request) {
       calls.push(request);
       if (request.documentId && request.documentId !== documentId) throw new Error('The game document changed.');
-      return { documentId, result: await new Function(`return ${request.code}`)() };
+      if (!globals.has(documentId)) globals.set(documentId, {});
+      return { documentId, result: await new Function('globalThis', `return ${request.code}`)(globals.get(documentId)) };
     },
     async inject(request) {
       calls.push(request);
@@ -72,6 +77,63 @@ test('an async page function resolves, and no target document means the current 
   const reply = await api.scripting.executeScript({ target: { tabId: 7 }, world: 'MAIN', func: async () => 'ready' });
   assert.deepEqual(reply, [{ documentId: 'a1:1', result: 'ready' }]);
   assert.equal(bridge.calls[0].documentId, undefined);
+});
+
+test('a page function is installed once per document, and later calls only name it', async () => {
+  const { createChromeApi } = await load;
+  const bridge = fakeBridge();
+  const api = createChromeApi(bridge);
+  // A large self-contained function, like the game pages.
+  const page = new Function('command', 'runId', `/* ${'x'.repeat(20000)} */ return command + ' ' + runId;`);
+  const call = (args, documentIds = ['a1:1']) => api.scripting.executeScript({ target: { tabId: 7, documentIds }, world: 'MAIN', func: page, args });
+  assert.deepEqual(await call(['start', 'r1']), [{ documentId: 'a1:1', result: 'start r1' }]);
+  assert.deepEqual(await call(['status', 'r1']), [{ documentId: 'a1:1', result: 'status r1' }]);
+  assert.deepEqual(await call(['status', 'r1']), [{ documentId: 'a1:1', result: 'status r1' }]);
+  const codes = bridge.calls.map(({ code }) => code);
+  // Missing, install, then the start; the two status checks are one short source.
+  assert.equal(codes.length, 5);
+  assert.ok(codes[1].includes(page.toString()));
+  for (const index of [0, 2, 3, 4]) assert.ok(codes[index].length < 300, codes[index]);
+  assert.equal(codes[3], codes[4]);
+  assert.ok(bridge.calls.every(({ documentId }) => documentId === 'a1:1'));
+});
+
+test('a new document gets the function again', async () => {
+  const { createChromeApi } = await load;
+  const bridge = fakeBridge();
+  const api = createChromeApi(bridge);
+  const page = value => value * 2;
+  const call = () => api.scripting.executeScript({ target: { tabId: 7 }, world: 'MAIN', func: page, args: [21] });
+  assert.deepEqual(await call(), [{ documentId: 'a1:1', result: 42 }]);
+  bridge.navigate('a1:2');
+  assert.deepEqual(await call(), [{ documentId: 'a1:2', result: 42 }]);
+  assert.equal(bridge.calls.length, 6);
+  assert.deepEqual(bridge.calls.slice(3).map(({ documentId }) => documentId), [undefined, 'a1:2', 'a1:2']);
+});
+
+test('functions with the same name but different code are kept apart', async () => {
+  const { createChromeApi } = await load;
+  const api = createChromeApi(fakeBridge());
+  const first = [function page() { return 'first'; }][0];
+  const second = [function page() { return 'second!'; }][0];
+  const run = func => api.scripting.executeScript({ target: { tabId: 7 }, world: 'MAIN', func });
+  assert.equal((await run(first))[0].result, 'first');
+  assert.equal((await run(second))[0].result, 'second!');
+  assert.equal((await run(first))[0].result, 'first');
+});
+
+test('installing stays in the document the call found, and a change in between rejects', async () => {
+  const { createChromeApi } = await load;
+  const bridge = fakeBridge();
+  const api = createChromeApi(bridge);
+  const run = bridge.run.bind(bridge);
+  bridge.run = async (request) => {
+    const reply = await run(request);
+    if (bridge.calls.length === 1) bridge.navigate('a1:2');
+    return reply;
+  };
+  await assert.rejects(api.scripting.executeScript({ target: { tabId: 7 }, world: 'MAIN', func: () => true }), /document changed/);
+  assert.deepEqual(bridge.calls.map(({ documentId }) => documentId), [undefined, 'a1:1']);
 });
 
 test('a document-ID mismatch rejects', async () => {

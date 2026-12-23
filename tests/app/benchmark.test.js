@@ -108,7 +108,7 @@ test('cpu share turns cumulative seconds by role into a percentage of one core',
 test('the combat section reports status overhead and eligible-to-cast times per group of accounts', async () => {
   const { combatSummary, renderReport } = await load;
   const account = (casts, roundTripsMs) => ({
-    status: { count: 2, receivedBytes: 2 * 81_920, sentBytes: 2 * 512, replyBytes: 2 * 205, roundTripsMs },
+    status: { count: 2, requestBytes: 2 * 512, replyBytes: 2 * 205, roundTripsMs },
     steps: { steps: 125, missed: 1, maxGapMs: 170 },
     casts,
   });
@@ -123,7 +123,7 @@ test('the combat section reports status overhead and eligible-to-cast times per 
   };
   const all = combatSummary(phase, ['a', 'b']);
   assert.equal(all.checksPerSecond, 0.4);
-  assert.deepEqual([all.receivedKB, all.sentKB, all.replyKB], [80, 0.5, 0.2]);
+  assert.deepEqual([all.requestKB, all.replyKB], [0.5, 0.2]);
   assert.deepEqual(all.roundTrip, { count: 4, median: 2, p95: 4, max: 4 });
   assert.deepEqual([all.casts, all.afterTarget.median, all.afterSkill.median, all.missed, all.steps], [3, 10, 40, 2, 250]);
   const text = renderReport({
@@ -132,13 +132,13 @@ test('the combat section reports status overhead and eligible-to-cast times per 
     environment: { os: 'Darwin', arch: 'arm64', hardware: 'Mac', cpu: 'M4', cores: 12, memoryMB: 4096 },
     settings: { settleSeconds: 5, switches: 20, combatPhaseSeconds: 10 },
     runs: [
-      { scenario: 'combat', accounts: 2, targetMode: 'players', statusPath: 'full', repeat: 1, loadAverage: [1, 1, 1], result: { combat: { phases: [phase], trainingAfter: { a: true, b: true } } } },
-      { scenario: 'combat', accounts: 2, targetMode: 'players', statusPath: 'small', repeat: 1, loadAverage: [1, 1, 1], result: { error: 'boom' } },
+      { scenario: 'combat', accounts: 2, targetMode: 'players', repeat: 1, loadAverage: [1, 1, 1], result: { combat: { phases: [phase], trainingAfter: { a: true, b: true } } } },
+      { scenario: 'combat', accounts: 2, targetMode: 'monsters', repeat: 1, loadAverage: [1, 1, 1], result: { error: 'boom' } },
     ],
   });
-  assert.match(text, /\| players \| full \| 1 \| Minimized \| 3\.6 \(game 1\.3, host 0\.4, main 0\.6, GPU 1\.1, panel 0\.3, other 0\) \| 0\.4 \| 80, 0\.5 \| 0\.2 \| 2 \/ 4 \/ 4 \| 400 \(game 130, panel 70, other 200\) \|/);
-  assert.match(text, /\| players \| full \| 1 \| Minimized \| a \| 2 \| 10 \/ 40 \/ 40 \| 10 \(n=1\) \| 40 \(n=1\) \| 1 \/ 125 \| 170 \|/);
-  assert.match(text, /\| players \| full \| 1 \| Minimized \| other 1 \| 1 \|/);
-  assert.match(text, /\| players \| small \| 1 \| failed: boom \|/);
+  assert.match(text, /\| players \| 1 \| Minimized \| 3\.6 \(game 1\.3, host 0\.4, main 0\.6, GPU 1\.1, panel 0\.3, other 0\) \| 0\.4 \| 0\.5 \| 0\.2 \| 2 \/ 4 \/ 4 \| 400 \(game 130, panel 70, other 200\) \|/);
+  assert.match(text, /\| players \| 1 \| Minimized \| a \| 2 \| 10 \/ 40 \/ 40 \| 10 \(n=1\) \| 40 \(n=1\) \| 1 \/ 125 \| 170 \|/);
+  assert.match(text, /\| players \| 1 \| Minimized \| other 1 \| 1 \|/);
+  assert.match(text, /\| monsters \| 1 \| failed: boom \|/);
   assert.match(text, /still running on every account at the end: yes/);
 });

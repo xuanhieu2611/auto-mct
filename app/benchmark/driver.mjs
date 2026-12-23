@@ -60,19 +60,8 @@ const CLIENT_SCRIPT = 'https://cdn-mct.tepaylink.vn/h5/v/0d9fd47ae15f/src/main.j
 const HOST_PROCESS = 'Auto MCT sessions';
 // What the combat fixture reads from each page: when every Tự Đánh step ran and every cast so far.
 const COMBAT_READ = 'globalThis.mctCombat ?? null';
-// The combat fixture's `--status small` stand-in for a status check: the same reply from the running routine,
-// without sending the routine's source. Benchmark only, applied by main to the call the host sent, so it shows
-// what a smaller request would save from main onward; the host still builds and sends the full one.
-const SMALL_STATUS = `function status(command, origin, characterId, runId) {
-  if (location.origin !== origin || !['/choi', '/choi/'].includes(location.pathname)) return { active: false, message: 'Trang game đã thay đổi.', casts: 0 };
-  const run = window[Symbol.for('auto-mct.combat-run')];
-  if (!run || run.runId !== runId) return { active: false, message: 'Tự Đánh không chạy.', casts: 0 };
-  run.renew();
-  return run.status();
-}`;
-const isStatusCheck = code => typeof code === 'string' && code.startsWith('(function combatPage(') && code.includes(')(...["status",');
-// The host's call is `(${combatPage})(...${args})`: keep the arguments, swap the function.
-const smallStatusCheck = code => `(${SMALL_STATUS})${code.slice(code.lastIndexOf(')(...[') + 1)}`;
+// A Tự Đánh status check as app/host/chrome-api.mjs sends it: a call to the installed combatPage by its key.
+const isStatusCheck = code => typeof code === 'string' && code.includes('page(...["status",') && code.includes('.get("combatPage:');
 
 const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
 const withTimeout = (promise, ms) => Promise.race([promise, sleep(ms).then(() => { throw new Error('timeout'); })]);
@@ -320,23 +309,20 @@ export function createBenchmark(configPath) {
       id, await accountViews.get(id).game.webContents.executeJavaScript(TRAINING_READ, true).catch(() => null),
     ])));
 
-    // Watches the Tự Đánh status checks the session host sends each game page through main: how many, the bytes
-    // main got from the host and sent to the page (they differ only with `small`), the reply's JSON bytes, and
-    // the round trip from main to the page and back.
-    function watchStatusChecks(small = false) {
-      const checks = Object.fromEntries(ids.map(id => [id, { count: 0, receivedBytes: 0, sentBytes: 0, replyBytes: 0, roundTripsMs: [] }]));
+    // Watches the Tự Đánh status checks the session host sends each game page through main: how many, the request's
+    // bytes, the reply's JSON bytes, and the round trip from main to the page and back.
+    function watchStatusChecks() {
+      const checks = Object.fromEntries(ids.map(id => [id, { count: 0, requestBytes: 0, replyBytes: 0, roundTripsMs: [] }]));
       for (const id of ids) {
         const contents = accountViews.get(id).game.webContents;
         const run = contents.executeJavaScript.bind(contents);
         contents.executeJavaScript = (code, ...rest) => {
           if (!isStatusCheck(code)) return run(code, ...rest);
           const entry = checks[id];
-          const sent = small ? smallStatusCheck(code) : code;
           entry.count++;
-          entry.receivedBytes += Buffer.byteLength(code);
-          entry.sentBytes += Buffer.byteLength(sent);
+          entry.requestBytes += Buffer.byteLength(code);
           const started = performance.now();
-          return run(sent, ...rest).then((result) => {
+          return run(code, ...rest).then((result) => {
             entry.roundTripsMs.push(Math.round((performance.now() - started) * 100) / 100);
             entry.replyBytes += Buffer.byteLength(JSON.stringify(result) ?? '');
             return result;
@@ -450,7 +436,7 @@ export function createBenchmark(configPath) {
     // then switching, then minimized. Per phase: CPU by role, status checks, each page's steps and casts, and
     // memory at the end.
     async function combatLoad() {
-      const statusChecks = watchStatusChecks(config.statusPath === 'small');
+      const statusChecks = watchStatusChecks();
       select(ids[0]);
       await startTraining({ ...TRAINING_SETTINGS, targetMode: config.targetMode });
       const phases = [];
@@ -471,8 +457,7 @@ export function createBenchmark(configPath) {
           return [id, {
             status: {
               count: after.count - before.count,
-              receivedBytes: after.receivedBytes - before.receivedBytes,
-              sentBytes: after.sentBytes - before.sentBytes,
+              requestBytes: after.requestBytes - before.requestBytes,
               replyBytes: after.replyBytes - before.replyBytes,
               roundTripsMs: after.roundTripsMs.slice(before.roundTripsMs),
             },
@@ -486,7 +471,7 @@ export function createBenchmark(configPath) {
       await phase('Steady, first account shown', async () => {});
       await phase(`Switching every ${CONTINUITY_SWITCH_EVERY_MS} ms`, async durationMs => switching(Math.floor(durationMs / CONTINUITY_SWITCH_EVERY_MS), CONTINUITY_SWITCH_EVERY_MS));
       await phase('Minimized', async () => window.minimize());
-      return { targetMode: config.targetMode, statusPath: config.statusPath, phases, trainingAfter: await readTraining() };
+      return { targetMode: config.targetMode, phases, trainingAfter: await readTraining() };
     }
 
     await waitForLoad();

@@ -101,8 +101,7 @@ export function combatSummary(phase, ids) {
   const after = by => latencyStats(casts.filter(cast => cast.by === by).map(cast => cast.ms));
   return {
     checksPerSecond: round(count / phase.seconds),
-    receivedKB: kb(sum(entry => entry.status.receivedBytes)),
-    sentKB: kb(sum(entry => entry.status.sentBytes)),
+    requestKB: kb(sum(entry => entry.status.requestBytes)),
     replyKB: kb(sum(entry => entry.status.replyBytes)),
     roundTrip: latencyStats(entries.flatMap(entry => entry.status.roundTripsMs)),
     casts: casts.length,
@@ -212,7 +211,7 @@ function continuitySection({ accounts, result }) {
 
 const stats = latency => latency && `${latency.median} / ${latency.p95} / ${latency.max}`;
 const median = latency => latency && `${latency.median} (n=${latency.count})`;
-const combatLabel = run => [run.targetMode, run.statusPath, run.repeat];
+const combatLabel = run => [run.targetMode, run.repeat];
 
 function combatOverheadRows(run) {
   if (run.result.error) return [[...combatLabel(run), `failed: ${run.result.error}`, ...Array(6).fill(null)]];
@@ -224,7 +223,7 @@ function combatOverheadRows(run) {
       phase.name,
       `${cpu.total} (game ${cpu.game}, host ${cpu.host}, main ${cpu.main}, GPU ${cpu.gpu}, panel ${cpu.panel}, other ${cpu.other})`,
       all.checksPerSecond,
-      `${show(all.receivedKB)}, ${show(all.sentKB)}`,
+      show(all.requestKB),
       all.replyKB,
       stats(all.roundTrip),
       memory.footprintMB ? `${memory.footprintMB.total} (game ${memory.footprintMB.game}, panel ${memory.footprintMB.panel}, other ${memory.footprintMB.other})` : null,
@@ -253,19 +252,19 @@ function combatSection(runs, phaseSeconds) {
   return [
     '## Combat load',
     '',
-    `Tự Đánh on every account against the same deterministic sequence: whenever no target is alive, one appears next to the character every 1,537 ms and falls to three casts of one skill with a 440 ms cooldown. A player target opens with an attack on the character, as in PK. The first account is shown and the others hidden, then the benchmark switches tabs every 500 ms, then minimizes the window, ${phaseSeconds} s each. Status path full is what the session host sends today; small is the benchmark's stand-in, swapped in by main, that sends only a status call to the running routine.`,
+    `Tự Đánh on every account against the same deterministic sequence: whenever no target is alive, one appears next to the character every 1,537 ms and falls to three casts of one skill with a 440 ms cooldown. A player target opens with an attack on the character, as in PK. The first account is shown and the others hidden, then the benchmark switches tabs every 500 ms, then minimizes the window, ${phaseSeconds} s each.`,
     '',
-    'Overhead, all accounts. CPU is the share of one core over the phase. Request KB is per status check, as main got it from the host and as it sent it to the page. The round trip is main to the page and back, in ms. Memory is the OS footprint at the end of the phase.',
+    'Overhead, all accounts. CPU is the share of one core over the phase. Request KB is per status check, as the session host sent it. The round trip is main to the page and back, in ms. Memory is the OS footprint at the end of the phase.',
     '',
     table(
-      ['Target', 'Status path', 'Run', 'Phase', 'CPU % of one core', 'Status checks /s', 'Request KB (from host, to page)', 'Reply KB', 'Round trip ms (median / p95 / max)', 'OS footprint MB'],
+      ['Target', 'Run', 'Phase', 'CPU % of one core', 'Status checks /s', 'Request KB', 'Reply KB', 'Round trip ms (median / p95 / max)', 'OS footprint MB'],
       runs.flatMap(combatOverheadRows),
     ),
     '',
     'Combat timing in each page. Eligible to cast is from the later of the target appearing and the skill being ready until the cast call, in ms; it is split by which came last. A missed step is an 80 ms Tự Đánh step that did not run on time.',
     '',
     table(
-      ['Target', 'Status path', 'Run', 'Phase', 'Accounts', 'Casts', 'Eligible to cast ms (median / p95 / max)', 'After target appeared, median ms', 'After skill ready, median ms', 'Missed steps / steps', 'Longest step gap ms'],
+      ['Target', 'Run', 'Phase', 'Accounts', 'Casts', 'Eligible to cast ms (median / p95 / max)', 'After target appeared, median ms', 'After skill ready, median ms', 'Missed steps / steps', 'Longest step gap ms'],
       runs.flatMap(combatTimingRows),
     ),
     '',

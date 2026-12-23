@@ -1,7 +1,7 @@
 // Runs the desktop benchmark: a fresh app process per run with a disposable profile and local placeholder
 // game pages, then a JSON and a Markdown report. Never contacts the live game. See docs/development.md#desktop-benchmark.
 //   npm run benchmark -- [--accounts 1,10,40] [--continuity 3] [--combat <accounts>] [--targets monsters,players]
-//     [--status full,small] [--phase 10] [--repeat 1] [--settle 30] [--switches 20] [--rounds 1] [--out <dir>]
+//     [--phase 10] [--repeat 1] [--settle 30] [--switches 20] [--rounds 1] [--out <dir>]
 import { execFileSync, spawn } from 'node:child_process';
 import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { createRequire } from 'node:module';
@@ -21,7 +21,6 @@ const { values: options } = parseArgs({
     continuity: { type: 'string', default: '3' },
     combat: { type: 'string', default: '' },
     targets: { type: 'string', default: 'monsters,players' },
-    status: { type: 'string', default: 'full,small' },
     repeat: { type: 'string', default: '1' },
     phase: { type: 'string', default: '10' },
     settle: { type: 'string', default: '30' },
@@ -99,9 +98,7 @@ for (let repeat = 1; repeat <= Number(options.repeat); repeat++) {
   for (const accounts of counts(options.accounts)) runs.push(await runOnce('capacity', accounts));
   for (const accounts of counts(options.continuity)) runs.push(await runOnce('continuity', accounts));
   for (const accounts of counts(options.combat)) {
-    for (const targetMode of names(options.targets)) {
-      for (const statusPath of names(options.status)) runs.push(await runOnce('combat', accounts, { targetMode, statusPath, repeat }));
-    }
+    for (const targetMode of names(options.targets)) runs.push(await runOnce('combat', accounts, { targetMode, repeat }));
   }
 }
 

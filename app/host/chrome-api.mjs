@@ -17,6 +17,30 @@
 // As main's relay reports a port no page took. Shared with app/ports.mjs, which a panel can't load.
 const NO_RECEIVER = 'Could not establish connection. Receiving end does not exist.';
 
+// The page keeps every script source it is given to run until its renderer process ends: even a reload doesn't
+// free it. Sending a page function's whole source with each call's arguments made every distinct call a new
+// source, up to about 160 KB each for Tự Đánh, so a game page grew with every run, walk, and phó bản step.
+// Instead each function is installed in its document once, under a key from its source, and later calls only
+// name it, so a call is a few hundred bytes and a repeated call, such as a status check, is the same source.
+const INSTALLED = "globalThis[Symbol.for('auto-mct.page-functions')]";
+const MISSING = 'auto-mct: page function not installed';
+const pageKeys = new WeakMap();
+
+// The function's name, source length, and a 32-bit FNV-1a hash of its source: a changed function gets a new key.
+function pageKey(func) {
+  let key = pageKeys.get(func);
+  if (key) return key;
+  const source = func.toString();
+  let hash = 0x811c9dc5;
+  for (let i = 0; i < source.length; i++) hash = Math.imul(hash ^ source.charCodeAt(i), 0x01000193);
+  key = `${func.name || 'page'}:${source.length}:${(hash >>> 0).toString(16)}`;
+  pageKeys.set(func, key);
+  return key;
+}
+
+const callCode = (key, args) => `((page) => page ? page(...${JSON.stringify(args)}) : ${JSON.stringify(MISSING)})(${INSTALLED}?.get(${JSON.stringify(key)}))`;
+const installCode = (key, func) => `void (${INSTALLED} ??= new Map()).set(${JSON.stringify(key)}, ${func.toString()})`;
+
 function createEvent() {
   const listeners = [];
   return {
@@ -103,14 +127,22 @@ export function createChromeApi(bridge) {
     },
     scripting: {
       // Extension files run in the game page's extension world. Functions run in its main world and must be
-      // self-contained: the code is the function's source called with its JSON arguments.
+      // self-contained, called with their JSON arguments. A function the document doesn't have yet is installed
+      // there, then called again in that same document.
       async executeScript({ target, func, args, files }) {
         if (files) {
           const reply = await bridge.inject({ files, documentId: target?.documentIds?.[0] });
           return [{ documentId: reply.documentId, result: reply.result }];
         }
-        const code = `(${func.toString()})(...${JSON.stringify(args ?? [])})`;
-        const reply = await bridge.run({ code, documentId: target?.documentIds?.[0] });
+        const key = pageKey(func);
+        const code = callCode(key, args ?? []);
+        let reply = await bridge.run({ code, documentId: target?.documentIds?.[0] });
+        if (reply.result === MISSING) {
+          const { documentId } = reply;
+          await bridge.run({ code: installCode(key, func), documentId });
+          reply = await bridge.run({ code, documentId });
+          if (reply.result === MISSING) throw new Error('The game document changed.');
+        }
         return [{ documentId: reply.documentId, result: reply.result }];
       },
     },
