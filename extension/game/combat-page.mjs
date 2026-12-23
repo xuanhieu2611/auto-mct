@@ -7,6 +7,7 @@ export function combatPage(command, origin, characterId, runId, settings = {}) {
     targetMode = 'monsters', loot = null, range = 20, playerRange = range, revive = false, oneShot: requestedOneShot = false, elites = true,
     jumpToPlayers = false, pkJumpStyle = 'around', interceptName = '', spare = 'none', leaseMs = 2000, map = null, runsHidden = false, townOnDeath = false,
     nativeMoneyFloor = false, wholeMap = false, bossSpacing = false, quarry = null, prey = null, bossFirst = false, tenthKill = false, singleTarget = false, expPill = false, repairStone = false,
+    seekMonsters = false,
   } = settings ?? {};
   const key = Symbol.for('auto-mct.combat-run');
   const now = () => performance.now();
@@ -85,6 +86,9 @@ export function combatPage(command, origin, characterId, runId, settings = {}) {
   // An ordered fight stays on one monster until it dies, even if one-shot farming was requested.
   const oneShot = requestedOneShot && !order;
   if (playersOnly && oneShot) return report('Một chiêu một quái chỉ dành cho quái. Hãy tắt nó để chỉ đánh người chơi.');
+  // Experimental: one-shot farming's walks inside a training area head for monsters, as they already do on a whole map.
+  if (typeof seekMonsters !== 'boolean') return report('Cài đặt Đi tới quái gần nhất không hợp lệ.');
+  const seeks = seekMonsters && oneShot && !anywhere && !map;
   if (typeof tenthKill !== 'boolean') return report('Cài đặt Liên trảm thứ 10 không hợp lệ.');
   if (playersOnly && tenthKill) return report('Liên trảm thứ 10 chỉ dành cho quái. Hãy tắt nó để chỉ đánh người chơi.');
   if (typeof elites !== 'boolean') return report('Cài đặt Tinh Anh không hợp lệ.');
@@ -464,6 +468,9 @@ export function combatPage(command, origin, characterId, runId, settings = {}) {
   const refusals = new WeakMap();
   // Targets we can't reach without leaving the area, skipped until the time stored here.
   const blocked = new WeakMap();
+  // Monsters in a training area with no route inside it, not walked toward until the time stored here. Unlike
+  // blocked ones, they're still shot when in reach.
+  const unwalkable = new WeakMap();
   const requested = new Set();
   let timer;
   let lastTick = now();
@@ -1662,6 +1669,8 @@ export function combatPage(command, origin, characterId, runId, settings = {}) {
 
   function patrol(at, steps = patrolSteps) {
     if (anywhere) return huntLeg(at, steps);
+    // With no monster to walk to, the loop below looks for one.
+    if (seeks && huntLeg(at, steps)) return true;
     const afterShot = steps < patrolSteps;
     message = 'Đang chờ đường đi trong phạm vi luyện…';
     if (at >= patrolRetryAt) {
@@ -1687,36 +1696,38 @@ export function combatPage(command, origin, characterId, runId, settings = {}) {
 
   // One-shot farming over a whole map: instead of a patrol loop, a short leg toward the nearest target not
   // just shot, or any target if all were. A ready shot cuts it short. With none in sight, the sweep.
-  // A monster with no route is skipped for 3 s, like a failed approach.
+  // A monster with no route is skipped for 3 s, like a failed approach. Đi tới quái gần nhất walks the same way in a
+  // training area, on routes that stay inside it. Returns false there with no monster left to walk to.
   function huntLeg(at, steps) {
     let nearest = null;
     let closest = Infinity;
     let fresh = null;
     let closestFresh = Infinity;
     for (const actor of scene.list) {
-      if (!valid(actor) || blocked.get(actor) > at) continue;
+      if (!valid(actor) || blocked.get(actor) > at || unwalkable.get(actor) > at) continue;
       const d = distance(player.tx, player.ty, actor);
       if (d < closest) { nearest = actor; closest = d; }
       if (d < closestFresh && !(shotUntil.get(actor) > at)) { fresh = actor; closestFresh = d; }
     }
     const actor = fresh ?? nearest;
-    if (!actor) return search(at, false);
+    if (!actor) return anywhere ? search(at, false) : false;
     // Already beside it: the next ready skill goes there.
     if (closestFresh < 2 || (!fresh && closest < 2)) {
       message = `Đang chờ chiêu cho ${actor.name || `${targetLabel} tiếp theo`}…`;
-      return;
+      return true;
     }
     message = `Đang tới ${targetLabel} tiếp theo…`;
-    if (at < patrolRetryAt) return;
+    if (at < patrolRetryAt) return true;
     const path = game.findRoute(actor.tx, actor.ty);
-    if (!isTileRoute(path) || path.length < 4 || path.length % 2) {
-      blocked.set(actor, at + 3000);
-      return;
+    if (!isTileRoute(path) || path.length < 4 || !routeInArea(path)) {
+      (anywhere ? blocked : unwalkable).set(actor, at + 3000);
+      return true;
     }
     if (startWalk(path.slice(0, (steps + 1) * 2))) {
       followLeg();
       legToward = actor;
     }
+    return true;
   }
 
   // Check for interruptions and cast-to-walk handoffs on visible frames. The normal
@@ -2210,7 +2221,7 @@ export function combatPage(command, origin, characterId, runId, settings = {}) {
         return;
       }
       if (leg) {
-        if (!anywhere) message = 'Đang tuần quanh chỗ luyện…';
+        if (!anywhere && !legToward) message = 'Đang tuần quanh chỗ luyện…';
         return;
       }
       if (!moving) patrol(at);

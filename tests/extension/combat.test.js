@@ -1241,6 +1241,84 @@ test('one-shot farming patrols a loop inside the area and skips unsafe routes', 
   assert.equal(t.command('status').active, true);
 });
 
+const seeking = { targetMode: 'monsters', range: 6, oneShot: true, seekMonsters: true };
+
+test('Đi tới quái gần nhất walks toward the nearest monster not yet hit after a shot, and shoots it on the way', async () => {
+  const t = fixture((await loadPage).combatPage);
+  t.addMonster(11, 11);
+  t.addMonster(12, 9);
+  const far = t.addMonster(13, 5);
+  assert.equal(t.startWith(seeking).active, true);
+  t.step();
+  t.frame();
+  assert.deepEqual(t.attempts, [[11, 1], [12, 3]], 'ready shots still come before walking');
+  assert.deepEqual(t.routes, [[10, 10, 9, 10, 8, 10]], 'left toward the unhit monster, not right along the loop');
+  assert.match(t.command('status').message, /Đang tới quái tiếp theo/);
+  t.walk(1);
+  t.step(320);
+  assert.deepEqual(t.attempts.at(-1), [13, 1], 'shot once a skill is ready and it is in reach');
+  assert.equal(far.hp, 100);
+});
+
+test('Đi tới quái gần nhất heads for an unhit monster already in reach while every skill cools down', async () => {
+  const t = fixture((await loadPage).combatPage);
+  t.addMonster(11, 7);
+  const [a, , b] = t.game.skillBar.bar;
+  a.known.cdEnd = b.known.cdEnd = 5000;
+  t.startWith(seeking);
+  t.step();
+  assert.deepEqual(t.attempts, []);
+  assert.deepEqual(t.routes, [[10, 10, 9, 10, 8, 10, 7, 10]]);
+  t.walk(2);
+  t.walk();
+  t.step();
+  assert.equal(t.routes.length, 1, 'waits once beside it');
+  assert.match(t.command('status').message, /Đang chờ chiêu cho/);
+});
+
+test('Đi tới quái gần nhất uses the loop only with no monster in the area', async () => {
+  const t = fixture((await loadPage).combatPage);
+  t.addMonster(11, 17); // Outside the training range.
+  t.startWith(seeking);
+  t.step();
+  assert.deepEqual([...t.routes[0].slice(-2)], [16, 10]);
+  assert.match(t.command('status').message, /Đang tuần quanh/);
+  t.walk();
+  t.addMonster(12, 10, 5);
+  t.step();
+  assert.deepEqual([...t.routes[1].slice(-2)], [10, 5], 'back to monsters as soon as the leg ends');
+});
+
+test('Đi tới quái gần nhất never leaves the area to reach a monster, and still shoots it in reach', async () => {
+  const t = fixture((await loadPage).combatPage);
+  const straight = t.game.findRoute;
+  t.game.findRoute = (tx, ty) => tx === 5 ? [10, 10, 10, 17, 5, 10] : straight(tx, ty);
+  const walled = t.addMonster(11, 5);
+  t.startWith(seeking);
+  t.step();
+  assert.deepEqual(t.routes, [], 'the only route leaves the area');
+  t.step();
+  assert.deepEqual([...t.routes[0].slice(-2)], [16, 10], 'the loop takes over');
+  walled.tx = 9;
+  t.step();
+  t.step();
+  assert.deepEqual(t.attempts, [[11, 1]], 'skipped for walking only');
+});
+
+test('Đi tới quái gần nhất is off by default, needs one-shot farming, and must be a boolean', async () => {
+  const { combatPage } = await loadPage;
+  let t = fixture(combatPage);
+  t.addMonster(11, 5);
+  t.startOneShot();
+  t.step();
+  assert.deepEqual([...t.routes[0].slice(-2)], [16, 10], 'the current mode keeps its loop');
+  t = fixture(combatPage);
+  t.startWith({ ...seeking, oneShot: false });
+  t.step();
+  assert.deepEqual(t.routes, [], 'normal mode still waits');
+  assert.match(fixture(combatPage).startWith({ ...seeking, seekMonsters: 'yes' }).message, /Đi tới quái gần nhất không hợp lệ/);
+});
+
 test('one-shot farming interrupts a patrol for a ready attack and resumes the same leg', async () => {
   const t = fixture((await loadPage).combatPage);
   const fresh = t.addMonster(11, 15);
