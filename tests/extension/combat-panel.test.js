@@ -257,6 +257,36 @@ test('Đang áp dụng repeats each section summary on Luyện and says it is lo
   assert.equal(byId('training-applied-note').textContent, 'Khóa khi đang chạy');
 });
 
+test('while Tự Đánh runs, Đang áp dụng shows the hidden Mục tiêu, Phạm vi, and Người chơi', async () => {
+  const snap = await snapshotWith({ phase: 'off' });
+  Object.assign(snap.settings, { targetMode: 'players', range: 12, playerRange: 30 });
+  const session = fakeSession(snap);
+  const labels = { monsters: 'Chỉ đánh quái', players: 'Ưu tiên người chơi' };
+  const { byId } = await mount(session, document => {
+    const target = document.getElementById('training-target-mode');
+    Object.defineProperty(target, 'selectedOptions', { get: () => [{ textContent: labels[target.value], dataset: {} }] });
+  });
+  const lines = ['target', 'range', 'players'].map(id => byId(`training-applied-${id}`));
+  const lineHidden = () => lines.map(line => line.hidden);
+  assert.deepEqual(lineHidden(), [true, true, true], 'the quick choices show them while stopped');
+  session.reply({ phase: 'on' });
+  assert.deepEqual(lineHidden(), [false, false, true], 'Người chơi shows only when something in it is on');
+  assert.equal(byId('training-target-sum').textContent, 'Ưu tiên người chơi');
+  assert.equal(byId('training-target-sum').children[0].children[0].className, 'strong', 'hitting players stands out');
+  assert.equal(byId('training-range-sum').textContent, '12 ôngười chơi 30 ô');
+  session.reply({ phase: 'off' });
+  byId('training-target-mode').value = 'monsters';
+  byId('training-intercept-name').value = 'Tên Một';
+  byId('training-quick').dispatchEvent({ type: 'change' });
+  session.reply({ phase: 'on' });
+  assert.deepEqual(lineHidden(), [false, false, false]);
+  assert.equal(byId('training-target-sum').textContent, 'Chỉ đánh quái');
+  assert.equal(byId('training-range-sum').textContent, '12 ô');
+  assert.equal(byId('training-players-sum').textContent, 'Chặn Tên Một');
+  session.reply({ phase: 'off' });
+  assert.deepEqual(lineHidden(), [true, true, true]);
+});
+
 test('while Tự Đánh runs, Luyện hides its quick choices and Người chơi and shows the live box with the status', async () => {
   const session = fakeSession(await snapshotWith({ phase: 'off' }));
   const { byId } = await mount(session);

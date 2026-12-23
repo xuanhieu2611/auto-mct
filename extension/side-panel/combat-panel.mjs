@@ -216,15 +216,16 @@ export function mountCombatPanel({
   }
   // Only what is on, so a saved setting that spends items or can hit players is never out of sight.
   // One group per Cài đặt section, plus the quick choices and the Người chơi box. Each group is { fold, label, parts },
-  // and each part [text, strong]: strong marks what spends items or can hit players. `fold` names the section summary
-  // each group fills, if any; Khi chết's comes from settings-list.mjs, since it shows Phó bản's revive too.
+  // and each part [text, strong]: strong marks what spends items or can hit players. `fold` names the summary each
+  // group fills, if any: a section's, or for the quick choices and Người chơi, the Đang áp dụng line that stands in for
+  // them while the run hides them. Khi chết's comes from settings-list.mjs, since it shows Phó bản's revive too.
   function summaryGroups() {
     const hitsPlayers = targetMode.value !== 'monsters';
     const watchedNames = formatInterceptNames(interceptName.value);
     const canSpare = hitsPlayers || !!watchedNames;
     const groups = [
-      [null, 'Mục tiêu', [[targetMode.selectedOptions[0].textContent, hitsPlayers]]],
-      [null, 'Phạm vi', wholeMap.checked ? [['Toàn bản đồ']] : [
+      ['target', 'Mục tiêu', [[targetMode.selectedOptions[0].textContent, hitsPlayers]]],
+      ['range', 'Phạm vi', wholeMap.checked ? [['Toàn bản đồ']] : [
         [`${range.value || '?'} ô`],
         targetMode.value === 'players' && [`người chơi ${playerRange.value || '?'} ô`],
       ]],
@@ -249,7 +250,7 @@ export function mountCombatPanel({
         socBau.checked && ['Săn Sóc Báu'],
         spotRotation.checked && !wholeMap.checked && spots.length >= 2 && ['Đổi chỗ luyện'],
       ]],
-      [null, 'Người chơi', [
+      ['players', 'Người chơi', [
         watchedNames && [`Chặn ${watchedNames}`],
         ...spareOptions.filter(option => canSpare && option.checked).map(option => [option.nextElementSibling.textContent]),
         canSpare && spareNames(spareNamesInput.value).length > 0 && ['Chừa theo tên'],
@@ -261,15 +262,25 @@ export function mountCombatPanel({
   // Each group as [label, parts]. The copied log lists only those with something on.
   const summaryRows = groups => groups.map(({ label, parts }) => [label, parts]);
   const foldSums = Object.fromEntries(['fight', 'loot', 'items', 'outings'].map(fold => [fold, document.getElementById(`set-${fold}-sum`)]));
+  const quickLines = Object.fromEntries(['target', 'range', 'players'].map(fold => [fold, {
+    line: document.getElementById(`training-applied-${fold}`), sum: document.getElementById(`training-${fold}-sum`),
+  }]));
   let shownSummary = null;
-  function renderSummary() {
+  function renderSummary(running) {
     const groups = summaryGroups();
-    const key = JSON.stringify(groups);
+    const key = JSON.stringify([running, groups]);
     if (key === shownSummary) return;
     shownSummary = key;
     // Each section's header, and its line in Đang áp dụng, says what inside it is on, or Tắt, so a closed one hides
-    // nothing that spends or hits players.
-    for (const { fold, parts } of groups) if (fold) renderSectionSummary(foldSums[fold], parts);
+    // nothing that spends or hits players. While the run hides the quick choices and Người chơi, Đang áp dụng shows
+    // them too, Người chơi only when something in it is on.
+    for (const { fold, parts } of groups) {
+      const quickLine = quickLines[fold];
+      if (quickLine) {
+        setHidden(quickLine.line, !running || (fold === 'players' && !parts.length));
+        renderSectionSummary(quickLine.sum, parts);
+      } else if (fold) renderSectionSummary(foldSums[fold], parts);
+    }
   }
   function sync() {
     const locked = session.busy() || otherBusy();
@@ -317,7 +328,7 @@ export function mountCombatPanel({
     targetNote.hidden = !note;
     if (targetNote.hidden) targetMode.removeAttribute('aria-describedby');
     else targetMode.setAttribute('aria-describedby', targetNote.id);
-    renderSummary();
+    renderSummary(running);
     onLootChanged?.();
   }
   // Settings show once they load, or at once when the session already has them. Later changes come from here.

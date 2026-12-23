@@ -230,6 +230,10 @@ body:not([data-view='developer']) [data-dev], body:not([data-developer]) [data-d
 .line-val { font-size: .8125rem; font-weight: 600; color: var(--jade); overflow-wrap: anywhere; }
 .line-val[data-off] { font-weight: 400; color: var(--ink-3); }
 .line::after { content: ''; width: .375rem; height: .375rem; border-right: 1.5px solid var(--ink-3); border-bottom: 1.5px solid var(--ink-3); transform: rotate(-45deg); align-self: center; }
+/* A line for a quick choice, shown only while the run hides it: nothing to open, so no hover or chevron */
+.line.line-static { cursor: default; }
+.line.line-static:hover { background: transparent; }
+.line.line-static::after { content: none; }
 /* Người chơi: the spare chips and names, jumping, and Chặn nhân vật theo tên */
 .pl { padding: .5rem .75rem .75rem; border-top: 1px solid var(--line); }
 .pl .field-lbl { margin-block-end: .375rem; }

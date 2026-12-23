@@ -71,7 +71,7 @@ The side panel has three tabs that start things and one that holds every option.
 | Cài đặt search | placeholder "Tìm cài đặt, ví dụ: hồi sinh, đồ họa", named **Tìm cài đặt** for screen readers, result "… trong Khi chết", none "Không có cài đặt nào khớp." | `searchSettings` | tìm cài đặt |
 | A Luyện section of Cài đặt while Tự Đánh runs | "Khóa trong lúc Tự Đánh chạy. Dừng Tự Đánh để đổi." | | |
 | Cài đặt › Nhiệm vụ's note that one copy of its choices serves both ways to run | "Dùng cho cả khi chạy riêng lẫn trong Hàng ngày." | `missionSettings` | |
-| What else is on, on a start tab, one line per Cài đặt section; a line opens its section | **Đang áp dụng**, "Bấm một dòng để đổi", "Khóa khi đang chạy" | `.line` | |
+| What else is on, on a start tab, one line per Cài đặt section; a line opens its section. While Tự Đánh runs and hides its quick choices, Luyện's also shows Mục tiêu, Phạm vi, and Người chơi (only when something in it is on), as lines that open nothing | **Đang áp dụng**, "Bấm một dòng để đổi", "Khóa khi đang chạy" | `.line`, `.line-static` | |
 | Phó bản's Đang áp dụng line for boss spacing | **Với boss**: "Giữ khoảng cách", "Không giữ khoảng cách" | `bossSpacing` | |
 | The player options on Luyện, for the selected mode | **Người chơi** | `.pl` | |
 | The dock: the tab's one main button, always in the same place | **Bắt đầu Tự Đánh**, **Bắt đầu Tự PK**, **Dừng Tự Đánh**, **Dừng Tự PK**, **Bắt đầu N phó bản**, **Hàng chờ trống**, **Bắt đầu N việc**, **Dừng**, note "Tắt Tự Đánh của game trước khi bắt đầu." | `.dock`, `data-dock` | nút bắt đầu |
