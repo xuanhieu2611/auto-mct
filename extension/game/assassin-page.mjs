@@ -45,6 +45,8 @@ export function assassinPage(command, origin, characterId, runId, settings = {})
   const LETTER = 9709;
   // How long an extra waits for the server to start the mission after the Mật Lệnh is used.
   const EXTRA_MS = 120_000;
+  // How long an extra lets the last hand-in and claim settle before using a Mật Lệnh.
+  const SETTLE_MS = 3000;
   const GIVER = { id: 1681, name: 'Lục Tiểu Phụng', sceneId: 20002, sceneName: 'Tương Dương' };
   const player = () => scene.main;
   const reach = (a, b) => Math.max(Math.abs(a.tx - b.tx), Math.abs(a.ty - b.ty));
@@ -161,13 +163,31 @@ export function assassinPage(command, origin, characterId, runId, settings = {})
   const mark = op === 'handin' ? 'giao' : 'nhận';
   const row = `[Thích Khách]${info()?.name || 'Thích Khách Mật Lệnh'}(${mark})`;
   const ownDialog = () => dialog.isOpen === true && dialog.npcId === npc.id;
+  const talkRows = () => shown(dialog.listEl, '.npc-task').filter(node => text(node) === row);
   let before = null;
   let nexts = 0;
+  // The client talks to the NPC by itself on arrival, so a second menu can come after the row is picked and put the talk
+  // back at the menu. Picking the row and turning pages sends nothing: only the last page does, closing the dialog. Until
+  // then the row may be picked again, up to PICKS times in all; after it, never.
+  const PICKS = 3;
+  let picks = 0;
+  let submitted = false;
+  const press = node => {
+    node.click();
+    if (!ownDialog()) submitted = true;
+  };
+  const pick = node => {
+    picks++;
+    nexts = 0;
+    after(8000);
+    press(node);
+    return pending();
+  };
   function talk() {
     if (phase === 'open') {
       if (prompted()) return end('Game đang mở một hộp thoại khác. Chưa chọn Thích Khách.');
       if (!ownDialog()) return Date.now() >= deadline ? end(`Không mở được hộp thoại của ${npc.name}.`) : pending();
-      const rows = shown(dialog.listEl, '.npc-task').filter(node => text(node) === row);
+      const rows = talkRows();
       if (rows.length !== 1) {
         if (Date.now() < deadline) return pending();
         dialog.close?.();
@@ -175,10 +195,8 @@ export function assassinPage(command, origin, characterId, runId, settings = {})
       }
       before = { taken: state()?.taken, letters: letters() };
       phase = 'sent';
-      after(8000);
       message = `Đã chọn ${row}. Đang chờ game xác nhận…`;
-      rows[0].click();
-      return pending();
+      return pick(rows[0]);
     }
     if (results.some(result => !result.ok)) return end(`Game từ chối ${op === 'handin' ? 'trả' : 'nhận'} Thích Khách.`);
     const answered = results.some(result => result.ok && result.act === (op === 'handin' ? 3 : 1));
@@ -197,8 +215,12 @@ export function assassinPage(command, origin, characterId, runId, settings = {})
     if (prompted()) return end('Game hiện hộp thoại khác. Auto MCT không bấm; hãy tự chọn trong game.', { uncertain: true });
     if (ownDialog() && dialog.next && nexts < 5 && visible(dialog.underEl)) {
       nexts++;
-      dialog.underEl.click();
+      press(dialog.underEl);
       return pending();
+    }
+    if (!submitted && ownDialog() && !dialog.next && picks < PICKS) {
+      const rows = talkRows();
+      if (rows.length === 1) return pick(rows[0]);
     }
     if (Date.now() >= deadline) return end('Đã chọn Thích Khách nhưng chưa xác nhận được. Hãy kiểm tra trong game.', { uncertain: true });
     return pending();
@@ -352,11 +374,16 @@ export function assassinPage(command, origin, characterId, runId, settings = {})
     return pending();
   }
 
-  // Extra: one Mật Lệnh used with no mission running. The server can take well over 8 s to send the new mission's
+  // Extra: one Mật Lệnh used with no mission running, once the last turn has settled and the item's cooldown is over: the
+  // client's useOne doesn't check the cooldown as a double-click does, and a use sent too soon can go unanswered. The server can take well over 8 s to send the new mission's
   // state, so the wait is long, and starts again once the use prompt is confirmed.
   let held = null;
   function extra() {
     if (phase === 'use') {
+      if (prompted()) return end('Game hiện hộp thoại khác. Chưa dùng Thích Khách Mật Lệnh.');
+      const st = state();
+      if (st?.status !== 0 || st.reward) return end('Trạng thái Thích Khách đã thay đổi. Chưa dùng Thích Khách Mật Lệnh.');
+      if (Date.now() < deadline || bag.cooldownLeft?.(LETTER) > 0) return pending();
       held = letters();
       const unusable = useLetter();
       if (unusable) return end(unusable);
@@ -430,7 +457,8 @@ export function assassinPage(command, origin, characterId, runId, settings = {})
     if (typeof game.items?.actions?.useOne !== 'function') return report('Phiên bản game này không cho dùng vật phẩm.');
     if (!letterSlot()) return report('Không có Thích Khách Mật Lệnh trong túi.');
     phase = 'use';
-    message = 'Đang dùng Thích Khách Mật Lệnh…';
+    after(SETTLE_MS);
+    message = 'Đang chuẩn bị dùng Thích Khách Mật Lệnh…';
   }
   window[key] = {
     id: runId, poll,

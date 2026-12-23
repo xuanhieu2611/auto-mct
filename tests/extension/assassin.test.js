@@ -457,6 +457,8 @@ test('an extra waits for a slow server to give the target', async t => {
   let start = null;
   const slow = gameFixture(t, { state: { status: 0, taken: 2, limit: 2 }, letters: 2, extraPrompt: begin => { start = begin; } });
   assert.equal(slow.command('start', { op: 'extra' }, 'slow').active, true);
+  slow.advance(3000);
+  slow.command('status', undefined, 'slow');
   slow.advance(100_000);
   assert.equal(slow.command('status', undefined, 'slow').active, true);
   start();
@@ -468,11 +470,74 @@ test('an extra waits for a slow server to give the target', async t => {
 test('an extra the server never answers ends uncertain, saying the Mật Lệnh is still in the bag', async t => {
   const silent = gameFixture(t, { state: { status: 0, taken: 2, limit: 2 }, letters: 2, extraPrompt: () => {} });
   silent.command('start', { op: 'extra' }, 'silent');
+  silent.advance(3000);
+  silent.command('status', undefined, 'silent');
   silent.advance(120_000);
   const stopped = silent.command('status', undefined, 'silent');
   assert.equal(stopped.uncertain, true);
   assert.match(stopped.message, /sau 2 phút game chưa nhận, Mật Lệnh vẫn còn trong túi/);
   assert.equal(silent.game.items.actions.uses, 1);
+});
+
+test('an extra waits for the last turn to settle and the Mật Lệnh cooldown before its one use', async t => {
+  const fixture = gameFixture(t, { state: { status: 0, taken: 2, limit: 2 }, letters: 2 });
+  let cooldown = 5000;
+  fixture.bag.cooldownLeft = id => (id === LETTER ? cooldown : 0);
+  assert.equal(fixture.command('start', { op: 'extra' }).active, true);
+  assert.equal(fixture.game.items.actions.uses, 0);
+  fixture.advance(3000);
+  assert.equal(fixture.command('status').active, true);
+  assert.equal(fixture.game.items.actions.uses, 0, 'still on cooldown');
+  cooldown = 0;
+  const result = await poll(fixture);
+  assert.equal(result.done, true, result.message);
+  assert.equal(fixture.game.items.actions.uses, 1);
+});
+
+// The hand-in as the live client shows it: the row opens a talk page, and turning that page closes the dialog and sends.
+function pagedHandin(t) {
+  const fixture = gameFixture(t, { state: { status: 2, taken: 1, target: 700 }, letters: 1 });
+  const { dialog, game } = fixture;
+  const sent = { count: 0, picks: 0 };
+  let send;
+  dialog.underEl = el('div', { classes: ['npc-under'], parent: document, onClick: () => dialog.next?.() });
+  const interact = game.interact;
+  const menu = () => {
+    interact({ cfgId: 1681 });
+    dialog.next = null;
+    const row = dialog.listEl.children[0];
+    send = row.onClick;
+    row.onClick = () => {
+      sent.picks++;
+      dialog.listEl.clear();
+      dialog.next = () => { dialog.next = null; dialog.close(); sent.count++; sent.answer?.(); };
+    };
+  };
+  sent.answer = () => send();
+  game.interact = menu;
+  return { fixture, sent, menu };
+}
+
+test('a second menu that puts the talk back at the start has the row picked again, and hands in once', async t => {
+  const { fixture, sent, menu } = pagedHandin(t);
+  fixture.command('start', { op: 'handin' });
+  assert.equal(sent.picks, 1);
+  menu();
+  const result = await poll(fixture);
+  assert.equal(result.done, true, result.message);
+  assert.deepEqual([sent.picks, sent.count], [2, 1]);
+});
+
+test('a menu that comes after the hand-in was sent is never picked again', async t => {
+  const { fixture, sent, menu } = pagedHandin(t);
+  sent.answer = null;
+  fixture.command('start', { op: 'handin' });
+  fixture.command('status');
+  assert.equal(sent.count, 1);
+  menu();
+  const result = await poll(fixture);
+  assert.equal(result.uncertain, true);
+  assert.deepEqual([sent.picks, sent.count], [1, 1]);
 });
 
 test('a prompt to buy a Mật Lệnh after using one is never pressed', async t => {
