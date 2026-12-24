@@ -46,8 +46,9 @@ const SAME_STEP_LIMIT = 2;
 // a match, `skipped` with nothing to do now (the arena closed, the limit reached), else `stopped`; its `team` is the
 // team found, { leader, members }, or null. `available` is false in the extension, which has no teammates, and the
 // panel then hides the control. `arena` runs the arena page and `fighter` the combat page; `clock` tells the time for
-// the arena's hours. A run controls the character.
-export function createArenaSession({ arena, fighter, storage, team, timing = {}, clock = () => Date.now() }) {
+// the arena's hours. `cut` says whether the connection just dropped: a run it ended goes on once back, so its teammates
+// keep waiting as for one in a match, until `left()`. A run controls the character.
+export function createArenaSession({ arena, fighter, storage, team, cut = async () => false, timing = {}, clock = () => Date.now() }) {
   const T = { ...TIMING, ...timing };
   const listeners = new Set();
   let snap = {
@@ -75,10 +76,14 @@ export function createArenaSession({ arena, fighter, storage, team, timing = {},
     }
   };
 
-  function finish(s, message, outcome = 'stopped') {
+  async function ended(s, message, outcome) {
+    const away = (outcome ?? 'stopped') === 'stopped' && !s.stopping && await cut().catch(() => false);
+    finish(s, message, outcome, away && !s.stopping);
+  }
+  function finish(s, message, outcome = 'stopped', away = false) {
     if (session !== s) return;
     session = null;
-    if (s.self) publish({ phase: outcome === 'stopped' ? STOPPED : DONE, role: null });
+    if (s.self) publish(away ? { phase: MATCH } : { phase: outcome === 'stopped' ? STOPPED : DONE, role: null });
     notify({ phase: 'off', message, outcome });
   }
 
@@ -512,6 +517,34 @@ export function createArenaSession({ arena, fighter, storage, team, timing = {},
     }
   }
 
+  // The last run, for resume().
+  let last = null;
+  async function begun(earlier = null) {
+    if (busy()) return;
+    if (!snap.available) {
+      notify({ message: 'Liên Đấu 3vs3 chỉ chạy trong ứng dụng Auto MCT.', outcome: 'skipped' });
+      return;
+    }
+    const s = {
+      id: crypto.randomUUID(), stopping: false, abort: new AbortController(), target: null, page: null,
+      settings: earlier?.settings ?? snap.settings, self: null, role: null, team: null, round: 0, matches: earlier?.matches ?? 0, training: null,
+    };
+    session = last = s;
+    notify({ phase: 'starting', message: 'Đang kiểm tra game…', outcome: null, matches: s.matches, role: null, team: null });
+    try {
+      const { target, message } = await arena.prepare();
+      if (s.stopping) return finish(s, 'Đã hủy.');
+      if (!target) return finish(s, message);
+      s.target = target;
+      const { jumpToPlayers, pkJumpStyle } = await loadPkSettings(storage);
+      s.training = { jumpToPlayers, pkJumpStyle };
+      await ended(s, ...await run(s));
+    } catch {
+      if (s.page && s.target) await s.page.command(s.target, s.id, 'stop').catch(() => {});
+      await ended(s, 'Tab game đã thay đổi. Đã dừng.');
+    }
+  }
+
   return {
     snapshot: () => snap,
     // Returns a function that detaches the listener. Detaching never stops anything.
@@ -529,30 +562,12 @@ export function createArenaSession({ arena, fighter, storage, team, timing = {},
       return storage.set({ [SETTINGS_KEY]: snap.settings });
     },
     // Runs with the saved choices.
-    async start() {
-      if (busy()) return;
-      if (!snap.available) {
-        notify({ message: 'Liên Đấu 3vs3 chỉ chạy trong ứng dụng Auto MCT.', outcome: 'skipped' });
-        return;
-      }
-      const s = {
-        id: crypto.randomUUID(), stopping: false, abort: new AbortController(), target: null, page: null,
-        settings: snap.settings, self: null, role: null, team: null, round: 0, matches: 0, training: null,
-      };
-      session = s;
-      notify({ phase: 'starting', message: 'Đang kiểm tra game…', outcome: null, matches: 0, role: null, team: null });
-      try {
-        const { target, message } = await arena.prepare();
-        if (s.stopping) return finish(s, 'Đã hủy.');
-        if (!target) return finish(s, message);
-        s.target = target;
-        const { jumpToPlayers, pkJumpStyle } = await loadPkSettings(storage);
-        s.training = { jumpToPlayers, pkJumpStyle };
-        finish(s, ...await run(s));
-      } catch {
-        if (s.page && s.target) await s.page.command(s.target, s.id, 'stop').catch(() => {});
-        finish(s, 'Tab game đã thay đổi. Đã dừng.');
-      }
+    start: () => begun(),
+    // Goes on with a run the connection cut off, wherever the character is now: a run may start at any point.
+    resume: () => last && begun(last),
+    // A cut-off run that won't go on, for the teammates still waiting.
+    left() {
+      if (!busy() && last?.self) publish({ phase: STOPPED, role: null });
     },
     // Stops the step running. A choice already sent can still go through.
     stop() {

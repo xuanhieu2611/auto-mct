@@ -6,9 +6,10 @@ const SETTINGS_KEY = 'dailySettings';
 // While a step runs, its session is asked this often whether it still does.
 const POLL_MS = 500;
 
-// Hàng ngày's steps on one account's sessions, in the order they run. Each is { id, label, start, busy, stop, end }:
+// Hàng ngày's steps on one account's sessions, in the order they run. Each is { id, label, start, busy, stop, end, resume? }:
 // `start(run)` starts the session's own run with the chain's choices `run` ({ loot, raise, skip, bossSpacing, revive }),
-// `busy()` says it still runs, `stop()` stops it, and `end()` reads how it ended, as routines/daily.mjs words it, from
+// `busy()` says it still runs, `stop()` stops it, `resume()`, if any, goes on with the last run
+// after a lost connection where `start` would begin again, and `end()` reads how it ended, as routines/daily.mjs words it, from
 // the session's last snapshot. A new step is one more entry, before Nhận quà, which comes after every step that can
 // raise the day's Năng động, so its chests are claimed, and before the walk back to training.
 export function dailySteps({ mission, dungeon, escort, assassin, arena, gift, training }) {
@@ -18,6 +19,7 @@ export function dailySteps({ mission, dungeon, escort, assassin, arena, gift, tr
     start: run => mission.start(chosen, run.loot, chosen.raises ? run.raise : 'off', !!chosen.milestones && run.skip === true),
     busy: () => mission.busy(),
     stop: () => mission.stop(),
+    resume: () => mission.resume(),
     end: () => missionEnd(mission.snapshot()),
   });
   // How many entries the phó bản queue started with, and what the walk back to training said.
@@ -36,6 +38,7 @@ export function dailySteps({ mission, dungeon, escort, assassin, arena, gift, tr
       },
       busy: () => dungeon.busy(),
       stop: () => dungeon.stop(),
+      resume: () => dungeon.resume(),
       end: () => dungeonEnd(dungeon.snapshot(), dungeonCount),
     },
     {
@@ -44,6 +47,7 @@ export function dailySteps({ mission, dungeon, escort, assassin, arena, gift, tr
       start: () => escort.start(),
       busy: () => escort.busy(),
       stop: () => escort.stop(),
+      resume: () => escort.resume(),
       end: () => escortEnd(escort.snapshot()),
     },
     {
@@ -52,6 +56,7 @@ export function dailySteps({ mission, dungeon, escort, assassin, arena, gift, tr
       start: () => assassin.start(),
       busy: () => assassin.busy(),
       stop: () => assassin.stop(),
+      resume: () => assassin.resume(),
       end: () => assassinEnd(assassin.snapshot()),
     },
     // Liên Đấu 3vs3 needs teammates, which only the desktop app has.
@@ -61,6 +66,7 @@ export function dailySteps({ mission, dungeon, escort, assassin, arena, gift, tr
       start: () => arena.start(),
       busy: () => arena.busy(),
       stop: () => arena.stop(),
+      resume: () => arena.resume(),
       end: () => arenaEnd(arena.snapshot()),
     }] : []),
     {
@@ -107,6 +113,8 @@ export function createDailySession({ steps, storage, missionSettings, otherBusy 
     queue: [], index: 0, stepId: null, results: [],
   };
   let session = null;
+  // The last chain, for resume().
+  let last = null;
   const busy = () => session !== null;
   const pause = ms => new Promise(resolve => setTimeout(resolve, ms));
   // The saved choices arrive once read. Choices saved before then win.
@@ -122,9 +130,9 @@ export function createDailySession({ steps, storage, missionSettings, otherBusy 
   }
 
   // One step from its start until its session no longer runs, and how it ended.
-  async function runStep(step, run) {
+  async function runStep(step, run, again) {
     try {
-      await step.start(run);
+      await (again && step.resume ? step.resume() : step.start(run));
       while (step.busy()) await pause(POLL_MS);
       return step.end();
     } catch {
@@ -134,19 +142,29 @@ export function createDailySession({ steps, storage, missionSettings, otherBusy 
 
   // Each step in turn, each from where the one before left the character. One that stops ends the chain, and Stop
   // starts nothing after the one running.
-  async function runChain(s, queue, run) {
-    const results = [];
+  async function runChain(s, queue, run, from) {
+    const results = [...from.results];
     for (const [index, step] of queue.entries()) {
+      if (index < from.index) continue;
+      s.at = { index, results: [...results] };
       if (s.stopping) return finish(s, 'Đã dừng Hàng ngày.');
       s.step = step;
       notify({ index, stepId: step.id, message: `Đang chạy ${step.label}…` });
-      const ended = await runStep(step, run);
+      const ended = await runStep(step, run, from.again && index === from.index);
       s.step = null;
       results.push({ id: step.id, ...ended });
       notify({ results: [...results] });
       if (s.stopping || !continues(ended)) return finish(s, `${step.label}: ${ended.message}`);
     }
     finish(s, chainSummary(results));
+  }
+
+  function begin(queue, run, from = { index: 0, results: [] }) {
+    const s = { stopping: false, step: null, at: from };
+    session = s;
+    last = { s, queue, run };
+    notify({ phase: 'on', message: 'Đang bắt đầu…', queue: queue.map(step => step.id), index: from.index, stepId: null, results: from.results });
+    return runChain(s, queue, run, from);
   }
 
   return {
@@ -181,11 +199,13 @@ export function createDailySession({ steps, storage, missionSettings, otherBusy 
         notify({ message: 'Kiểm tra cài đặt Nhặt đồ trong Tự Đánh trước.' });
         return;
       }
-      const s = { stopping: false, step: null };
-      session = s;
-      notify({ phase: 'on', message: 'Đang bắt đầu…', queue: queue.map(step => step.id), index: 0, stepId: null, results: [] });
       const { raise, skip } = missionSettings();
-      return runChain(s, queue, { loot, raise, skip, bossSpacing, revive });
+      return begin(queue, { loot, raise, skip, bossSpacing, revive });
+    },
+    // Goes on with a chain the connection cut off, from the step it was on.
+    resume() {
+      if (!last || busy() || otherBusy()) return;
+      return begin(last.queue, last.run, { ...last.s.at, again: true });
     },
     // Stops the running step and starts no other. An action that step already sent can still take effect.
     stop() {

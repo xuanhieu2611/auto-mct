@@ -3,7 +3,7 @@ import {
   HUNT_STALL_MS, RAISES, REWARD_ITEM_ID, abandonSettings, buySettings, catchSettings, huntSettings, huntTrip, nextStep, npcTrip, progressOf, progressText,
   rewardSettings, roundClock, roundOverdue, talkSettings,
 } from '../routines/mission.mjs';
-import { WALK_RESTARTS, WALK_RESTART_MS, walkingAgain } from '../routines/travel.mjs';
+import { createWalkRetry } from './walk-retry.mjs';
 
 // The previous step's last walk or cast can still be finishing when the next one starts.
 const START_TRIES = 20;
@@ -32,6 +32,8 @@ const HUNT_NEAR = 10;
 // `fighter` runs the leased combat page, `walker` the leased travel page, and `missioner` the mission page.
 export function createMissionRun({ fighter, walker, missioner, onState }) {
   let session = null;
+  // The last run, for resume().
+  let last = null;
   let state = { phase: 'off', message: '', progress: '', rounds: 0, outcome: null };
   const update = patch => { state = { ...state, ...patch }; onState(state); };
   const pause = ms => new Promise(resolve => setTimeout(resolve, ms));
@@ -101,13 +103,12 @@ export function createMissionRun({ fighter, walker, missioner, onState }) {
 
   // Runs a walk to its end. A walk the game or server halts is walked again.
   async function trip(s, settings) {
-    for (let restarts = 0; ; restarts++) {
+    const retry = createWalkRetry();
+    for (;;) {
       const started = await begin(walker, s, settings);
       if (!started.active) return { result: started };
       const ended = await follow(walker, s, started);
-      if (ended.stopped || !ended.result.halted || restarts >= WALK_RESTARTS) return ended;
-      update({ message: walkingAgain(ended.result.message) });
-      await pause(WALK_RESTART_MS);
+      if (ended.stopped || !await retry.wait(ended.result, message => update({ message }), () => s.stopping)) return ended;
       if (s.stopping) return { result: ended.result, stopped: true };
     }
   }
@@ -292,20 +293,25 @@ export function createMissionRun({ fighter, walker, missioner, onState }) {
 
   return {
     getState: () => state,
+    // Goes on with a run the connection cut off: the game's own task store says where it is, and the rounds counted
+    // and mounts caught so far are kept.
+    resume() {
+      if (last) return this.start(last.mission, { loot: last.loot, raise: last.raise, skip: last.skip }, last);
+    },
     // `loot` is the Tự Đánh pickup filter, or null. `raise`, one of RAISES, says when a daily's reward level goes
     // up with Thưởng Phạt Lệnh. `skip` (Chỉ làm lần 10, 20) abandons a daily's other rounds.
-    async start(mission, { loot = null, raise = 'off', skip = false } = {}) {
+    async start(mission, { loot = null, raise = 'off', skip = false } = {}, earlier = null) {
       if (session) return;
       const s = {
-        id: crypto.randomUUID(), stopping: false, target: null, page: null, mission, loot, raise: RAISES.includes(raise) ? raise : 'off', rounds: 0,
-        skip: skip === true && !!mission.milestones, abandoned: 0,
+        id: crypto.randomUUID(), stopping: false, target: null, page: null, mission, loot, raise: RAISES.includes(raise) ? raise : 'off', rounds: earlier?.rounds ?? 0,
+        skip: skip === true && !!mission.milestones, abandoned: earlier?.abandoned ?? 0,
         // The running round's budget, and the message that ends a run whose round ran out of time.
         clock: null, late: null,
         // The instance IDs of the mounts Bắt caught in `round`.
-        caught: null,
+        caught: earlier?.caught ?? null,
       };
-      session = s;
-      update({ phase: 'starting', message: 'Đang kiểm tra game…', progress: '', rounds: 0, outcome: null });
+      session = last = s;
+      update({ phase: 'starting', message: 'Đang kiểm tra game…', progress: '', rounds: s.rounds, outcome: null });
       try {
         await run(s);
       } catch {

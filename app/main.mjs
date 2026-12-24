@@ -1,7 +1,7 @@
 // The desktop app: one window, a tab strip, per account a game view with its own login storage, and beside them one
 // side panel, the extension's, showing the selected account. Every account's routine sessions run in one session host
 // process, apart from the panel; main relays between it, the game views, and the panel.
-import { app, BaseWindow, dialog, ipcMain, Menu, powerSaveBlocker, protocol, session, shell, utilityProcess, WebContentsView } from 'electron';
+import { app, BaseWindow, dialog, ipcMain, Menu, Notification, powerSaveBlocker, protocol, session, shell, utilityProcess, WebContentsView } from 'electron';
 import { appendFile, mkdir, readdir, unlink } from 'node:fs/promises';
 import { join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
@@ -74,6 +74,10 @@ let broadcastFilter;
 const accountViews = new Map();
 // The accounts the session host says run a routine, for the tab strip.
 const running = new Set();
+// How each account's connection is when it isn't fine: `reconnecting` or `login`.
+const links = new Map();
+// Kept while shown, or their clicks could be lost to garbage collection.
+const notifications = new Set();
 // The session host process, and messages for it held until it says it's ready.
 let sessionHost = null;
 let quitting = false;
@@ -204,6 +208,7 @@ function closeAccountViews(id) {
   views.documents.navigated();
   views.ports.pageGone();
   running.delete(id);
+  links.delete(id);
   postToHost({ type: 'close', accountId: id });
   window.contentView.removeChildView(views.game);
   views.game.webContents.close();
@@ -223,6 +228,27 @@ const sessionCalls = {
     if (on) running.add(views.accountId);
     else running.delete(views.accountId);
     sendState();
+  },
+  link: ({ accountId }, link) => {
+    if (link === 'online') links.delete(accountId);
+    else links.set(accountId, link);
+    sendState();
+  },
+  // A click brings that account up.
+  alert: ({ accountId }, body) => {
+    if (!Notification.isSupported()) return;
+    const title = accounts.find(({ id }) => id === accountId)?.label ?? 'Auto MCT';
+    const notification = new Notification({ title, body });
+    notifications.add(notification);
+    const gone = () => notifications.delete(notification);
+    notification.on('click', () => {
+      gone();
+      if (window.isMinimized()) window.restore();
+      window.show();
+      select(accountId);
+    });
+    notification.on('close', gone);
+    notification.show();
   },
 };
 
@@ -264,6 +290,7 @@ function startSessionHost() {
     for (const views of accountViews.values()) views.ports.hostGone();
     panelLink.hostGone();
     running.clear();
+    links.clear();
     sendState();
     setTimeout(() => {
       if (quitting || sessionHost) return;
@@ -285,7 +312,7 @@ function layout() {
 }
 
 function state() {
-  return { accounts, selected, memoryMB, keepAwake: keepAwakeId !== null, panelOpen, running: [...running] };
+  return { accounts, selected, memoryMB, keepAwake: keepAwakeId !== null, panelOpen, running: [...running], links: Object.fromEntries(links) };
 }
 
 function sendState() {

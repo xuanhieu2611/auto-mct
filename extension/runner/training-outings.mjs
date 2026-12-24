@@ -6,6 +6,7 @@ import {
 import { runBossOuting } from './boss-outing.mjs';
 import { runSocOuting } from './soc-outing.mjs';
 import { spotLabel } from '../routines/travel.mjs';
+import { createWalkRetry } from './walk-retry.mjs';
 
 // Known phó bản maps also block outings before the HUD appears (see docs/findings/pho-ban.md).
 const dungeonScenes = new Set(DUNGEONS.flatMap(dungeon => dungeon.floors?.map(floor => floor.sceneId) ?? [dungeon.sceneId]));
@@ -41,8 +42,20 @@ export function createTrainingOutings({ supplier, walker, runner, boss, channele
     });
   }
 
-  // One leased page operation. Only travel can ask to retry a start that didn't act.
+  // One leased page operation. A walk the game halts or that is blocked goes on again, except a boss trip, whose time
+  // is short.
   async function leg(s, adapter, settings, travel = false, sample) {
+    const retry = createWalkRetry();
+    for (;;) {
+      const result = await onePage(s, adapter, settings, travel, sample);
+      if (!travel || settings.bossTravel || s.cancelled || !result
+        || !await retry.wait(result, message => s.show?.(message), () => s.cancelled)) return result;
+      if (s.cancelled) return result;
+    }
+  }
+
+  // Only travel can ask to retry a start that didn't act.
+  async function onePage(s, adapter, settings, travel, sample) {
     const command = (name, args) => adapter.command(s.target, s.id, name, args);
     let pending = false;
     let result;
@@ -81,7 +94,7 @@ export function createTrainingOutings({ supplier, walker, runner, boss, channele
 
   async function run(kind, { target, home, settings, schedule, slot }) {
     const s = outing = { target, id: crypto.randomUUID(), cancelled: false };
-    const show = message => onState({ kind, active: true, message });
+    const show = s.show = message => onState({ kind, active: true, message });
     const lead = outingStartMessage(kind);
     let message = lead;
     let death;

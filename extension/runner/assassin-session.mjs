@@ -3,7 +3,7 @@ import {
   CHANNEL_RETRY_MS, CHASE_LIMIT, DEATH_LIMIT, FIGHT_MS, GIVER, LOST_MS, PREY_NEAR, TOWN_CHANNEL_TRIES, assassinSummary, extrasLeft,
   giverTrip, mapProblem, nextAssassinStep, normalizeAssassinSettings, preySettings, preyTrip, rerollProblem, serverDay,
 } from '../routines/assassin.mjs';
-import { WALK_RESTARTS, WALK_RESTART_MS, walkingAgain } from '../routines/travel.mjs';
+import { createWalkRetry } from './walk-retry.mjs';
 import { loadPkSettings } from '../side-panel/pk-settings.mjs';
 import { loadTrainingSettings } from '../side-panel/training-settings.mjs';
 
@@ -106,14 +106,13 @@ export function createAssassinSession({ walker, fighter, assassin, channeler, st
 
   // A walk to its end. A walk the game or server halts is walked again.
   async function trip(s, spot) {
-    for (let restarts = 0; ; restarts++) {
+    const retry = createWalkRetry();
+    for (;;) {
       const started = await begin(walker, s, spot);
       if (!started.active) return started;
       const { result, stopped } = await follow(walker, s, started);
       if (stopped) return { ...result, stopped: true };
-      if (!result.halted || restarts >= WALK_RESTARTS) return result;
-      notify({ message: walkingAgain(result.message) });
-      await pause(WALK_RESTART_MS);
+      if (!await retry.wait(result, message => notify({ message }), () => s.stopping)) return result;
       if (s.stopping) return { ...result, stopped: true };
     }
   }
@@ -325,6 +324,34 @@ export function createAssassinSession({ walker, fighter, assassin, channeler, st
     }
   }
 
+  // The last run, for resume().
+  let last = null;
+  async function begun(earlier = null) {
+    if (busy()) return;
+    const s = {
+      id: crypto.randomUUID(), stopping: false, target: null, page: null, settings: earlier?.settings ?? snap.settings, kills: earlier?.kills ?? 0, rerolls: earlier?.rerolls ?? 0,
+      // Deaths, and walks to the target or sights of it lost, per target ID; the channel the run started on once a
+      // hunt changes it; channel changes refused in Tương Dương in a row; and how the player's Tự Đánh revives and Tự PK jumps.
+      deaths: earlier?.deaths ?? new Map(), chases: earlier?.chases ?? new Map(), home: earlier?.home ?? null, townRefusals: 0, training: null,
+    };
+    session = last = s;
+    notify({ phase: 'starting', message: 'Đang kiểm tra game…', outcome: null, kills: s.kills });
+    try {
+      const { target, message } = await assassin.prepare();
+      if (s.stopping) return finish(s, 'Đã hủy.');
+      if (!target) return finish(s, message);
+      s.target = target;
+      // Deaths go as Tự Đánh's settings say, and the fight jumps as Tự PK's do.
+      const [{ revive, walkBack }, { jumpToPlayers, pkJumpStyle }] = await Promise.all([loadTrainingSettings(storage), loadPkSettings(storage)]);
+      s.training = { revive, townOnDeath: walkBack, jumpToPlayers, pkJumpStyle };
+      const ended = await goHome(s, await run(s));
+      finish(s, ...ended);
+    } catch {
+      if (s.page && s.target) await s.page.command(s.target, s.id, 'stop').catch(() => {});
+      finish(s, 'Tab game đã thay đổi. Đã dừng.');
+    }
+  }
+
   return {
     snapshot: () => snap,
     // Returns a function that detaches the listener. Detaching never stops anything.
@@ -340,31 +367,9 @@ export function createAssassinSession({ walker, fighter, assassin, channeler, st
       return storage.set({ [SETTINGS_KEY]: snap.settings });
     },
     // Runs with the saved choices.
-    async start() {
-      if (busy()) return;
-      const s = {
-        id: crypto.randomUUID(), stopping: false, target: null, page: null, settings: snap.settings, kills: 0, rerolls: 0,
-        // Deaths, and walks to the target or sights of it lost, per target ID; the channel the run started on once a
-        // hunt changes it; channel changes refused in Tương Dương in a row; and how the player's Tự Đánh revives and Tự PK jumps.
-        deaths: new Map(), chases: new Map(), home: null, townRefusals: 0, training: null,
-      };
-      session = s;
-      notify({ phase: 'starting', message: 'Đang kiểm tra game…', outcome: null, kills: 0 });
-      try {
-        const { target, message } = await assassin.prepare();
-        if (s.stopping) return finish(s, 'Đã hủy.');
-        if (!target) return finish(s, message);
-        s.target = target;
-        // Deaths go as Tự Đánh's settings say, and the fight jumps as Tự PK's do.
-        const [{ revive, walkBack }, { jumpToPlayers, pkJumpStyle }] = await Promise.all([loadTrainingSettings(storage), loadPkSettings(storage)]);
-        s.training = { revive, townOnDeath: walkBack, jumpToPlayers, pkJumpStyle };
-        const ended = await goHome(s, await run(s));
-        finish(s, ...ended);
-      } catch {
-        if (s.page && s.target) await s.page.command(s.target, s.id, 'stop').catch(() => {});
-        finish(s, 'Tab game đã thay đổi. Đã dừng.');
-      }
-    },
+    start: () => begun(),
+    // Goes on with a run the connection cut off, from the game's own mission state. Its rerolls and deaths still count.
+    resume: () => last && begun(last),
     // Stops the step running. A choice already sent can still go through.
     stop() {
       const s = session;

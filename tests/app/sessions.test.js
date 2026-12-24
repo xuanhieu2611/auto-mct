@@ -150,7 +150,12 @@ function fakeModules() {
         setOn: on => session.notify({ on }),
         end: () => session.notify({ ends: session.snapshot().ends + 1 }),
       }));
-      const sessions = { training, pk, dungeon, mission, skill, escort, assassin, arena, gift, daily, graphics };
+      const recovery = fakeSession({ phase: 'off', routine: null, message: '', link: 'online', alert: null }, session => ({
+        busy: () => session.snapshot().phase !== 'off',
+        stop: () => session.notify({ phase: 'off', message: 'stopped', link: 'online' }),
+        close() {},
+      }));
+      const sessions = { training, pk, dungeon, mission, skill, escort, assassin, arena, gift, daily, graphics, recovery };
       created.push(sessions);
       apis.push(api);
       return sessions;
@@ -167,6 +172,8 @@ async function setup(modules = fakeModules()) {
   const panels = new Map();
   // Per account, each running state main was told, in order.
   const running = new Map();
+  // What main was told to mark on tabs and to notify of, in order.
+  const news = [];
   let link;
   const host = createSessionHost({
     modules,
@@ -187,6 +194,8 @@ async function setup(modules = fakeModules()) {
     storage: { get: async () => ({}), set: async () => {} },
     toPanel: (views, message) => panels.get(views.accountId).push(message),
     running: (views, on) => running.set(views.accountId, [...(running.get(views.accountId) ?? []), on]),
+    link: (views, state) => news.push([views.accountId, 'link', state]),
+    alert: (views, message) => news.push([views.accountId, 'alert', message]),
   });
   let nextId = 1;
   let nextTabId = 1;
@@ -234,7 +243,7 @@ async function setup(modules = fakeModules()) {
   const replyTo = (accountId, id) => panels.get(accountId).find(message => message.type === 'reply' && message.id === id);
   // An account's own session state, shown or not.
   const state = (accountId, session) => accounts.get(accountId)?.sessions[session].snapshot();
-  return { host, link, addAccount, removeAccount, command, latest, replyTo, panels, state, running };
+  return { host, link, addAccount, removeAccount, command, latest, replyTo, panels, state, running, news };
 }
 
 const ticks = (app, accountId) => app.state(accountId, 'training').ticks;
@@ -247,7 +256,7 @@ test('only the account the panel shows has its updates sent, and replies go out 
   assert.deepEqual([...app.panels.values()].flat(), []);
   app.host.receive({ type: 'attach', accountId: 'a' });
   await settle();
-  assert.deepEqual(app.panels.get('a').map(({ session }) => session), ['training', 'pk', 'dungeon', 'mission', 'skill', 'escort', 'assassin', 'arena', 'gift', 'daily', 'graphics']);
+  assert.deepEqual(app.panels.get('a').map(({ session }) => session), ['training', 'pk', 'dungeon', 'mission', 'skill', 'escort', 'assassin', 'arena', 'gift', 'daily', 'graphics', 'recovery']);
   assert.deepEqual(app.latest('a', 'training').busy, { busy: false, trainingBusy: false, tripBusy: false });
   app.command('a', 'training', 'start', [{}]);
   app.command('b', 'training', 'start', [{}]);
@@ -498,7 +507,7 @@ test('the real sessions build for an account and their snapshots cross a process
   app.addAccount('a');
   app.host.receive({ type: 'attach', accountId: 'a' });
   await settle();
-  for (const session of ['training', 'pk', 'dungeon', 'mission', 'skill', 'escort', 'assassin', 'arena', 'gift', 'daily', 'graphics']) assert.ok(app.latest('a', session).snapshot, session);
+  for (const session of ['training', 'pk', 'dungeon', 'mission', 'skill', 'escort', 'assassin', 'arena', 'gift', 'daily', 'graphics', 'recovery']) assert.ok(app.latest('a', session).snapshot, session);
   assert.equal(app.latest('a', 'dungeon').busy.busy, false);
   const unknown = app.command('a', 'dungeon', 'start', ['nowhere', null]);
   const script = app.command('a', 'skill', 'eval', ['1']);
@@ -712,4 +721,22 @@ test('Đồ họa nhẹ is relayed with a checked switch, stays on without the p
   app.removeAccount('a');
   await settle();
   assert.equal(sessions.graphics.snapshot().ends, 1);
+});
+
+test('Kết nối lại marks its account, sends each piece of news once, keeps the account running, and stops first', async () => {
+  const app = await setup();
+  const { sessions } = app.addAccount('a');
+  app.addAccount('b');
+  app.host.receive({ type: 'attach', accountId: 'b' });
+  await settle();
+  const alert = { id: 1, message: 'Cần đăng nhập lại trong game.' };
+  sessions.recovery.notify({ phase: 'waiting', link: 'login', alert });
+  sessions.recovery.notify({ message: 'again' });
+  await settle();
+  assert.deepEqual(app.news, [['a', 'link', 'login'], ['a', 'alert', alert.message]]);
+  assert.equal(app.running.get('a').at(-1), true);
+  app.host.receive({ type: 'stop', accountId: 'a' });
+  await settle();
+  assert.equal(app.running.get('a').at(-1), false);
+  assert.deepEqual(app.news.at(-1), ['a', 'link', 'online']);
 });

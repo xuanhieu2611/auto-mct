@@ -58,7 +58,7 @@ test('a panel shortcut waits for the panel, and does nothing until the account i
   });
   link.shortcut('start');
   assert.deepEqual(pressed, []);
-  for (const session of ['training', 'pk', 'dungeon', 'mission', 'skill', 'escort', 'assassin', 'arena', 'gift', 'daily', 'graphics']) {
+  for (const session of ['training', 'pk', 'dungeon', 'mission', 'skill', 'escort', 'assassin', 'arena', 'gift', 'daily', 'graphics', 'recovery']) {
     link.fromHost('a', { type: 'update', session, snapshot: {}, busy: {} });
   }
   link.shortcut('start');

@@ -14,6 +14,8 @@ export function createPkSession({ combat, storage, otherBusy = () => false }) {
   };
   const runner = createCombatRun(combat, state => notify(state));
   snap = { ...runner.getState(), settings: null };
+  // What the last fight started with, for resume().
+  let last = null;
   const busy = () => runner.getState().phase !== 'off';
   // Settings saved before the saved ones are read win.
   let saved = false;
@@ -42,8 +44,11 @@ export function createPkSession({ combat, storage, otherBusy = () => false }) {
         notify({ message: 'Một chức năng khác đang chạy. Hãy dừng nó trước.' });
         return;
       }
-      return runner.start(pkStartSettings(snap.settings));
+      last = pkStartSettings(snap.settings);
+      return runner.start(last);
     },
+    // Goes on with a fight the connection cut off, with the settings it had.
+    resume: () => (last && !busy() ? runner.start(last, { patient: true }) : undefined),
     // An attack already sent can still land.
     stop: () => runner.stop(),
   };

@@ -156,3 +156,16 @@ test('Phím tắt opens the card under its button, and the hints name the keys o
   assert.match(byId('panel').title, /\(Ctrl\+B\)/);
   assert.match(byId('stop').title, /\(Ctrl\+\.\)/);
 });
+
+test('an account whose connection is down, or that needs a login, says so on its dot', async () => {
+  const { main, strip } = await mount();
+  const dot = dotIn(strip.children[1]);
+  main.push({ running: ['b'], links: { b: 'reconnecting' } });
+  assert.deepEqual([dot.hidden, dot.title], [false, 'Đang kết nối lại']);
+  main.push({ running: [], links: { b: 'login' } });
+  assert.deepEqual([dot.hidden, dot.title], [false, 'Cần đăng nhập']);
+  main.push({ running: ['b'], links: {} });
+  assert.deepEqual([dot.hidden, dot.title], [false, 'Đang chạy']);
+  main.push({ running: [] });
+  assert.equal(dot.hidden, true);
+});

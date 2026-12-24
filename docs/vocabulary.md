@@ -16,6 +16,7 @@ One name per idea, so the code, the docs, the panel, and what players say all po
 | --- | --- | --- | --- |
 | Tự Đánh, our custom training | **Tự Đánh** (on the **Luyện** tab) | `combat`, `training` | auto đánh, auto train, treo máy, luyện công |
 | Tự PK, our player-fighting mode, apart from training: it fights only players, around the start or over the whole map, and hunts where players were last seen. Liên Đấu 3vs3 and Thích Khách fight with it | **Tự PK** (on the **Luyện** tab) | `pk`, `pk-session`, `pk-panel`, `pkSettings` | auto PK, treo PK, đánh người, chỉ đánh người chơi |
+| Recovery: goes on with what was running after the game reconnects, and starts a routine without progress for an hour again once. No switch; Dừng ends it. The account's tab shows **Đang kết nối lại** or **Cần đăng nhập** | **Kết nối lại** (under the running bar) | `recovery`, `recovery-session`, `connection-page` | rớt mạng, mất kết nối, tự vào lại |
 | The game's built-in Tự Đánh | **Tự Đánh của game** | `game.auto` | auto của game |
 | Phó bản run | **Phó bản** (tab) | `dungeon` | auto phó bản, đi phó bản |
 | Level 30 phó bản, available in the queue | **Phu Tử Trận** | `phu-tu` | phó bản 30 |

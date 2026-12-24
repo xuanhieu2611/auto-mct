@@ -21,6 +21,7 @@ import { travelPage } from '../game/travel-page.mjs';
 import { watchSkillNotices } from '../game/watch-skill-notices.mjs';
 import { createArenaSession } from './arena-session.mjs';
 import { createAssassinSession } from './assassin-session.mjs';
+import { createConnection } from './connection.mjs';
 import { createDailySession, dailySteps } from './daily-session.mjs';
 import { createDungeonSession } from './dungeon-session.mjs';
 import { createEscortSession } from './escort-session.mjs';
@@ -28,15 +29,23 @@ import { createGiftSession } from './gift-session.mjs';
 import { createGraphicsSession } from './graphics-session.mjs';
 import { createMissionSession } from './mission-session.mjs';
 import { createPkSession } from './pk-session.mjs';
+import { createRecoverySession } from './recovery-session.mjs';
 import { createSkillSession } from './skill-session.mjs';
+import { createSpendLedger, SPENDS, usedOne } from './spend-ledger.mjs';
 import { teamOf } from './team.mjs';
 import { createTrainingSession } from './training-session.mjs';
 
 // One account's routine sessions, built on that account's `api`: Võ công, Phó bản, Nhiệm vụ, Vận tiêu, Thích Khách, Liên Đấu 3vs3
 // (only in the desktop app, whose accounts have teammates), Nhận quà, Tự Đánh with its walk back after a death, Tự PK, Hàng ngày, which
-// runs the others one after another, and Đồ họa nhẹ, which keeps the game's low graphics values on while switched on. The
+// runs the others one after another, Đồ họa nhẹ, which keeps the game's low graphics values on while switched on, and
+// Kết nối lại, which goes on with whichever of them a lost connection cut off. The
 // extension's panel builds them itself; the desktop app builds one set per account in its session host, apart from any panel.
 export function createAccountSessions(api) {
+  // Every page that acts goes through the ledger, so a cut-off routine isn't resumed over an unconfirmed spend.
+  const ledger = createSpendLedger();
+  const page = (func, options) => ledger.track(createPageAdapter(api, func), options);
+  const fighter = () => ledger.track(createCombatAdapter(api));
+  const walker = () => page(travelPage, { onResult: (name, result) => recovery.walked(name, result) });
   const skill = createSkillSession({
     inspect: includeSkills => inspectActiveTab(api, includeSkills),
     readPinned: target => inspectPinnedSkills(api, target),
@@ -44,23 +53,24 @@ export function createAccountSessions(api) {
     upgrades: createNativeUpgrade(api),
   });
   const dungeon = createDungeonSession({
-    fighter: createCombatAdapter(api), walker: createPageAdapter(api, travelPage), leaver: createPageAdapter(api, leavePage),
-    prober: createPageAdapter(api, dungeonProbe), crosser: createPageAdapter(api, crossPage),
-    entrant: createPageAdapter(api, dungeonEntryPage), mazeReward: createPageAdapter(api, mazeRewardPage), storage: api.storage.local,
+    fighter: fighter(), walker: walker(), leaver: page(leavePage),
+    prober: page(dungeonProbe), crosser: page(crossPage, { spends: SPENDS.cross }),
+    entrant: page(dungeonEntryPage), mazeReward: page(mazeRewardPage), storage: api.storage.local,
   });
   const mission = createMissionSession({
-    fighter: createCombatAdapter(api), walker: createPageAdapter(api, travelPage), missioner: createPageAdapter(api, missionPage),
+    fighter: fighter(), walker: walker(), missioner: page(missionPage, { spends: SPENDS.mission }),
     storage: api.storage.local,
   });
   const escort = createEscortSession({
-    walker: createPageAdapter(api, travelPage), escorter: createPageAdapter(api, escortPage), storage: api.storage.local,
+    walker: walker(), escorter: page(escortPage, { spends: SPENDS.escort }), storage: api.storage.local,
   });
   const assassin = createAssassinSession({
-    walker: createPageAdapter(api, travelPage), fighter: createCombatAdapter(api), assassin: createPageAdapter(api, assassinPage),
-    channeler: createPageAdapter(api, channelPage), storage: api.storage.local,
+    walker: walker(), fighter: fighter(), assassin: page(assassinPage, { spends: SPENDS.assassin }),
+    channeler: page(channelPage), storage: api.storage.local,
   });
   const arena = createArenaSession({
-    arena: createPageAdapter(api, arenaPage), fighter: createCombatAdapter(api), storage: api.storage.local, team: teamOf(api),
+    arena: page(arenaPage), fighter: fighter(), storage: api.storage.local, team: teamOf(api),
+    cut: () => recovery.cut(),
   });
   // Nhận quà moves nothing, so it neither waits for nor holds the routines that control the character.
   const gift = createGiftSession({ gifter: createPageAdapter(api, giftPage) });
@@ -69,16 +79,16 @@ export function createAccountSessions(api) {
   // Tự PK fights with the same engine as Tự Đánh, so neither starts while the other runs. It asks only while it is off
   // itself, so its own part of `characterBusy` is false then.
   const pk = createPkSession({
-    combat: createCombatAdapter(api), storage: api.storage.local,
+    combat: fighter(), storage: api.storage.local,
     otherBusy: () => characterBusy() || training.busy() || daily.busy(),
   });
   const characterBusy = () => skill.busy() || pk.busy() || dungeon.busy() || mission.busy() || escort.busy() || assassin.busy() || arena.busy();
   const training = createTrainingSession({
-    combat: createCombatAdapter(api),
-    walker: createPageAdapter(api, travelPage),
-    teleport: createPageAdapter(api, teleportPage),
-    supplier: createPageAdapter(api, supplyPage),
-    boss: createPageAdapter(api, bossPage), channeler: createPageAdapter(api, channelPage),
+    combat: fighter(),
+    walker: walker(),
+    teleport: page(teleportPage, { spends: SPENDS.teleport }),
+    supplier: page(supplyPage, { spends: SPENDS.supply, confirms: usedOne }),
+    boss: page(bossPage), channeler: page(channelPage),
     storage: api.storage.local,
     otherBusy: characterBusy,
     refreshBlocked: () => characterBusy() || daily.busy(),
@@ -89,5 +99,21 @@ export function createAccountSessions(api) {
     missionSettings: () => mission.snapshot().settings,
     otherBusy: () => characterBusy() || training.busy(),
   });
-  return { training, pk, dungeon, mission, skill, escort, assassin, arena, gift, daily, graphics };
+  const connection = createConnection(api);
+  const routines = { training, pk, dungeon, mission, escort, assassin, arena, daily };
+  const recovery = createRecoverySession({ sessions: routines, connection, ledger });
+  // What the player starts and stops goes through here, so nothing goes on by itself after their Dừng. Hàng ngày and the
+  // recovery itself use the sessions directly.
+  const byPlayer = Object.fromEntries(Object.entries(routines).map(([name, session]) => {
+    const own = { ...session };
+    for (const action of ['start', 'startQueue', 'stop', 'stopTrip']) {
+      if (session[action]) own[action] = (...args) => {
+        // A Start while a routine waits to go on takes its place; one that finds it running changes nothing.
+        if (action.startsWith('stop') || recovery.busy()) recovery.stop();
+        return session[action](...args);
+      };
+    }
+    return [name, own];
+  }));
+  return { ...byPlayer, skill, gift, graphics, recovery };
 }

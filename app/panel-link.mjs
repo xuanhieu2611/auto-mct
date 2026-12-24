@@ -13,12 +13,12 @@
 // show that same rendering of that account; otherwise it is refused, never redirected.
 const ANY_TIME = new Set([
   'training.saveSettings', 'training.stop', 'training.stopTrip', 'pk.saveSettings', 'pk.stop', 'dungeon.saveList', 'dungeon.saveSettings', 'dungeon.stop', 'mission.saveSettings', 'mission.stop', 'escort.saveSettings', 'escort.stop', 'assassin.saveSettings', 'assassin.stop', 'arena.saveSettings', 'arena.stop', 'gift.stop', 'daily.saveSettings', 'daily.stop', 'graphics.setOn',
-  'skill.stopAuto',
+  'skill.stopAuto', 'recovery.stop',
 ]);
 const anyTime = (session, action, args) => ANY_TIME.has(`${session}.${action}`) || (session === 'skill' && action === 'setAuto' && args[0] !== true);
 
 export const STALE_COMMAND = 'The panel shows another account now, so this was not sent.';
-const SESSIONS = ['training', 'pk', 'dungeon', 'mission', 'skill', 'escort', 'assassin', 'arena', 'gift', 'daily', 'graphics'];
+const SESSIONS = ['training', 'pk', 'dungeon', 'mission', 'skill', 'escort', 'assassin', 'arena', 'gift', 'daily', 'graphics', 'recovery'];
 
 export function createPanelLink({ hasAccount, toHost, toPanel }) {
   let ready = false;

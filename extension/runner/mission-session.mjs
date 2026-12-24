@@ -70,6 +70,8 @@ export function createMissionSession({ fighter, walker, missioner, storage }) {
       notify({ missionId: mission.id, raise: raising, skip: skipping });
       return runner.start(mission, { loot, raise: raising, skip: skipping });
     },
+    // Goes on with a run the connection cut off.
+    resume: () => runner.resume(),
     stop: () => runner.stop(),
   };
 }

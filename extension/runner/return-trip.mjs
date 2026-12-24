@@ -1,4 +1,5 @@
-import { WALK_RESTARTS, WALK_RESTART_MS, entryFor, npcStop, quoteProblem, spotLabel, walkingAgain } from '../routines/travel.mjs';
+import { entryFor, npcStop, quoteProblem, spotLabel } from '../routines/travel.mjs';
+import { createWalkRetry } from './walk-retry.mjs';
 
 export const APPROVAL_MS = 30000;
 // A patient trip, like the walk back after a death sends the character to town, starts while the map may
@@ -36,11 +37,10 @@ export function createReturnTrip({ walker, teleport, onState }) {
   // One leg of the trip, walked again after the game or server halts the character. A walk started again
   // waits out the halt's last step. Resolves with the page's final result, or null if stopped.
   async function walk(s, destination) {
-    for (let restarts = 0; ; restarts++) {
-      const result = await leasedWalk(s, destination, s.patient || restarts > 0);
-      if (!result?.halted || restarts >= WALK_RESTARTS) return result;
-      update({ message: walkingAgain(result.message) });
-      await pause(WALK_RESTART_MS);
+    const retry = createWalkRetry();
+    for (let first = true; ; first = false) {
+      const result = await leasedWalk(s, destination, s.patient || !first);
+      if (!result || !await retry.wait(result, message => update({ message }), () => s.stopping)) return result;
       if (s.stopping) return null;
     }
   }

@@ -98,6 +98,11 @@ export function travelPage(command, origin, characterId, runId, spot = {}) {
   let arrived = false;
   // Set when the client's walk was halted by something other than the player; see finished().
   let halted = false;
+  // Set, with `halted`, when the way is blocked: the character stood on one tile, or the client couldn't go on.
+  let jammed = false;
+  const jamMs = 30_000;
+  let stoodOn = '';
+  let stoodAt = began;
   // Set when the client's walk finished on the right map but too far from the spot to count as there.
   let short = false;
   // Set when the game has no way there on foot: no route, a level too low, an unknown map, a refused gate, or only a
@@ -196,7 +201,8 @@ export function travelPage(command, origin, characterId, runId, spot = {}) {
       // character, as when a long walk on foot makes it mount and walk on (live, 2026-12-19).
       // A server correction never comes from the player either.
       const gameHalted = event.reason === 'manual' && ((game.route === null && !game.keyWalking) || !playerInput);
-      halted = gameHalted || event.reason === 'corrected';
+      jammed = event.reason === 'stalled' || event.reason === 'timeout';
+      halted = gameHalted || jammed || event.reason === 'corrected';
       blocked = blockers.has(event.reason);
       if (gameHalted) return stop('Game dừng nhân vật giữa đường. Đã dừng chuyến đi.');
       const detail = typeof event.detail === 'string' && event.detail ? ` ${event.detail}` : '';
@@ -254,12 +260,21 @@ export function travelPage(command, origin, characterId, runId, spot = {}) {
       return;
     }
     const here = current();
+    // A loading map or a death isn't a blocked way; the client reports those itself.
+    const standing = here && !game.loading && !scene.main?.dead ? `${here.sceneId}:${here.tx}:${here.ty}` : '';
+    if (!standing || standing !== stoodOn) {
+      stoodOn = standing;
+      stoodAt = at;
+    } else if (at - stoodAt >= jamMs) {
+      halted = jammed = true;
+      return stop(`Nhân vật đứng yên ${jamMs / 1000} giây khi đang đi. Đã dừng chuyến đi.`, true);
+    }
     message = here && here.sceneId !== destination.sceneId && here.sceneName
       ? `Đang đi tới ${label}… Đang ở ${here.sceneName}.`
       : `Đang đi tới ${label}…`;
   }
 
-  const status = () => ({ active, message, arrived, ...(timedOut && { timedOut }), ...(halted ? { halted } : {}), ...(short ? { short } : {}), ...(blocked ? { blocked } : {}), ...(active && flightWaiting ? { vipPending: true } : {}) });
+  const status = () => ({ active, message, arrived, ...(timedOut && { timedOut }), ...(halted ? { halted } : {}), ...(jammed ? { jammed } : {}), ...(short ? { short } : {}), ...(blocked ? { blocked } : {}), ...(active && flightWaiting ? { vipPending: true } : {}) });
   window[key] = {
     runId, stop, status,
     renew() {

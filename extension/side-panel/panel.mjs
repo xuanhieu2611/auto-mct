@@ -9,6 +9,7 @@ import { mountDisplayPanel } from './display-panel.mjs';
 import { mountDungeonPanel } from './dungeon-panel.mjs';
 import { mountEscortPanel } from './escort-panel.mjs';
 import { mountPkPanel } from './pk-panel.mjs';
+import { mountRecoveryPanel } from './recovery-panel.mjs';
 import { mountSkillPanel } from './skill-panel.mjs';
 import { mountTravelPanel } from './travel-panel.mjs';
 import { mountUi } from './ui.mjs';
@@ -25,7 +26,7 @@ function mountPanel({ api, sessions }) {
   // The name of another running routine, or null, so a routine that waits can name it.
   const NAMES = {
     daily: 'Hàng ngày', training: 'Tự Đánh', pk: 'Tự PK', dungeon: 'Phó bản', mission: 'Nhiệm vụ', escort: 'Vận tiêu',
-    assassin: 'Thích Khách', arena: 'Liên Đấu 3vs3',
+    assassin: 'Thích Khách', arena: 'Liên Đấu 3vs3', recovery: 'Kết nối lại',
   };
   function runningElsewhere(self) {
     // Hàng ngày runs the others, so it holds them while it runs.
@@ -34,9 +35,9 @@ function mountPanel({ api, sessions }) {
   }
   // Training, Tự PK, phó bản, missions, Vận tiêu, Thích Khách, Liên Đấu 3vs3, Hàng ngày, trips, and the developer
   // compatibility check all control the character, so only one runs at a time. Hàng ngày counts as running while any
-  // of its steps does.
+  // of its steps does, and a routine waiting for the game to reconnect holds the others too.
   // `othersBusy(self)` says one of them other than `self` runs.
-  const othersBusy = self => () => ['skill', 'training', 'pk', 'dungeon', 'mission', 'escort', 'assassin', 'arena', 'daily']
+  const othersBusy = self => () => ['skill', 'training', 'pk', 'dungeon', 'mission', 'escort', 'assassin', 'arena', 'daily', 'recovery']
     .some(name => name !== self && current[name].busy());
   let training;
   let pk;
@@ -100,6 +101,7 @@ function mountPanel({ api, sessions }) {
     otherBusy: othersBusy('arena'),
     onChange: skill.sync,
   });
+  const recovery = mountRecoveryPanel({ document, session: current.recovery, onChange: skill.sync });
   const travel = mountTravelPanel({ document, session: current.training, onChange: skill.sync });
   const showDisplay = mountDisplayPanel({ document, api, graphics: current.graphics, onChange: () => ui?.syncSettings() });
   ui = mountUi(document, api);
@@ -125,6 +127,7 @@ function mountPanel({ api, sessions }) {
     arena.show(next.arena);
     daily.show(next.daily);
     travel.show(next.training);
+    recovery.show(next.recovery);
     showDisplay(nextApi, next.graphics);
     // Every section has its new account now, so each locks against the others' actual state.
     skill.sync();
@@ -156,7 +159,8 @@ if (chrome.host?.showAccounts) {
   const sessions = createAccountSessions(chrome);
   mountPanel({ api: chrome, sessions });
   window.addEventListener('pagehide', () => {
-    // Hàng ngày first, so it starts no step after the one that stops.
+    // Nothing goes on again, and Hàng ngày first, so it starts no step after the one that stops.
+    sessions.recovery.stop();
     sessions.daily.stop();
     sessions.skill.stopAuto();
     void sessions.training.stop();

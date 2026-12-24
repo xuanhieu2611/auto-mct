@@ -1,6 +1,6 @@
 // The tab strip: a tab per account, double-click to rename, a close button to remove it, an Add account
 // button, total memory, keep-awake, the Phím tắt card, and the switch that hides or shows the side panel. A dot marks each account
-// that runs a routine. While the panel is hidden and the selected account runs one, Stop stands in for the panel's
+// that runs a routine, and changes color while its connection is down or it needs a login. While the panel is hidden and the selected account runs one, Stop stands in for the panel's
 // Stop controls. `tabs` is the preload's mctTabs, or a stand-in in tests.
 // Each update changes only what changed: a tab is made when its account is added and removed with it, so a
 // memory reading, a selection, or a rename keeps every tab, its focus, and the strip's scroll position.
@@ -51,9 +51,16 @@ export async function mountTabStrip(document, tabs) {
     return entry;
   }
 
-  function showAccount(entry, account, selected, runs) {
+  function showAccount(entry, account, selected, runs, link) {
     const { item, tab, close, dot } = entry;
-    if (dot.hidden !== !runs) dot.hidden = !runs;
+    const hidden = !runs && !link;
+    if (dot.hidden !== hidden) dot.hidden = hidden;
+    if ((dot.dataset.link ?? '') !== link) {
+      dot.dataset.link = link;
+      const text = { reconnecting: 'Đang kết nối lại', login: 'Cần đăng nhập' }[link] ?? 'Đang chạy';
+      dot.title = text;
+      dot.setAttribute('aria-label', text);
+    }
     if (entry.account?.label !== account.label) {
       tab.textContent = account.label;
       tab.title = `${account.label} - nhấp đúp để đổi tên`;
@@ -66,7 +73,7 @@ export async function mountTabStrip(document, tabs) {
     if (tab.getAttribute('aria-selected') !== isSelected) tab.setAttribute('aria-selected', isSelected);
   }
 
-  function render({ accounts, selected, memoryMB, keepAwake: awake, panelOpen, running }) {
+  function render({ accounts, selected, memoryMB, keepAwake: awake, panelOpen, running, links = {} }) {
     setText(memory, memoryMB == null ? 'Bộ nhớ -' : `Bộ nhớ ${formatMemory(memoryMB)}`);
     if (keepAwake.checked !== awake) keepAwake.checked = awake;
     shown = { selected, panelOpen };
@@ -88,7 +95,7 @@ export async function mountTabStrip(document, tabs) {
     accounts.forEach((account, index) => {
       if (!entries.has(account.id)) entries.set(account.id, createEntry(account.id));
       const entry = entries.get(account.id);
-      showAccount(entry, account, selected, runs.has(account.id));
+      showAccount(entry, account, selected, runs.has(account.id), links[account.id] ?? '');
       // Only a new tab, or one out of order, is placed, so the others stay put.
       const at = strip.children[index] ?? null;
       if (at !== entry.item) strip.insertBefore(entry.item, at);

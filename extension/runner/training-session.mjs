@@ -154,6 +154,21 @@ export function createTrainingSession({ combat, walker, teleport, supplier, boss
     if (Array.isArray(keys)) socKeys = [...new Set([...keys.filter(key => typeof key === 'string'), ...socKeys])].slice(-SOC_KEEP);
   }, () => {});
 
+  // Hàng ngày's step and a resumed run: walks to `spot`, trains there as `begin` starts it, and says whether it runs.
+  async function trainAt(spot, begin) {
+    const own = toSpot = { cancelled: false };
+    try {
+      const walked = await trip.start(spot, { patient: true });
+      if (!walked.arrived) return { trained: false, message: `Chưa về được chỗ luyện. ${walked.message}`.trim() };
+      if (own.cancelled) return { trained: false, message: 'Đã dừng. Tự Đánh chưa chạy.' };
+      await begin();
+      const { phase, message } = runner.getState();
+      return phase === 'on' ? { trained: true, message: `Đang Tự Đánh ở ${spotLabel(spot)}.` } : { trained: false, message };
+    } finally {
+      if (toSpot === own) toSpot = null;
+    }
+  }
+
   return {
     snapshot: () => snap,
     // Returns a function that detaches the listener. Detaching never stops anything.
@@ -163,6 +178,16 @@ export function createTrainingSession({ combat, walker, teleport, supplier, boss
     },
     trainingBusy,
     tripBusy,
+    // Training, an outing, or a walk to the spot, but not a read of the boss list.
+    running: () => fighting() || snap.outing?.active === true || tripBusy(),
+    // Goes on with training the connection cut off: back at its spot, with the settings and outings it had.
+    async resume() {
+      if (!chain || trainingBusy() || tripBusy() || otherBusy()) return;
+      const { settings, home } = chain;
+      if (!home) return start(settings);
+      const { trained, message } = await trainAt(home, () => resume(settings, undefined, home));
+      if (!trained) notify({ training: { ...snap.training, message } });
+    },
     // Combat, an outing, or a return trip controls the character.
     busy: () => trainingBusy() || tripBusy(),
     // Keeps the settings for the next panel to attach and saves them. Attached panels already show them.
@@ -212,17 +237,7 @@ export function createTrainingSession({ combat, walker, teleport, supplier, boss
       const settings = saved && trainingStartSettings(saved);
       if (!settings) return { trained: false, message: 'Kiểm tra cài đặt Tự Đánh trước.' };
       if (!spot) return { trained: false, message: 'Chưa có chỗ luyện. Hãy bắt đầu Tự Đánh ở chỗ luyện một lần.' };
-      const own = toSpot = { cancelled: false };
-      try {
-        const walked = await trip.start(spot, { patient: true });
-        if (!walked.arrived) return { trained: false, message: `Chưa về được chỗ luyện. ${walked.message}`.trim() };
-        if (own.cancelled) return { trained: false, message: 'Đã dừng. Tự Đánh chưa chạy.' };
-        await start(settings);
-        const { phase, message } = runner.getState();
-        return phase === 'on' ? { trained: true, message: `Đang Tự Đánh ở ${spotLabel(spot)}.` } : { trained: false, message };
-      } finally {
-        if (toSpot === own) toSpot = null;
-      }
+      return trainAt(spot, () => start(settings));
     },
     approveTrip: () => trip.approve(),
     stopTrip() {

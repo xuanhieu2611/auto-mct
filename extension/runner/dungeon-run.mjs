@@ -7,7 +7,7 @@ import {
 } from '../routines/dungeon.mjs';
 import { townDungeonEntry } from '../routines/dungeon-entry.mjs';
 import { afterPass, attemptCount, lastCount, queueSummary } from '../routines/dungeon-queue.mjs';
-import { WALK_RESTARTS, WALK_RESTART_MS, walkingAgain } from '../routines/travel.mjs';
+import { createWalkRetry } from './walk-retry.mjs';
 
 // The previous phase's last walk or cast can still be finishing when the next one starts.
 const START_TRIES = 20;
@@ -30,6 +30,8 @@ const GATE_WALKS = 3;
 // waits at an open gate for the next floor.
 export function createDungeonRun({ fighter, walker, leaver, prober, crosser, entrant, mazeReward, onState }) {
   let session = null;
+  // The last run, for resume().
+  let last = null;
   // `queue` is the queue being run, each entry's phó bản ID, Một chiêu một quái, and Hết lượt choice, `index` the entry
   // running, `pass` its pass (more than 1 only with Hết lượt), `count` the attempts Truyền Tống's list showed before
   // this pass entered ({ used, max }, or null until read), and `results` how each entry before it ended: `done`,
@@ -462,16 +464,15 @@ export function createDungeonRun({ fighter, walker, leaver, prober, crosser, ent
 
   // Runs a page to its end, showing its messages. A walk the game or server halts is walked again.
   async function trip(adapter, s, settings) {
-    for (let restarts = 0; ; restarts++) {
+    const retry = createWalkRetry();
+    for (;;) {
       const started = await begin(adapter, s, settings);
       if (!started.active) return { result: started };
       const ended = await follow(adapter, s, started, status => {
         update({ message: status.message });
         return null;
       });
-      if (ended.stopped || !ended.result.halted || restarts >= WALK_RESTARTS) return ended;
-      update({ message: walkingAgain(ended.result.message) });
-      await pause(WALK_RESTART_MS);
+      if (ended.stopped || !await retry.wait(ended.result, message => update({ message }), () => s.stopping)) return ended;
       if (s.stopping) return { result: ended.result, stopped: true };
     }
   }
@@ -479,18 +480,26 @@ export function createDungeonRun({ fighter, walker, leaver, prober, crosser, ent
   // Each queue entry in turn, each from where the one before left the character. An entry the character can't enter
   // now is skipped, one that stops ends the queue, and Stop starts nothing after the pass running. A Hết lượt entry
   // runs pass after pass, as routines/dungeon-queue.mjs decides from the counts its entries read.
+  // `s.from` is where a cut-off queue goes on: its entry, that entry's finished passes, and the count the cut-off pass read.
   async function runList(s, queue, loot) {
-    const results = [];
+    const { from } = s;
+    const results = [...from.results];
     for (const [index, { dungeon, oneShot, untilUsedUp }] of queue.entries()) {
+      if (index < from.index) continue;
       s.oneShot = oneShot;
-      const passes = [];
+      const passes = index === from.index ? [...from.passes] : [];
+      let earlier = index === from.index ? from.count : null;
       let ended;
       do {
-        if (index > 0 || passes.length) {
+        if (index > from.index || passes.length > from.passes.length) {
           update({ phase: 'starting', index, pass: passes.length + 1, count: null, progress: '', message: `Đang bắt đầu ${dungeon.name}…` });
         }
+        s.at = { index, passes: [...passes], count: earlier, results: [...results] };
         const pass = await run(s, dungeon, loot, lastCount(passes));
-        passes.push({ ...pass, count: s.count });
+        // A pass that went on inside the phó bản read no count; the cut-off one did.
+        const count = s.count ?? earlier;
+        earlier = null;
+        passes.push({ ...pass, count });
         ended = afterPass(dungeon, untilUsedUp, passes);
         // Stop starts no other pass; the entry ends as its last pass did.
         if (ended.again && s.stopping) ended = { again: false, outcome: pass.outcome, message: pass.message };
@@ -507,14 +516,16 @@ export function createDungeonRun({ fighter, walker, leaver, prober, crosser, ent
 
   // A queue of phó bản, in order: each entry is `{ dungeon, oneShot, untilUsedUp }`. `oneShot` defaults to the phó
   // bản's own, and `untilUsedUp` (Hết lượt) to off. The same phó bản can be in it more than once.
-  async function startList(entries, loot = null, bossSpacing = false, revive = false) {
+  async function startList(entries, loot = null, bossSpacing = false, revive = false, from = { index: 0, passes: [], count: null, results: [] }) {
     if (session || !entries.length) return;
     const queue = entries.map(({ dungeon, oneShot = true, untilUsedUp = false }) => ({ dungeon, oneShot, untilUsedUp }));
-    const s = { id: crypto.randomUUID(), stopping: false, target: null, page: null, oneShot: null, count: null, bossSpacing, revive };
+    const s = { id: crypto.randomUUID(), stopping: false, target: null, page: null, oneShot: null, count: null, bossSpacing, revive, from, at: from };
     session = s;
+    last = { s, entries: queue, loot, bossSpacing, revive };
     update({
       phase: 'starting', message: 'Đang kiểm tra game…', progress: '',
-      queue: queue.map(({ dungeon, oneShot, untilUsedUp }) => ({ id: dungeon.id, oneShot, untilUsedUp })), index: 0, pass: 1, count: null, results: [],
+      queue: queue.map(({ dungeon, oneShot, untilUsedUp }) => ({ id: dungeon.id, oneShot, untilUsedUp })), index: from.index, pass: from.passes.length + 1, count: from.count,
+      results: from.results,
     });
     try {
       await runList(s, queue, loot);
@@ -530,6 +541,10 @@ export function createDungeonRun({ fighter, walker, leaver, prober, crosser, ent
     start: (dungeon, loot = null, oneShot = true, bossSpacing = false, revive = false) =>
       startList([{ dungeon, oneShot }], loot, bossSpacing, revive),
     startList,
+    // Goes on with a queue the connection cut off, from the entry it was on.
+    resume() {
+      if (last) return startList(last.entries, last.loot, last.bossSpacing, last.revive, { ...last.s.at, count: last.s.count ?? last.s.at.count });
+    },
     stop() {
       const s = session;
       if (!s || s.stopping) return;

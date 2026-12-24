@@ -865,3 +865,26 @@ test('a floor that is free when read but priced when entering sends nothing', as
   assert.match((await priced.run('enter', { ...floor1, cost: 0 })).message, /Giá dịch chuyển đã thay đổi\. Chưa gửi gì/);
   assert.deepEqual(priced.server.sent, []);
 });
+
+test('a walk on the same tile for 30 seconds, or one the game cannot go on with, is blocked, not refused', async () => {
+  const { travelPage } = await loadPage;
+  const still = fixture(travelPage);
+  still.command('start', spot());
+  for (let i = 0; i < 29; i++) { still.command('renew'); still.step(1000); still.command('status'); }
+  assert.equal(still.command('status').active, true);
+  still.player.tx++;
+  for (let i = 0; i < 30; i++) { still.step(1000); still.command('status'); }
+  assert.equal(still.command('status').active, true, 'one tile is enough to count as moving');
+  for (let i = 0; i < 2; i++) { still.step(1000); still.command('status'); }
+  const ended = still.command('status');
+  assert.deepEqual([ended.active, ended.halted, ended.jammed], [false, true, true]);
+  assert.equal(still.sent('travel:cancel').length, 1, 'the walk is halted');
+
+  for (const [reason, jammed] of [['stalled', true], ['timeout', true], ['level', undefined], ['no-path', undefined]]) {
+    const t = fixture(travelPage);
+    t.command('start', spot());
+    t.end(false, reason);
+    t.step();
+    assert.equal(t.command('status').jammed, jammed, reason);
+  }
+});

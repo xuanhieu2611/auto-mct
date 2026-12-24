@@ -1,5 +1,5 @@
 import { ESCORT_NPC, INVITE_WAIT_MS, escortSummary, escortTrip, nextEscortStep, normalizeEscortSettings } from '../routines/escort.mjs';
-import { WALK_RESTARTS, WALK_RESTART_MS, walkingAgain } from '../routines/travel.mjs';
+import { createWalkRetry } from './walk-retry.mjs';
 
 // Where the player's Vận tiêu choices are saved, in the account's own `storage.local`.
 const SETTINGS_KEY = 'escortSettings';
@@ -72,11 +72,10 @@ export function createEscortSession({ walker, escorter, storage }) {
 
   // A walk to its end. A walk the game or server halts is walked again.
   async function trip(s, npc) {
-    for (let restarts = 0; ; restarts++) {
+    const retry = createWalkRetry();
+    for (;;) {
       const result = await pageStep(walker, s, escortTrip(s.target, npc));
-      if (result.stopped || !result.halted || restarts >= WALK_RESTARTS) return result;
-      notify({ message: walkingAgain(result.message) });
-      await pause(WALK_RESTART_MS);
+      if (result.stopped || !await retry.wait(result, message => notify({ message }), () => s.stopping)) return result;
       if (s.stopping) return { ...result, stopped: true };
     }
   }
@@ -146,6 +145,21 @@ export function createEscortSession({ walker, escorter, storage }) {
     }
   }
 
+  // The last run, for resume().
+  let last = null;
+  async function begun(earlier = null) {
+    if (busy()) return;
+    const s = { id: crypto.randomUUID(), stopping: false, target: null, settings: earlier?.settings ?? snap.settings, trips: earlier?.trips ?? 0 };
+    session = last = s;
+    notify({ phase: 'starting', message: 'Đang kiểm tra game…', outcome: null, trips: s.trips });
+    try {
+      await run(s);
+    } catch {
+      if (s.target) await escorter.command(s.target, s.id, 'stop').catch(() => {});
+      finish(s, 'Tab game đã thay đổi. Đã dừng.');
+    }
+  }
+
   return {
     snapshot: () => snap,
     // Returns a function that detaches the listener. Detaching never stops anything.
@@ -161,18 +175,9 @@ export function createEscortSession({ walker, escorter, storage }) {
       return storage.set({ [SETTINGS_KEY]: snap.settings });
     },
     // Runs with the saved choices.
-    async start() {
-      if (busy()) return;
-      const s = { id: crypto.randomUUID(), stopping: false, target: null, settings: snap.settings, trips: 0 };
-      session = s;
-      notify({ phase: 'starting', message: 'Đang kiểm tra game…', outcome: null, trips: 0 });
-      try {
-        await run(s);
-      } catch {
-        if (s.target) await escorter.command(s.target, s.id, 'stop').catch(() => {});
-        finish(s, 'Tab game đã thay đổi. Đã dừng.');
-      }
-    },
+    start: () => begun(),
+    // Goes on with a run the connection cut off, from the game's own escort state.
+    resume: () => last && begun(last),
     // Stops the step running. A choice already sent can still go through.
     stop() {
       const s = session;

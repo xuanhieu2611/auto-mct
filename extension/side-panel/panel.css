@@ -120,6 +120,21 @@ h1, h2, h3, p, ul, dl, dd, pre { margin: 0; }
 .running-bar :focus-visible { outline-color: var(--band-text); }
 .rstop .i-stop { width: .5rem; height: .5rem; }
 
+/* Kết nối lại: a routine waiting for the game's connection, or the last news about one. */
+.recovery {
+  display: flex;
+  align-items: center;
+  gap: .75rem;
+  padding: .5rem 1.25rem;
+  background: var(--band);
+  color: var(--band-text);
+  font-size: .75rem;
+  line-height: 1.45;
+}
+.recovery[hidden] { display: none; }
+.recovery .rstop { flex: none; margin-inline-start: auto; }
+.recovery :focus-visible { outline-color: var(--band-text); }
+
 /* Tab bar: the brand seal, three tabs that start things, and Cài đặt set apart on the right. A tab shows a dot while
    something on it runs. */
 .bar { display: flex; align-items: center; gap: .125rem; padding-inline: .625rem .375rem; background: color-mix(in srgb, var(--paper) 92%, transparent); backdrop-filter: blur(6px); border-bottom: 1px solid var(--line); }

@@ -99,6 +99,10 @@ export function createDungeonSession({ fighter, walker, leaver, prober, crosser,
     startQueue: (loot, bossSpacing = snap.settings.bossSpacing, revive = snap.settings.revive) => startList(
       snap.list.map(({ id, oneShot, untilUsedUp }) => ({ dungeon: dungeonById(id), oneShot, untilUsedUp })), loot, bossSpacing, revive,
     ),
+    // A run, but not a map check.
+    running: () => runner.getState().phase !== 'off',
+    // Goes on with a queue the connection cut off.
+    resume: () => runner.resume(),
     stop: () => runner.stop(),
     // Reads the map without acting on it. The status line, in English, is for the developer view.
     async check() {

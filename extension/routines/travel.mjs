@@ -22,7 +22,13 @@ export function validSpot(spot) {
 // pause, up to this many times per leg.
 export const WALK_RESTARTS = 10;
 export const WALK_RESTART_MS = 1000;
+// A blocked walk, one that stood on the same tile or that the game couldn't go on with, is routed again at once this
+// many times, then every JAM_RETRY_MS for as long as the routine runs.
+export const JAM_RESTARTS = 2;
+export const JAM_RETRY_MS = 5 * 60_000;
 export const walkingAgain = message => `${message.replace(/ Đã dừng chuyến đi\.$/, '')} Đang đi lại…`;
+
+export const walkingLater = message => `${message.replace(/ Đã dừng chuyến đi\.$/, '')} Sẽ thử lại sau ${JAM_RETRY_MS / 60_000} phút…`;
 
 export const spotLabel = spot => `${spot.sceneName || `Bản đồ ${spot.sceneId}`} (${spot.tx}, ${spot.ty})`;
 
