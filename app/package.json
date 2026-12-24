@@ -1,7 +1,7 @@
 {
   "name": "auto-mct",
   "productName": "Auto MCT",
-  "version": "0.10.0",
+  "version": "0.11.0",
   "private": true,
   "description": "Desktop app for playing Mộng Chí Tôn H5 and training several accounts in the background",
   "author": "Hieu Le",
