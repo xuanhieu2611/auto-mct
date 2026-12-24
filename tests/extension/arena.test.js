@@ -501,9 +501,11 @@ test('with a third account never started, the two stop after the wait, saying wh
     assert.equal(session.snapshot().outcome, 'stopped');
     assert.equal(session.snapshot().team, null);
   }
-  assert.equal(leader.snapshot().message, 'Chờ 0.01 phút mà còn thiếu 1 tài khoản bấm Liên Đấu 3vs3.');
-  // The member's time runs out a moment later, after the leader stopped.
-  assert.match(second.snapshot().message, /^Chờ 0\.01 phút mà còn thiếu (1|2) tài khoản bấm Liên Đấu 3vs3/);
+  // Their waits run out a moment apart, in either order: the first misses only the third account, and the other may
+  // also miss the one that just stopped.
+  const messages = [leader, second].map(session => session.snapshot().message);
+  for (const message of messages) assert.match(message, /^Chờ 0\.01 phút mà còn thiếu (1|2) tài khoản bấm Liên Đấu 3vs3/);
+  assert.ok(messages.includes('Chờ 0.01 phút mà còn thiếu 1 tài khoản bấm Liên Đấu 3vs3.'));
   assert.ok(statuses.includes('Đang chờ thêm 1 tài khoản bấm Liên Đấu 3vs3…'));
   assert.deepEqual(world.ops.map(([, op]) => op), ['bag', 'bag']);
   assert.equal(world.matches, 0);
