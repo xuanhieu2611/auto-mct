@@ -20,6 +20,7 @@ const SESSIONS = {
   gift: { actions: ['start', 'stop'], busy: ['busy'] },
   daily: { actions: ['saveSettings', 'start', 'stop'], busy: ['busy'] },
   graphics: { actions: ['setOn'], busy: ['busy'] },
+  market: { actions: ['saveSettings', 'start', 'stop'], busy: ['busy'] },
   recovery: { actions: ['stop'], busy: ['busy'] },
 };
 

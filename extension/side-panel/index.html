@@ -35,6 +35,7 @@
       <button type="button" class="rstop" data-proxy="stop-assassin" data-tab="daily" hidden><span class="i-stop" aria-hidden="true"></span>Thích Khách</button>
       <button type="button" class="rstop" data-proxy="stop-arena" data-tab="daily" hidden><span class="i-stop" aria-hidden="true"></span>Liên Đấu 3vs3</button>
       <button type="button" class="rstop" data-proxy="stop-gifts" data-tab="daily" hidden><span class="i-stop" aria-hidden="true"></span>Nhận quà</button>
+      <button type="button" class="rstop" data-proxy="stop-market" data-tab="market" hidden><span class="i-stop" aria-hidden="true"></span>Gian hàng</button>
       <button type="button" class="rstop" data-proxy="auto-upgrade" data-tab="train" hidden><span class="i-stop" aria-hidden="true"></span>Nâng võ công</button>
       <button type="button" class="rstop" data-proxy="stop-travel" data-tab="train" hidden><span class="i-stop" aria-hidden="true"></span>Chuyến đi</button>
     </div>
@@ -48,6 +49,7 @@
         <button type="button" role="tab" id="tab-train" aria-controls="train" aria-selected="true">Luyện</button>
         <button type="button" role="tab" id="tab-dungeon" aria-controls="dungeon" aria-selected="false" tabindex="-1">Phó bản</button>
         <button type="button" role="tab" id="tab-daily" aria-controls="daily" aria-selected="false" tabindex="-1">Hàng ngày</button>
+        <button type="button" role="tab" id="tab-market" aria-controls="market" aria-selected="false" tabindex="-1">Gian hàng</button>
         <button type="button" role="tab" id="tab-settings" aria-controls="settings" aria-selected="false" tabindex="-1" class="tab-settings"><svg class="gear" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true" focusable="false"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg>Cài đặt</button>
       </div>
       <span id="dev-badge" class="dev-badge" lang="en" data-dev-build></span>
@@ -388,6 +390,45 @@
             <ul id="daily-results" class="capabilities" hidden></ul>
 
             <ol id="daily-steps" class="jobs" aria-label="Các việc"></ol>
+          </section>
+
+          <section class="sect" id="market" role="tabpanel" aria-labelledby="tab-market" hidden>
+            <span class="watermark han" aria-hidden="true">市</span>
+            <div class="sect-head">
+              <h2 id="market-heading" class="cal">Mua ở gian hàng</h2>
+              <span class="seal" aria-hidden="true"><span class="seal-face han">市</span></span>
+              <button type="button" class="q" aria-expanded="false" aria-controls="market-note" aria-label="Giải thích mua ở gian hàng">?</button>
+              <span id="market-state" class="state" data-mode="off" role="status" hidden>Tắt</span>
+            </div>
+            <p class="sect-sub">Tìm các món bạn ghi trong gian hàng của người chơi khác. Chạy cùng lúc với Tự Đánh được.</p>
+            <p id="market-note" class="hint" hidden>Auto MCT tìm theo đúng tên món, xem từng gian hàng rồi hiện giá rẻ nhất mỗi cái. Khi bật Tự mua, nó mua từ lô rẻ nhất mỗi cái trở lên, tới khi đủ số lượng muốn có trong hành trang hoặc chạm một giới hạn của bạn. Người bán chỉ bán cả lô, nên lô nhiều hơn số còn thiếu thì bỏ qua. Trước khi mua, nó mở lại gian hàng và chỉ mua khi món, số lượng và giá vẫn y như cũ. Không mua trang bị, đồ khóa, đồ có hạn, hay lô đòi cả đồng lẫn TPoint. Nếu game chưa xác nhận đã mua thì dừng để bạn kiểm tra, không mua lại. Khi Nhiệm vụ, Vận tiêu, Thích Khách, Liên Đấu 3vs3, Nhận quà hoặc một chuyến đi đang chạy thì nó chờ. Phần mua chưa kiểm tra trong game thật.</p>
+
+            <p id="market-status" class="status" role="status" tabindex="-1"></p>
+            <ul id="market-log" class="capabilities" aria-label="Đã mua" hidden></ul>
+
+            <div class="field">
+              <span class="field-head"><span id="market-list-label" class="field-lbl">Món cần mua</span></span>
+              <ol id="market-items" class="mk-list" aria-labelledby="market-list-label"></ol>
+              <button type="button" id="market-add" class="btn btn-ghost btn-small">Thêm món</button>
+            </div>
+
+            <div class="box">
+              <div class="row">
+                <label class="row-label" for="market-buy"><span>Tự mua<small>tắt thì chỉ xem giá</small></span></label>
+                <input id="market-buy" class="switch" type="checkbox" role="switch" aria-controls="market-limits">
+              </div>
+              <div id="market-limits" class="mk-limits" hidden>
+                <label data-market-currency="dong"><span class="field-lbl">Chi tối đa mỗi ngày (đồng)</span><input id="market-cap-dong" class="input" type="number" min="0" step="1" inputmode="numeric"></label>
+                <label data-market-currency="dong"><span class="field-lbl">Luôn giữ lại (đồng)</span><input id="market-floor-dong" class="input" type="number" min="0" step="1" inputmode="numeric"></label>
+                <label data-market-currency="tpoint"><span class="field-lbl">Chi tối đa mỗi ngày (TPoint)</span><input id="market-cap-tpoint" class="input" type="number" min="0" step="1" inputmode="numeric"></label>
+                <label data-market-currency="tpoint"><span class="field-lbl">Luôn giữ lại (TPoint)</span><input id="market-floor-tpoint" class="input" type="number" min="0" step="1" inputmode="numeric"></label>
+                <p id="market-spent" class="field-note"></p>
+              </div>
+              <div class="row">
+                <label class="row-label" for="market-every"><span>Xem lại sau<small>phút, từ 1 đến 120</small></span></label>
+                <input id="market-every" class="input mk-every" type="number" min="1" max="120" step="1" inputmode="numeric">
+              </div>
+            </div>
           </section>
 
           <section id="settings" role="tabpanel" aria-labelledby="tab-settings" hidden>
@@ -965,6 +1006,11 @@
       <button id="start-daily" class="btn btn-ink btn-hero"><span class="i-play" aria-hidden="true"></span><span id="daily-start-label">Bắt đầu</span></button>
       <button id="stop-daily" class="btn btn-stop btn-hero" disabled hidden><span class="i-stop" aria-hidden="true"></span>Dừng</button>
       <p id="daily-dock-note" class="dock-note" hidden></p>
+    </div>
+    <div data-dock="market" hidden>
+      <button id="start-market" class="btn btn-ink btn-hero"><span class="i-play" aria-hidden="true"></span><span id="market-start-label">Bắt đầu xem giá</span></button>
+      <button id="stop-market" class="btn btn-stop btn-hero" disabled hidden><span class="i-stop" aria-hidden="true"></span>Dừng</button>
+      <p id="market-dock-note" class="dock-note" hidden></p>
     </div>
   </div>
 </body>

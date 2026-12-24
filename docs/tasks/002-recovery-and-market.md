@@ -1,6 +1,6 @@
 # Task 002: Recovery and market buying
 
-**Status:** Phase 1 is built and fixture-tested, not yet tried in the live game. The page reload isn't built: until live check 4 passes, a stuck routine is stopped and resumed once without one. Phase 2 isn't built. The user chose recovery and market buying on 2026-12-23 and parked selling and deleting. The recovery rules are in `AGENTS.md`; the market rules aren't yet.
+**Status:** Phase 1 is built and fixture-tested, not yet tried in the live game. The page reload isn't built: until live check 4 passes, a stuck routine is stopped and resumed once without one. Phase 2 is built and fixture-tested, not yet tried in the live game. The user chose recovery and market buying on 2026-12-23 and parked selling and deleting. The rules for both are in `AGENTS.md`.
 
 ## Goal
 
@@ -54,13 +54,16 @@ A panel crash still stops everything, as today. Resuming has no switch: it is ho
 
 ## Phase 2: Market buying (**Mua ở gian hàng**)
 
-- The player lists items by exact ID, each with a highest price per piece, in đồng or TPoint, and a quantity to reach. There is also a spending cap per day for each currency, and a balance never to go below.
-- Start with a **Chỉ xem giá** mode that searches and logs matching lots without buying. Buying is a separate switch, off by default.
-- Skip a lot that asks for both currencies, exceeds the remaining quantity, breaks any limit, or is quality or bound status other than chosen.
-- **Cheapest first**, as the user asked. A pass collects every matching lot for an item, then buys from the lowest price per piece up, until the quantity, cap, or highest price is reached. Đồng and TPoint can't be compared, so each item is bought in the one currency its highest price is set in.
-- Before buying, open the stall again and require the same owner, slot, lot, item, count, and price. Buy once. Confirm by the exact bag gain and the exact currency drop. Anything else stops buying until the player looks.
-- The daily total is saved before the purchase is sent, so a crash or reconnect can't reset the cap.
-- One search at a time, no faster than the client's own spacing, with a pause between full passes. It never buys TPoint or opens a payment page.
+As built, on its own tab, **Gian hàng**:
+
+- The player lists items by their exact name in the game, each with a currency (đồng or TPoint), a highest price per piece, and a count to have in the bag. The first pass that finds one item under that name remembers its ID, and only that ID is bought. A name with several IDs is shown, not bought.
+- **Tự mua** is off by default: a pass then only shows the three cheapest offers per item. With it on, each currency in use needs a daily cap and a balance to keep.
+- **Cheapest first**, as the user asked. A pass collects every matching lot of an item, up to 20 pages of 10 stalls, then buys from the lowest price per piece up. A lot is sold whole, so one over the count still wanted or over a limit is passed over for the next. Đồng and TPoint can't be compared, so each item is bought in one currency.
+- Left out: gear, since two pieces with one name aren't worth the same; bound, timed, or worked-on items; and lots that ask for both currencies.
+- Searching uses the client's own search action. Reading a stall sends the client's own `C.StallView` (2123) without its window, no faster than the client's 320 ms, so nothing flashes on the player's screen. Buying opens the window and presses its own **Mua**, then closes it.
+- The purchase rules, its confirmation, and when it stops are in `AGENTS.md`. The day's spending is kept per character, saved before the press, and given back only when the press never happened.
+- It runs beside Tự Đánh, Tự PK, and Phó bản, and waits during Nhiệm vụ, Vận tiêu, Thích Khách, Liên Đấu 3vs3, Nhận quà, and trips, which confirm by the same bag and balances. It also waits while the player has a stall window open.
+- A pass that fails, such as during a reconnect, is tried again after 30 seconds. A purchase cut off by one ends the run. It doesn't start by itself after the app restarts.
 
 ## Where it goes
 
@@ -68,7 +71,7 @@ A panel crash still stops everything, as today. Resuming has no switch: it is ho
 | --- | --- |
 | Connection watcher and stall page code | `extension/game/`: `connection-page.mjs`, `stall-page.mjs` |
 | Resume and buy decisions | `extension/routines/`: `recovery.mjs`, `market.mjs` |
-| Resume and market sessions | `extension/runner/`: `recovery-session.mjs`, `connection.mjs`, `spend-ledger.mjs`, `walk-retry.mjs`, and a market session, built in `account-sessions.mjs` |
+| Resume and market sessions | `extension/runner/`: `recovery-session.mjs`, `connection.mjs`, `spend-ledger.mjs`, `walk-retry.mjs`, and `market-session.mjs`, built in `account-sessions.mjs` |
 | Tab marks, notifications, reload | `app/` |
 | Labels | `docs/vocabulary.md` first |
 
@@ -88,7 +91,8 @@ Recovery:
 
 Market buying:
 
-6. Browse a stall: does it work away from town, and which TPoint balance (locked or not) does buying use?
+6. **Look only.** With **Tự mua** off, list one common item and start, once in town and once at a training spot with Tự Đánh running. Expect prices that match the game's own Mua hàng window, and Tự Đánh undisturbed. This shows whether stalls answer away from town.
+7. **Buy one.** With **Tự mua** on, list one cheap item in đồng with a count one lot above what the bag has and a small daily cap. Expect one purchase, confirmed. Then the same in TPoint: note whether the locked or unlocked balance falls. The app counts only unlocked TPoint as available until this is known.
 
 ## Done when
 

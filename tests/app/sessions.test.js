@@ -150,12 +150,21 @@ function fakeModules() {
         setOn: on => session.notify({ on }),
         end: () => session.notify({ ends: session.snapshot().ends + 1 }),
       }));
+      const market = fakeSession({
+        phase: 'off', message: '', settings: { items: [], buy: false, cap: { dong: null, tpoint: null }, floor: { dong: null, tpoint: null }, everyMinutes: 5 },
+        rows: [], spent: { dong: 0, tpoint: 0 }, log: [], alert: null,
+      }, session => ({
+        busy: () => session.snapshot().phase !== 'off',
+        saveSettings: settings => session.notify({ settings }),
+        start: () => session.notify({ phase: 'on' }),
+        stop: () => session.notify({ phase: 'off' }),
+      }));
       const recovery = fakeSession({ phase: 'off', routine: null, message: '', link: 'online', alert: null }, session => ({
         busy: () => session.snapshot().phase !== 'off',
         stop: () => session.notify({ phase: 'off', message: 'stopped', link: 'online' }),
         close() {},
       }));
-      const sessions = { training, pk, dungeon, mission, skill, escort, assassin, arena, gift, daily, graphics, recovery };
+      const sessions = { training, pk, dungeon, mission, skill, escort, assassin, arena, gift, daily, graphics, market, recovery };
       created.push(sessions);
       apis.push(api);
       return sessions;
@@ -256,7 +265,7 @@ test('only the account the panel shows has its updates sent, and replies go out 
   assert.deepEqual([...app.panels.values()].flat(), []);
   app.host.receive({ type: 'attach', accountId: 'a' });
   await settle();
-  assert.deepEqual(app.panels.get('a').map(({ session }) => session), ['training', 'pk', 'dungeon', 'mission', 'skill', 'escort', 'assassin', 'arena', 'gift', 'daily', 'graphics', 'recovery']);
+  assert.deepEqual(app.panels.get('a').map(({ session }) => session), ['training', 'pk', 'dungeon', 'mission', 'skill', 'escort', 'assassin', 'arena', 'gift', 'daily', 'graphics', 'market', 'recovery']);
   assert.deepEqual(app.latest('a', 'training').busy, { busy: false, trainingBusy: false, tripBusy: false });
   app.command('a', 'training', 'start', [{}]);
   app.command('b', 'training', 'start', [{}]);
@@ -507,7 +516,7 @@ test('the real sessions build for an account and their snapshots cross a process
   app.addAccount('a');
   app.host.receive({ type: 'attach', accountId: 'a' });
   await settle();
-  for (const session of ['training', 'pk', 'dungeon', 'mission', 'skill', 'escort', 'assassin', 'arena', 'gift', 'daily', 'graphics', 'recovery']) assert.ok(app.latest('a', session).snapshot, session);
+  for (const session of ['training', 'pk', 'dungeon', 'mission', 'skill', 'escort', 'assassin', 'arena', 'gift', 'daily', 'graphics', 'market', 'recovery']) assert.ok(app.latest('a', session).snapshot, session);
   assert.equal(app.latest('a', 'dungeon').busy.busy, false);
   const unknown = app.command('a', 'dungeon', 'start', ['nowhere', null]);
   const script = app.command('a', 'skill', 'eval', ['1']);

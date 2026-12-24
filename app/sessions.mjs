@@ -11,7 +11,8 @@
 //   sent only for the account the panel shows, { type: 'changed' }, sent once when an account the panel showed changes
 //   out of its sight, or { type: 'reply', id, error }, sent for any account; and { type: 'running', accountId, running }
 //   for every account, shown or not, each time whether any of its routines runs changes; and { type: 'link', accountId, link }
-//   and { type: 'alert', accountId, message }, for the tab's mark and a desktop notification, from its Kết nối lại.
+//   and { type: 'alert', accountId, message }, for the tab's mark, from its Kết nối lại, and a
+//   desktop notification, from that or its Mua ở gian hàng.
 // Each account has its own Chrome stand-in, port IDs, and sessions, so nothing waits on another account. Which
 // account the panel shows changes only what is sent, never what runs. Accounts that work together, such as an Arena
 // 3v3 team, read and wait for each other's published state through app/team.mjs, as `api.host.team`.
@@ -38,7 +39,7 @@ const settingsArg = (value) => {
 };
 
 // What a panel may ask of each session, with its arguments checked. Nothing here takes script text.
-function commandsFor({ training, pk, dungeon, mission, skill, escort, assassin, arena, gift, daily, graphics, recovery }, { dungeonById, missionById, RAISES }) {
+function commandsFor({ training, pk, dungeon, mission, skill, escort, assassin, arena, gift, daily, graphics, market, recovery }, { dungeonById, missionById, RAISES }) {
   const dungeonArg = (id) => {
     const chosen = dungeonById(String(id));
     if (!chosen) throw new Error(`Unknown dungeon ${id}`);
@@ -145,6 +146,12 @@ function commandsFor({ training, pk, dungeon, mission, skill, escort, assassin, 
       },
       stop: () => daily.stop(),
     },
+    market: {
+      // The player's list, limits, and Tự mua. The session keeps only known choices.
+      saveSettings: settings => market.saveSettings(settingsArg(settings)),
+      start: () => market.start(),
+      stop: () => market.stop(),
+    },
     recovery: {
       stop: () => recovery.stop(),
     },
@@ -170,6 +177,7 @@ const BUSY = {
   daily: session => ({ busy: session.busy() }),
   // Đồ họa nhẹ never controls the character, so it has nothing to lock.
   graphics: () => ({}),
+  market: session => ({ busy: session.busy() }),
   // A routine waiting for the game to reconnect counts as running, so its account keeps a Stop and the computer awake.
   recovery: session => ({ busy: session.busy() }),
 };
@@ -178,8 +186,8 @@ const BUSY = {
 // An upgrade already sent finishes and is verified under its own rules. Kết nối lại stops first, so nothing goes on again,
 // then Hàng ngày, so it starts no step after
 // the one that stops. Đồ họa nhẹ is a setting, not a routine, so it stays on.
-function stopAll({ training, pk, dungeon, mission, skill, escort, assassin, arena, gift, daily, recovery }) {
-  for (const stop of [recovery.stop, daily.stop, training.stop, training.stopTrip, pk.stop, dungeon.stop, mission.stop, escort.stop, assassin.stop, arena.stop, gift.stop, skill.stopAuto]) {
+function stopAll({ training, pk, dungeon, mission, skill, escort, assassin, arena, gift, daily, market, recovery }) {
+  for (const stop of [recovery.stop, daily.stop, training.stop, training.stopTrip, pk.stop, dungeon.stop, mission.stop, escort.stop, assassin.stop, arena.stop, gift.stop, market.stop, skill.stopAuto]) {
     Promise.resolve().then(stop).catch(() => {});
   }
 }
@@ -226,17 +234,17 @@ export function createSessionHost({ modules, post, version = '' }) {
     post({ type: 'running', accountId, running: now });
   };
   // What the tab strip marks, and news for a player looking elsewhere, each sent once as it changes.
-  const sendLink = (accountId, { link, alert }) => {
+  const sendLink = (accountId, { link }) => {
     const entry = accounts.get(accountId);
-    if (!entry) return;
-    if (entry.link !== link) {
-      entry.link = link;
-      post({ type: 'link', accountId, link });
-    }
-    if (alert && entry.alertId !== alert.id) {
-      entry.alertId = alert.id;
-      post({ type: 'alert', accountId, message: alert.message });
-    }
+    if (!entry || entry.link === link) return;
+    entry.link = link;
+    post({ type: 'link', accountId, link });
+  };
+  const sendAlert = (accountId, name, { alert }) => {
+    const entry = accounts.get(accountId);
+    if (!entry || !alert || entry.alertIds[name] === alert.id) return;
+    entry.alertIds[name] = alert.id;
+    post({ type: 'alert', accountId, message: alert.message });
   };
   const sendAll = (accountId, sessions) => {
     for (const name of Object.keys(BUSY)) update(accountId, name, sessions[name]);
@@ -265,6 +273,7 @@ export function createSessionHost({ modules, post, version = '' }) {
       update(accountId, name, sessions[name]);
       sendRunning(accountId);
       if (name === 'recovery') sendLink(accountId, sessions.recovery.snapshot());
+      if (name === 'recovery' || name === 'market') sendAlert(accountId, name, sessions[name].snapshot());
     }));
     accounts.set(accountId, {
       sessions,
@@ -277,7 +286,8 @@ export function createSessionHost({ modules, post, version = '' }) {
       // Main starts by reading every account as stopped.
       running: false,
       link: 'online',
-      alertId: null,
+      // The last news sent from each session that has any.
+      alertIds: {},
     });
     sendAll(accountId, sessions);
     sendRunning(accountId);

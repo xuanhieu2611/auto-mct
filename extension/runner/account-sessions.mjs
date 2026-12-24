@@ -15,6 +15,7 @@ import { leavePage } from '../game/leave-page.mjs';
 import { missionPage } from '../game/mission-page.mjs';
 import { createNativeUpgrade } from '../game/native-upgrade.mjs';
 import { createPageAdapter } from '../game/page-adapter.mjs';
+import { stallPage } from '../game/stall-page.mjs';
 import { supplyPage } from '../game/supply-page.mjs';
 import { teleportPage } from '../game/teleport-page.mjs';
 import { travelPage } from '../game/travel-page.mjs';
@@ -27,6 +28,7 @@ import { createDungeonSession } from './dungeon-session.mjs';
 import { createEscortSession } from './escort-session.mjs';
 import { createGiftSession } from './gift-session.mjs';
 import { createGraphicsSession } from './graphics-session.mjs';
+import { createMarketSession } from './market-session.mjs';
 import { createMissionSession } from './mission-session.mjs';
 import { createPkSession } from './pk-session.mjs';
 import { createRecoverySession } from './recovery-session.mjs';
@@ -37,8 +39,8 @@ import { createTrainingSession } from './training-session.mjs';
 
 // One account's routine sessions, built on that account's `api`: Võ công, Phó bản, Nhiệm vụ, Vận tiêu, Thích Khách, Liên Đấu 3vs3
 // (only in the desktop app, whose accounts have teammates), Nhận quà, Tự Đánh with its walk back after a death, Tự PK, Hàng ngày, which
-// runs the others one after another, Đồ họa nhẹ, which keeps the game's low graphics values on while switched on, and
-// Kết nối lại, which goes on with whichever of them a lost connection cut off. The
+// runs the others one after another, Đồ họa nhẹ, which keeps the game's low graphics values on while switched on, Mua ở gian hàng, which
+// looks up and buys the player's listed items beside them, and Kết nối lại, which goes on with whichever of them a lost connection cut off. The
 // extension's panel builds them itself; the desktop app builds one set per account in its session host, apart from any panel.
 export function createAccountSessions(api) {
   // Every page that acts goes through the ledger, so a cut-off routine isn't resumed over an unconfirmed spend.
@@ -99,6 +101,16 @@ export function createAccountSessions(api) {
     missionSettings: () => mission.snapshot().settings,
     otherBusy: () => characterBusy() || training.busy(),
   });
+  // Mua ở gian hàng moves nothing, so it runs beside Tự Đánh, Tự PK, and Phó bản. It waits for the routines that confirm
+  // their own spending or gifts by the same bag and balances.
+  const market = createMarketSession({
+    staller: createPageAdapter(api, stallPage), storage: api.storage.local,
+    holder: () => [
+      ['Nhiệm vụ', mission.busy], ['Vận tiêu', escort.busy], ['Thích Khách', assassin.busy], ['Liên Đấu 3vs3', arena.busy],
+      ['Nhận quà', gift.busy], ['chuyến đi', () => training.tripBusy() || training.snapshot().outing?.active === true],
+    ].find(([, running]) => running())?.[0] ?? null,
+    spending: () => ledger.pending() !== null,
+  });
   const connection = createConnection(api);
   const routines = { training, pk, dungeon, mission, escort, assassin, arena, daily };
   const recovery = createRecoverySession({ sessions: routines, connection, ledger });
@@ -115,5 +127,5 @@ export function createAccountSessions(api) {
     }
     return [name, own];
   }));
-  return { ...byPlayer, skill, gift, graphics, recovery };
+  return { ...byPlayer, skill, gift, graphics, market, recovery };
 }

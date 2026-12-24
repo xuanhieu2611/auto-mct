@@ -135,7 +135,7 @@ h1, h2, h3, p, ul, dl, dd, pre { margin: 0; }
 .recovery .rstop { flex: none; margin-inline-start: auto; }
 .recovery :focus-visible { outline-color: var(--band-text); }
 
-/* Tab bar: the brand seal, three tabs that start things, and Cài đặt set apart on the right. A tab shows a dot while
+/* Tab bar: the brand seal, the tabs that start things, and Cài đặt set apart on the right. A tab shows a dot while
    something on it runs. */
 .bar { display: flex; align-items: center; gap: .125rem; padding-inline: .625rem .375rem; background: color-mix(in srgb, var(--paper) 92%, transparent); backdrop-filter: blur(6px); border-bottom: 1px solid var(--line); }
 .brand-seal {
@@ -181,7 +181,7 @@ h1, h2, h3, p, ul, dl, dd, pre { margin: 0; }
 
 /* Developer view: a source checkout shows these, a release never does */
 body:not([data-view='developer']) [data-dev], body:not([data-developer]) [data-dev-build] { display: none !important; }
-/* Compact, so the four tabs still fit beside it at 400 px. */
+/* Compact, so the tabs still fit beside it at 400 px. */
 .dev-badge { flex: none; padding: .15rem .25rem; border: 1px dashed var(--line-strong); border-radius: 3px; font-size: .5rem; font-weight: 600; letter-spacing: .06em; text-transform: uppercase; color: var(--ink-3); }
 .dev { margin-block-start: 1.25rem; padding: .75rem; border: 1px dashed var(--line-strong); border-radius: 4px; }
 .dev > .mini-label { margin-block-end: .5rem; }
@@ -530,6 +530,16 @@ body.dragging, body.dragging * { cursor: grabbing !important; }
 .dadd-about { margin-block: .25rem .5rem; }
 .dadd-about > p + p { margin-block-start: .375rem; }
 .dadd-help { margin-block-start: .375rem; font-size: .75rem; color: var(--ink-3); }
+/* Mua ở gian hàng: one card per item with its name, limits, and the cheapest offers of the last pass. */
+.mk-list { display: grid; gap: .5rem; margin: .25rem 0 .5rem; padding: 0; list-style: none; }
+.mk { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: .5rem; padding: .625rem .75rem .75rem; border: 1px solid var(--line); border-radius: 4px; }
+.mk-head { grid-column: 1 / -1; display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: .375rem; }
+.mk-note, .mk-offers { grid-column: 1 / -1; margin: 0; font-size: .75rem; color: var(--ink-2); overflow-wrap: anywhere; }
+.mk-offers { padding: 0; list-style: none; font-variant-numeric: tabular-nums; }
+.mk-offers li:first-child { font-weight: 600; color: var(--jade); }
+.mk-limits { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .5rem; padding: 0 .75rem .75rem; }
+.mk-limits .field-note { grid-column: 1 / -1; }
+.input.mk-every { width: 4.5rem; text-align: center; }
 /* Hàng ngày: one row per task, in the chain's order: its tick box, name, a line summing up its choices that opens
    where they change, and Chạy, which runs only that task. While it runs alone, the row is marked, shows its status
    with a pulsing dot, and Chạy becomes Dừng. Its last status stays, without the dot, once it ends. */

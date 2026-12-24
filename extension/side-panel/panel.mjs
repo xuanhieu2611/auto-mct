@@ -8,6 +8,7 @@ import { mountDemoPanel } from './demo-panel.mjs';
 import { mountDisplayPanel } from './display-panel.mjs';
 import { mountDungeonPanel } from './dungeon-panel.mjs';
 import { mountEscortPanel } from './escort-panel.mjs';
+import { mountMarketPanel } from './market-panel.mjs';
 import { mountPkPanel } from './pk-panel.mjs';
 import { mountRecoveryPanel } from './recovery-panel.mjs';
 import { mountSkillPanel } from './skill-panel.mjs';
@@ -102,6 +103,8 @@ function mountPanel({ api, sessions }) {
     onChange: skill.sync,
   });
   const recovery = mountRecoveryPanel({ document, session: current.recovery, onChange: skill.sync });
+  // Mua ở gian hàng doesn't control the character, so it neither locks nor waits for the other panels.
+  const market = mountMarketPanel({ document, session: current.market });
   const travel = mountTravelPanel({ document, session: current.training, onChange: skill.sync });
   const showDisplay = mountDisplayPanel({ document, api, graphics: current.graphics, onChange: () => ui?.syncSettings() });
   ui = mountUi(document, api);
@@ -127,6 +130,7 @@ function mountPanel({ api, sessions }) {
     arena.show(next.arena);
     daily.show(next.daily);
     travel.show(next.training);
+    market.show(next.market);
     recovery.show(next.recovery);
     showDisplay(nextApi, next.graphics);
     // Every section has its new account now, so each locks against the others' actual state.
@@ -171,6 +175,7 @@ if (chrome.host?.showAccounts) {
     sessions.assassin.stop();
     sessions.arena.stop();
     sessions.gift.stop();
+    sessions.market.stop();
     sessions.training.stopTrip();
   });
 }
