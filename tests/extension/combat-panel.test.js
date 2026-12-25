@@ -199,6 +199,38 @@ test('PK jump style is only shown with jumping on and saves the choice for the n
   assert.equal(style.disabled, true);
 });
 
+test('the walk between shots offers two choices, saves and starts the chosen one, and needs one-shot farming in an area', async () => {
+  const snap = await snapshotWith({ phase: 'off' });
+  const session = fakeSession(snap);
+  const saves = [], starts = [];
+  session.saveSettings = async settings => saves.push(settings.oneShotWalk);
+  session.start = async settings => starts.push(settings.oneShotWalk);
+  const { byId, copy } = await mount(session);
+  const walk = byId('training-one-shot-walk');
+  const settings = byId('training-players');
+  const change = () => settings.dispatchEvent({ type: 'change' });
+  assert.equal(walk.value, 'loop');
+  assert.doesNotMatch(copy(), /Cách đánh:[^\n]*Tới quái/);
+  walk.value = 'nearest';
+  change();
+  assert.equal(saves.at(-1), 'nearest');
+  assert.ok(byId('set-fight-sum').children[0].children.some(part => part.textContent === 'Tới quái gần nhất'));
+  byId('training-one-shot').checked = false;
+  change();
+  assert.equal(walk.disabled, true);
+  byId('training-one-shot').checked = true;
+  byId('training-whole-map').checked = true;
+  change();
+  assert.equal(walk.disabled, true);
+  byId('training-whole-map').checked = false;
+  change();
+  assert.equal(walk.disabled, false);
+  byId('start-training').click();
+  assert.deepEqual(starts, ['nearest']);
+  session.reply({ phase: 'on' });
+  assert.equal(walk.disabled, true);
+});
+
 test('each Cài đặt section header names what inside it is on, marks spending, and says Tắt otherwise', async () => {
   const snap = await snapshotWith({ phase: 'off' });
   Object.assign(snap.settings, { revive: true, walkBack: false, repair: true, expPill: false, repairStone: false });

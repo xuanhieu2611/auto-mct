@@ -36,7 +36,7 @@ export function mountCombatPanel({
   const playerRow = document.getElementById('training-player-range-row');
   const playerRange = document.getElementById('training-player-range');
   const oneShot = document.getElementById('training-one-shot');
-  const seekMonsters = document.getElementById('training-seek-monsters');
+  const oneShotWalk = document.getElementById('training-one-shot-walk');
   const elites = document.getElementById('training-elites');
   const tenthKill = document.getElementById('training-tenth-kill');
   const jumpRow = document.getElementById('training-jump-row');
@@ -139,7 +139,7 @@ export function mountCombatPanel({
     return {
       targetMode: targetMode.value, interceptName: interceptName.value, wholeMap: wholeMap.checked,
       range: Number(range.value), playerRange: Number(playerRange.value),
-      oneShot: oneShot.checked, seekMonsters: seekMonsters.checked, elites: elites.checked, tenthKill: tenthKill.checked, jumpToPlayers: jumpToPlayers.checked,
+      oneShot: oneShot.checked, oneShotWalk: oneShotWalk.value, elites: elites.checked, tenthKill: tenthKill.checked, jumpToPlayers: jumpToPlayers.checked,
       pkJumpStyle: pkJumpStyle.value,
       spare: { ...Object.fromEntries(spareOptions.map(option => [option.value, option.checked])), names: spareNames(spareNamesInput.value) },
       revive: revive.checked, walkBack: walkBack.checked, repair: repair.checked, repairStone: repairStone.checked, expPill: expPill.checked,
@@ -186,7 +186,7 @@ export function mountCombatPanel({
     range.value = saved.range;
     playerRange.value = saved.playerRange;
     oneShot.checked = saved.oneShot;
-    seekMonsters.checked = saved.seekMonsters;
+    oneShotWalk.value = saved.oneShotWalk;
     elites.checked = saved.elites;
     tenthKill.checked = saved.tenthKill;
     jumpToPlayers.checked = saved.jumpToPlayers;
@@ -234,7 +234,7 @@ export function mountCombatPanel({
       ['fight', 'Cách đánh', [
         elites.checked && ['Tinh Anh'],
         oneShot.checked && ['Một chiêu'],
-        oneShot.checked && !wholeMap.checked && seekMonsters.checked && ['Tới quái gần nhất'],
+        oneShot.checked && !wholeMap.checked && oneShotWalk.value === 'nearest' && ['Tới quái gần nhất'],
         tenthKill.checked && ['Liên trảm 10'],
       ]],
       ['loot', 'Nhặt đồ', [lootToggle.checked && [lootLabel(), !categories().length]]],
@@ -301,8 +301,8 @@ export function mountCombatPanel({
     lootNote.hidden = selected.length > 0;
     revive.disabled = walkBack.disabled = lootToggle.disabled = targetMode.disabled = wholeMap.disabled = range.disabled = playerRange.disabled = locked;
     oneShot.disabled = elites.disabled = tenthKill.disabled = jumpToPlayers.disabled = interceptName.disabled = locked;
-    // It only changes the walks of one-shot farming inside a training area.
-    seekMonsters.disabled = locked || !oneShot.checked || wholeMap.checked;
+    // It only applies to one-shot farming inside a training area.
+    oneShotWalk.disabled = locked || !oneShot.checked || wholeMap.checked;
     for (const option of spareOptions) option.disabled = locked;
     spareNamesInput.disabled = locked;
     repair.disabled = repairStone.disabled = expPill.disabled = potions.disabled = locked;

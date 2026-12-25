@@ -40,6 +40,67 @@ Same spot and settings as the one-minute rerun. Four 60-second samples finished 
 
 The hybrid retained normal target selection and approaches; it patrolled only when there was no ready shot or approach to make. The steering variant redirected 29 patrol legs toward fresh monsters when the regular leg would end out of range of the next available attack. Different starting mob counts and one run per mode make the small hybrid lead inconclusive and do not support replacing the existing Moonwalk with the steering variant. Use credited kills as the primary metric because Liên Trảm streak bonuses can affect EXP independently.
 
+## Simulated walking comparison
+
+Run on 2026-12-24. **This is a simulation, not live evidence.** It compares how **Một chiêu một quái** walks between shots, for each choice in [Cách đi giữa các chiêu](../../extension/README.md#cách-đi-giữa-các-chiêu-experimental).
+
+- **Code:** our real `combatPage` driven by the test fixture. Our rows use the code as committed with this section.
+- **Vua Auto:** our own reimplementation of its fast mode rules from the [static trace](vlcm-master.md), not its code. Its walk to 3 tiles from the target is inferred.
+- **Map:** the real Cổ Mộ Mật Thất collision grid (`gumuzhen.vmap`) around tile `(29, 19)`, training range 15, with monsters spread over +/-20 tiles.
+- **Monsters:** the chase, 12-tile leash, and 5-second respawn rules of the public offline server (VLCM-Offline, commit `c1f38282`). How well they fit the live server is unknown.
+- **Character:** five attack skills at the client table's cooldowns, walking at 150 px/s.
+- **Not modeled:** damage taken, other players, server delays, and loot.
+
+Each row is the mean of six setups: 1, 2, or 4 hits to kill, with monsters chasing only once hit, or also on sight within 6 tiles. Each setup ran 8 seeds of 5 minutes. The 90-monster count was chosen because it gave attack casts per minute close to the live runs at range 6 above; kills did not match as well. Blocks are the distinct 4x4-tile blocks visited per 30 seconds.
+
+| Monsters | Walking | Kills/min | Time standing still | Blocks per 30 s | Monsters following |
+| ---: | --- | ---: | ---: | ---: | ---: |
+| 22 | Đi vòng quanh | 56 | 0% | 29.4 | 1.5 |
+| 22 | Tới quái gần nhất | 80 | 2% | 20.2 | 1.8 |
+| 22 | Vua Auto fast mode | 79 | 6% | 16.6 | 2.7 |
+| 22 | Tới quái chưa đánh | 77 | 0% | 25.7 | 1.8 |
+| 90 | Đi vòng quanh | 135 | 0% | 29.4 | 4.9 |
+| 90 | Tới quái gần nhất | 144 | 42% | 18.3 | 4.7 |
+| 90 | Vua Auto fast mode | 135 | 29% | 19.6 | 6.3 |
+| 90 | Tới quái chưa đánh | 143 | 0% | 29.2 | 5.3 |
+
+In the most crowded setup (90 monsters, 4 hits to kill, chasing on sight), **Tới quái gần nhất** got 82 kills/min but stood still 96% of the time and visited 2.4 blocks per 30 seconds. **Tới quái chưa đánh** got 76 kills/min, stood still under 1% of the time, and visited 22.2 blocks.
+
+With only the one-hit setups (both chase rules, 16 runs per row), the gaps in a crowd are small:
+
+| Monsters | Walking | Kills/min | Time standing still | Blocks per 30 s | Monsters following |
+| ---: | --- | ---: | ---: | ---: | ---: |
+| 22 | Đi vòng quanh | 83 | 0% | 29.4 | 0.3 |
+| 22 | Tới quái gần nhất | 115 | 0% | 20.6 | 0.0 |
+| 22 | Vua Auto fast mode | 121 | 2% | 16.1 | 0.0 |
+| 22 | Tới quái chưa đánh | 113 | 0% | 22.5 | 0.0 |
+| 90 | Đi vòng quanh | 208 | 0% | 29.4 | 1.1 |
+| 90 | Tới quái gần nhất | 214 | 10% | 29.1 | 1.0 |
+| 90 | Vua Auto fast mode | 205 | 26% | 20.9 | 0.8 |
+| 90 | Tới quái chưa đánh | 216 | 0% | 32.3 | 1.2 |
+
+The user, who kills most monsters in one hit, reported standing still far more than the 10% here, so the live spot differs from this model in some way.
+
+In this simulation, **Tới quái chưa đánh** moves more than **Tới quái gần nhất** for about the same or slightly fewer kills. The live test below didn't bear this out, and **Tới quái chưa đánh** was removed.
+
+### Live walking comparison
+
+Measured with a temporary table in the developer view, since removed. It covered only one-shot farming inside a training area. Kills are the client's `combat:death` events crediting the character (`killerId`), traced in a readable live client copy. Standing still is the share of living time with no route and no tile change. EXP is a percentage of a level, so EXP pills and streaks skew it.
+
+Run by the user on 2026-12-24 in Cổ Mộ Mật Thất with no one else training there. One run per choice:
+
+| Walking | Range | Time | EXP/hour | Kills/min | Casts/min | Kills per cast | Tiles/min | Standing still |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Đi vòng quanh | 5 | 5:14 | 3.88% | 286 | 209 | 1.37 | 829 | 6% |
+| Tới quái gần nhất | 10 | 5:12 | 4.12% | 288 | 202 | 1.43 | 257 | 68% |
+| Tới quái chưa đánh (removed) | 10 | 5:16 | 3.41% | 252 | 205 | 1.23 | 699 | 8% |
+
+The loop's shorter range makes its row not directly comparable. The first two tie on kills. **Tới quái chưa đánh** goes toward its nearest unshot monster, but beside one it fell back to the loop, whose points lie on the border of the area; the user saw it stay near an edge, where part of its reach falls outside the area it targets in. That is the likely cause, not a tested one. Casts barely differ, so kills per cast separates the choices here.
+
+**Decision (2026-12-25):** **Đi vòng quanh** stays the default, and **Tới quái gần nhất** now also casts ready area skills first. The user chose this without another live test, so its effect on kills is unmeasured.
+
+In the offline server's skill table (VLCM-Offline `c1f38282`), the area attacks are Chiến Thiên Phục Ma (51013, Thiếu Lâm), Lưỡng Nghi Vạn Tượng (51023, Toàn Chân), Thiên Âm Chấn Hồn (51033, Cổ Mộ), Bích Hải Triều Thanh (51043, Đào Hoa), Sư Tử Hống (53021), and Thiên Hoan Chưởng (53023). All have mode 0, flag 4, a range of 5 tiles, and at most 8 targets, and that server hits around the caster. Not checked against the live server.
+
 ## Level 86 farming comparison
 
 Recorded on 2026-12-08 UTC using the character's EXP counter with Tự Đánh active. Each sample lasted about 5 minutes and 4 seconds. Party, buffs, and other conditions were not controlled.

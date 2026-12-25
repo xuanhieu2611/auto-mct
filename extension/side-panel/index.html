@@ -465,11 +465,14 @@
                       </div>
 
                       <div class="row">
-                        <span class="row-label"><label for="training-seek-monsters"><span>Đi tới quái gần nhất<small>thử nghiệm</small></span></label>
-                          <button type="button" class="q" aria-expanded="false" aria-controls="training-seek-monsters-note" aria-label="Giải thích đi tới quái gần nhất">?</button>
+                        <span class="row-label"><label for="training-one-shot-walk"><span>Cách đi giữa các chiêu<small>thử nghiệm</small></span></label>
+                          <button type="button" class="q" aria-expanded="false" aria-controls="training-one-shot-walk-note" aria-label="Giải thích cách đi giữa các chiêu">?</button>
                         </span>
-                        <input id="training-seek-monsters" class="switch" type="checkbox" role="switch" aria-describedby="training-seek-monsters-note">
-                        <p id="training-seek-monsters-note" class="hint" hidden>Cần bật Một chiêu một quái. Giữa các chiêu, đi tới quái gần nhất chưa bị đánh trong phạm vi luyện thay vì đi vòng quanh. Chỉ đi vòng khi không còn quái nào để tới. Toàn bản đồ vốn đã đi như vậy. Chưa kiểm tra trong game thật.</p>
+                        <span class="sel sel-wide"><select id="training-one-shot-walk" class="input" aria-describedby="training-one-shot-walk-note">
+                          <option value="loop">Đi vòng quanh</option>
+                          <option value="nearest">Tới quái gần nhất</option>
+                        </select></span>
+                        <p id="training-one-shot-walk-note" class="hint" hidden>Cần bật Một chiêu một quái. Đi vòng quanh: đi theo vòng cố định quanh chỗ luyện. Tới quái gần nhất: tới con gần nhất vừa rồi chưa đánh, đứng chờ chiêu khi đã ở sát bên, và ưu tiên chiêu diện rộng khi chiêu đã sẵn sàng và quái trong tầm. Không ảnh hưởng Toàn bản đồ. Tới quái gần nhất đang thử nghiệm.</p>
                       </div>
 
                       <div class="row">
