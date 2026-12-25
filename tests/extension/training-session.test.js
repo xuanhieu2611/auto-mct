@@ -70,9 +70,16 @@ function tripFixture({ here = trainingSpot.sceneId } = {}) {
   };
 }
 
-async function session({ combat = combatFixture('A'), trip = tripFixture(), storage = memoryStorage(), otherBusy, supplier, boss, channeler } = {}) {
+// The game can be read, with the character alive and no prompt open.
+const calmBoss = { command: async () => ({ done: true, dead: false }) };
+
+async function session({ combat = combatFixture('A'), trip = tripFixture(), storage = memoryStorage(), otherBusy, supplier, boss = calmBoss, channeler } = {}) {
   const { createTrainingSession } = await load;
-  return { combat, trip, storage, session: createTrainingSession({ combat, walker: trip.walker, teleport: trip.teleport, storage, otherBusy, supplier, boss, channeler }) };
+  const troubles = [];
+  const settled = [];
+  const onTrouble = (message, { stopped = false } = {}) => troubles.push([stopped ? 'stopped' : 'goes on', message]);
+  return { combat, trip, storage, troubles, settled, session: createTrainingSession({ combat, walker: trip.walker, teleport: trip.teleport,
+    storage, otherBusy, supplier, boss, channeler, onTrouble, settleSpend: () => settled.push(true) }) };
 }
 
 const settle = async () => { for (let i = 0; i < 20; i++) await new Promise(resolve => setImmediate(resolve)); };
@@ -84,19 +91,23 @@ async function checks(t, count) {
   }
 }
 
-for (const scenario of ['confirmed', 'timeout', 'wrong count', 'prompt', 'empty', 'off']) {
+for (const scenario of ['confirmed', 'timeout', 'wrong count', 'unreadable', 'unusable', 'prompt', 'empty', 'off']) {
   test(`Tự Đánh x2 pill: ${scenario}`, async t => {
     t.mock.timers.enable({ apis: ['setTimeout', 'Date'] });
     let count = scenario === 'empty' ? 0 : 3;
     let buff = false;
+    let sent = false;
     const calls = [];
-    const { session: s, combat } = await session({ supplier: {
+    const { session: s, combat, troubles, settled } = await session({ supplier: {
       async command(target, _id, name, args) {
         assert.equal(target.documentId, 'A');
         calls.push(name);
-        if (name === 'exp-read') return { done: true, count, buff, expBuff: buff, cooldown: 0, ready: true };
+        if (name === 'exp-off') return {};
+        if (name === 'exp-read') return { done: !(sent && scenario === 'unreadable'), count, buff, expBuff: buff, cooldown: 0, ready: true };
         assert.equal(name, 'exp-use');
         assert.deepEqual(args, { count: 3 });
+        sent = true;
+        if (scenario === 'unusable') return { unavailable: true, message: 'Không dùng được.' };
         if (scenario === 'confirmed') { count--; buff = true; }
         if (scenario === 'wrong count') { count -= 2; buff = true; }
         return { sent: true, prompted: scenario === 'prompt' };
@@ -105,11 +116,16 @@ for (const scenario of ['confirmed', 'timeout', 'wrong count', 'prompt', 'empty'
     await s.start({ ...settings, expPill: scenario !== 'off' });
     await checks(t, 13);
     const { phase, message, casts } = s.snapshot().training;
-    const stops = ['timeout', 'wrong count', 'prompt'].includes(scenario);
+    const stops = ['unreadable', 'prompt'].includes(scenario);
+    const turnedOff = ['timeout', 'wrong count', 'unusable'].includes(scenario);
     assert.equal(phase, stops ? 'off' : 'on');
     if (stops) assert.match(message, scenario === 'prompt' ? /hộp thoại/ : /Chưa xác nhận/);
     else assert.equal(casts, 13, 'combat status continued through the checks');
     assert.equal(combat.calls.filter(([name]) => name === 'stop').length, Number(stops));
+    assert.deepEqual(troubles.map(([kind]) => kind), stops ? ['stopped'] : turnedOff ? ['goes on'] : []);
+    if (turnedOff) assert.match(troubles[0][1], /Đã tắt Tự dùng Kinh Nghiệm Đơn x2 tới lần Bắt đầu sau\.$/);
+    assert.equal(calls.filter(name => name === 'exp-off').length, Number(turnedOff), 'the running page hears the pill is off');
+    assert.equal(settled.length, Number(turnedOff), 'an unreadable or prompted use stays unconfirmed');
     assert.equal(calls.filter(name => name === 'exp-use').length, ['empty', 'off'].includes(scenario) ? 0 : 1);
     if (scenario === 'off') assert.deepEqual(calls, []);
     await s.stop();
@@ -123,10 +139,11 @@ for (const scenario of ['confirmed', 'new break', 'no repair confirmation', 'wro
     let broken = [{ slot: 1 }];
     let prompted = false;
     const calls = [];
-    const { session: s, trip } = await session({ supplier: {
+    const { session: s, trip, troubles } = await session({ supplier: {
       async command(target, _id, name, args) {
         assert.equal(target.documentId, 'A');
         calls.push(name);
+        if (name === 'stone-off') return {};
         if (name === 'read') return { done: true, broken, repairStoneCount: count };
         if (name === 'stone-read') return { done: true, count, broken, ready: true, prompted };
         if (name === 'start') {
@@ -150,14 +167,19 @@ for (const scenario of ['confirmed', 'new break', 'no repair confirmation', 'wro
     }
     await checks(t, 10);
     const { phase, message } = s.snapshot().training;
-    const fails = ['no repair confirmation', 'wrong count', 'prompt'].includes(scenario);
-    assert.equal(phase, fails ? 'off' : 'on');
-    if (fails) assert.match(message, scenario === 'prompt' ? /hộp thoại.*Đá Mài/ : /Chưa xác nhận.*Đá Mài/);
+    const turnedOff = ['no repair confirmation', 'wrong count'].includes(scenario);
+    assert.equal(phase, scenario === 'prompt' ? 'off' : 'on');
+    if (scenario === 'prompt') assert.match(message, /hộp thoại.*Đá Mài/);
+    assert.deepEqual(troubles.map(([kind]) => kind), scenario === 'prompt' ? ['stopped'] : turnedOff ? ['goes on'] : []);
+    if (turnedOff) assert.match(troubles[0][1], /Chưa xác nhận.*Đá Mài.*Đã tắt Tự dùng Đá Mài/);
+    assert.equal(calls.filter(name => name === 'stone-off').length, Number(turnedOff));
     const uses = scenario === 'new break' ? 2 : Number(!scenario.startsWith('empty') && scenario !== 'stone off');
     assert.equal(calls.filter(name => name === 'stone-use').length, uses);
     if (scenario === 'stone off') assert.equal(calls.includes('stone-read'), false);
-    assert.equal(calls.filter(name => name === 'start').length, Number(scenario === 'empty with repair'));
-    assert.equal(trip.calls.length, scenario === 'empty with repair' ? 2 : 0);
+    // With no Đá Mài left and gear still broken, Sửa đồ takes over once Đá Mài is off.
+    const repairs = ['empty with repair', 'no repair confirmation'].includes(scenario);
+    assert.equal(calls.filter(name => name === 'start').length, Number(repairs));
+    assert.equal(trip.calls.length, repairs ? 2 : 0);
     await s.stop();
   });
 }
@@ -525,20 +547,140 @@ test('rotation skips a Mật Thất floor it is not on, but moves within its own
   await inside.session.stop();
 });
 
-test('an unconfirmed buy stops training and is never retried', async t => {
+test('an unconfirmed buy is never retried, and training goes on at the spot with Mua thuốc off', async t => {
   t.mock.timers.enable({ apis: ['setTimeout'] });
   const items = [{ name: 'Ninh Hoàn', count: 10 }];
   const supplier = supplies({ counts: { 'Ninh Hoàn': 0 } }, { done: false, uncertain: true, message: 'Chưa xác nhận được kết quả.' });
-  const { session: s, trip, combat } = await session({ supplier });
+  const { session: s, trip, combat, troubles } = await session({ supplier });
   await s.start({ ...settings, potions: { enabled: true, items, cap: 120_000 } });
-  await checks(t, 40);
+  await checks(t, 80);
   assert.deepEqual(supplier.calls, [['read', { names: ['Ninh Hoàn'] }], ['start', { op: 'buy', items, cap: 120_000 }]]);
-  assert.equal(trip.calls.length, 1);
-  assert.equal(trip.calls[0][1].npcId, 1639);
-  assert.equal(combat.calls.filter(([name]) => name === 'start').length, 1);
-  assert.equal(s.snapshot().training.message, 'Chưa xác nhận được kết quả.');
+  assert.deepEqual(trip.calls.map(([, given]) => given.npcId ?? given.sceneId), [1639, trainingSpot.sceneId]);
+  assert.equal(combat.calls.filter(([name]) => name === 'start').length, 2);
+  const message = 'Chưa xác nhận được kết quả. Đã tắt Mua thuốc tới lần Bắt đầu sau.';
+  assert.deepEqual(troubles, [['goes on', message]]);
+  assert.deepEqual(s.snapshot().outing, { kind: 'potions', active: false, message });
+  assert.equal(s.snapshot().training.phase, 'on');
+  // It stays off after the connection cuts training off, and a new start tries again.
+  await s.stop();
+  await s.resume();
+  await checks(t, 40);
+  assert.equal(supplier.calls.length, 2);
+  await s.stop();
+  await s.start({ ...settings, potions: { enabled: true, items, cap: 120_000 } });
+  await checks(t, 20);
+  assert.equal(supplier.calls.filter(([name]) => name === 'start').length, 2);
+  await s.stop();
+});
+
+test('a failed repair turns off only Sửa đồ', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const items = [{ name: 'Ninh Hoàn', count: 10 }];
+  const supplier = supplies({ broken: [{ slot: 1 }], counts: { 'Ninh Hoàn': 0 } }, { done: false, message: 'Không đủ đồng.' });
+  const { session: s, troubles } = await session({ supplier });
+  await s.start({ ...settings, repair: true, potions: { enabled: true, items, cap: 120_000 } });
+  await checks(t, 80);
+  assert.deepEqual(supplier.calls.filter(([name]) => name === 'start').map(([, { op }]) => op), ['repair', 'buy']);
+  assert.deepEqual(troubles, [['goes on', 'Không đủ đồng. Đã tắt Sửa đồ tới lần Bắt đầu sau.'], ['goes on', 'Không đủ đồng. Đã tắt Mua thuốc tới lần Bắt đầu sau.']]);
+  assert.equal(s.snapshot().training.phase, 'on');
+  await s.stop();
+});
+
+for (const [why, reply, here] of [
+  ['a prompt after the press', { prompted: true, uncertain: true }, { done: true }],
+  ['a prompt open elsewhere', {}, { message: 'Game đang mở một hộp thoại khác.' }],
+  ['a lost connection', { uncertain: true }, { message: 'Chưa vào game.' }],
+  ['a map loading over an unconfirmed spend', { uncertain: true }, { retry: true, message: 'Hãy chờ bản đồ tải xong.' }],
+  ['a dead character', {}, { done: true, dead: true }],
+]) {
+  test(`a failed errand with ${why} stops training without a walk home`, async t => {
+    t.mock.timers.enable({ apis: ['setTimeout'] });
+    const supplier = supplies({ broken: [{ slot: 1 }] }, { done: false, message: 'Hỏng.', ...reply });
+    const { session: s, trip, combat, troubles } = await session({ supplier, boss: { command: async () => here } });
+    await s.start({ ...settings, repair: true });
+    await checks(t, 40);
+    assert.equal(trip.calls.length, 1, 'no walk settles the spend');
+    assert.equal(combat.calls.filter(([name]) => name === 'start').length, 1);
+    assert.equal(s.busy(), false);
+    assert.equal(troubles.length, 1);
+    assert.equal(troubles[0][0], 'stopped');
+    assert.match(s.snapshot().training.message, /^Hỏng\. .*Tự Đánh đã dừng\.$/);
+  });
+}
+
+test('a failed errand with no way home says both, and stops', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const trip = tripFixture();
+  trip.walker.command = async (_target, _id, name, given) => {
+    trip.calls.push([name, given]);
+    return { active: false, arrived: false, message: 'Không có đường.' };
+  };
+  const { session: s, troubles } = await session({ supplier: supplies({ broken: [{ slot: 1 }] }), trip });
+  await s.start({ ...settings, repair: true });
+  await checks(t, 20);
+  const off = 'Không có đường. Đã tắt Sửa đồ tới lần Bắt đầu sau.';
+  assert.deepEqual(troubles, [['goes on', off], ['stopped', `${off} Chưa về được chỗ luyện. Không có đường.`]]);
   assert.equal(s.busy(), false);
 });
+
+test('a spot that can\'t be reached is skipped, and training goes back to the last one', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout', 'Date'] });
+  const first = { origin, characterId: 3, ...trainingSpot };
+  const blocked = { ...first, sceneId: 20006, sceneName: 'Bãi khác' };
+  const third = { ...first, tx: 90 };
+  const trip = tripFixture();
+  const walk = trip.walker.command;
+  trip.walker.command = async (...args) => {
+    const result = await walk(...args);
+    return args[3]?.sceneId === blocked.sceneId ? { active: false, arrived: false, message: 'Không có đường.' } : result;
+  };
+  const { session: s, troubles } = await session({ trip, combat: combatFixture('A', { live: () => 1 }) });
+  await s.start({ ...settings, spotRotation: true, spots: [first, blocked, third] });
+  await checks(t, 62);
+  assert.deepEqual(trip.calls.map(([, { sceneId, tx }]) => [sceneId, tx]), [[20006, 120], [20005, 120]]);
+  assert.deepEqual(troubles, [['goes on', 'Chưa đến được Bãi khác (120, 40). Không có đường. Bỏ qua chỗ này tới lần Bắt đầu sau.']]);
+  assert.deepEqual(s.snapshot().spot, first);
+  assert.equal(s.snapshot().training.phase, 'on');
+  await checks(t, 130);
+  assert.deepEqual(trip.calls.slice(2).map(([, { sceneId, tx }]) => [sceneId, tx]), [[20005, 90], [20005, 120]]);
+  assert.equal(troubles.length, 1);
+  await s.stop();
+});
+
+for (const kind of ['bossHunt', 'socBau']) {
+  test(`a failed ${kind} goes back to the training channel and spot, and is turned off`, async t => {
+    t.mock.timers.enable({ apis: ['setTimeout', 'Date'], now: Date.parse('2026-12-25T06:05:00Z') });
+    let current = 2;
+    const changes = [];
+    let sceneId = trainingSpot.sceneId;
+    // The look around on channel 1 fails; the check with no arguments, whether training can go on, doesn't.
+    const boss = { command: async (_target, _id, op, args) => (op === 'inspect'
+      ? args && current === 1 ? { message: 'Không đọc được.' } : { done: true, current, sceneId, players: 5, quarry: null }
+      : { done: true, readAt: Date.now(), next: '13:00', secs: 0, rows: [{ id: 5, name: 'Boss thử', map: 'Hoa Sơn', sceneId: 20008, x: 1, y: 2, percent: 100 }] }) };
+    const channeler = { command: async (_target, _id, _op, args) => {
+      if (args.op === 'list') return { done: true, channels: [1, 2], current };
+      changes.push(args.channel);
+      current = args.channel;
+      return { done: true, current };
+    } };
+    const trip = tripFixture();
+    const walk = trip.walker.command;
+    trip.walker.command = async (...args) => {
+      sceneId = args[3].sceneId;
+      return walk(...args);
+    };
+    const { session: s, troubles } = await session({ trip, boss, channeler });
+    await s.start({ ...settings, ...(kind === 'bossHunt' ? { bossHunt: { enabled: true, names: ['Boss thử'] } } : { socBau: true }) });
+    await checks(t, 420);
+    assert.deepEqual(changes, [1, 2]);
+    assert.equal(troubles.length, 1);
+    assert.match(troubles[0][1], kind === 'bossHunt' ? /Đã tắt Săn Boss thế giới/ : /Đã tắt Săn Sóc Báu/);
+    assert.equal(troubles[0][0], 'goes on');
+    assert.equal(trip.calls.at(-1)[1].sceneId, trainingSpot.sceneId);
+    assert.equal(s.snapshot().training.phase, 'on');
+    await s.stop();
+  });
+}
 
 test('Stop cancels an active outing walk without opening the shop or restarting combat', async t => {
   t.mock.timers.enable({ apis: ['setTimeout'] });

@@ -10,26 +10,31 @@ export function createRepairStoneCheck(command, canSend) {
   });
 }
 
-// One checker per item per combat run. A sent request can only be confirmed or stop the run.
+// One checker per item per combat run. `poll` resolves with nothing while all is well, or with { message, off }.
+// With `off`, only this item's use ends and training goes on: its use can't be confirmed though the game can be read,
+// or the item can't be used. Without it, training stops: a prompt shows, or the game can't be read.
 export function createBagUseCheck(command, canSend, { key, name, shouldUse, confirmed, readArgs }) {
-  const unconfirmed = `Chưa xác nhận được đã dùng đúng một ${name}. Tự Đánh đã dừng; hãy kiểm tra trong game.`;
-  const prompted = `Game hiện hộp thoại khi bật Tự dùng ${name}. Tự Đánh đã dừng.`;
+  const off = reason => ({ off: true, message: `${reason} Đã tắt Tự dùng ${name} tới lần Bắt đầu sau.` });
+  const doubt = `Chưa xác nhận được đã dùng đúng một ${name}.`;
+  const unconfirmed = () => off(`${doubt} Hãy kiểm tra trong game.`);
+  const prompted = { message: `Game hiện hộp thoại khi bật Tự dùng ${name}. Tự Đánh đã dừng.` };
   let pending = null;
   let checking = false;
   let nextCheck = 0;
   return {
+    key,
     busy: () => checking || pending !== null,
     async poll(active) {
-      if (!active) return pending ? unconfirmed : undefined;
+      if (!active) return pending ? unconfirmed() : undefined;
       if (!pending && Date.now() < nextCheck) return;
       checking = true;
       try {
         const facts = await command(`${key}-read`, readArgs?.(pending));
         if (facts.prompted) return prompted;
         if (pending) {
-          if (Date.now() >= pending.until) return unconfirmed;
-          if (!facts.done) return;
-          if (facts.count !== pending.count && facts.count !== pending.count - 1) return unconfirmed;
+          const late = Date.now() >= pending.until;
+          if (!facts.done) return late ? { message: `${doubt} Tự Đánh đã dừng; hãy kiểm tra trong game.` } : undefined;
+          if (late || (facts.count !== pending.count && facts.count !== pending.count - 1)) return unconfirmed();
           if (facts.count === pending.count - 1 && confirmed(facts)) pending = null;
           return;
         }
@@ -39,10 +44,10 @@ export function createBagUseCheck(command, canSend, { key, name, shouldUse, conf
         pending = { count: facts.count, until: Date.now() + CONFIRM_MS };
         const sent = await command(`${key}-use`, { count: pending.count });
         if (sent.prompted) return prompted;
-        if (sent.unavailable) return `${sent.message} Tự Đánh đã dừng.`;
+        if (sent.unavailable) return off(sent.message);
         if (sent.sent !== true) pending = null; // The adapter rechecked and did not send.
       } catch {
-        return `Không kiểm tra được ${name}. Tự Đánh đã dừng; hãy kiểm tra trong game.`;
+        return { message: `Không kiểm tra được ${name}. Tự Đánh đã dừng; hãy kiểm tra trong game.` };
       } finally {
         checking = false;
       }

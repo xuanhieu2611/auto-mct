@@ -247,6 +247,31 @@ test('nothing goes on after Stop, a normal end, a finished run, or an unconfirme
   assert.equal(spent.sessions.training.resumes, 0);
 });
 
+test('news of a failure is told at once, and why a routine stopped only when no drop explains it', async () => {
+  const { sessions, link, recovery } = recovering();
+  sessions.training.start();
+  await tick(15);
+  recovery.trouble('Đã tắt Mua thuốc.');
+  assert.deepEqual(recovery.snapshot().alert, { id: 1, message: 'Đã tắt Mua thuốc.' });
+  recovery.trouble('Hộp thoại. Đã dừng.', { stopped: true });
+  assert.equal(recovery.snapshot().alert.id, 1);
+  sessions.training.set({ phase: 'off' });
+  await until(() => recovery.snapshot().alert.id === 2);
+  assert.equal(recovery.snapshot().message, 'Hộp thoại. Đã dừng.');
+  assert.equal(sessions.training.resumes, 0);
+
+  sessions.training.start();
+  await tick(15);
+  recovery.trouble('Không đọc được game.', { stopped: true });
+  Object.assign(link, { state: 'reconnecting' });
+  sessions.training.set({ phase: 'off' });
+  await until(() => recovery.snapshot().phase === 'waiting');
+  Object.assign(link, online);
+  await until(() => sessions.training.resumes === 1);
+  assert.equal(recovery.snapshot().alert.id, 2, 'the drop explains it');
+  recovery.close();
+});
+
 test('Stop while waiting gives up, and another character or place ends the wait with news', async () => {
   for (const [change, resumes] of [[{ state: 'online', characterId: 7 }, 0], [{ state: 'kicked', reason: 'ở nơi khác', elsewhere: true }, 0]]) {
     const { sessions, link, recovery, lefts } = recovering();

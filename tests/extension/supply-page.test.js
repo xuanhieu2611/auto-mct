@@ -136,6 +136,13 @@ test('x2 use is pinned to the training run, rechecks every EXP buff and cooldown
   assert.equal(call('exp-read').count, 2);
   assert.equal(use().sent, true);
   assert.deepEqual(actions, [['use', 114, 1]]);
+  let off = 0;
+  run.expOff = () => off++;
+  call('exp-off');
+  assert.equal(off, 1);
+  run.runId = 'other-run';
+  call('exp-off');
+  assert.equal(off, 1, 'another run keeps its pill');
 });
 
 test('Đá Mài use checks the pinned run, bag count and worn durability before using the lowest bag slot', t => {
@@ -262,6 +269,7 @@ test('a dialog after repair stops as uncertain, without answering or retrying', 
   assert.equal(f.poll().active, true);
   const result = f.poll();
   assert.equal(result.uncertain, true);
+  assert.equal(result.prompted, true);
   assert.equal(result.done, false);
   assert.equal(f.poll().active, false);
   assert.deepEqual(f.actions.filter(([action]) => action === 'repair'), [['repair']]);

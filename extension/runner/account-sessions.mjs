@@ -94,6 +94,8 @@ export function createAccountSessions(api) {
     storage: api.storage.local,
     otherBusy: characterBusy,
     refreshBlocked: () => characterBusy() || daily.busy(),
+    onTrouble: (message, options) => recovery.trouble(message, options),
+    settleSpend: () => ledger.clear(),
   });
   const daily = createDailySession({
     steps: dailySteps({ mission, dungeon, escort, assassin, arena, gift, training }),

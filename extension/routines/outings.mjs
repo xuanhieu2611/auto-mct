@@ -115,6 +115,14 @@ export const outingStartMessage = kind => ({
   socBau: 'Đang chuẩn bị săn Sóc Báu…', spot: 'Đang đổi chỗ luyện…',
 })[kind];
 
+const outingName = kind => ({
+  repair: 'Sửa đồ', potions: 'Mua thuốc', boss: 'Săn Boss thế giới', socBau: 'Săn Sóc Báu',
+})[kind];
+
+// A failed outing isn't tried again until the player's next Bắt đầu.
+export const outingOffMessage = (kind, reason) => `${reason} Đã tắt ${outingName(kind)} tới lần Bắt đầu sau.`;
+export const spotSkippedMessage = (spot, reason) => `Chưa đến được ${spotLabel(spot)}. ${reason} Bỏ qua chỗ này tới lần Bắt đầu sau.`;
+
 // Why an outing that is due doesn't start from a floor whose teleport back needs the player's approval.
 export const outingHeldMessage = (kind, home) => `Chưa đi ${({
   repair: 'sửa đồ', potions: 'mua thuốc', boss: 'săn Boss thế giới', socBau: 'săn Sóc Báu',

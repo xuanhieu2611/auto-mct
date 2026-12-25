@@ -1,7 +1,7 @@
 import { DUNGEONS } from '../routines/dungeon.mjs';
 import {
-  bossRound, BOSS_REFRESH_MS, BOSS_WINDOW_MS, nextOuting, nextSpot, outingHeldMessage, outingStartMessage, outingSupply,
-  potionBuyList, rotationSpots, socSlot, SUPPLY_POLL_MS,
+  bossRound, BOSS_REFRESH_MS, BOSS_WINDOW_MS, nextOuting, nextSpot, outingHeldMessage, outingOffMessage, outingStartMessage,
+  outingSupply, potionBuyList, rotationSpots, sameSpot, socSlot, spotSkippedMessage, SUPPLY_POLL_MS,
 } from '../routines/outings.mjs';
 import { runBossOuting } from './boss-outing.mjs';
 import { createReturnTrip } from './return-trip.mjs';
@@ -19,9 +19,12 @@ const pause = ms => new Promise(resolve => setTimeout(resolve, ms));
 const stopped = 'Đã dừng chuyến phụ.';
 
 // Watch the combat run's pinned document. Only an actual outing takes over character control.
+// An outing that fails is turned off in `schedule.off`, or its spot added to `schedule.badSpots`, until the player's next
+// start, and training goes on at its spot. It stops only with a prompt open, the game unreadable, the character dead,
+// or no way back. `onTrouble(message, { stopped })` hears of each.
 // `socDone(key)` says whether a Sóc Báu slot is done for the account, and `markSocDone(key)` records it.
 export function createTrainingOutings({ supplier, walker, teleport, runner, boss, channeler, combat, blocked, resume, onState, onBossList, afterDeath,
-  socDone = () => false, markSocDone = () => {} }) {
+  socDone = () => false, markSocDone = () => {}, onTrouble = () => {} }) {
   let watch = null;
   let outing = null;
 
@@ -103,6 +106,19 @@ export function createTrainingOutings({ supplier, walker, teleport, runner, boss
     return result;
   }
 
+  // After a failed errand: why training can't go on from here, or ''. An unconfirmed spend gets no second look. If the
+  // connection dropped, no walk may start, since that would settle the spend for Kết nối lại, which must not resume over it.
+  async function stuckHere(s, { prompted, uncertain }) {
+    const stop = 'Tự Đánh đã dừng.';
+    if (prompted) return stop;
+    for (let tries = 1; ; tries++) {
+      const here = await boss?.command(s.target, s.id, 'inspect').catch(() => null);
+      if (here?.done) return here.dead ? `Nhân vật đã chết. ${stop}` : '';
+      if (!here?.retry || uncertain || s.cancelled || tries >= 30) return `${here?.message || 'Không đọc được trạng thái game.'} ${stop}`;
+      await wait(s, 1000);
+    }
+  }
+
   async function readList(s) {
     const result = await leg(s, boss, { op: 'list' });
     if (!s.cancelled && result?.done) onBossList(result.rows);
@@ -115,6 +131,7 @@ export function createTrainingOutings({ supplier, walker, teleport, runner, boss
     const lead = outingStartMessage(kind);
     let message = lead;
     let death;
+    let trained = false;
     try {
       show(lead);
       await runner.stop();
@@ -127,10 +144,36 @@ export function createTrainingOutings({ supplier, walker, teleport, runner, boss
         message = 'Một chức năng khác đang chạy. Không bắt đầu chuyến phụ.';
         return;
       }
-      const rotating = kind === 'spot';
-      const destination = rotating ? nextSpot(rules.spots, home) : home;
-      if (rotating) {
-        show(`${lead} ${spotLabel(destination)}`);
+      // Turns off what failed and says so, or returns false when training can't go on from here.
+      const setAside = async (failed, reason, turnOff) => {
+        message = reason;
+        const problem = await stuckHere(s, failed);
+        if (s.cancelled) return false;
+        if (problem) {
+          message = `${message} ${problem}`;
+          return false;
+        }
+        message = turnOff();
+        onTrouble(message);
+        show(`${message} Đang về chỗ luyện…`);
+        return true;
+      };
+      let failed = null;
+      if (kind === 'spot') {
+        const next = nextSpot(rules.spots, home);
+        show(`${lead} ${spotLabel(next)}`);
+        const moved = await leg(s, walker, { ...next, vipFlight: true, handOver: true }, true);
+        if (s.cancelled) return;
+        if (moved.arrived === true) {
+          const problem = await resume(settings, target, next);
+          trained = !problem;
+          message = problem || `Đã đổi chỗ luyện: ${spotLabel(next)}.`;
+          return;
+        }
+        if (!await setAside(moved, `Chưa đến được chỗ luyện mới. ${moved.message}`, () => {
+          schedule.badSpots.push(next);
+          return spotSkippedMessage(next, moved.message);
+        })) return;
       } else if (kind === 'boss') {
         const roundAt = schedule.roundAt;
         schedule.huntedAt = roundAt;
@@ -138,16 +181,17 @@ export function createTrainingOutings({ supplier, walker, teleport, runner, boss
         if (s.cancelled) return;
         message = result.message;
         if (result.death) { death = result.death; return; }
-        if (!result.done) return;
-        const reply = await readList(s);
-        if (s.cancelled) return;
-        if (!reply?.done && !reply?.unavailable) {
-          message = reply?.message || 'Không đọc được danh sách boss.';
-          return;
-        }
-        schedule.roundAt = bossRound(reply);
-        schedule.refreshAt = Date.now() + BOSS_REFRESH_MS;
-        show(`${message} Đang về chỗ luyện…`);
+        if (result.done) {
+          const reply = await readList(s);
+          if (s.cancelled) return;
+          if (!reply?.done && !reply?.unavailable) {
+            message = reply?.message || 'Không đọc được danh sách boss.';
+            failed = {};
+          } else {
+            schedule.roundAt = bossRound(reply);
+            schedule.refreshAt = Date.now() + BOSS_REFRESH_MS;
+          }
+        } else failed = result;
       } else if (kind === 'socBau') {
         const result = await runSocOuting({ s, settings, slot, boss, channeler, walker, combat, leg, wait, show });
         if (s.cancelled) return;
@@ -155,35 +199,42 @@ export function createTrainingOutings({ supplier, walker, teleport, runner, boss
         // A death also ends the slot, so walk-back doesn't start the sweep over.
         if (result.done || result.death) markSocDone(slot.key);
         if (result.death) { death = result.death; return; }
-        if (!result.done) return;
-        show(`${message} Đang về chỗ luyện…`);
+        if (!result.done) failed = result;
       } else {
         const { npcId, action } = outingSupply(kind, settings);
         const { origin, characterId } = target;
         const atNpc = await leg(s, walker, { origin, characterId, sceneId: 20002, sceneName: 'Tương Dương', npcId, vipFlight: true }, true);
         if (s.cancelled) return;
         message = atNpc.message;
-        if (atNpc.arrived !== true) return;
-
-        const supplied = await leg(s, supplier, action);
-        if (s.cancelled) return;
-        message = supplied.message;
-        if (supplied.done !== true || supplied.uncertain === true || supplied.unstocked === true) return;
-        show(`${message} Đang về chỗ luyện…`);
+        if (atNpc.arrived !== true) failed = atNpc;
+        else {
+          const supplied = await leg(s, supplier, action);
+          if (s.cancelled) return;
+          message = supplied.message;
+          if (supplied.done !== true || supplied.uncertain === true || supplied.unstocked === true) failed = supplied;
+        }
       }
-      const arrived = rotating ? await leg(s, walker, { ...destination, vipFlight: true, handOver: true }, true) : await goHome(s, home);
+      if (failed) {
+        const reason = message;
+        if (!await setAside(failed, reason, () => {
+          schedule.off.add(kind);
+          return outingOffMessage(kind, reason);
+        })) return;
+      } else if (kind !== 'spot') show(`${message} Đang về chỗ luyện…`);
+      const arrived = await goHome(s, home);
       if (s.cancelled) return;
       if (arrived.arrived !== true) {
-        message = rotating ? `Chưa đến được chỗ luyện mới. ${arrived.message}` : `${message} Chưa về được chỗ luyện. ${arrived.message}`;
+        message = `${message} Chưa về được chỗ luyện. ${arrived.message}`;
         return;
       }
-      const problem = await resume(settings, target, destination);
-      if (rotating) message = problem || `Đã đổi chỗ luyện: ${spotLabel(destination)}.`;
-      else if (problem) message = `${message} ${problem}`;
+      const problem = await resume(settings, target, home);
+      trained = !problem;
+      if (problem) message = `${message} ${problem}`;
     } catch {
       message = 'Mất liên lạc trong chuyến phụ. Hãy kiểm tra trong game trước khi thử lại.';
     } finally {
       outing = null;
+      if (!trained && !death && !s.cancelled) onTrouble(message, { stopped: true });
       onState({ kind, active: false, message: s.cancelled ? s.stopMessage ?? stopped : message ?? death?.message });
       if (death && !s.cancelled) await afterDeath(death);
     }
@@ -232,17 +283,21 @@ export function createTrainingOutings({ supplier, walker, teleport, runner, boss
     watch(target, home, settings, initial, schedule) {
       unwatch();
       if (!home || settings.map) return;
-      const names = settings.potions?.enabled === true ? potionBuyList(settings.potions).map(({ name }) => name) : [];
-      const readSupplies = !!supplier && (settings.repair === true || names.length > 0);
+      const { off, badSpots } = schedule;
+      const names = settings.potions?.enabled === true && !off.has('potions') ? potionBuyList(settings.potions).map(({ name }) => name) : [];
+      const readSupplies = !!supplier && ((settings.repair === true && !off.has('repair')) || names.length > 0);
       // Rotation never pays: a floor entered only through a teleport NPC counts only while training is already on it.
-      const spots = rotationSpots(settings, target).filter(({ sceneId }) => sceneId === home.sceneId || !entryFor(sceneId));
+      const spots = rotationSpots(settings, target).filter(spot => (spot.sceneId === home.sceneId || !entryFor(spot.sceneId))
+        && !badSpots.some(bad => sameSpot(bad, spot)));
       const rotates = spots.length >= 2 && !dungeonScenes.has(home.sceneId);
-      const hunts = !!(boss && channeler && combat && settings.bossHunt?.enabled && !dungeonScenes.has(home.sceneId));
-      const socs = !!(boss && channeler && combat && settings.socBau === true && !dungeonScenes.has(home.sceneId));
+      const hunts = !!(boss && channeler && combat && settings.bossHunt?.enabled && !off.has('boss') && !dungeonScenes.has(home.sceneId));
+      const socs = !!(boss && channeler && combat && settings.socBau === true && !off.has('socBau') && !dungeonScenes.has(home.sceneId));
       if (!readSupplies && !rotates && !hunts && !socs) return;
       const id = crypto.randomUUID();
       const own = watch = { id, target, home, settings, schedule, hunts, socs,
-        rules: { ...settings, spots, spotRotation: rotates, socBau: socs }, rotates, readSupplies };
+        rules: { ...settings, spots, spotRotation: rotates, socBau: socs, bossHunt: hunts ? settings.bossHunt : null,
+          repair: settings.repair === true && !off.has('repair'), potions: names.length ? settings.potions : null },
+        rotates, readSupplies };
       observe(initial);
       if (!readSupplies && !hunts && !socs) return;
       async function poll() {

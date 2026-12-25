@@ -109,29 +109,38 @@ export async function runSocOuting({ s, settings, slot, boss, channeler, walker,
     return outcome ? { next: true } : { message: fault || fought.message };
   }
 
-  for (const [index, channel] of channels.entries()) {
-    if (s.cancelled) return {};
-    if (Date.now() >= slot.endAt) break;
-    const label = `Sóc Báu: kênh ${index + 1}/${channels.length}`;
-    show(label);
-    if (channel !== homeChannel) {
-      const changed = await switchTo(channel);
+  // Resolves with why the sweep failed, if it did.
+  async function sweep() {
+    for (const [index, channel] of channels.entries()) {
       if (s.cancelled) return {};
-      if (!changed.done) {
-        if (changed.refused) { show(`${label}. ${changed.message}`); continue; }
-        return { message: changed.message };
+      if (Date.now() >= slot.endAt) break;
+      const label = `Sóc Báu: kênh ${index + 1}/${channels.length}`;
+      show(label);
+      if (channel !== homeChannel) {
+        const changed = await switchTo(channel);
+        if (s.cancelled) return {};
+        if (!changed.done) {
+          if (changed.refused) { show(`${label}. ${changed.message}`); continue; }
+          return { message: changed.message };
+        }
       }
+      const result = await visit(channel, label);
+      if (s.cancelled) return {};
+      if (result.death) { death = result.death; break; }
+      if (!result.next) return { message: result.message };
+      visited++;
     }
-    const result = await visit(channel, label);
-    if (s.cancelled) return {};
-    if (result.death) { death = result.death; break; }
-    if (!result.next) return { message: result.message };
-    visited++;
+    return {};
   }
+
+  const { message: failure } = await sweep();
   if (s.cancelled) return {};
   if (death) return { death };
+  // After a failure too, since training goes on from there.
   const home = await switchTo(homeChannel);
   if (s.cancelled) return {};
-  if (!home.done) return { message: `Chưa về được kênh luyện. ${home.message}` };
+  if (failure || !home.done) {
+    return { message: [failure, !home.done && `Chưa về được kênh luyện. ${home.message}`].filter(Boolean).join(' ') };
+  }
   return { done: true, message: `Đã săn Sóc Báu: hạ ${kills} con, qua ${visited}/${channels.length} kênh.` };
 }

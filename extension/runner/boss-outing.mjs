@@ -140,39 +140,48 @@ export async function runBossOuting({ s, settings, roundAt, boss, channeler, wal
     return outcome ? { next: fresh } : { message: fault || fought.message };
   }
 
-  for (const channel of bossChannels(homeChannel, listed.channels)) {
-    if (s.cancelled) return {};
-    if (channel !== homeChannel) {
-      const changed = await switchTo(channel);
+  // Resolves with why the sweep failed, if it did.
+  async function sweep() {
+    for (const channel of bossChannels(homeChannel, listed.channels)) {
       if (s.cancelled) return {};
-      if (!changed.done) {
-        if (changed.refused) { show(changed.message); continue; }
-        return { message: changed.message };
+      if (channel !== homeChannel) {
+        const changed = await switchTo(channel);
+        if (s.cancelled) return {};
+        if (!changed.done) {
+          if (changed.refused) { show(changed.message); continue; }
+          return { message: changed.message };
+        }
       }
-    }
-    let reply = await readList(s);
-    if (s.cancelled) return {};
-    if (!reply?.done) return { message: reply?.message || 'Không đọc được danh sách boss.' };
-    const done = new Set();
-    let row;
-    while (!s.cancelled && (row = bossChoice(reply.rows, names, done, Date.now() <= roundAt + BOSS_WINDOW_MS))) {
-      const result = await visit(row, reply, channel);
-      if (s.cancelled) return {};
-      if (result.death) { death = result.death; break; }
-      if (!result.next) return { message: result.message };
-      done.add(row.id);
-      // Refresh before choosing again; the next boss's HP may have changed during the fight.
-      if (!bossChoice(result.next.rows, names, done)) break;
-      reply = await readList(s);
+      let reply = await readList(s);
       if (s.cancelled) return {};
       if (!reply?.done) return { message: reply?.message || 'Không đọc được danh sách boss.' };
+      const done = new Set();
+      let row;
+      while (!s.cancelled && (row = bossChoice(reply.rows, names, done, Date.now() <= roundAt + BOSS_WINDOW_MS))) {
+        const result = await visit(row, reply, channel);
+        if (s.cancelled) return {};
+        if (result.death) { death = result.death; break; }
+        if (!result.next) return { message: result.message };
+        done.add(row.id);
+        // Refresh before choosing again; the next boss's HP may have changed during the fight.
+        if (!bossChoice(result.next.rows, names, done)) break;
+        reply = await readList(s);
+        if (s.cancelled) return {};
+        if (!reply?.done) return { message: reply?.message || 'Không đọc được danh sách boss.' };
+      }
+      if (death) break;
     }
-    if (death) break;
+    return {};
   }
+
+  const { message: failure } = await sweep();
   if (s.cancelled) return {};
+  // After a failure too, since training goes on from there.
   const home = await switchTo(homeChannel);
   if (s.cancelled) return {};
-  if (!home.done) return { message: `Chưa về được kênh luyện. ${home.message}` };
+  if (failure || !home.done) {
+    return { message: [failure, !home.done && `Chưa về được kênh luyện. ${home.message}`].filter(Boolean).join(' ') };
+  }
   const summary = `Đã săn Boss thế giới: hạ ${kills} boss.${crowds ? ` Bỏ qua ${crowds} boss vì đông người chơi.` : ''}`;
   return death ? { death } : { done: true, message: summary };
 }

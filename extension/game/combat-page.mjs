@@ -330,6 +330,8 @@ export function combatPage(command, origin, characterId, runId, settings = {}) {
 
   const blockingDialog = () => visible('[aria-modal="true"], .it-prompt, .npc-dialog, .modal, .confirm');
   let stoneUsePending = false;
+  let pillsOn = expPill === true;
+  let promptStopped = false;
   const bagUsePrompt = () => blockingDialog() || visible('.lt-tip, .lt-submit, .pb-alert, .pk-revive, .pb-revive, .pt-alert');
   const bagUsePromptButtons = () => [...document.querySelectorAll('button')].some(node => isVisible(node)
       && ['Xác nhận', 'Đồng ý', 'Hủy', 'Hủy bỏ'].includes(node.textContent?.trim()));
@@ -2002,7 +2004,10 @@ export function combatPage(command, origin, characterId, runId, settings = {}) {
       return;
     }
     if (stoneUsePending && (bagUsePrompt() || bagUsePromptButtons())) return; // The supply poll stops without answering.
-    if (expPill === true && bagUsePrompt()) return stop(expPromptMessage);
+    if (pillsOn && bagUsePrompt()) {
+      promptStopped = true;
+      return stop(expPromptMessage);
+    }
     if (player.dead) return handleDeath();
     const revived = death !== null;
     if (death) {
@@ -2365,7 +2370,7 @@ export function combatPage(command, origin, characterId, runId, settings = {}) {
   }
 
   const status = () => ({
-    active, message, casts, sentToTown, deaths, events: events.map(event => ({ ...event })),
+    active, message, casts, sentToTown, ...(promptStopped && { promptStopped }), deaths, events: events.map(event => ({ ...event })),
     ...(!anywhere && { liveInRange: liveInRange() }),
     ...(lootAside && { looting: active && looting() }),
     ...(watchesPlayers && { intercepting: !!intercept || interceptReturning }),
@@ -2406,6 +2411,7 @@ export function combatPage(command, origin, characterId, runId, settings = {}) {
     }),
     ...(expPill === true && !map && {
       expState: bagUseState,
+      expOff() { pillsOn = false; },
       expEmpty() {
         if (!active || notedEmptyPills) return;
         notedEmptyPills = true;

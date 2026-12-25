@@ -161,6 +161,8 @@ Tự PK reuses Tự Đánh's labels where the idea is the same. Its choices are 
 | map | bản đồ | |
 | channel | kênh | The game's channel picker lists the server's channels. |
 | World boss information | Thông tin BOSS | The game's tab within Hoạt động. |
+| An outing or bag item turned off after it failed | **Đã tắt … tới lần Bắt đầu sau.** | Names the switch, after the reason. |
+| A spot rotation can't reach | **Bỏ qua chỗ này tới lần Bắt đầu sau.** | After the reason. |
 | World boss outing progress | **Boss thế giới: … ở … (kênh n)** | Shows the current boss, map, and channel. |
 | gate | cổng | |
 | floor (Doanh Trại, Mê Cung) | tầng | |

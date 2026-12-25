@@ -2615,6 +2615,19 @@ test('both training modes keep casting with a pop-up open and wait if the game b
   }
 });
 
+test('a pop-up stops training with the x2 pill on and says so, but not once the pill is turned off', async () => {
+  for (const off of [false, true]) {
+    const t = fixture((await loadPage).combatPage);
+    t.addMonster(11, 12);
+    assert.equal(t.startWith({ expPill: true }).active, true);
+    if (off) t.win[Symbol.for('auto-mct.combat-run')].expOff();
+    t.dom.querySelectorAll = selector => (selector.includes('.it-prompt') ? [{ getClientRects: () => [{}] }] : []);
+    t.step();
+    assert.equal(t.command('status').active, off);
+    assert.equal(t.command('status').promptStopped, off ? undefined : true);
+  }
+});
+
 test('an open confirmation still blocks starting a new session and automatic revival', async () => {
   const t = fixture((await loadPage).combatPage);
   const reviveClicks = t.revivePrompt();

@@ -66,6 +66,8 @@ export function createRecoverySession({ sessions, connection, ledger, reload = n
       mark: undefined, stillMs: 0, stuck: false, restarting: false, graceUntil: 0,
       // Resumes in a row that ended within a minute, when the last one began, and whether it never ran.
       shorts: 0, resumedAt: null, failed: false,
+      // Why it ended, when the routine itself said so.
+      halted: '',
     };
     jams = 0;
     ledger.clear();
@@ -106,7 +108,9 @@ export function createRecoverySession({ sessions, connection, ledger, reload = n
         const link = await connection.read();
         if (over(own)) return end(own);
         // A resume the game wasn't ready for ends at once; it gets another try too.
-        if (!wasCut(link, own.documentId) && !own.failed && ranMs >= T.begin) return end(own);
+        if (!wasCut(link, own.documentId) && (own.halted || (!own.failed && ranMs >= T.begin))) {
+          return end(own, own.halted, own.halted !== '');
+        }
       }
       const what = ledger.pending();
       if (what) return end(own, `Mất kết nối khi đang ${what}, chưa rõ đã xong chưa. Hãy kiểm tra trong game rồi tự bắt đầu lại.`, true);
@@ -114,6 +118,7 @@ export function createRecoverySession({ sessions, connection, ledger, reload = n
       if (own.shorts >= SHORT_RUNS) return end(own, `${NAMES[own.name]} đã chạy tiếp ${SHORT_RUNS} lần mà đều dừng ngay. Hãy kiểm tra trong game.`, true);
       if (!await wait(own, restarting)) return end(own);
       own.resumedAt = Date.now();
+      own.halted = '';
       own.stillMs = 0;
       notify({ phase: 'off', routine: null, message: `Đã chạy tiếp ${NAMES[own.name]}.`, link: 'online' });
       Promise.resolve().then(() => (over(own) ? null : sessions[own.name].resume())).catch(() => {});
@@ -235,6 +240,13 @@ export function createRecoverySession({ sessions, connection, ledger, reload = n
       if (result.active) return;
       if (result.arrived) jams = 0;
       if (result.jammed && ++jams === JAM_ALERT) alert(`Nhân vật bị kẹt đường. ${result.message} Sẽ tự thử lại mỗi 5 phút.`);
+    },
+    // News from the routine itself. With `stopped`, it is why the routine ends, told only if it wasn't the connection
+    // that ended it.
+    trouble(message, { stopped = false } = {}) {
+      if (!run || run.stopped) return;
+      if (stopped) run.halted = message;
+      else alert(message);
     },
     // Whether the connection just dropped, for a session that must tell its teammates.
     cut: async () => run !== null && !run.stopped && !ledger.pending() && wasCut(await connection.read(), run.documentId),

@@ -9,6 +9,15 @@ export function supplyPage(command, origin, characterId, runId, settings = {}) {
     if (!run || run.id !== runId || run.characterId !== characterId) return report('Không còn chuyến phụ này.');
     return command === 'stop' ? run.stop() : run.poll();
   }
+  // The item was turned off in a run that goes on: its prompts no longer matter to that run.
+  if (command === 'exp-off' || command === 'stone-off') {
+    const run = window[Symbol.for('auto-mct.combat-run')];
+    if (run?.runId === runId) {
+      if (command === 'exp-off') run.expOff?.();
+      else run.stonePending?.(false);
+    }
+    return report('');
+  }
   const exp = command === 'exp-read' || command === 'exp-use';
   const stone = command === 'stone-read' || command === 'stone-use';
   const stoneId = 1018;
@@ -159,7 +168,9 @@ export function supplyPage(command, origin, characterId, runId, settings = {}) {
   const text = node => clean(node?.textContent);
   const prompted = () => shown(document, '[aria-modal="true"], .it-prompt, .lt-tip, .lt-submit, .pb-alert, .pb-revive, .pt-alert, .modal, .confirm').length > 0
     || shown(document, 'button').some(button => ['Xác nhận', 'Đồng ý', 'Hủy', 'Hủy bỏ'].includes(text(button)));
-  if (bag.shop || dialog.isOpen || panel?.visible || prompted()) return report('Hãy đóng cửa hàng và các hộp thoại đang mở trước.');
+  if (bag.shop || dialog.isOpen || panel?.visible || prompted()) {
+    return report('Hãy đóng cửa hàng và các hộp thoại đang mở trước.', { prompted: prompted() });
+  }
 
   const list = buying ? items.map(({ name, count }) => ({ name: clean(name), count })) : [];
   const wanted = list.map(({ name }) => name);
@@ -196,7 +207,7 @@ export function supplyPage(command, origin, characterId, runId, settings = {}) {
   let unstocked = false;
   const result = () => ({ spent, pressedPrice, notes: [...notes], ...(unstocked && { unstocked }) });
   const pending = () => ({ active: true, message, ...result() });
-  function end(reason, done = false) {
+  function end(reason, done = false, extra = {}) {
     clearTimeout(lease);
     if (relay) relay.receive = null;
     if (window[key]?.id === runId) delete window[key];
@@ -205,7 +216,7 @@ export function supplyPage(command, origin, characterId, runId, settings = {}) {
       if (requestedShop && bag.shop?.npcId === npcId) bag.closeShop();
       if (ownedDialog()) dialog.close();
     }
-    return report(reason + (notes.length ? ` ${notes.join(' ')}` : ''), { done, uncertain: sent !== null, ...result() });
+    return report(reason + (notes.length ? ` ${notes.join(' ')}` : ''), { done, uncertain: sent !== null, ...result(), ...extra });
   }
   const after = next => { phase = next; deadline = Date.now() + 5000; };
   const renew = () => {
@@ -213,7 +224,7 @@ export function supplyPage(command, origin, characterId, runId, settings = {}) {
     lease = setTimeout(() => end('Đã dừng chuyến phụ.'), 2000);
   };
   const blocked = () => prompted() || (dialog.isOpen === true && !ownedDialog()) || (panel?.visible && !ownedPanel());
-  const promptStop = () => end(sent ? 'Game hiện hộp thoại sau khi gửi thao tác. Hãy kiểm tra trong game.' : 'Game đang mở một hộp thoại khác. Đã dừng chuyến phụ.');
+  const promptStop = () => end(sent ? 'Game hiện hộp thoại sau khi gửi thao tác. Hãy kiểm tra trong game.' : 'Game đang mở một hộp thoại khác. Đã dừng chuyến phụ.', false, { prompted: true });
   function openRepair() {
     // The client has no unsubscribe. Keep just one inert relay per store, without retaining finished runs.
     const relayKey = Symbol.for('auto-mct.supply-repair-listeners');

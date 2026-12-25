@@ -22,9 +22,11 @@ const SOC_KEEP = 4;
 // with any quote waiting for approval. `spot` is the latest training home, saved, so Hàng ngày can walk
 // back there and train again. A panel renders `snapshot()` and hears of changes through
 // `subscribe`; with none attached, training, supply outings, and walk-back go on all the same.
-// `otherBusy` says another routine controls the character.
+// `otherBusy` says another routine controls the character. `onTrouble(message, { stopped })` hears of an outing or a bag
+// item turned off because it failed, or, with `stopped`, of a failure that ended training. `settleSpend` forgets an
+// item use that can't be confirmed, once it is turned off and the player told.
 export function createTrainingSession({ combat, walker, teleport, supplier, boss, channeler, storage,
-  otherBusy = () => false, refreshBlocked = otherBusy }) {
+  otherBusy = () => false, refreshBlocked = otherBusy, onTrouble = () => {}, settleSpend = () => {} }) {
   const listeners = new Set();
   let snap;
   const notify = patch => {
@@ -52,6 +54,7 @@ export function createTrainingSession({ combat, walker, teleport, supplier, boss
     void Promise.resolve().then(() => storage.set({ [BOSS_KEY]: bosses })).catch(() => {});
   }
   let bagChecks = [];
+  let turnOff = async () => {}; // Tells the running combat page an item is off.
   const runner = createCombatRun(combat, training => notify({ training }), (result, target, runId) => {
     if (!chain) return;
     const spot = resumedHome ?? makeSpot(target, result.spot);
@@ -64,22 +67,35 @@ export function createTrainingSession({ combat, walker, teleport, supplier, boss
     bagChecks = [];
     if (supplier && !chain.settings.map) {
       const command = (name, args) => supplier.command(target, runId, name, args);
+      turnOff = key => command(`${key}-off`);
       const canSend = () => runner.getState().phase === 'on' && !snap.outing?.active;
-      if (chain.settings.repairStone === true) bagChecks.push(createRepairStoneCheck(command, canSend));
-      if (chain.settings.expPill === true) bagChecks.push(createExpPillCheck(command, canSend));
+      if (chain.settings.repairStone === true && !chain.schedule.off.has('stone')) bagChecks.push(createRepairStoneCheck(command, canSend));
+      if (chain.settings.expPill === true && !chain.schedule.off.has('exp')) bagChecks.push(createExpPillCheck(command, canSend));
     }
     outings.watch(target, chain.home, chain.settings, result, chain.schedule);
   }, ended, result => outings.observe(result), async result => {
     const checks = bagChecks;
-    if (snap.outing?.active) return;
+    if (snap.outing?.active || result.promptStopped) return;
     // Finish one use before sending another so we know which use caused any prompt.
     const pending = checks.find(check => check.busy());
     for (const check of pending ? [pending] : checks) {
       const problem = await check.poll(result.active);
       if (checks !== bagChecks || snap.outing?.active || runner.getState().phase !== 'on') return;
+      if (problem?.off) {
+        bagChecks = checks.filter(other => other !== check);
+        chain.schedule.off.add(check.key);
+        if (result.active) {
+          // The game could be read, so the connection holds and nothing waits on this use any more.
+          settleSpend();
+          await turnOff(check.key).catch(() => {});
+        }
+        onTrouble(problem.message);
+        return;
+      }
       if (problem) {
         outings.unwatch();
-        return problem;
+        onTrouble(problem.message, { stopped: true });
+        return problem.message;
       }
       if (check.busy()) return;
     }
@@ -94,7 +110,7 @@ export function createTrainingSession({ combat, walker, teleport, supplier, boss
   const tripBusy = () => trip.getState().phase !== 'off';
   const outings = createTrainingOutings({
     supplier, walker, teleport, runner, resume, boss, channeler, combat, onBossList: rememberBosses, afterDeath: ended,
-    socDone: key => socKeys.includes(key), markSocDone,
+    socDone: key => socKeys.includes(key), markSocDone, onTrouble,
     blocked: () => tripBusy() || otherBusy() || bagChecks.some(check => check.busy()),
     onState(outing) {
       const failedOrStopped = !outing.active && runner.getState().phase !== 'on';
@@ -107,6 +123,7 @@ export function createTrainingSession({ combat, walker, teleport, supplier, boss
   async function ended(result) {
     outings.unwatch();
     notify({ outing: null });
+    if (result.promptStopped) onTrouble(result.message, { stopped: true });
     const { walkBack: wanted, home, settings } = chain ?? {};
     if (!result.sentToTown || !wanted || !home) return;
     const died = snap.training.message;
@@ -131,7 +148,10 @@ export function createTrainingSession({ combat, walker, teleport, supplier, boss
   }
 
   // Training after a walk back: Tự Đánh walks the last tiles to the spot itself, firing on the way.
-  const atHome = (settings, { sceneId, tx, ty }) => ({ ...settings, home: { sceneId, tx, ty } });
+  // A pill turned off stays off, so its prompts don't stop this run either.
+  const atHome = (settings, { sceneId, tx, ty }) => ({
+    ...settings, ...(chain?.schedule.off.has('exp') && { expPill: false }), home: { sceneId, tx, ty },
+  });
 
   // Hàng ngày's walk back to the saved spot, while it runs. Stopping the trip cancels the training after it too.
   let toSpot = null;
@@ -139,7 +159,8 @@ export function createTrainingSession({ combat, walker, teleport, supplier, boss
     if (trainingBusy() || tripBusy() || otherBusy()) return;
     notify({ outing: null });
     chain = { settings, walkBack: settings.townOnDeath === true, home: null,
-      schedule: { roundAt: null, huntedAt: null, refreshAt: 0 } };
+      // `off` holds the outings, and the bag items by their check's key, that failed since this start.
+      schedule: { roundAt: null, huntedAt: null, refreshAt: 0, off: new Set(), badSpots: [] } };
     return spot ? runner.start(atHome(settings, spot), { patient: true }) : runner.start(settings);
   }
 
