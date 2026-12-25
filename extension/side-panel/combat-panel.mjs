@@ -4,6 +4,7 @@ import {
   mountCombatLog, renderSectionSummary, reportHeading, setHidden, setText, summaryLines,
 } from './combat-view.mjs';
 import { showHolder } from './ui.mjs';
+import { mountWalkTest } from './walk-test.mjs';
 import { DEFAULT_TRAINING_SETTINGS, MAX_POTIONS, MAX_SPOTS, formatInterceptNames, spareNames, trainingStartSettings } from './training-settings.mjs';
 
 // Shows a training session (runner/training-session.mjs) and passes the player's actions to it.
@@ -36,7 +37,7 @@ export function mountCombatPanel({
   const playerRow = document.getElementById('training-player-range-row');
   const playerRange = document.getElementById('training-player-range');
   const oneShot = document.getElementById('training-one-shot');
-  const seekMonsters = document.getElementById('training-seek-monsters');
+  const oneShotWalk = document.getElementById('training-one-shot-walk');
   const elites = document.getElementById('training-elites');
   const tenthKill = document.getElementById('training-tenth-kill');
   const jumpRow = document.getElementById('training-jump-row');
@@ -126,6 +127,7 @@ export function mountCombatPanel({
   const statCopper = document.getElementById('training-stat-copper');
   const statExp = document.getElementById('training-stat-exp');
   const log = mountCombatLog({ document, name: 'training', clipboard, describe: reportLines });
+  const walkTest = mountWalkTest({ document, onReset: () => session.resetWalkTest() }); // TEMPORARY
   const badge = document.getElementById('training-state');
   let loaded = false;
   let lastSaved = DEFAULT_TRAINING_SETTINGS;
@@ -139,7 +141,7 @@ export function mountCombatPanel({
     return {
       targetMode: targetMode.value, interceptName: interceptName.value, wholeMap: wholeMap.checked,
       range: Number(range.value), playerRange: Number(playerRange.value),
-      oneShot: oneShot.checked, seekMonsters: seekMonsters.checked, elites: elites.checked, tenthKill: tenthKill.checked, jumpToPlayers: jumpToPlayers.checked,
+      oneShot: oneShot.checked, oneShotWalk: oneShotWalk.value, elites: elites.checked, tenthKill: tenthKill.checked, jumpToPlayers: jumpToPlayers.checked,
       pkJumpStyle: pkJumpStyle.value,
       spare: { ...Object.fromEntries(spareOptions.map(option => [option.value, option.checked])), names: spareNames(spareNamesInput.value) },
       revive: revive.checked, walkBack: walkBack.checked, repair: repair.checked, repairStone: repairStone.checked, expPill: expPill.checked,
@@ -186,7 +188,7 @@ export function mountCombatPanel({
     range.value = saved.range;
     playerRange.value = saved.playerRange;
     oneShot.checked = saved.oneShot;
-    seekMonsters.checked = saved.seekMonsters;
+    oneShotWalk.value = saved.oneShotWalk;
     elites.checked = saved.elites;
     tenthKill.checked = saved.tenthKill;
     jumpToPlayers.checked = saved.jumpToPlayers;
@@ -234,7 +236,8 @@ export function mountCombatPanel({
       ['fight', 'Cách đánh', [
         elites.checked && ['Tinh Anh'],
         oneShot.checked && ['Một chiêu'],
-        oneShot.checked && !wholeMap.checked && seekMonsters.checked && ['Tới quái gần nhất'],
+        oneShot.checked && !wholeMap.checked && oneShotWalk.value !== 'loop' && ['Tới quái gần nhất'],
+        oneShot.checked && !wholeMap.checked && oneShotWalk.value === 'nearestArea' && ['Diện rộng trước'],
         tenthKill.checked && ['Liên trảm 10'],
       ]],
       ['loot', 'Nhặt đồ', [lootToggle.checked && [lootLabel(), !categories().length]]],
@@ -302,7 +305,7 @@ export function mountCombatPanel({
     revive.disabled = walkBack.disabled = lootToggle.disabled = targetMode.disabled = wholeMap.disabled = range.disabled = playerRange.disabled = locked;
     oneShot.disabled = elites.disabled = tenthKill.disabled = jumpToPlayers.disabled = interceptName.disabled = locked;
     // It only changes the walks of one-shot farming inside a training area.
-    seekMonsters.disabled = locked || !oneShot.checked || wholeMap.checked;
+    oneShotWalk.disabled = locked || !oneShot.checked || wholeMap.checked;
     for (const option of spareOptions) option.disabled = locked;
     spareNamesInput.disabled = locked;
     repair.disabled = repairStone.disabled = expPill.disabled = potions.disabled = locked;
@@ -338,6 +341,7 @@ export function mountCombatPanel({
   }
   // Settings show once they load, or at once when the session already has them. Later changes come from here.
   function update(snap) {
+    walkTest.render(snap.walkTest);
     if (!loaded && snap.settings) {
       applySettings(snap.settings);
       loaded = true;
@@ -424,6 +428,7 @@ export function mountCombatPanel({
       const both = ({ total, rate }) => rate ? `${total} (${rate})` : total;
       lines.push(`Thời gian ${duration(shownStats.ms)} · Đồng ${both(copperText(shownStats))} · EXP ${both(expText(shownStats))}`);
     }
+    lines.push(...walkTest.lines());
     if (status.textContent) lines.push(`Trạng thái: ${status.textContent}`);
     return lines;
   }

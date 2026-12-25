@@ -89,6 +89,7 @@ function fakeModules() {
             session.notify({ approvals: session.snapshot().approvals + 1, quote: null });
           },
           stopTrip() {},
+          resetWalkTest: () => session.notify({ walkTest: {} }), // TEMPORARY
         };
       });
       const dungeon = fakeSession({ phase: 'off', started: null }, session => ({
@@ -386,6 +387,16 @@ test('a late reply settles the command that asked, and a stale approval is refus
   await first.training.stop();
   assert.equal(app.state('a').phase, 'off');
   await starting;
+});
+
+// TEMPORARY, with extension/runner/walk-test.mjs.
+test('the walk test Reset reaches the session in the host', async () => {
+  const app = await setup();
+  app.addAccount('a');
+  app.panelLink.show('a');
+  await until(() => app.panel.shown?.accountId === 'a');
+  await app.panel.shown.sessions.training.resetWalkTest();
+  assert.deepEqual(app.state('a').walkTest, {});
 });
 
 test('switching and hiding keep every routine and notice port; losing the panel stops them all, for good', async () => {

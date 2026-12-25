@@ -16,7 +16,7 @@ Load [`extension/`](../extension/) unpacked in Chrome. After a change, reload th
 
 ## Developer view
 
-A source checkout shows the panel's developer view: **Check map** at the bottom of the **Phó bản** tab, and the **Developer** section at the end of **Cài đặt**, with **Preview the user view**, the compatibility check (**Check game tab**), and the simulated skill demo. These controls have a dashed border and English labels, since they are for us. A **Developer** badge sits in the tab bar, and **Preview the user view** hides them to show what players get. The switch is saved per profile or account.
+A source checkout shows the panel's developer view: **Check map** at the bottom of the **Phó bản** tab, and the **Developer** section at the end of **Cài đặt**, with **Preview the user view**, the compatibility check (**Check game tab**), and the simulated skill demo. For now it also has the temporary **Walk test** table on **Luyện**, described in [XP farming experiments](findings/training-xp.md#live-walk-test-temporary). These controls have a dashed border and English labels, since they are for us. A **Developer** badge sits in the tab bar, and **Preview the user view** hides them to show what players get. The switch is saved per profile or account.
 
 [`extension/build.mjs`](../extension/build.mjs) decides it: `RELEASE` is `false` in the repository, so loading `extension/` unpacked or running the app with `npm start` gives the developer view. The [release workflow](#releasing) runs [`scripts/stamp-release.mjs`](../scripts/stamp-release.mjs) before it zips the extension and before it packages the app, so both shipped files show only the user view.
 
@@ -231,6 +231,8 @@ Record the result in the [findings](findings/game-client.md#low-graphics) as use
 ## Releasing
 
 A release is a GitHub Release with the extension as `auto-mct-extension-<version>.zip` and the Windows app as an unsigned `Auto-MCT-Setup-<version>.exe`. The [release workflow](../.github/workflows/release.yml) builds both on GitHub when a `v<version>` tag is pushed, so nothing is built on the Mac. Both builds mark `extension/build.mjs` as a release first, so they show the [user view](#developer-view). The release text comes from [`.github/release-notes.md`](../.github/release-notes.md): the unofficial-tool notice and install steps, followed by GitHub's generated notes. The macOS app isn't released yet; see the [roadmap](roadmap.md#sharing-with-other-people).
+
+**Before the next release:** remove the temporary Walk test and settle which walking choices players get, as described in [XP farming experiments](findings/training-xp.md#live-walk-test-temporary). Then delete this line.
 
 To roll out a version, for example 0.5.0:
 

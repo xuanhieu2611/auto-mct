@@ -31,11 +31,11 @@ Lines and functions below are in `TGameLoader.as`.
 | Area skills | In fast mode, tried before the rotation whenever any monster is in range. It doesn't count how many would be hit. | `_4c1a7906c9e75ca7` 44159 |
 | Liên trảm | With 8 s or less left on the streak, keeping it takes priority. It approaches a monster out of range only with more than 3 s left. | `_5c901dbc4085cc45` 276817, `_8c7dc021581193db` 96329 |
 
-**What we took from it:** the experimental [Đi tới quái gần nhất](../../extension/README.md#đi-tới-quái-gần-nhất-experimental) walks from monster to monster instead of around our fixed loop. Our own code, not theirs.
+**What we took from it:** **Tới quái gần nhất** in [Cách đi giữa các chiêu](../../extension/README.md#cách-đi-giữa-các-chiêu-experimental) walks from monster to monster. A third choice, **Tới quái chưa đánh**, also remembered the ones it had shot, an idea from fast mode's marks, but only for walking. It got the fewest kills in a [live comparison](training-xp.md#live-walk-test-temporary) and was removed before any release. Our own code, not theirs. A [simulation](training-xp.md#simulated-walking-comparison) compares the two, using our own reimplementation of the fast mode rules above.
 
 **Liên Đấu 3vs3:** this build has no routine for it (see [arena findings](arena.md#evidence)).
 
-**Ideas not built:** protecting a Liên trảm streak that is about to run out, and putting area skills first when they would hit several monsters. We already have saved spots through **Đổi chỗ luyện**.
+**Ideas not built:** protecting a Liên trảm streak that is about to run out, and counting how many monsters an area skill would hit. Putting ready area skills first, as fast mode does, is now the experimental **Tới quái gần nhất, diện rộng trước**. We already have saved spots through **Đổi chỗ luyện**.
 
 ## What the analysis covers
 

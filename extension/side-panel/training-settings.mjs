@@ -16,7 +16,7 @@ export const DEFAULT_TRAINING_SETTINGS = Object.freeze({
   range: 20,
   playerRange: 15,
   oneShot: true,
-  seekMonsters: false,
+  oneShotWalk: 'loop',
   elites: true,
   tenthKill: false,
   jumpToPlayers: false,
@@ -91,7 +91,9 @@ export function normalizeTrainingSettings(raw) {
     range: integer(settings.range, 1, 100, defaults.range),
     playerRange: integer(settings.playerRange, 1, 100, defaults.playerRange),
     oneShot: flag(settings.oneShot, defaults.oneShot),
-    seekMonsters: flag(settings.seekMonsters, defaults.seekMonsters),
+    // A saved Đi tới quái gần nhất switch, from before the choice had three modes, keeps its walk.
+    oneShotWalk: ['loop', 'nearest', 'nearestArea'].includes(settings.oneShotWalk) ? settings.oneShotWalk
+      : settings.seekMonsters === true ? 'nearest' : defaults.oneShotWalk,
     elites: flag(settings.elites, defaults.elites),
     tenthKill: flag(settings.tenthKill, defaults.tenthKill),
     jumpToPlayers: flag(settings.jumpToPlayers, defaults.jumpToPlayers),
@@ -143,7 +145,7 @@ export function trainingStartSettings(saved) {
     } : null,
     wholeMap: settings.wholeMap, range: settings.range, playerRange: settings.playerRange,
     revive: settings.revive, townOnDeath: settings.walkBack,
-    oneShot: settings.oneShot, seekMonsters: settings.seekMonsters, elites: settings.elites, jumpToPlayers: settings.jumpToPlayers,
+    oneShot: settings.oneShot, oneShotWalk: settings.oneShotWalk, elites: settings.elites, jumpToPlayers: settings.jumpToPlayers,
     pkJumpStyle: settings.pkJumpStyle,
     ...(settings.interceptName && { interceptName: settings.interceptName }),
     tenthKill: settings.tenthKill,

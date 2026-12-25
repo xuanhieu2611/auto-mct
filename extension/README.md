@@ -67,11 +67,17 @@ The loop follows the [offline server's rotation and range policy](https://github
 
 A ready shot can interrupt a patrol without waiting for the walk to finish. When the target is safely in range from the current position and the next waypoint, the trainer can queue the shot while walking and let H5 stop and fire. It does not start another walk while that cast is queued, and halts the walk if H5 tries to chase the target instead. For shots near the edge of skill range, it stops and checks range before casting. Buffs and heals still take priority. If pickup is enabled, the walk after a shot or at the end of a patrol leg goes to a wanted drop instead of the next patrol point. Shots fire exactly as on a patrol, so only the walk's destination changes. To compare training speed, use the same spot and skills with pickup off. See the [live movement pilot](../docs/findings/training-xp.md#one-shot-movement-comparison) for EXP/min and attack casts/min at one farming spot.
 
-### Đi tới quái gần nhất (experimental)
+### Cách đi giữa các chiêu (experimental)
 
-**Đi tới quái gần nhất** (off by default, in **Cài đặt › Cách đánh**) changes only where **Một chiêu một quái** walks inside a training area. Without it, the gaps between shots follow a fixed loop of eight points around the area, wherever the monsters are. With it, they go toward the nearest monster not shot in the last 1.5 seconds, or the nearest one if all were, and wait once beside it. The loop only runs when there is no monster to walk to. A walk that would leave the area is never taken: that monster isn't walked to for 3 seconds, but is still shot when in reach. Target choice, skill order, loot, buffs, and heals are unchanged. **Toàn bản đồ** already walks this way, so the switch does nothing there, or with **Một chiêu một quái** off.
+**Cách đi giữa các chiêu** (in **Cài đặt › Cách đánh**) chooses where **Một chiêu một quái** walks in the gaps between shots inside a training area:
 
-It passed fixture tests only. An earlier steering prototype got fewer kills than the loop in a [single one-minute run](../docs/findings/training-xp.md#moonwalk-follow-up), so whether this one is faster is unknown.
+- **Đi vòng quanh** (default) follows a fixed loop of eight points around the area, wherever the monsters are.
+- **Tới quái gần nhất** (experimental) goes toward the nearest monster not shot in the last 1.5 seconds, or the nearest one if all were, and waits once beside it (under 2 tiles). In a crowd that follows the character, it can stand still for long stretches. A saved **Đi tới quái gần nhất** switch from an earlier version becomes this choice.
+- **Tới quái gần nhất, diện rộng trước** (experimental) walks and picks targets the same way, but a ready area skill that reaches the target monster goes before the rest of the rotation: Chiến Thiên Phục Ma, Sư Tử Hống, Thiên Hoan Chưởng, and any other attack that hits around the character. It doesn't count how many monsters would be hit, and never waits for an area skill. Fixture-tested only.
+
+**Tới quái gần nhất** walks the loop when there is no monster to walk to. It never takes a walk that would leave the area: that monster isn't walked to for 3 seconds, but is still shot when in reach. The choice only steers walking: any monster in reach is shot when a skill is ready, and one already hit can be shot again after 1.5 seconds. Loot, buffs, and heals are the same in all three. The choice does nothing with **Toàn bản đồ** on or **Một chiêu một quái** off.
+
+In one [live comparison](../docs/findings/training-xp.md#live-walk-test-temporary) of about 5 minutes per choice, **Tới quái gần nhất** at range 10 matched the loop at range 5 on kills while standing still most of the time. An earlier steering prototype got fewer kills than the loop in a [single one-minute run](../docs/findings/training-xp.md#moonwalk-follow-up).
 
 ### Liên trảm thứ 10
 

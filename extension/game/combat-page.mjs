@@ -7,7 +7,7 @@ export function combatPage(command, origin, characterId, runId, settings = {}) {
     targetMode = 'monsters', loot = null, range = 20, playerRange = range, revive = false, oneShot: requestedOneShot = false, elites = true,
     jumpToPlayers = false, pkJumpStyle = 'around', interceptName = '', spare = 'none', leaseMs = 2000, map = null, runsHidden = false, townOnDeath = false,
     moneyFirst = false, wholeMap = false, bossSpacing = false, quarry = null, prey = null, bossFirst = false, tenthKill = false, singleTarget = false, expPill = false, repairStone = false,
-    seekMonsters = false, lootAside = null,
+    oneShotWalk = 'loop', lootAside = null,
   } = settings ?? {};
   const key = Symbol.for('auto-mct.combat-run');
   const now = () => performance.now();
@@ -93,9 +93,12 @@ export function combatPage(command, origin, characterId, runId, settings = {}) {
   // An ordered fight stays on one monster until it dies, even if one-shot farming was requested.
   const oneShot = requestedOneShot && !order;
   if (playersOnly && oneShot) return report('Một chiêu một quái chỉ dành cho quái. Hãy tắt nó để chỉ đánh người chơi.');
-  // Experimental: one-shot farming's walks inside a training area head for monsters, as they already do on a whole map.
-  if (typeof seekMonsters !== 'boolean') return report('Cài đặt Đi tới quái gần nhất không hợp lệ.');
-  const seeks = seekMonsters && oneShot && !anywhere && !map;
+  // Where one-shot farming walks inside a training area: around the loop, or, experimental, toward the nearest
+  // monster not just shot ('nearest'), as on a whole map. 'nearestArea' walks the same and only changes which
+  // skill goes first: a ready area skill that reaches the target monster, before the rotation.
+  if (!['loop', 'nearest', 'nearestArea'].includes(oneShotWalk)) return report('Cài đặt Cách đi giữa các chiêu không hợp lệ.');
+  const seeks = oneShotWalk !== 'loop' && oneShot && !anywhere && !map;
+  const areaFirst = seeks && oneShotWalk === 'nearestArea';
   if (typeof tenthKill !== 'boolean') return report('Cài đặt Liên trảm thứ 10 không hợp lệ.');
   if (playersOnly && tenthKill) return report('Liên trảm thứ 10 chỉ dành cho quái. Hãy tắt nó để chỉ đánh người chơi.');
   if (typeof elites !== 'boolean') return report('Cài đặt Tinh Anh không hợp lệ.');
@@ -265,7 +268,9 @@ export function combatPage(command, origin, characterId, runId, settings = {}) {
     return report('Tab game này chưa đọc được điều khiển nhặt đồ hoặc thông tin vật phẩm.');
   }
 
-  const attackSkill = def => def?.mode === 1 || (def?.mode === 0 && (def.flags & 4) !== 0);
+  // Area attacks hit around the character: Chiến Thiên Phục Ma, Sư Tử Hống, Thiên Hoan Chưởng, and the like.
+  const areaAttack = def => def?.mode === 0 && (def.flags & 4) !== 0;
+  const attackSkill = def => def?.mode === 1 || areaAttack(def);
   // A self buff's ID matches its skill ID (live check of 52008 and 52009). Heals leave no buff,
   // so they're cast by HP instead of recast on cooldown. Support skills cast on self, not the target.
   const buffSkills = new Set([52008, 52009, 58001, 58002]);
@@ -396,6 +401,27 @@ export function combatPage(command, origin, characterId, runId, settings = {}) {
   let lastCopper = finite(game.attr?.copper) ? game.attr.copper : null;
   if (lastExp) stats.exp = 0;
   if (lastCopper !== null) stats.copper = 0;
+  // TEMPORARY walkTest: how one-shot farming moves in a training area, to compare the oneShotWalk choices.
+  const walkTest = oneShot && !anywhere && !map && !quarry && !prey
+    ? { mode: oneShotWalk, kills: 0, tiles: 0, activeMs: 0, stillMs: 0 } : null;
+  let walkSample = null;
+  function measureWalk(at) {
+    if (!walkTest) return;
+    const last = walkSample;
+    walkSample = player.dead ? null : { at, tx: player.tx, ty: player.ty };
+    if (!last || !walkSample) return;
+    const tiles = distance(last.tx, last.ty, player);
+    // Further than that between two ticks is a revive or teleport, not a walk.
+    if (tiles <= 20) walkTest.tiles += tiles;
+    walkTest.activeMs += at - last.at;
+    if (!tiles && !player.moving && !game.route) walkTest.stillMs += at - last.at;
+  }
+  // Every monster the server credits to us, splash kills included.
+  function onDeath(event) {
+    if (!active || event?.killerId !== characterId) return;
+    const actor = scene.chars.get(event.targetId);
+    if (!actor || isMonster(actor)) walkTest.kills++;
+  }
   let target = null;
   let intercept = null, interceptId = null, interceptDead = false, interceptReturning = false;
   let queued = null;
@@ -604,6 +630,7 @@ export function combatPage(command, origin, characterId, runId, settings = {}) {
       bus.off('combat:hit', onAttacked);
       bus.off('self:attr', onAttr);
       bus.off('notice', onNotice);
+      if (walkTest) bus.off('combat:death', onDeath);
     }
     window.removeEventListener('pagehide', pageHidden);
     if (retreat && game.route === retreat.route && !guard() && client.socket?.open === true) game.haltHere();
@@ -1686,8 +1713,8 @@ export function combatPage(command, origin, characterId, runId, settings = {}) {
 
   // One-shot farming over a whole map: instead of a patrol loop, a short leg toward the nearest target not
   // just shot, or any target if all were. A ready shot cuts it short. With none in sight, the sweep.
-  // A monster with no route is skipped for 3 s, like a failed approach. Đi tới quái gần nhất walks the same way in a
-  // training area, on routes that stay inside it. Returns false there with no monster left to walk to.
+  // A monster with no route is skipped for 3 s, like a failed approach. Tới quái gần nhất walks the same way in a
+  // training area, on routes that stay inside it, and returns false with no monster left to walk to.
   function huntLeg(at, steps) {
     let nearest = null;
     let closest = Infinity;
@@ -2211,7 +2238,9 @@ export function combatPage(command, origin, characterId, runId, settings = {}) {
     // yet, go by hotbar slot.
     const waited = ({ known }) => lastCast.get(known.def.id) ?? -Infinity;
     const nextInRotation = entries => entries.reduce((next, entry) => !next || waited(entry) < waited(next) ? entry : next, null);
-    const action = nextInRotation(readyAttacks.filter(({ known }) => inReach(known.def, target)));
+    const usable = readyAttacks.filter(({ known }) => inReach(known.def, target));
+    const area = areaFirst && isMonster(target) ? usable.filter(({ known }) => areaAttack(known.def)) : [];
+    const action = nextInRotation(area.length ? area : usable);
     if (!action) {
       if (airborne) {
         if (leap.toward) message = `Đang nhảy tới ${leap.actor.name || targetLabel}…`;
@@ -2256,6 +2285,7 @@ export function combatPage(command, origin, characterId, runId, settings = {}) {
     ticks++;
     lastTick = now();
     try {
+      measureWalk(lastTick);
       tick();
       errorSince = null;
     } catch (error) {
@@ -2329,6 +2359,7 @@ export function combatPage(command, origin, characterId, runId, settings = {}) {
     ...(order && { orderIndex, orderDone: orderDone(), hint: map.sceneId === 20175 ? orderHint() : '' }),
     stats: {
       ms: (stats.endedAt ?? now()) - stats.startedAt, copper: stats.copper, exp: stats.exp,
+      ...(walkTest && { walkTest: { ...walkTest } }),
     },
     // looting: wanted drops are still in sight, and bossDown: a boss at 0 HP can still be hit. Either
     // way, the runner lets a finished phase go on. rewardedMs: how long ago the reward notice came, or null.
@@ -2381,6 +2412,7 @@ export function combatPage(command, origin, characterId, runId, settings = {}) {
     bus.on('combat:hit', onAttacked);
     bus.on('self:attr', onAttr);
     bus.on('notice', onNotice);
+    if (walkTest) bus.on('combat:death', onDeath);
   }
   window.addEventListener('pagehide', pageHidden);
   note(`Bắt đầu tại ${anchorX}, ${anchorY}.`, true);
