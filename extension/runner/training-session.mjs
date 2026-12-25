@@ -93,7 +93,7 @@ export function createTrainingSession({ combat, walker, teleport, supplier, boss
   const trainingBusy = () => fighting() || snap.outing?.active === true || !!refreshing;
   const tripBusy = () => trip.getState().phase !== 'off';
   const outings = createTrainingOutings({
-    supplier, walker, runner, resume, boss, channeler, combat, onBossList: rememberBosses, afterDeath: ended,
+    supplier, walker, teleport, runner, resume, boss, channeler, combat, onBossList: rememberBosses, afterDeath: ended,
     socDone: key => socKeys.includes(key), markSocDone,
     blocked: () => tripBusy() || otherBusy() || bagChecks.some(check => check.busy()),
     onState(outing) {

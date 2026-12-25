@@ -1,4 +1,4 @@
-import { validSpot } from './travel.mjs';
+import { spotLabel, validSpot } from './travel.mjs';
 
 export const OUTINGS = Object.freeze(['repair', 'potions', 'boss', 'socBau', 'spot']);
 export const REPAIR_CAP = 500_000;
@@ -114,6 +114,11 @@ export const outingStartMessage = kind => ({
   repair: 'Đang đi sửa đồ…', potions: 'Đang đi mua thuốc…', boss: 'Đang chuẩn bị săn Boss thế giới…',
   socBau: 'Đang chuẩn bị săn Sóc Báu…', spot: 'Đang đổi chỗ luyện…',
 })[kind];
+
+// Why an outing that is due doesn't start from a floor whose teleport back needs the player's approval.
+export const outingHeldMessage = (kind, home) => `Chưa đi ${({
+  repair: 'sửa đồ', potions: 'mua thuốc', boss: 'săn Boss thế giới', socBau: 'săn Sóc Báu',
+})[kind]}: quay lại ${spotLabel(home)} cần bạn duyệt dịch chuyển. Vẫn luyện tiếp.`;
 
 export function outingSupply(kind, settings) {
   return kind === 'repair'

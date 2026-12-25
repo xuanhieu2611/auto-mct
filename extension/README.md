@@ -59,6 +59,8 @@ The loop follows the [offline server's rotation and range policy](https://github
 
 **Sửa đồ**, in **Cài đặt › Chuyến phụ**, makes a trip to Tương Dương for **Sửa đặc biệt**, up to 500,000 đồng, only when equipped gear is broken and no Đá Mài remains in your bag. A bagged Đá Mài blocks the trip even when automatic use is off.
 
+From Cổ Mộ Mật Thất 1 or 2, every **Chuyến phụ** that comes back returns through **Truyền Tống**, at the cost its menu shows, checked again just before the teleport. From floors 3 to 5 those trips don't start, because the teleport back needs your approval; training goes on and the status says so. **Đổi chỗ luyện** skips saved spots on any Mật Thất floor you aren't already training on.
+
 **Tự dùng Đá Mài** is off by default. Enable it in **Cài đặt › Dùng đồ trong túi** to use one Đá Mài from your bag when equipped gear breaks. Training checks that exactly one stone was used and no equipped gear is still broken. It never buys stones or retries a use. A prompt or an unconfirmed use stops training without answering the prompt.
 
 ### One-shot farming

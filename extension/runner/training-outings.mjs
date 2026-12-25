@@ -1,11 +1,12 @@
 import { DUNGEONS } from '../routines/dungeon.mjs';
 import {
-  bossRound, BOSS_REFRESH_MS, BOSS_WINDOW_MS, nextOuting, nextSpot, outingStartMessage, outingSupply,
+  bossRound, BOSS_REFRESH_MS, BOSS_WINDOW_MS, nextOuting, nextSpot, outingHeldMessage, outingStartMessage, outingSupply,
   potionBuyList, rotationSpots, socSlot, SUPPLY_POLL_MS,
 } from '../routines/outings.mjs';
 import { runBossOuting } from './boss-outing.mjs';
+import { createReturnTrip } from './return-trip.mjs';
 import { runSocOuting } from './soc-outing.mjs';
-import { spotLabel } from '../routines/travel.mjs';
+import { entryFor, spotLabel } from '../routines/travel.mjs';
 import { createWalkRetry } from './walk-retry.mjs';
 
 // Known phó bản maps also block outings before the HUD appears (see docs/findings/pho-ban.md).
@@ -19,7 +20,7 @@ const stopped = 'Đã dừng chuyến phụ.';
 
 // Watch the combat run's pinned document. Only an actual outing takes over character control.
 // `socDone(key)` says whether a Sóc Báu slot is done for the account, and `markSocDone(key)` records it.
-export function createTrainingOutings({ supplier, walker, runner, boss, channeler, combat, blocked, resume, onState, onBossList, afterDeath,
+export function createTrainingOutings({ supplier, walker, teleport, runner, boss, channeler, combat, blocked, resume, onState, onBossList, afterDeath,
   socDone = () => false, markSocDone = () => {} }) {
   let watch = null;
   let outing = null;
@@ -28,6 +29,7 @@ export function createTrainingOutings({ supplier, walker, runner, boss, channele
     if (!job) return;
     job.cancelled = true;
     job.wake?.();
+    job.trip?.stop();
   }
   function unwatch() {
     clearTimeout(watch?.timer);
@@ -86,13 +88,28 @@ export function createTrainingOutings({ supplier, walker, runner, boss, channele
     }
   }
 
+  // The way home after an errand. A floor with no way in on foot takes the return trip through its teleport NPC,
+  // pinned to the outing's own page.
+  async function goHome(s, home) {
+    if (!entryFor(home.sceneId)) return leg(s, walker, { ...home, vipFlight: true }, true);
+    s.trip = createReturnTrip({
+      walker: { prepare: async () => ({ target: s.target }), command: (...args) => walker.command(...args) },
+      teleport,
+      onState: ({ phase, message }) => { if (phase !== 'off' && !s.cancelled) s.show(message); },
+    });
+    const result = await s.trip.start(home, { patient: true });
+    // Says whether a teleport already sent went through.
+    if (s.cancelled) s.stopMessage = result.message;
+    return result;
+  }
+
   async function readList(s) {
     const result = await leg(s, boss, { op: 'list' });
     if (!s.cancelled && result?.done) onBossList(result.rows);
     return result;
   }
 
-  async function run(kind, { target, home, settings, schedule, slot }) {
+  async function run(kind, { target, home, settings, schedule, slot, rules }) {
     const s = outing = { target, id: crypto.randomUUID(), cancelled: false };
     const show = s.show = message => onState({ kind, active: true, message });
     const lead = outingStartMessage(kind);
@@ -111,7 +128,7 @@ export function createTrainingOutings({ supplier, walker, runner, boss, channele
         return;
       }
       const rotating = kind === 'spot';
-      const destination = rotating ? nextSpot(rotationSpots(settings, target), home) : home;
+      const destination = rotating ? nextSpot(rules.spots, home) : home;
       if (rotating) {
         show(`${lead} ${spotLabel(destination)}`);
       } else if (kind === 'boss') {
@@ -154,7 +171,7 @@ export function createTrainingOutings({ supplier, walker, runner, boss, channele
         if (supplied.done !== true || supplied.uncertain === true || supplied.unstocked === true) return;
         show(`${message} Đang về chỗ luyện…`);
       }
-      const arrived = await leg(s, walker, { ...destination, vipFlight: true }, true);
+      const arrived = rotating ? await leg(s, walker, { ...destination, vipFlight: true }, true) : await goHome(s, home);
       if (s.cancelled) return;
       if (arrived.arrived !== true) {
         message = rotating ? `Chưa đến được chỗ luyện mới. ${arrived.message}` : `${message} Chưa về được chỗ luyện. ${arrived.message}`;
@@ -178,8 +195,17 @@ export function createTrainingOutings({ supplier, walker, runner, boss, channele
     const bossDueMs = own.hunts && roundAt !== null && (huntedAt === null || roundAt > huntedAt + BOSS_WINDOW_MS) ? roundAt : null;
     const now = Date.now();
     const slot = own.socs ? socSlot(now) : null;
-    const kind = nextOuting({ ...facts, bossDueMs, socSlot: slot, socDone: !!slot && socDone(slot.key),
-      liveInRange: own.liveInRange, emptySinceMs: own.emptySinceMs }, own.rules, now);
+    const known = { ...facts, bossDueMs, socSlot: slot, socDone: !!slot && socDone(slot.key),
+      liveInRange: own.liveInRange, emptySinceMs: own.emptySinceMs };
+    let kind = nextOuting(known, own.rules, now);
+    // Coming back to this floor waits for an approval nobody may be there to give, so training goes on instead.
+    // Rotation never needs to come back.
+    if (kind && kind !== 'spot' && entryFor(own.home.sceneId)?.approval) {
+      if (own.heldKind !== kind) onState({ kind, active: false, message: outingHeldMessage(kind, own.home) });
+      own.heldKind = kind;
+      const { spotRotation, spots } = own.rules;
+      kind = nextOuting(known, { spotRotation, spots }, now);
+    }
     if (!kind || (suppliesOnly && kind !== 'repair' && kind !== 'potions')) return false;
     own.slot = slot;
     unwatch();
@@ -208,7 +234,8 @@ export function createTrainingOutings({ supplier, walker, runner, boss, channele
       if (!home || settings.map) return;
       const names = settings.potions?.enabled === true ? potionBuyList(settings.potions).map(({ name }) => name) : [];
       const readSupplies = !!supplier && (settings.repair === true || names.length > 0);
-      const spots = rotationSpots(settings, target);
+      // Rotation never pays: a floor entered only through a teleport NPC counts only while training is already on it.
+      const spots = rotationSpots(settings, target).filter(({ sceneId }) => sceneId === home.sceneId || !entryFor(sceneId));
       const rotates = spots.length >= 2 && !dungeonScenes.has(home.sceneId);
       const hunts = !!(boss && channeler && combat && settings.bossHunt?.enabled && !dungeonScenes.has(home.sceneId));
       const socs = !!(boss && channeler && combat && settings.socBau === true && !dungeonScenes.has(home.sceneId));

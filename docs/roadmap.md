@@ -60,7 +60,7 @@ From the [ShibaAutoMKH findings](findings/shiba-auto-mkh.md), use the game rules
 4. **Săn Boss thế giới** hunts selected bosses using the client's round schedule and channel list. Built; the channel list's live labels and a live boss round await checking.
 5. **Săn Sóc Báu** visits channels during the timed event in Tương Dương. Built; the monster's H5 name has no live evidence yet.
 
-The Tự Đánh switches are off by default. Each outing travels on foot or by free VIP flight, never by paid teleport. Training resumes with the same settings at the original spot, except when rotation chooses a new one.
+The Tự Đánh switches are off by default. Each outing travels on foot or by free VIP flight; only the way back to Cổ Mộ Mật Thất 1 or 2 uses Truyền Tống's teleport. From floors 3 to 5, whose teleport needs approval, no outing that must come back starts. Training resumes with the same settings at the original spot, except when rotation chooses a new one.
 
 ## Sharing with other people
 

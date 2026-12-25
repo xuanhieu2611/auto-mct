@@ -417,6 +417,112 @@ test('repair pauses combat, travels for free, repairs, returns and resumes witho
   await s.stop();
 });
 
+// A trip whose teleport menu lists `floor`, and which reports each walk as arrived.
+function floorTrip(floor) {
+  const trip = tripFixture({ here: 20002 });
+  trip.teleport.command = async (target, _id, name, given) => {
+    assert.equal(target.documentId, 'A', 'the return stays pinned to the combat document');
+    trip.calls.push([name, given]);
+    return name === 'quote'
+      ? { active: false, message: '', quote: { sceneId: floor.sceneId, name: floor.sceneName, cost: 500, levelMin: 50, levelMax: 60, open: true, copper: 5000, level: 55 } }
+      : { entered: true, message: 'Đã dịch chuyển.' };
+  };
+  return trip;
+}
+
+for (const n of [1, 2]) {
+  test(`repair from Cổ Mộ Mật Thất ${n} returns through Truyền Tống and trains again`, async t => {
+    t.mock.timers.enable({ apis: ['setTimeout'] });
+    const floor = { sceneId: 20216 + n, sceneName: `Cổ Mộ Mật Thất ${n}`, tx: 40, ty: 50 };
+    const supplier = supplies({ broken: [{ slot: 1 }] }, { done: true, message: 'Đã sửa đồ (100 đồng).' });
+    const { session: s, combat, trip } = await session({ supplier, trip: floorTrip(floor), combat: combatFixture('A', { spot: floor }) });
+    await s.start({ ...settings, repair: true });
+    await checks(t, 20);
+    assert.deepEqual(trip.calls.map(([name, given]) => [name, given?.npcId ?? given?.sceneId]), [
+      ['start', 1638], ['here', undefined], ['start', 1656], ['quote', 1656], ['enter', 1656], ['start', floor.sceneId],
+    ]);
+    assert.equal(trip.calls[4][1].cost, 500);
+    assert.equal(combat.calls.filter(([name]) => name === 'start').length, 2);
+    assert.equal(s.snapshot().training.phase, 'on');
+    assert.deepEqual(s.snapshot().spot, { origin, characterId: 3, ...floor });
+    await s.stop();
+  });
+}
+
+test('a refused teleport home stops the outing, and Stop during the way home sends no teleport', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const floor = { sceneId: 20217, sceneName: 'Cổ Mộ Mật Thất 1', tx: 40, ty: 50 };
+  const run = async patch => {
+    const supplier = supplies({ broken: [{ slot: 1 }] }, { done: true, message: 'Đã sửa đồ.' });
+    const trip = floorTrip(floor);
+    patch(trip);
+    const made = await session({ supplier, trip, combat: combatFixture('A', { spot: floor }) });
+    await made.session.start({ ...settings, repair: true });
+    await checks(t, 20);
+    return made;
+  };
+  const refused = await run(trip => {
+    const { command } = trip.teleport;
+    trip.teleport.command = async (...args) => args[2] === 'enter' ? { entered: false, message: 'Bị từ chối.' } : command(...args);
+  });
+  assert.equal(refused.session.snapshot().training.message, 'Đã sửa đồ. Chưa về được chỗ luyện. Bị từ chối.');
+  assert.equal(refused.session.busy(), false);
+
+  const halted = await run(trip => {
+    const { command } = trip.walker;
+    trip.walker.command = async (...args) => {
+      const result = await command(...args);
+      const toGate = args[3]?.npcId === 1656 || args[2] === 'status';
+      return toGate ? { active: true, message: 'Đang đi…' } : result;
+    };
+  });
+  assert.equal(halted.session.busy(), true);
+  await halted.session.stop();
+  await checks(t, 2);
+  assert.equal(halted.session.busy(), false);
+  assert.equal(halted.trip.calls.at(-1)[0], 'stop');
+  assert.ok(!halted.trip.calls.some(([name]) => name === 'quote' || name === 'enter'));
+  assert.equal(halted.combat.calls.filter(([name]) => name === 'start').length, 1);
+});
+
+test('no repair trip leaves a floor whose teleport back needs approval; training goes on and says why', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const floor = { sceneId: 20219, sceneName: 'Cổ Mộ Mật Thất 3', tx: 40, ty: 50 };
+  const supplier = supplies({ broken: [{ slot: 1 }] });
+  const { session: s, combat, trip } = await session({ supplier, combat: combatFixture('A', { spot: floor }) });
+  const notes = new Set();
+  s.subscribe(({ outing }) => { if (outing) notes.add(outing); });
+  await s.start({ ...settings, repair: true });
+  await checks(t, 60);
+  assert.deepEqual(trip.calls, []);
+  assert.equal(combat.calls.filter(([name]) => name === 'stop').length, 0);
+  assert.equal(s.snapshot().training.phase, 'on');
+  assert.deepEqual([...notes], [{ kind: 'repair', active: false,
+    message: 'Chưa đi sửa đồ: quay lại Cổ Mộ Mật Thất 3 (40, 50) cần bạn duyệt dịch chuyển. Vẫn luyện tiếp.' }]);
+  await s.stop();
+});
+
+test('rotation skips a Mật Thất floor it is not on, but moves within its own floor even with repair held', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout', 'Date'] });
+  const here = { origin, characterId: 3, ...trainingSpot };
+  const away = { ...here, sceneId: 20217, sceneName: 'Cổ Mộ Mật Thất 1' };
+  const field = await session({ combat: combatFixture('A', { live: () => 1 }) });
+  await field.session.start({ ...settings, spotRotation: true, spots: [here, away] });
+  await checks(t, 80);
+  assert.deepEqual(field.trip.calls, []);
+  await field.session.stop();
+
+  const floor = { sceneId: 20219, sceneName: 'Cổ Mộ Mật Thất 3', tx: 40, ty: 50 };
+  const first = { origin, characterId: 3, ...floor };
+  const second = { ...first, tx: 60 };
+  const inside = await session({ supplier: supplies({ broken: [{ slot: 1 }] }), combat: combatFixture('A', { spot: floor, live: () => 1 }) });
+  await inside.session.start({ ...settings, repair: true, spotRotation: true, spots: [first, second] });
+  await checks(t, 80);
+  assert.deepEqual(inside.trip.calls[0], ['start', { ...second, vipFlight: true }]);
+  assert.equal(inside.session.snapshot().training.phase, 'on');
+  await inside.session.stop();
+});
+
 test('an unconfirmed buy stops training and is never retried', async t => {
   t.mock.timers.enable({ apis: ['setTimeout'] });
   const items = [{ name: 'Ninh Hoàn', count: 10 }];
