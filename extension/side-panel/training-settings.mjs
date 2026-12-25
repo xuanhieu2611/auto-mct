@@ -91,8 +91,8 @@ export function normalizeTrainingSettings(raw) {
     range: integer(settings.range, 1, 100, defaults.range),
     playerRange: integer(settings.playerRange, 1, 100, defaults.playerRange),
     oneShot: flag(settings.oneShot, defaults.oneShot),
-    // A saved Đi tới quái gần nhất switch, from before the choice had three modes, keeps its walk.
-    oneShotWalk: ['loop', 'nearest', 'nearestArea'].includes(settings.oneShotWalk) ? settings.oneShotWalk
+    // A saved Đi tới quái gần nhất switch, from before there was a choice, keeps its walk.
+    oneShotWalk: ['loop', 'nearest'].includes(settings.oneShotWalk) ? settings.oneShotWalk
       : settings.seekMonsters === true ? 'nearest' : defaults.oneShotWalk,
     elites: flag(settings.elites, defaults.elites),
     tenthKill: flag(settings.tenthKill, defaults.tenthKill),

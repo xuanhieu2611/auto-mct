@@ -9,7 +9,7 @@
 //   session, snapshot, busy }, { type: 'reply', accountId, id, value?, error? }, { type: 'shortcut', name }, or
 //   { type: 'host-gone' }, in the order main sent them, so a reply comes after the updates it caused.
 const SESSIONS = {
-  training: { actions: ['saveSettings', 'readCurrentSpot', 'refreshBosses', 'start', 'stop', 'approveTrip', 'stopTrip', 'resetWalkTest'], busy: ['busy', 'trainingBusy', 'tripBusy'] },
+  training: { actions: ['saveSettings', 'readCurrentSpot', 'refreshBosses', 'start', 'stop', 'approveTrip', 'stopTrip'], busy: ['busy', 'trainingBusy', 'tripBusy'] },
   pk: { actions: ['saveSettings', 'start', 'stop'], busy: ['busy'] },
   dungeon: { actions: ['start', 'startQueue', 'saveList', 'saveSettings', 'stop', 'check'], busy: ['busy'] },
   mission: { actions: ['saveSettings', 'start', 'stop'], busy: ['busy'] },

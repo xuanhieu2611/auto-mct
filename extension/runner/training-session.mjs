@@ -9,7 +9,6 @@ import { createCombatRun } from './combat-run.mjs';
 import { createReturnTrip } from './return-trip.mjs';
 import { createTrainingOutings } from './training-outings.mjs';
 import { createWalkBack } from './walk-back.mjs';
-import { createWalkTest } from './walk-test.mjs';
 
 // Where the last training spot is saved, in the account's own `storage.local`.
 const SPOT_KEY = 'trainingSpot';
@@ -53,8 +52,7 @@ export function createTrainingSession({ combat, walker, teleport, supplier, boss
     void Promise.resolve().then(() => storage.set({ [BOSS_KEY]: bosses })).catch(() => {});
   }
   let bagChecks = [];
-  const walkTest = createWalkTest(storage, totals => notify({ walkTest: totals })); // TEMPORARY
-  const runner = createCombatRun(combat, training => notify({ training, walkTest: walkTest.observe(training) }), (result, target, runId) => {
+  const runner = createCombatRun(combat, training => notify({ training }), (result, target, runId) => {
     if (!chain) return;
     const spot = resumedHome === undefined ? makeSpot(target, result.spot) : resumedHome;
     if (spot) {
@@ -90,7 +88,7 @@ export function createTrainingSession({ combat, walker, teleport, supplier, boss
   // A walk back ends near the spot, so training finds the game page again rather than pinning one.
   const walkBacks = createWalkBack({ goBack, resume: (settings, home) => resume(settings, undefined, home) });
   snap = { settings: null, spot: null, training: runner.getState(), trip: trip.getState(), outing: null,
-    bosses: [], refreshingBosses: false, bossMessage: '', walkTest: {} };
+    bosses: [], refreshingBosses: false, bossMessage: '' };
   const fighting = () => runner.getState().phase !== 'off';
   const trainingBusy = () => fighting() || snap.outing?.active === true || !!refreshing;
   const tripBusy = () => trip.getState().phase !== 'off';
@@ -241,7 +239,6 @@ export function createTrainingSession({ combat, walker, teleport, supplier, boss
       if (!spot) return { trained: false, message: 'Chưa có chỗ luyện. Hãy bắt đầu Tự Đánh ở chỗ luyện một lần.' };
       return trainAt(spot, () => start(settings));
     },
-    resetWalkTest: () => notify({ walkTest: walkTest.reset() }), // TEMPORARY
     approveTrip: () => trip.approve(),
     stopTrip() {
       if (toSpot) toSpot.cancelled = true;

@@ -4,7 +4,6 @@ import {
   mountCombatLog, renderSectionSummary, reportHeading, setHidden, setText, summaryLines,
 } from './combat-view.mjs';
 import { showHolder } from './ui.mjs';
-import { mountWalkTest } from './walk-test.mjs';
 import { DEFAULT_TRAINING_SETTINGS, MAX_POTIONS, MAX_SPOTS, formatInterceptNames, spareNames, trainingStartSettings } from './training-settings.mjs';
 
 // Shows a training session (runner/training-session.mjs) and passes the player's actions to it.
@@ -127,7 +126,6 @@ export function mountCombatPanel({
   const statCopper = document.getElementById('training-stat-copper');
   const statExp = document.getElementById('training-stat-exp');
   const log = mountCombatLog({ document, name: 'training', clipboard, describe: reportLines });
-  const walkTest = mountWalkTest({ document, onReset: () => session.resetWalkTest() }); // TEMPORARY
   const badge = document.getElementById('training-state');
   let loaded = false;
   let lastSaved = DEFAULT_TRAINING_SETTINGS;
@@ -236,8 +234,7 @@ export function mountCombatPanel({
       ['fight', 'Cách đánh', [
         elites.checked && ['Tinh Anh'],
         oneShot.checked && ['Một chiêu'],
-        oneShot.checked && !wholeMap.checked && oneShotWalk.value !== 'loop' && ['Tới quái gần nhất'],
-        oneShot.checked && !wholeMap.checked && oneShotWalk.value === 'nearestArea' && ['Diện rộng trước'],
+        oneShot.checked && !wholeMap.checked && oneShotWalk.value === 'nearest' && ['Tới quái gần nhất'],
         tenthKill.checked && ['Liên trảm 10'],
       ]],
       ['loot', 'Nhặt đồ', [lootToggle.checked && [lootLabel(), !categories().length]]],
@@ -304,7 +301,7 @@ export function mountCombatPanel({
     lootNote.hidden = selected.length > 0;
     revive.disabled = walkBack.disabled = lootToggle.disabled = targetMode.disabled = wholeMap.disabled = range.disabled = playerRange.disabled = locked;
     oneShot.disabled = elites.disabled = tenthKill.disabled = jumpToPlayers.disabled = interceptName.disabled = locked;
-    // It only changes the walks of one-shot farming inside a training area.
+    // It only applies to one-shot farming inside a training area.
     oneShotWalk.disabled = locked || !oneShot.checked || wholeMap.checked;
     for (const option of spareOptions) option.disabled = locked;
     spareNamesInput.disabled = locked;
@@ -341,7 +338,6 @@ export function mountCombatPanel({
   }
   // Settings show once they load, or at once when the session already has them. Later changes come from here.
   function update(snap) {
-    walkTest.render(snap.walkTest);
     if (!loaded && snap.settings) {
       applySettings(snap.settings);
       loaded = true;
@@ -428,7 +424,6 @@ export function mountCombatPanel({
       const both = ({ total, rate }) => rate ? `${total} (${rate})` : total;
       lines.push(`Thời gian ${duration(shownStats.ms)} · Đồng ${both(copperText(shownStats))} · EXP ${both(expText(shownStats))}`);
     }
-    lines.push(...walkTest.lines());
     if (status.textContent) lines.push(`Trạng thái: ${status.textContent}`);
     return lines;
   }

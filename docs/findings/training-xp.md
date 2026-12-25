@@ -83,11 +83,11 @@ The user, who kills most monsters in one hit, reported standing still far more t
 
 In this simulation, **Tới quái chưa đánh** moves more than **Tới quái gần nhất** for about the same or slightly fewer kills. The live test below didn't bear this out, and **Tới quái chưa đánh** was removed.
 
-### Live walk test (temporary)
+### Live walking comparison
 
-The developer view's **Walk test** table on **Luyện** compares the choices live. It adds up every run of each choice until **Reset**, per account, and **Sao chép nhật ký** includes it. It measures only one-shot farming inside a training area. Kills are the client's `combat:death` events crediting the character (`killerId`), traced in a readable live client copy. Standing still is the share of living time with no route and no tile change. EXP is a percentage of a level, so EXP pills, streaks, and a level-up between runs still skew it.
+Measured with a temporary table in the developer view, since removed. It covered only one-shot farming inside a training area. Kills are the client's `combat:death` events crediting the character (`killerId`), traced in a readable live client copy. Standing still is the share of living time with no route and no tile change. EXP is a percentage of a level, so EXP pills and streaks skew it.
 
-First result, run by the user on 2026-12-24 in Cổ Mộ Mật Thất with no one else training there. One run per choice:
+Run by the user on 2026-12-24 in Cổ Mộ Mật Thất with no one else training there. One run per choice:
 
 | Walking | Range | Time | EXP/hour | Kills/min | Casts/min | Kills per cast | Tiles/min | Standing still |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
@@ -97,9 +97,9 @@ First result, run by the user on 2026-12-24 in Cổ Mộ Mật Thất with no on
 
 The loop's shorter range makes its row not directly comparable. The first two tie on kills. **Tới quái chưa đánh** goes toward its nearest unshot monster, but beside one it fell back to the loop, whose points lie on the border of the area; the user saw it stay near an edge, where part of its reach falls outside the area it targets in. That is the likely cause, not a tested one. Casts barely differ, so kills per cast separates the choices here.
 
-**Next to compare:** **Tới quái gần nhất, diện rộng trước** is **Tới quái gần nhất** with ready area skills cast first. In the offline server's skill table (VLCM-Offline `c1f38282`), Chiến Thiên Phục Ma (51013), Sư Tử Hống (53021), and Thiên Hoan Chưởng (53023) have mode 0, flag 4, a range of 5 tiles, and at most 8 targets, and that server hits around the caster. The other attacks there have at most 1 target. Not checked against the live server. Compare the two at the same range.
+**Decision (2026-12-25):** **Đi vòng quanh** stays the default, and **Tới quái gần nhất** now also casts ready area skills first. The user chose this without another live test, so its effect on kills is unmeasured.
 
-Once a choice is made, record the result here and delete the test: `runner/walk-test.mjs`, `side-panel/walk-test.mjs`, their test, `resetWalkTest` in `app/`, and everything else named `walkTest` or `walk-test`.
+In the offline server's skill table (VLCM-Offline `c1f38282`), the area attacks are Chiến Thiên Phục Ma (51013, Thiếu Lâm), Lưỡng Nghi Vạn Tượng (51023, Toàn Chân), Thiên Âm Chấn Hồn (51033, Cổ Mộ), Bích Hải Triều Thanh (51043, Đào Hoa), Sư Tử Hống (53021), and Thiên Hoan Chưởng (53023). All have mode 0, flag 4, a range of 5 tiles, and at most 8 targets, and that server hits around the caster. Not checked against the live server.
 
 ## Level 86 farming comparison
 

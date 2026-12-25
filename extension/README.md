@@ -73,11 +73,14 @@ A ready shot can interrupt a patrol without waiting for the walk to finish. When
 
 - **Đi vòng quanh** (default) follows a fixed loop of eight points around the area, wherever the monsters are.
 - **Tới quái gần nhất** (experimental) goes toward the nearest monster not shot in the last 1.5 seconds, or the nearest one if all were, and waits once beside it (under 2 tiles). In a crowd that follows the character, it can stand still for long stretches. A saved **Đi tới quái gần nhất** switch from an earlier version becomes this choice.
-- **Tới quái gần nhất, diện rộng trước** (experimental) walks and picks targets the same way, but a ready area skill that reaches the target monster goes before the rest of the rotation: Chiến Thiên Phục Ma, Sư Tử Hống, Thiên Hoan Chưởng, and any other attack that hits around the character. It doesn't count how many monsters would be hit, and never waits for an area skill. Fixture-tested only.
 
-**Tới quái gần nhất** walks the loop when there is no monster to walk to. It never takes a walk that would leave the area: that monster isn't walked to for 3 seconds, but is still shot when in reach. The choice only steers walking: any monster in reach is shot when a skill is ready, and one already hit can be shot again after 1.5 seconds. Loot, buffs, and heals are the same in all three. The choice does nothing with **Toàn bản đồ** on or **Một chiêu một quái** off.
+**Tới quái gần nhất** walks the loop when there is no monster to walk to. It never takes a walk that would leave the area: that monster isn't walked to for 3 seconds, but is still shot when in reach. Any monster in reach is shot when a skill is ready, and one already hit can be shot again after 1.5 seconds.
 
-In one [live comparison](../docs/findings/training-xp.md#live-walk-test-temporary) of about 5 minutes per choice, **Tới quái gần nhất** at range 10 matched the loop at range 5 on kills while standing still most of the time. An earlier steering prototype got fewer kills than the loop in a [single one-minute run](../docs/findings/training-xp.md#moonwalk-follow-up).
+**Tới quái gần nhất** also casts a ready area skill that reaches the target monster before the rest of the rotation. An area skill is any attack that hits around the character, recognized by its type, not its name, so it covers every sect's own along with Sư Tử Hống and Thiên Hoan Chưởng. It doesn't count how many monsters would be hit, and never waits for an area skill. This order is fixture-tested only. **Đi vòng quanh** keeps the plain rotation. Loot, buffs, and heals are the same in both.
+
+The choice does nothing with **Toàn bản đồ** on or **Một chiêu một quái** off.
+
+In one [live comparison](../docs/findings/training-xp.md#live-walking-comparison) of about 5 minutes per choice, before it put area skills first, **Tới quái gần nhất** at range 10 matched the loop at range 5 on kills while standing still most of the time. An earlier steering prototype got fewer kills than the loop in a [single one-minute run](../docs/findings/training-xp.md#moonwalk-follow-up).
 
 ### Liên trảm thứ 10
 

@@ -108,15 +108,6 @@
                   <div><dt>Đồng</dt><dd id="training-stat-copper"></dd></div>
                   <div><dt>EXP</dt><dd id="training-stat-exp"></dd></div>
                 </dl>
-                <!-- TEMPORARY walk test: delete with side-panel/walk-test.mjs -->
-                <div id="walk-test" class="dev walk-test" lang="en" data-dev hidden>
-                  <span class="mini-label">Walk test</span>
-                  <table>
-                    <thead lang="vi"><tr><td></td><th scope="col">Đi vòng quanh</th><th scope="col">Tới quái gần nhất</th><th scope="col">Tới quái gần nhất, diện rộng trước</th></tr></thead>
-                    <tbody id="walk-test-rows"></tbody>
-                  </table>
-                  <button type="button" id="walk-test-reset" class="btn btn-ghost btn-small">Reset</button>
-                </div>
                 <details id="training-log" class="settings log" hidden>
                   <summary><span class="log-title">Nhật ký</span><span id="training-latest" class="log-latest"></span><span id="training-note-count" class="log-count"></span></summary>
                   <div class="scroll-view"><ol id="training-events" class="events scroll-area"></ol></div>
@@ -480,9 +471,8 @@
                         <span class="sel sel-wide"><select id="training-one-shot-walk" class="input" aria-describedby="training-one-shot-walk-note">
                           <option value="loop">Đi vòng quanh</option>
                           <option value="nearest">Tới quái gần nhất</option>
-                          <option value="nearestArea">Tới quái gần nhất, diện rộng trước</option>
                         </select></span>
-                        <p id="training-one-shot-walk-note" class="hint" hidden>Cần bật Một chiêu một quái. Đi vòng quanh: đi theo vòng cố định quanh chỗ luyện. Tới quái gần nhất: tới con gần nhất vừa rồi chưa đánh, đứng chờ chiêu khi đã ở sát bên. Diện rộng trước: đi giống Tới quái gần nhất, nhưng luôn ra chiêu diện rộng trước khi chiêu đã sẵn sàng và quái trong tầm. Không ảnh hưởng Toàn bản đồ. Hai cách sau đang thử nghiệm.</p>
+                        <p id="training-one-shot-walk-note" class="hint" hidden>Cần bật Một chiêu một quái. Đi vòng quanh: đi theo vòng cố định quanh chỗ luyện. Tới quái gần nhất: tới con gần nhất vừa rồi chưa đánh, đứng chờ chiêu khi đã ở sát bên, và ưu tiên chiêu diện rộng khi chiêu đã sẵn sàng và quái trong tầm. Không ảnh hưởng Toàn bản đồ. Tới quái gần nhất đang thử nghiệm.</p>
                       </div>
 
                       <div class="row">

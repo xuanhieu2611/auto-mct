@@ -199,7 +199,7 @@ test('PK jump style is only shown with jumping on and saves the choice for the n
   assert.equal(style.disabled, true);
 });
 
-test('the walk between shots offers three choices, saves and starts the chosen one, and needs one-shot farming in an area', async () => {
+test('the walk between shots offers two choices, saves and starts the chosen one, and needs one-shot farming in an area', async () => {
   const snap = await snapshotWith({ phase: 'off' });
   const session = fakeSession(snap);
   const saves = [], starts = [];
@@ -215,10 +215,6 @@ test('the walk between shots offers three choices, saves and starts the chosen o
   change();
   assert.equal(saves.at(-1), 'nearest');
   assert.ok(byId('set-fight-sum').children[0].children.some(part => part.textContent === 'Tới quái gần nhất'));
-  walk.value = 'nearestArea';
-  change();
-  assert.equal(saves.at(-1), 'nearestArea');
-  assert.ok(byId('set-fight-sum').children[0].children.some(part => part.textContent === 'Diện rộng trước'));
   byId('training-one-shot').checked = false;
   change();
   assert.equal(walk.disabled, true);
@@ -230,7 +226,7 @@ test('the walk between shots offers three choices, saves and starts the chosen o
   change();
   assert.equal(walk.disabled, false);
   byId('start-training').click();
-  assert.deepEqual(starts, ['nearestArea']);
+  assert.deepEqual(starts, ['nearest']);
   session.reply({ phase: 'on' });
   assert.equal(walk.disabled, true);
 });

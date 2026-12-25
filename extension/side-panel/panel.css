@@ -361,14 +361,6 @@ body:not([data-view='developer']) [data-dev], body:not([data-developer]) [data-d
 .stats dd { margin: .125rem 0 0; font-size: .8125rem; font-weight: 600; color: var(--ink); overflow-wrap: anywhere; }
 .stats small { display: block; font-size: .6875rem; font-weight: 400; color: var(--ink-3); }
 
-/* TEMPORARY walk test */
-.walk-test { margin-block: .75rem; }
-.walk-test[hidden] { display: none; }
-.walk-test table { width: 100%; margin-block-end: .5rem; border-collapse: collapse; font-size: .75rem; font-variant-numeric: tabular-nums; }
-.walk-test :is(th, td) { padding: .1875rem .25rem; text-align: end; vertical-align: bottom; font-weight: 600; }
-.walk-test th { font-weight: 400; color: var(--ink-3); }
-.walk-test tbody th { padding-inline-start: 0; text-align: start; }
-
 /* Training log: only once something is noted, headed by the newest note */
 .log > summary { color: var(--ink-2); }
 .log-title { flex: none; font-size: .6875rem; font-weight: 700; letter-spacing: .12em; text-transform: uppercase; color: var(--ink-3); }

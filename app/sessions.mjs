@@ -60,7 +60,6 @@ function commandsFor({ training, pk, dungeon, mission, skill, escort, assassin, 
       stop: () => training.stop(),
       approveTrip: () => training.approveTrip(),
       stopTrip: () => training.stopTrip(),
-      resetWalkTest: () => training.resetWalkTest(), // TEMPORARY
     },
     pk: {
       // The player's Tự PK settings. The session keeps only known settings, and starts with the saved ones.

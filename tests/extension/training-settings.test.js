@@ -159,7 +159,6 @@ test('saved settings give what Bắt đầu sends, or nothing while the panel wo
   assert.equal(trainingStartSettings().tenthKill, false);
   assert.equal(trainingStartSettings().oneShotWalk, 'loop', 'the other walk is experimental, so not until chosen');
   assert.equal(trainingStartSettings({ oneShotWalk: 'nearest' }).oneShotWalk, 'nearest');
-  assert.equal(trainingStartSettings({ oneShotWalk: 'nearestArea' }).oneShotWalk, 'nearestArea');
   assert.equal(trainingStartSettings({ seekMonsters: true }).oneShotWalk, 'nearest', 'the old switch keeps its walk');
   assert.equal(trainingStartSettings({ seekMonsters: true, oneShotWalk: 'loop' }).oneShotWalk, 'loop', 'a newer choice wins');
   assert.equal(started.townOnDeath, true);
