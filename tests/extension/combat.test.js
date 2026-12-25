@@ -2973,7 +2973,7 @@ const startMatchLoot = (t, settings = {}) => {
   Object.assign(t.scene.grid, { w: 64, h: 64 });
   t.game.sceneId = 20222;
   return t.startWith({
-    targetMode: 'playersOnly', wholeMap: true, leaseMs: 3_600_000, loot: lootSettings(everyCategory), lootAside: { reach: 10, clear: 6 }, ...settings,
+    targetMode: 'playersOnly', wholeMap: true, leaseMs: 3_600_000, loot: lootSettings(everyCategory), lootAside: { reach: 10 }, ...settings,
   });
 };
 
@@ -2993,48 +2993,67 @@ test('in a match, items within reach are picked up, and farther ones are left', 
   assert.deepEqual(t.picks, [102, 101], 'now within 10 tiles');
 });
 
-test('in a match, an enemy close by is fought before any item, with or without jumping', async () => {
+test('in a match, items come before an enemy close by, with or without jumping, then the fight goes on', async () => {
   for (const jumpToPlayers of [false, true]) {
     const t = fixture((await loadPage).combatPage);
     const rival = t.addMonster(20, 15, 10, { kind: 1, name: 'Dich' });
-    t.drop(102, 201, 12);
+    const drop = t.drop(102, 201, 13);
     assert.equal(startMatchLoot(t, { jumpToPlayers }).active, true);
     t.step();
+    assert.deepEqual(t.picks, [102]);
+    assert.equal(t.attempts.length, 0, 'walks before the first shot');
+    assert.equal(t.command('status').looting, true);
+    t.arriveLoot(13);
+    t.step();
+    assert.deepEqual(t.submissions, [102]);
+    t.ground.items.delete(drop.id);
+    for (let i = 0; i < 3; i++) t.step(320);
     assert.equal(t.scene.target, rival);
-    assert.deepEqual(t.picks, []);
+    assert.ok(t.attempts.length > 0);
+    assert.equal(t.command('status').looting, false);
     t.command('stop');
   }
 });
 
-test('in a match, a boss being fought from afar comes before its items, picked up once it is dead', async () => {
+test('in a match, it fires on the way to an item, but never twice from one tile while it can walk', async () => {
   const t = fixture((await loadPage).combatPage);
-  const boss = t.addMonster(30, 19, 10, { mobType: 3, name: 'Boss' });
-  startMatchLoot(t, { bossFirst: true });
-  t.step();
-  assert.equal(t.scene.target, boss);
-  t.drop(102, 201, 13);
-  t.step(300);
-  assert.deepEqual(t.picks, []);
-  Object.assign(boss, { dead: true, hp: 0 });
-  t.walk();
-  for (let i = 0; i < 5 && !t.picks.length; i++) t.step(300);
-  assert.deepEqual(t.picks, [102]);
-});
-
-test('in a match, an enemy turning up on the way to an item breaks off the pickup, which resumes after', async () => {
-  const t = fixture((await loadPage).combatPage);
+  t.equip(2, 2, { range: 20 });
+  t.equip(3, 3, { range: 20 });
+  t.addMonster(20, 14, 10, { kind: 1, name: 'Dich' });
   t.drop(102, 201, 16);
   startMatchLoot(t);
   t.step();
-  assert.equal(t.ground.want, 102);
-  const rival = t.addMonster(20, 13, 10, { kind: 1, name: 'Dich' });
-  t.step(300);
-  assert.equal(t.ground.want, 0);
-  t.step(300);
-  assert.equal(t.scene.target, rival, 'fights once its last step ends');
-  Object.assign(rival, { dead: true, hp: 0 });
-  for (let i = 0; i < 5 && t.picks.length < 2; i++) t.step(300);
-  assert.deepEqual(t.picks, [102, 102]);
+  assert.deepEqual([t.picks, t.attempts.length], [[102], 0]);
+  const shotsFrom = [];
+  for (let n = 0; n < 3; n++) {
+    t.walk(1);
+    const before = t.attempts.length;
+    for (let i = 0; i < 4; i++) t.step();
+    assert.equal(t.attempts.length, before + 1, 'one shot from each tile');
+    assert.ok(t.game.route, 'and walking on after it');
+    assert.equal(t.ground.want, 102, 'the pick stays queued');
+    shotsFrom.push(t.player.tx);
+  }
+  assert.deepEqual(shotsFrom, [11, 12, 13]);
+  // Held in place, it fires again after a second.
+  const before = t.attempts.length;
+  for (let i = 0; i < 14; i++) t.step();
+  assert.ok(t.attempts.length > before);
+});
+
+test('in a match, a boss in reach is hit on the way to its items, but not chased', async () => {
+  for (const [tx, hit] of [[13, true], [30, false]]) {
+    const t = fixture((await loadPage).combatPage);
+    const boss = t.addMonster(30, tx, 10, { mobType: 3, name: 'Boss' });
+    t.drop(102, 201, 12);
+    startMatchLoot(t, { bossFirst: true });
+    t.step();
+    assert.deepEqual(t.picks, [102]);
+    t.walk();
+    for (let i = 0; i < 4 && !t.attempts.length && t.ground.want; i++) t.step();
+    assert.equal(t.scene.target === boss, hit);
+    t.command('stop');
+  }
 });
 
 test('in a match, an item no walk reaches is left', async () => {
@@ -3051,7 +3070,7 @@ test('in a match, an item no walk reaches is left', async () => {
 
 test('loot aside is only for the whole map, players only, with loot', async () => {
   const t = fixture((await loadPage).combatPage);
-  for (const wrong of [{ loot: null }, { targetMode: 'all' }, { wholeMap: false, range: 20 }, { lootAside: { reach: 0, clear: 6 } }, { lootAside: {} }]) {
+  for (const wrong of [{ loot: null }, { targetMode: 'all' }, { wholeMap: false, range: 20 }, { lootAside: { reach: 0 } }, { lootAside: {} }]) {
     assert.match(startMatchLoot(t, wrong).message, /nhặt đồ trong trận/);
   }
 });

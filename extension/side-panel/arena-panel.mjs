@@ -14,10 +14,11 @@ export function mountArenaPanel({ document, session, otherBusy, onChange }) {
   const preferBoss = byId('arena-prefer-boss');
   const charms = byId('arena-charms');
   const drops = byId('arena-drops');
+  const claim = byId('arena-claim');
   const loot = byId('arena-loot');
   const sort = byId('arena-sort');
   const stopAtLimit = byId('arena-stop-at-limit');
-  const controls = [lead, matchPower, matchLevel, preferBoss, charms, drops, loot, sort, stopAtLimit];
+  const controls = [lead, matchPower, matchLevel, preferBoss, charms, drops, claim, loot, sort, stopAtLimit];
   let detach = () => {};
 
   function sync() {
@@ -32,6 +33,7 @@ export function mountArenaPanel({ document, session, otherBusy, onChange }) {
     preferBoss.checked = settings.preferBoss;
     charms.checked = settings.charms;
     drops.checked = settings.drops;
+    claim.checked = settings.claim;
     loot.checked = settings.loot;
     sort.checked = settings.sort;
     stopAtLimit.checked = settings.stopAtLimit;
@@ -41,7 +43,7 @@ export function mountArenaPanel({ document, session, otherBusy, onChange }) {
   const save = () => {
     void session.saveSettings({
       lead: lead.checked, matchPower: matchPower.checked, matchLevel: matchLevel.checked, preferBoss: preferBoss.checked,
-      charms: charms.checked, drops: drops.checked, loot: loot.checked, sort: sort.checked,
+      charms: charms.checked, drops: drops.checked, claim: claim.checked, loot: loot.checked, sort: sort.checked,
       stopAtLimit: stopAtLimit.checked,
     });
   };

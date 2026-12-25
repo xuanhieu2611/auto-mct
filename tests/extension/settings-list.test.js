@@ -47,7 +47,7 @@ test('the section summaries name what is on and mark what spends', async () => {
   assert.deepEqual(escortSummary({ mode: 'guild', cart: 'Tiêu Xa Hắc Mã', destination: 'Hoa Sơn' }), [['Bang hội']]);
   assert.deepEqual(assassinSummary({ rerollMap: false, rerollDeaths: true, extras: true, extraCount: '3' }), [['Đổi mục tiêu (5 TPoint)', true], ['Thêm 3 mật lệnh', true]]);
   assert.deepEqual(assassinSummary({ rerollMap: false, rerollDeaths: false, extras: false, extraCount: '1' }), []);
-  assert.deepEqual(arenaSummary({ lead: false, matchPower: true, matchLevel: true, preferBoss: false, charms: true, drops: true, loot: false, sort: false, stopAtLimit: true }), [['Thành viên'], ['Nhặt Thần Phù'], ['Nhặt đồ trong trận'], ['Dừng khi đủ chân khí']]);
+  assert.deepEqual(arenaSummary({ lead: false, matchPower: true, matchLevel: true, preferBoss: false, charms: true, drops: true, claim: true, loot: false, sort: false, stopAtLimit: true }), [['Thành viên'], ['Nhặt Thần Phù'], ['Nhặt đồ trong trận'], ['Nhận lợi ích'], ['Dừng khi đủ danh vọng']]);
   assert.deepEqual(arenaSummary({ lead: true, matchPower: true, matchLevel: false }), [['Đội trưởng'], ['Bắt cặp theo lực chiến']]);
   assert.deepEqual(displaySummary({ hideBroadcasts: true, lowGraphics: false }), [['Ẩn thông báo']]);
 });

@@ -1,7 +1,7 @@
 import { COMBAT_LEASE_MS } from '../game/combat-page.mjs';
 import {
-  AFTER, DONE, EXIT_AFTER_MS, FORMING, HOURS_TEXT, MATCH, MIN_LEVEL, STOPPED, WAITING, arenaFight, arenaOpen, arenaSummary,
-  arenaTeam, formStep, gone, joinStep, limitReached, matchStep, normalizeArenaSettings, phaseRound, playing, readyPhase,
+  AFTER, DONE, DROP_SKIP_MS, EXIT_AFTER_MS, FORMING, HOURS_TEXT, MATCH, MIN_LEVEL, STOPPED, WAITING, arenaFight, arenaOpen,
+  arenaSummary, arenaTeam, dropsNear, formStep, gone, joinStep, limitReached, matchStep, normalizeArenaSettings, phaseRound, playing, readyPhase,
   running, skipFor, teamNames, teamPhase,
 } from '../routines/arena.mjs';
 import { loadPkSettings } from '../side-panel/pk-settings.mjs';
@@ -18,10 +18,12 @@ const PAGE_LEASE_MS = 2000;
 // - queue: from registering to the match; quiet: a queue gone this long without a match (the icon goes a little
 //   before the arena map loads); match: one match; exit: from the result window showing to pressing Thoát thi đấu, if
 //   the game hasn't sent the character back by then; leave: from the match's end to being back home.
+// - leftover: an item near that Tự Đánh isn't picking up for this long, more than its wait after a refused pickup, no
+//   longer holds up the match's objectives.
 // - startRetry and startTries: a page asking for another try, like Tự Đánh while the arena map loads.
 const TIMING = Object.freeze({
   poll: 300, look: 1000, mates: 2 * 60_000, prompt: 10_000, join: 2 * 60_000, agree: 2 * 60_000, next: 5 * 60_000,
-  queue: 6 * 60_000, quiet: 30_000, match: 20 * 60_000, exit: EXIT_AFTER_MS, leave: 3 * 60_000, startRetry: 300,
+  queue: 6 * 60_000, quiet: 30_000, match: 20 * 60_000, exit: EXIT_AFTER_MS, leave: 3 * 60_000, leftover: 2500, startRetry: 300,
   startTries: 20,
 });
 // Tự Đánh may fail to start this many times in a row inside a match before the run gives up. One that started and then
@@ -41,7 +43,7 @@ const SAME_STEP_LIMIT = 2;
 // Thoát thi đấu once if the game doesn't send it back, and then reads its Túi Liên Đấu. A run may start at any point:
 // in a match it plays that match first, and queued it waits for the match; a member with the leader's registration
 // prompt showing agrees to it once it has found the team, else leaves it to the player. A run ends when the arena's
-// hours end, with Dừng khi đủ chân khí at the day's chân khí limit, or when a teammate ends. Each page step is confirmed
+// hours end, with Dừng khi đủ danh vọng at the day's danh vọng limit, or when a teammate ends. Each page step is confirmed
 // before the next; none is retried but Bắt đầu, once, when the game gave no sign of it. The snapshot's `outcome` says how the last run ended, for Hàng ngày: `done` after
 // a match, `skipped` with nothing to do now (the arena closed, the limit reached), else `stopped`; its `team` is the
 // team found, { leader, members }, or null. `available` is false in the extension, which has no teammates, and the
@@ -381,13 +383,22 @@ export function createArenaSession({ arena, fighter, storage, team, cut = async 
       if (started.active) {
         restarts = 0;
         let readAt = 0;
-        const followed = await follow(fighter, s, started, async () => {
+        let left = new Map();
+        const followed = await follow(fighter, s, started, async ({ looting }) => {
           if (Date.now() - began >= T.match) return 'slow';
           if (Date.now() - readAt < T.look) return null;
           readAt = Date.now();
           const now = await look(s);
           if (ended(now)) return 'over';
-          return now && !now.dead && next(now).kind !== 'fight' ? 'objective' : null;
+          // An objective waits while Tự Đánh still has items to pick up, but not for one it leaves, such as one no
+          // walk reaches.
+          if (looting || !now?.match || now.dead) {
+            left = new Map();
+            return null;
+          }
+          left = new Map(dropsNear(now.match).map(drop => [drop, left.get(drop) ?? Date.now()]));
+          for (const [drop, since] of left) if (Date.now() - since >= T.leftover) skips.set(drop, Date.now() + DROP_SKIP_MS);
+          return next(now).kind !== 'fight' ? 'objective' : null;
         });
         if (followed.stopped) return { end: ['Đã dừng. Chiêu đã xếp hàng có thể vẫn ra.'] };
         if (followed.reason === 'slow') return slow();
@@ -425,19 +436,19 @@ export function createArenaSession({ arena, fighter, storage, team, cut = async 
     }
   }
 
-  // The Túi Liên Đấu: today's limit, and the items and sort the player chose. Returns { end } or { limit }.
+  // The Túi Liên Đấu: its rewards claimed, which moves today's limit, the limit, and the items and sort the player chose. Returns { end } or { limit }.
   async function bag(s) {
-    const { loot, sort, stopAtLimit } = s.settings;
-    if (!loot && !sort && !stopAtLimit) return { limit: false };
+    const { claim, loot, sort, stopAtLimit } = s.settings;
+    if (!claim && !loot && !sort && !stopAtLimit) return { limit: false };
     publish({ phase: AFTER });
     notify({ phase: 'bag', message: 'Đang mở Túi Liên Đấu…' });
-    const result = await pageStep(s, { op: 'bag', loot, sort });
+    const result = await pageStep(s, { op: 'bag', claim, loot, sort });
     if (!result.done) return failed(s, result);
     notify({ message: result.message });
     return { limit: stopAtLimit && limitReached(result.bag) };
   }
 
-  const atLimit = s => [`${s.matches ? `${arenaSummary(s.matches)} ` : ''}Đã nhận đủ chân khí Liên Đấu 3vs3 hôm nay.`, s.matches ? 'done' : 'skipped'];
+  const atLimit = s => [`${s.matches ? `${arenaSummary(s.matches)} ` : ''}Đã nhận đủ danh vọng Liên Đấu 3vs3 hôm nay.`, s.matches ? 'done' : 'skipped'];
   const closed = s => [`${s.matches ? `${arenaSummary(s.matches)} ` : ''}Liên Đấu 3vs3 chỉ mở ${HOURS_TEXT}.`, s.matches ? 'done' : 'skipped'];
 
   // One match played to its end and counted. Returns null to go on, else { end }.

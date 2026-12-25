@@ -137,7 +137,7 @@ function fakeModules() {
         () => ({ busy: () => false, saveSettings() {}, start() {}, stop() {} }));
       const arena = fakeSession({
         phase: 'off', available: true,
-        settings: { lead: false, matchPower: true, matchLevel: true, preferBoss: false, charms: true, drops: true, loot: false, sort: false, stopAtLimit: true },
+        settings: { lead: false, matchPower: true, matchLevel: true, preferBoss: false, charms: true, drops: true, claim: true, loot: false, sort: false, stopAtLimit: true },
       }, () => ({ busy: () => false, saveSettings() {}, start() {}, stop() {} }));
       const graphics = fakeSession({ on: false, message: '' }, session => ({ busy: () => false, setOn: on => session.notify({ on }), end() {} }));
       const market = fakeSession({

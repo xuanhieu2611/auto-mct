@@ -18,8 +18,10 @@
 //   comes in 10 s, with no refusal or prompt from the game, press it once more. The end says the game's last refusal.
 // - agree: wait for the game's registration prompt from `leader` naming exactly `names`, with only Đồng ý and Từ chối,
 //   and press Đồng ý once, confirmed by the prompt closing into the queue or the match.
-// - bag: open the Túi Liên Đấu, read today's chân khí limit, with `loot` take every item into the bag through the
-//   game's Chọn nhanh, each confirmed by its slot emptying, with `sort` sort the bag, and close it.
+// - bag: open the Túi Liên Đấu, with `claim` and rewards waiting press Nhận lợi ích once, confirmed by the waiting
+//   amounts or the limit changing (unconfirmed, it says so and goes on), read today's danh vọng limit, with `loot` take every item but the potions, which the
+//   player brings into matches, into the bag through the game's Chọn nhanh, each confirmed by the server's next list
+//   of the Túi Liên Đấu, with `sort` sort the bag, and close it.
 // Inside a match only, each through the client's own click or button:
 // - capture: click flag `id` (not ours) once, the way the player does (game.onNpcClick), so the client walks up and
 //   casts. Vân Đài is islands with no way between them on foot, so a flag no walk reaches is first jumped to with the
@@ -125,7 +127,7 @@ export function arenaPage(command, origin, characterId, runId, settings = {}) {
   }
   if (window[key]) return report('Một thao tác Liên Đấu 3vs3 đang chạy.');
 
-  const { op, name, leader, names, loot, sort, matchPower, matchLevel, id, tx, ty, waitMs = 0, runsHidden } = settings ?? {};
+  const { op, name, leader, names, claim, loot, sort, matchPower, matchLevel, id, tx, ty, waitMs = 0, runsHidden } = settings ?? {};
   const named = value => typeof value === 'string' && plain(value) === value && value.length > 0;
   const tile = value => Number.isSafeInteger(value) && value >= 0;
   const MATCH_OPS = ['capture', 'charm', 'walk', 'exit'];
@@ -165,6 +167,7 @@ export function arenaPage(command, origin, characterId, runId, settings = {}) {
   let teamNews = 0;
   const onTeam = () => { teamNews++; };
   let opened = false;
+  let unwatchBag = () => {};
   // The game's word on a capture: its success line, or any refusal (type 1) while the step runs.
   let captured = false;
   let refusal = null;
@@ -182,6 +185,7 @@ export function arenaPage(command, origin, characterId, runId, settings = {}) {
   const end = (reason, extra = {}) => {
     bus.off('team:state', onTeam);
     bus.off('notice', onNotice);
+    unwatchBag();
     clearTimeout(lease);
     if (opened && panel.isOpen()) panel.close();
     if (window[key]?.id === runId) delete window[key];
@@ -457,23 +461,75 @@ export function arenaPage(command, origin, characterId, runId, settings = {}) {
 
   // Bag: the Túi Liên Đấu's limit line and items.
   const bagWin = () => shown(document, '.ar-win.ar-bag')[0] ?? null;
-  const items = win => shown(win, '.ar-bag-slot').filter(slot => slot.querySelector('.it-icon:not(.it-noicon)'));
+  const store = game.items?.store;
+  // The Túi Liên Đấu's slots are numbered from here in the server's list, in the order the window shows them.
+  const BAG_SLOT0 = 400;
+  // What it holds, from the server's latest list, or null before one comes. The window shows only pictures, and none
+  // for an item whose data isn't loaded yet, but its client code hands each list to the item store's setCross.
+  let held = null;
+  function watchBag() {
+    if (typeof store?.setCross !== 'function') return;
+    const own = Object.hasOwn(store, 'setCross');
+    const original = store.setCross;
+    const watched = function setCross(list) {
+      held = (Array.isArray(list) ? list : []).map(({ slot: at, id: item }) => ({ slot: at, id: item }));
+      return original.call(this, list);
+    };
+    store.setCross = watched;
+    unwatchBag = () => {
+      if (store.setCross !== watched) return;
+      if (own) store.setCross = original;
+      else delete store.setCross;
+    };
+  }
+  // The same items as Tự Đánh's loot category Thuốc (lootCategory in combat-page.mjs).
+  const isPotion = def => def.kind === 29 || [16, 17, 18, 52].includes(def.drugType);
+  const defOf = item => {
+    const def = store.def?.(item.id);
+    return Number.isSafeInteger(def?.kind) ? def : null;
+  };
+  const toTake = () => held.filter(item => defOf(item) && !isPotion(defOf(item)));
   const batchOn = () => !!document.querySelector('.ar-mode-kuafu');
   let limit = null;
   let taken = 0;
-  let kept = 0;
   let note = '';
   let slot = null;
   let sorted = false;
+  // Whether the server's list came since this step opened the window: the limit lines change with it.
+  const fresh = () => held !== null;
   function readLimit(win) {
     for (const line of shown(win, '.ar-bag-limit div').map(text)) {
-      const open = /^Hôm nay còn nhận được ([\d.]+) \/ ([\d.]+) chân khí$/.exec(line);
-      const full = /^Đã đạt giới hạn chân khí hôm nay \(0 \/ ([\d.]+)\)$/.exec(line);
+      const open = /^Hôm nay còn nhận được ([\d.]+) \/ ([\d.]+) danh vọng$/.exec(line);
+      const full = /^Đã đạt giới hạn danh vọng hôm nay \(0 \/ ([\d.]+)\)$/.exec(line);
       const count = value => Number(value.replace(/\./g, ''));
       if (open) return { left: count(open[1]), max: count(open[2]) };
       if (full) return { left: 0, max: count(full[1]) };
     }
     return null;
+  }
+  // The rewards waiting to be claimed, one line each (EXP, danh vọng, đồng, chân khí), after the first column's
+  // line for the arena. Each server list writes them again.
+  function waiting(win) {
+    const [first, ...rest] = [...win.querySelectorAll('.ar-bag-col')].map(column => [...column.children].map(text));
+    return [...(first ?? []).slice(1), ...rest.flat()].filter(line => /[1-9]/.test(line));
+  }
+  const tally = win => JSON.stringify([waiting(win), shown(win, '.ar-bag-limit div').map(text)]);
+  const CLAIM_REFRESH_MS = 3000;
+  let claimed = null;
+  // Presses Nhận lợi ích once if anything waits, and returns whether it did.
+  function pressClaim(win) {
+    const buttons = shown(win, '.ar-btn').filter(node => text(node) === 'Nhận lợi ích');
+    if (!waiting(win).length) return false;
+    if (buttons.length !== 1 || buttons[0].disabled) {
+      note = 'Không thấy nút Nhận lợi ích.';
+      return false;
+    }
+    claimed = { before: tally(win), at: Date.now(), asked: false, done: false };
+    phase = 'claim';
+    after(8000);
+    message = 'Đã bấm Nhận lợi ích. Đang chờ game xác nhận…';
+    buttons[0].click();
+    return true;
   }
   function finishBag() {
     const win = bagWin();
@@ -484,23 +540,50 @@ export function arenaPage(command, origin, characterId, runId, settings = {}) {
       try { game.items.store.sort(); }
       catch { note = `${note} Không sắp xếp được hành lý.`.trim(); }
     }
-    const said = [limit ? `Chân khí hôm nay còn ${limit.left}/${limit.max}.` : 'Chưa đọc được giới hạn chân khí hôm nay.'];
+    const said = [limit ? `Danh vọng hôm nay còn ${limit.left}/${limit.max}.` : 'Chưa đọc được giới hạn danh vọng hôm nay.'];
+    if (claimed?.done) said.push('Đã nhận lợi ích.');
     if (taken) said.push(`Đã lấy ${taken} ô vật phẩm.`);
+    const potions = loot && held ? held.filter(item => defOf(item) && isPotion(defOf(item))).length : 0;
+    if (potions) said.push(`Giữ lại ${potions} ô thuốc.`);
     if (note) said.push(note);
-    return end(said.join(' '), { done: true, bag: limit ? { ...limit } : null, taken, kept });
+    return end(said.join(' '), { done: true, bag: limit ? { ...limit } : null, taken, kept: held?.length ?? null });
   }
   function bag() {
     const win = bagWin();
     if (!win) return late() ? end('Không mở được Túi Liên Đấu.') : pending();
+    if (phase === 'claim') {
+      claimed.done = tally(win) !== claimed.before;
+      if (!claimed.done && !late()) {
+        // The window's own opening asks the server for the list again, in case the claim's answer doesn't bring it.
+        if (!claimed.asked && Date.now() - claimed.at >= CLAIM_REFRESH_MS) {
+          claimed.asked = true;
+          bus.emit('arena:bag-open');
+        }
+        return pending();
+      }
+      if (!claimed.done) note = 'Đã bấm Nhận lợi ích nhưng chưa xác nhận được.';
+      phase = 'start';
+      after(8000);
+    }
     if (phase === 'start') {
       limit = readLimit(win);
-      if (!limit && !late()) return pending();
+      if (!fresh() && !late()) return pending();
+      if (claim && fresh() && !claimed && pressClaim(win)) return pending();
       if (!loot) return finishBag();
-      const left = items(win);
-      if (!left.length) return finishBag();
+      if (!held) {
+        note = 'Chưa đọc được vật phẩm trong Túi Liên Đấu; vẫn để trong túi.';
+        return finishBag();
+      }
+      // Only an item whose data is loaded can be told from a potion. The rest stay.
+      const unknown = held.filter(item => !defOf(item));
+      if (unknown.length && !late()) {
+        store.askDefs?.(unknown.map(item => item.id));
+        return pending();
+      }
+      if (unknown.length) note = `${note} Có vật phẩm chưa nhận ra được; vẫn để trong Túi Liên Đấu.`.trim();
+      if (!toTake().length) return finishBag();
       if (shown(win, '.ar-bag-cover').length) {
-        kept = left.length;
-        note = 'Túi Liên Đấu đang khóa; vật phẩm vẫn để trong túi.';
+        note = `${note} Túi Liên Đấu đang khóa; vật phẩm vẫn để trong túi.`.trim();
         return finishBag();
       }
       const batch = shown(win, '.ar-btn').filter(node => text(node) === 'Chọn nhanh');
@@ -518,25 +601,28 @@ export function arenaPage(command, origin, characterId, runId, settings = {}) {
       phase = 'pick';
     }
     if (phase === 'wait') {
-      if (slot.querySelector('.it-icon:not(.it-noicon)') && visible(slot)) {
+      if (held.some(item => item.slot === slot.slot && item.id === slot.id)) {
         if (!late()) return pending();
         // The bag is likely full: the rest stays in the Túi Liên Đấu.
-        kept = items(win).length;
-        note = 'Còn vật phẩm chưa lấy được, có thể hành lý đã đầy; vẫn để trong Túi Liên Đấu.';
+        note = `${note} Còn vật phẩm chưa lấy được, có thể hành lý đã đầy; vẫn để trong Túi Liên Đấu.`.trim();
         return finishBag();
       }
       taken++;
       phase = 'pick';
     }
-    const left = items(win);
-    if (!left.length) {
+    [slot] = toTake();
+    if (!slot) {
       limit = readLimit(win) ?? limit;
       return finishBag();
     }
-    slot = left[0];
+    const view = win.querySelectorAll('.ar-bag-slot')[slot.slot - BAG_SLOT0];
+    if (!visible(view)) {
+      note = `${note} Không bấm được vật phẩm trong Túi Liên Đấu; vẫn để trong túi.`.trim();
+      return finishBag();
+    }
     phase = 'wait';
     after(5000);
-    slot.click();
+    view.click();
     return pending();
   }
 
@@ -713,7 +799,7 @@ export function arenaPage(command, origin, characterId, runId, settings = {}) {
       if (phase === 'sent' && ['register', 'agree'].includes(op)) return end('Đã báo danh. Đang chờ vào trận…', { done: true });
       return end('Kết nối hoặc nhân vật đã thay đổi.');
     }
-    if (prompted()) return end('Game hiện hộp thoại khác. Đã dừng.', { uncertain: phase === 'sent' });
+    if (prompted()) return end('Game hiện hộp thoại khác. Đã dừng.', { uncertain: ['sent', 'claim'].includes(phase) });
     if (op === 'roster') return readTeam();
     if (op === 'create') return create();
     if (op === 'invite') return invite();
@@ -762,7 +848,7 @@ export function arenaPage(command, origin, characterId, runId, settings = {}) {
     id: runId, poll,
     stop: () => {
       halt();
-      return end(phase === 'sent' ? 'Đã dừng. Lựa chọn đã gửi có thể vẫn diễn ra.' : 'Đã dừng.');
+      return end(['sent', 'claim'].includes(phase) ? 'Đã dừng. Lựa chọn đã gửi có thể vẫn diễn ra.' : 'Đã dừng.');
     },
   };
   renew();
@@ -771,7 +857,10 @@ export function arenaPage(command, origin, characterId, runId, settings = {}) {
   try {
     if (['roster', 'create', 'invite', 'kick'].includes(op)) openTeam();
     if (op === 'register') bus.emit('arena:open');
-    if (op === 'bag') bus.emit('arena:bag-open');
+    if (op === 'bag') {
+      watchBag();
+      bus.emit('arena:bag-open');
+    }
   } catch {
     return end('Không mở được bảng của game.');
   }

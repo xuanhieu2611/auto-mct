@@ -4,7 +4,7 @@
 // two members accept the leader's team invite and agree to the game's registration prompt. In a match each fights
 // enemies near it with our Tự Đánh, captures flags on Vân Đài, and may pick up Thần Phù and walk toward the boss spot on
 // Thập Tự (matchStep); after the result it presses Thoát thi đấu once if the game hasn't sent it back. After a match
-// each may take the Túi Liên Đấu's items into the bag and sort the bag, and the run ends at the day's chân khí limit or
+// each may press Nhận lợi ích, take the Túi Liên Đấu's items but the potions into the bag and sort the bag, and the run ends at the day's danh vọng limit or
 // when the arena's hours end. The accounts coordinate through the app's team channel (app/team.mjs); the extension has
 // no teammates, so it never runs this. Every decision here reads the facts the arena page and the team channel report.
 
@@ -58,6 +58,7 @@ export function normalizeArenaSettings(raw) {
     preferBoss: settings.preferBoss === true,
     charms: settings.charms !== false,
     drops: settings.drops !== false,
+    claim: settings.claim !== false,
     loot: settings.loot === true,
     sort: settings.sort === true,
     stopAtLimit: settings.stopAtLimit !== false,
@@ -141,19 +142,20 @@ export function joinStep(team, self, roster) {
 
 // Tự Đánh in a match: the whole arena map, enemy players only (and, with Ưu tiên đánh Boss, the enemy boss first),
 // teammates spared, and no revive of ours: the arena revives on its own. With Nhặt đồ trong trận it also picks up every
-// kind of item within DROP_RANGE, but only with no enemy within ENEMY_NEAR and no boss being fought. It jumps as the player's Tự PK
-// switch Nhảy liên tục khi PK and its style say.
+// kind of item within DROP_RANGE before anything else, firing at whoever is in reach on the way, without jumping. Otherwise it
+// jumps as the player's Tự PK switch Nhảy liên tục khi PK and its style say.
 export const arenaFight = (settings, { jumpToPlayers, pkJumpStyle = 'around' }) => ({
   targetMode: 'playersOnly', wholeMap: true, bossFirst: settings.preferBoss, revive: false, townOnDeath: false,
   loot: settings.drops ? { categories: ['money', 'equip', 'task', 'drug', 'material', 'other'], minLevel: 0, minQuality: 0, ownSect: false } : null,
-  lootAside: settings.drops ? { reach: DROP_RANGE, clear: ENEMY_NEAR } : null,
+  lootAside: settings.drops ? { reach: DROP_RANGE } : null,
   oneShot: false, elites: true, jumpToPlayers, pkJumpStyle, spare: 'party',
 });
 
-// The match's objectives, in tiles and milliseconds. An enemy this near is fought before any objective; a Thần Phù is
-// picked up only this near. The boss spot on Thập Tự is only ShibaAutoMKH's claim (docs/findings/arena.md): with
+// The match's objectives, in tiles and milliseconds. An enemy this near is fought before any objective; a Thần Phù or
+// an item on the ground is picked up only this near. The boss spot on Thập Tự is only ShibaAutoMKH's claim (docs/findings/arena.md): with
 // Ưu tiên đánh Boss and nothing in sight, the character walks there until this near. A failed capture is tried again
-// after FLAG_SKIP_MS, a failed pickup after CHARM_SKIP_MS. The result's exit is pressed once, this long after the result
+// after FLAG_SKIP_MS, a failed pickup after CHARM_SKIP_MS; an item Tự Đánh leaves on the ground doesn't hold up the
+// objectives for DROP_SKIP_MS. The result's exit is pressed once, this long after the result
 // window shows, if the game hasn't sent the character back by then.
 export const ENEMY_NEAR = 6;
 export const CHARM_RANGE = 10;
@@ -162,23 +164,31 @@ export const BOSS_SPOT = Object.freeze({ tx: 60, ty: 30 });
 export const BOSS_NEAR = 6;
 export const FLAG_SKIP_MS = 20_000;
 export const CHARM_SKIP_MS = 60_000;
+export const DROP_SKIP_MS = 60_000;
 export const EXIT_AFTER_MS = 10_000;
 
+// An item's key in `skips`, apart from the flags' and Thần Phù's IDs.
+const dropKey = drop => `drop:${drop.id}`;
+
 const tiles = (a, b) => Math.max(Math.abs(a.tx - b.tx), Math.abs(a.ty - b.ty));
+
+// The keys of the items on the ground near enough to pick up.
+export const dropsNear = match => (match.drops ?? []).filter(drop => tiles(match.at, drop) <= DROP_RANGE).map(dropKey);
 
 // The next objective in a match, from the arena page's `match` facts. `skips` maps an object's id to the time it may be
 // tried again. One of:
 // - wait: a capture is being cast; let it finish.
-// - fight: an enemy is within ENEMY_NEAR, or there is nothing else to do.
+// - fight: an enemy is within ENEMY_NEAR, with Nhặt đồ trong trận an item is within DROP_RANGE (Tự Đánh picks it up),
+//   or there is nothing else to do.
 // - capture: on Vân Đài, the nearest flag that isn't ours.
 // - charm: with Nhặt Thần Phù, the nearest Thần Phù within CHARM_RANGE.
-// - walk: with Ưu tiên đánh Boss, on Thập Tự with no boss or enemy in sight, toward BOSS_SPOT. With Nhặt đồ
-//   trong trận, items within DROP_RANGE come first: Tự Đánh picks them up.
+// - walk: with Ưu tiên đánh Boss, on Thập Tự with no boss or enemy in sight, toward BOSS_SPOT.
 export function matchStep(match, settings, sceneId, skips, now) {
   if (match.casting) return { kind: 'wait' };
   const here = match.at;
   if (match.enemies.some(enemy => tiles(here, enemy) <= ENEMY_NEAR)) return { kind: 'fight' };
   const free = object => !(skips.get(object.id) > now);
+  if (settings.drops && dropsNear(match).some(drop => !(skips.get(drop) > now))) return { kind: 'fight' };
   const nearest = list => list.reduce((best, item) => (!best || tiles(here, item) < tiles(here, best) ? item : best), null);
   if (sceneId === VAN_DAI) {
     const flag = nearest(match.flags.filter(item => !item.ours && free(item)));
@@ -189,8 +199,7 @@ export function matchStep(match, settings, sceneId, skips, now) {
     if (charm) return { kind: 'charm', id: charm.id };
   }
   if (sceneId === THAP_TU && settings.preferBoss && !match.bosses.length && !match.enemies.length
-    && tiles(here, BOSS_SPOT) > BOSS_NEAR
-    && !(settings.drops && match.drops?.some(drop => tiles(here, drop) <= DROP_RANGE))) {
+    && tiles(here, BOSS_SPOT) > BOSS_NEAR) {
     return { kind: 'walk', ...BOSS_SPOT };
   }
   return { kind: 'fight' };
@@ -199,7 +208,7 @@ export function matchStep(match, settings, sceneId, skips, now) {
 // How long a failed objective of `kind` ('capture' or 'charm') is passed over.
 export const skipFor = kind => (kind === 'charm' ? CHARM_SKIP_MS : FLAG_SKIP_MS);
 
-// Whether the Túi Liên Đấu's limit line (`bag`: { left, max }) says no more chân khí today.
+// Whether the Túi Liên Đấu's limit line (`bag`: { left, max }) says no more danh vọng today.
 export const limitReached = bag => Number.isSafeInteger(bag?.left) && bag.left <= 0 && bag.max > 0;
 
 // The run's last line.

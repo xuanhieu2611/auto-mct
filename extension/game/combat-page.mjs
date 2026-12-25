@@ -81,10 +81,10 @@ export function combatPage(command, origin, characterId, runId, settings = {}) {
   if (typeof bossFirst !== 'boolean' || (bossFirst && (targetMode !== 'playersOnly' || !wholeMap || prey))) {
     return report('Cài đặt Ưu tiên đánh Boss không hợp lệ.');
   }
-  // Loot aside, for Liên Đấu 3vs3: players come before drops. Only drops within `reach` tiles of the character that it can
-  // walk to are picked up, and only while no target is within `clear` tiles, hit us lately, or is a boss being fought.
+  // Loot aside, for Liên Đấu 3vs3: drops within `reach` tiles of the character that it can walk to come before any
+  // fight. It walks to them without jumping or chasing, and between steps fires at whoever a ready attack reaches.
   if (lootAside !== null && (!loot || !playersOnly || !wholeMap
-    || ![lootAside?.reach, lootAside?.clear].every(value => Number.isSafeInteger(value) && value > 0))) {
+    || !(Number.isSafeInteger(lootAside?.reach) && lootAside.reach > 0))) {
     return report('Cài đặt nhặt đồ trong trận không hợp lệ.');
   }
   if (typeof bossSpacing !== 'boolean') return report('Cài đặt Giữ khoảng cách với boss không hợp lệ.');
@@ -139,6 +139,9 @@ export function combatPage(command, origin, characterId, runId, settings = {}) {
   // A loot trip gives up after this much walking without getting closer to the drop. Time spent
   // standing to fire doesn't count. Each tile takes about 170 ms on the offline server.
   const pickupStallMs = 3000;
+  // With loot aside, each shot on a loot trip waits until the character has left the tile of the last one, so
+  // attacks that are always ready can't hold it in place. If it can't move, it fires again after this long.
+  const lootStepMs = 1000;
   // H5 sends one Pickup the moment the character reaches the drop's tile, and the server can refuse
   // it, for example before it has recorded that last step. Like pressing Space again, a drop still
   // on the ground after the server received its pickup gets this many sends in all.
@@ -964,13 +967,13 @@ export function combatPage(command, origin, characterId, runId, settings = {}) {
   // it can fire from where it is; it never approaches or chases.
   const dropsDue = () => moneyFirst && now() - lastKillAt < dropWaitMs;
   const looting = () => !intercept && (!!pickup || lootExcursion || dropsLeft || dropsDue());
-  // With jumping on, a fight with a player stays in the air to dodge their skills, so drops wait
-  // until it is over. A pickup already under way still finishes.
-  const embattled = () => scene.list.some(actor => valid(actor) && (distance(player.tx, player.ty, actor) <= lootAside.clear
-    || pkHitRecently(actor) || (actor === target && isBoss(actor))));
   // Drops no walk reaches now, such as on another island of Vân Đài, until they are worth another look.
   const cutOffDrops = new WeakMap();
-  const dueling = () => lootAside ? embattled() : jumps && !!target && isPlayer(target) && valid(target);
+  // With jumping on, a fight with a player stays in the air to dodge their skills, so drops wait
+  // until it is over. A pickup already under way still finishes. With loot aside, drops never wait.
+  const dueling = () => !lootAside && jumps && !!target && isPlayer(target) && valid(target);
+  const lootStepDue = at => !!lootAside && !!pickup && !pickup.sent && !pickup.stuck
+    && player.tx === pickup.firedFrom.tx && player.ty === pickup.firedFrom.ty && at - pickup.firedFrom.at < lootStepMs;
   // How far from the starting tile the character may stand right now.
   const outerLimit = () => intercept ? Infinity : Math.max(huntOut ? huntRadius : radius, lootExcursion ? pickupRadius : radius, strayLimit);
   // H5 walks a queued shot toward its target. Toward a player Tự Đánh would hunt, that walk is a hunt too.
@@ -1155,13 +1158,14 @@ export function combatPage(command, origin, characterId, runId, settings = {}) {
     const outside = !inArea(player.tx, player.ty);
     const canChase = actor => !looting() && (hunted(actor) || (!outside && (!oneShot || !isMonster(actor))));
     const current = valid(target) && reachable(target) ? target : null;
-    // Boss first: keep a boss being fought, else take the nearest one before any player.
+    // Boss first: keep a boss being fought, else take the nearest one before any player. On a loot trip, only one
+    // a ready attack reaches.
     if (bossFirst) {
-      if (current && isBoss(current)) return current;
+      if (current && isBoss(current) && (!looting() || canHitNow(current))) return current;
       let boss = null;
       let closestBoss = Infinity;
       for (const actor of scene.list) {
-        if (!isBoss(actor) || !valid(actor) || !reachable(actor) || !canChase(actor)) continue;
+        if (!isBoss(actor) || !valid(actor) || !reachable(actor) || !(canChase(actor) || (looting() && canHitNow(actor)))) continue;
         const d = distance(player.tx, player.ty, actor);
         if (d < closestBoss) { boss = actor; closestBoss = d; }
       }
@@ -1309,6 +1313,7 @@ export function combatPage(command, origin, characterId, runId, settings = {}) {
     pickup = {
       drop, sentAt: ground.sentAt, until: Infinity, sent: false,
       left: distance(player.tx, player.ty, drop), stalledMs: 0, checkedAt: at,
+      firedFrom: { tx: player.tx, ty: player.ty, at },
     };
     walkToDrop();
     return keepInArea(at) || pickupBusy(at) || lootExcursion || player.moving || !!game.route;
@@ -1359,6 +1364,7 @@ export function combatPage(command, origin, characterId, runId, settings = {}) {
     lastSentAt = at;
     if (kind === 'attack') {
       lastShot = { entry, actor, aim };
+      if (pickup) pickup.firedFrom = { tx: player.tx, ty: player.ty, at };
       spacingShot = spacingBoss(aim) ? aim : null;
     }
     if (aim && isPlayer(aim)) playerShots.set(aim, at);
@@ -2077,15 +2083,10 @@ export function combatPage(command, origin, characterId, runId, settings = {}) {
     }
     keepInArea(at);
     if (!active) return;
-    // An enemy turned up on the way to a drop: fight first, and come back for it.
-    if (lootAside && pickup && !pickup.sent && embattled()) {
-      if (!hotbar.pending() && (player.moving || game.route)) game.haltHere();
-      attempted.delete(pickup.drop);
-      releasePickup();
-      leg = null;
-    }
     pickupBusy(at);
-    dropsLeft = !intercept && !interceptReturning && !!loot && !pickup && ground.want === 0 && !dueling() && !!pickDrop();
+    // With loot aside, the wait after a refused or stalled pickup goes to the fight.
+    dropsLeft = !intercept && !interceptReturning && !!loot && !pickup && ground.want === 0 && !dueling()
+      && !(lootAside && at < lootAfter) && !!pickDrop();
     if (lootExcursion && !pickup && inArea(player.tx, player.ty)) lootExcursion = false;
     if (huntOut && inArea(player.tx, player.ty) && !approach?.out && !leap && !huntChase()) huntOut = false;
     if (inArea(player.tx, player.ty)) strayLimit = returnStalls = 0;
@@ -2135,6 +2136,10 @@ export function combatPage(command, origin, characterId, runId, settings = {}) {
     }
     // Standing still never patrols, so a wanted drop goes first. The walk still fires like a leg.
     if (!intercept && !oneShot && !moving && !airborne && startPickup(at)) return;
+    if (lootStepDue(at)) {
+      continueTrip(at);
+      return;
+    }
     if (dropsDue()) {
       message = 'Đang chờ đồ rơi…';
       return;
@@ -2324,6 +2329,7 @@ export function combatPage(command, origin, characterId, runId, settings = {}) {
   const status = () => ({
     active, message, casts, sentToTown, deaths, events: events.map(event => ({ ...event })),
     ...(!anywhere && { liveInRange: liveInRange() }),
+    ...(lootAside && { looting: active && looting() }),
     ...(watchesPlayers && { intercepting: !!intercept || interceptReturning }),
     ...(quarry?.id !== undefined && {
       quarryDead: !!quarryActor && (quarryActor.dead || quarryActor.hp === 0),
