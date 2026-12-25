@@ -2,6 +2,8 @@
 // Walks to a remembered spot, or up to an NPC, with the client's own auto-travel (`travel:to`), the
 // route finder behind the world map's walk and the task links. For a trip that asks for it, to a saved spot or an
 // NPC, the client's auto:bay may first request a server-confirmed free VIP flight. It never selects paid flight.
+// A trip back to a training spot with `handOver` ends early on the spot's own map, so Tự Đánh can walk the rest
+// and fire on the way.
 export function travelPage(command, origin, characterId, runId, spot = {}) {
   const key = Symbol.for('auto-mct.travel-run');
   const now = () => performance.now();
@@ -61,6 +63,18 @@ export function travelPage(command, origin, characterId, runId, spot = {}) {
     : anywhere ? mapName : `${mapName} (${destination.tx}, ${destination.ty})`;
   // The client stops within a couple of tiles of an NPC; talking works from a little further.
   const npcReach = 4;
+  // With `handOver`, a trip to a spot counts as arrived on the spot's map once it is within this many tiles, once a
+  // player hits the character there, or if it dies there: Tự Đánh takes over, with its own walk and death handling.
+  // Not beside a gate, where H5 sends a character that stops through it.
+  const handOverTiles = 30;
+  const handOverHitMs = 3000;
+  const handsOver = spot.handOver === true && !npcId && !anywhere;
+  let hitAt = -Infinity;
+  const besideGate = here => (Array.isArray(scene.info?.trans) ? scene.info.trans : [])
+    .some(gate => Math.max(Math.abs(gate?.x - here.tx), Math.abs(gate?.y - here.ty)) <= 2);
+  const canHandOver = here => handsOver && !!here && here.sceneId === destination.sceneId && !besideGate(here)
+    && (distance(here, destination) <= handOverTiles || now() - hitAt <= handOverHitMs);
+  const handedOver = `Đã tới gần ${label}. Tự Đánh đi nốt và đánh trên đường.`;
   const arrivedNear = here => {
     if (!here || here.sceneId !== destination.sceneId) return false;
     const actor = npcId ? npcActor(npcId) : null;
@@ -85,6 +99,7 @@ export function travelPage(command, origin, characterId, runId, spot = {}) {
     return { ...report('Hãy đứng yên và làm xong thao tác đang dở trước.'), retry: true };
   }
   if (arrivedNear(start)) return report(`Đã ở ${label} rồi.`, true);
+  if (canHandOver(start)) return report(handedOver, true);
 
   const leaseMs = 2000;
   // Long enough for several maps on foot; the client stops on its own when a hop stalls.
@@ -136,6 +151,10 @@ export function travelPage(command, origin, characterId, runId, spot = {}) {
   const onPad = () => { playerInput = true; };
   const motionKeys = new Set(['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight']);
   const onKey = event => { if (event?.isTrusted && motionKeys.has(event.code)) playerInput = true; };
+  const onHit = event => {
+    if (event?.targetId !== characterId || event.attackerId === characterId) return;
+    if (scene.info?.id === destination.sceneId && scene.chars?.get?.(event.attackerId)?.kind === 1) hitAt = now();
+  };
   const reasons = {
     dead: 'Nhân vật đã chết. Đã dừng chuyến đi.',
     corrected: 'Máy chủ đã chỉnh lại vị trí của bạn. Đã dừng chuyến đi.',
@@ -164,6 +183,7 @@ export function travelPage(command, origin, characterId, runId, spot = {}) {
     bus.off('self:walk', onWalk);
     bus.off('self:jump', onWalk);
     bus.off('pad:act', onPad);
+    if (handsOver) bus.off('combat:hit', onHit);
     window.removeEventListener('keydown', onKey, true);
     window.removeEventListener('pagehide', pageHidden);
     document.removeEventListener('visibilitychange', visibility);
@@ -204,6 +224,10 @@ export function travelPage(command, origin, characterId, runId, spot = {}) {
       jammed = event.reason === 'stalled' || event.reason === 'timeout';
       halted = gameHalted || jammed || event.reason === 'corrected';
       blocked = blockers.has(event.reason);
+      if (event.reason === 'dead' && handsOver && current()?.sceneId === destination.sceneId) {
+        arrived = true;
+        return stop(`Nhân vật đã chết gần ${label}. Tự Đánh lo tiếp.`);
+      }
       if (gameHalted) return stop('Game dừng nhân vật giữa đường. Đã dừng chuyến đi.');
       const detail = typeof event.detail === 'string' && event.detail ? ` ${event.detail}` : '';
       return stop(event.reason === 'refused' ? `Game từ chối một cổng dịch chuyển.${detail}` : reasons[event.reason] ?? 'Game đã dừng tự tìm đường.');
@@ -260,6 +284,10 @@ export function travelPage(command, origin, characterId, runId, spot = {}) {
       return;
     }
     const here = current();
+    if (!scene.main?.dead && canHandOver(here)) {
+      arrived = true;
+      return stop(handedOver, true);
+    }
     // A loading map or a death isn't a blocked way; the client reports those itself.
     const standing = here && !game.loading && !scene.main?.dead ? `${here.sceneId}:${here.tx}:${here.ty}` : '';
     if (!standing || standing !== stoodOn) {
@@ -288,6 +316,7 @@ export function travelPage(command, origin, characterId, runId, spot = {}) {
   bus.on('self:walk', onWalk);
   bus.on('self:jump', onWalk);
   bus.on('pad:act', onPad);
+  if (handsOver) bus.on('combat:hit', onHit);
   window.addEventListener('keydown', onKey, true);
   window.addEventListener('pagehide', pageHidden);
   document.addEventListener('visibilitychange', visibility);

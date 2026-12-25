@@ -10,7 +10,8 @@ const PATIENT_RETRY_MS = 1000;
 // Walks back to a saved spot. A spot on a map with no portal in first walks to the NPC that sends
 // players there, reads that floor's exact cost, and, for a floor that asks, waits for a one-time approval before the teleport.
 // `walker` runs the leased travel page; `teleport` runs the one-shot NPC page.
-// `start` resolves with whether the character arrived, and the trip's last message.
+// `start` resolves with whether the character arrived, and the trip's last message. The spot is always a training spot,
+// so the last walk hands over to Tự Đánh once near it (see travelPage's `handOver`).
 export function createReturnTrip({ walker, teleport, onState }) {
   let session = null;
   let state = { phase: 'off', message: '', quote: null };
@@ -122,7 +123,7 @@ export function createReturnTrip({ walker, teleport, onState }) {
       }
     }
     update({ phase: 'on', message: `Đang đi tới ${spotLabel(spot)}…` });
-    const result = await walk(s, { ...spot, vipFlight: true });
+    const result = await walk(s, { ...spot, vipFlight: true, handOver: true });
     const walked = result ? result.message : s.vipPending
       ? 'Đã dừng. Yêu cầu dịch chuyển đã gửi vẫn có thể hoàn tất.' : 'Đã dừng. Nhân vật đứng lại ở ô hiện tại.';
     finish(s, s.teleported ? `${s.teleported} ${walked}` : walked, result?.arrived === true);

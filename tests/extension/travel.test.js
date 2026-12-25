@@ -63,7 +63,7 @@ function fixture(travelPage, { pageOrigin = origin } = {}) {
     event(name, payload) { listeners.get(name)?.(payload); },
     // Like the client: NPC characters are kind 2, keyed by 0xc0000000 + NPC ID.
     addNpc(id, tx, ty) { scene.chars.set(0xc0000000 + id, { id: 0xc0000000 + id, kind: 2, cfgId: id, tx, ty }); },
-    end, travel, game, player, scene, win, dom, emitted, gameEvents,
+    end, travel, game, player, scene, win, dom, emitted, gameEvents, bus,
     sent: name => emitted.filter(([event]) => event === name),
     get ticking() { return Boolean(tick); },
   };
@@ -886,5 +886,57 @@ test('a walk on the same tile for 30 seconds, or one the game cannot go on with,
     t.end(false, reason);
     t.step();
     assert.equal(t.command('status').jammed, jammed, reason);
+  }
+});
+
+test('a trip back to training hands over near the spot, or once a player hits the character on its map', async () => {
+  const { travelPage } = await loadPage;
+  const onMap = (settings, tx) => {
+    const t = fixture(travelPage);
+    t.command('start', spot({ handOver: true, ...settings }));
+    t.arrive(20005, tx, 40);
+    t.step();
+    return t;
+  };
+  const near = onMap({}, 91);
+  assert.deepEqual(plain(near.command('status')), {
+    active: false, message: 'Đã tới gần Tuyệt Tình Cốc (120, 40). Tự Đánh đi nốt và đánh trên đường.', arrived: true,
+  });
+  assert.equal(near.sent('travel:cancel').length, 1, 'the client stops walking');
+  assert.deepEqual(near.gameEvents.get('combat:hit'), []);
+  assert.equal(onMap({ handOver: false }, 119).command('status').active, true, 'other trips walk all the way');
+
+  const far = onMap({}, 60);
+  far.scene.chars.set(50, { id: 50, kind: 3 });
+  far.scene.chars.set(20, { id: 20, kind: 1 });
+  far.bus.emit('combat:hit', { attackerId: 50, targetId: 3 });
+  far.step();
+  assert.equal(far.command('status').active, true, 'a monster does not end the trip');
+  far.bus.emit('combat:hit', { attackerId: 20, targetId: 3 });
+  far.step();
+  assert.equal(far.command('status').arrived, true);
+
+  // Stopping beside a gate would send the character through it.
+  const gate = onMap({}, 60);
+  gate.scene.info.trans = [{ x: 95, y: 40 }];
+  gate.arrive(20005, 94, 40);
+  gate.scene.info.trans = [{ x: 95, y: 40 }];
+  gate.step();
+  assert.equal(gate.command('status').active, true);
+  gate.player.tx = 98;
+  gate.step();
+  assert.equal(gate.command('status').arrived, true);
+});
+
+test('a death on the way hands over only on the training map', async () => {
+  const { travelPage } = await loadPage;
+  for (const [sceneId, arrived] of [[20005, true], [20012, false]]) {
+    const t = fixture(travelPage);
+    t.command('start', spot({ handOver: true }));
+    t.arrive(sceneId, 60, 40);
+    t.player.dead = true;
+    t.end(false, 'dead');
+    t.step();
+    assert.equal(t.command('status').arrived, arrived);
   }
 });

@@ -4504,3 +4504,94 @@ test('on Vân Đài, Players only jumps to a player no walk reaches with jumping
     if (!cutOff) assert.ok(t.routes.length > 0, `${label}: walks`);
   }
 });
+
+// Walking back to a training spot at (60, 10) from (10, 10), with an area of 6 tiles.
+const homeward = { targetMode: 'all', range: 6, home: { sceneId: 1, tx: 60, ty: 10 } };
+
+test('on the way back to the spot, it fires at a player who attacks and walks on between shots', async () => {
+  const t = fixture((await loadPage).combatPage);
+  t.scene.info = { id: 1, name: 'Map' };
+  const started = t.startWith(homeward);
+  assert.deepEqual({ tx: started.spot.tx, ty: started.spot.ty }, { tx: 60, ty: 10 }, 'the spot stays where it was');
+  assert.equal(started.liveInRange, null, 'an area not reached yet is not an empty one');
+  t.addMonster(11, 12);
+  t.step();
+  assert.deepEqual(t.attempts, [], 'monsters along the way are passed');
+  assert.deepEqual([...t.routes.at(-1).slice(-2)], [40, 10], 'legs stay under the length that makes the game mount');
+  t.walk(5);
+  t.addMonster(20, 17, 10, { kind: 1, name: 'Ke Cuop' });
+  t.bus.emit('combat:hit', { attackerId: 20, targetId: 3 });
+  t.step();
+  t.step();
+  assert.deepEqual(t.attempts[0], [20, 1]);
+  assert.equal(t.command('status').message, 'Đánh trả Ke Cuop');
+  for (const { known } of t.game.skillBar.bar) if (known) known.cdEnd = 1e9;
+  t.step();
+  t.step();
+  assert.equal(t.player.moving, true, 'walks on while every attack cools down');
+  assert.match(t.command('status').message, /Đang về chỗ luyện \(60, 10\)/);
+  assert.ok(!t.command('status').events.some(event => /Bị ra ngoài/.test(event.text)));
+});
+
+test('a player out of reach on the way back is not chased', async () => {
+  const t = fixture((await loadPage).combatPage);
+  t.startWith({ ...homeward, targetMode: 'players', playerRange: 15 });
+  t.addMonster(20, 10, 30, { kind: 1, name: 'Ke Cuop' });
+  t.bus.emit('combat:hit', { attackerId: 20, targetId: 3 });
+  t.step();
+  t.step();
+  assert.deepEqual([...t.routes.at(-1).slice(-2)], [40, 10]);
+  assert.deepEqual(t.attempts, []);
+});
+
+test('it trains as soon as the area has something to fight, and otherwise walks on to the spot', async () => {
+  const { combatPage } = await loadPage;
+  const quiet = fixture(combatPage);
+  quiet.startWith({ ...homeward, targetMode: 'monsters' });
+  for (let i = 0; i < 12; i++) { quiet.step(); if (quiet.player.moving) quiet.walk(); }
+  assert.deepEqual([quiet.player.tx, quiet.player.ty], [60, 10]);
+  assert.match(quiet.command('status').message, /Đang chờ quái/);
+  assert.equal(quiet.command('status').liveInRange, 0);
+
+  const busy = fixture(combatPage);
+  busy.startWith({ ...homeward, targetMode: 'monsters' });
+  busy.addMonster(11, 56, 14);
+  for (let i = 0; i < 12 && !busy.attempts.length; i++) { busy.step(); if (busy.player.moving) busy.walk(); }
+  assert.equal(busy.attempts[0]?.[0], 11);
+  assert.ok(busy.player.tx < 60, 'before reaching the spot itself');
+});
+
+test('nothing stops the walk back beside a gate', async () => {
+  const t = fixture((await loadPage).combatPage);
+  t.scene.info = { id: 1, name: 'Map', trans: [{ x: 10, y: 11 }] };
+  t.addMonster(20, 12, 10, { kind: 1, name: 'Ke Cuop' });
+  t.startWith(homeward);
+  t.bus.emit('combat:hit', { attackerId: 20, targetId: 3 });
+  t.step();
+  assert.deepEqual(t.attempts, []);
+  assert.equal(t.player.moving, true);
+  t.walk(4);
+  t.step();
+  t.step();
+  assert.equal(t.attempts[0]?.[0], 20);
+});
+
+test('killed just before Tự Đánh takes over, it goes to town like any death in training', async () => {
+  const { combatPage } = await loadPage;
+  const t = fixture(combatPage);
+  const prompt = t.revivePrompt();
+  Object.assign(t.player, { dead: true, hp: 0 });
+  assert.equal(t.startWith({ targetMode: 'monsters', range: 6, townOnDeath: true }).active, false, 'an ordinary start still refuses');
+  assert.equal(t.startWith({ ...homeward, townOnDeath: true }).active, true);
+  t.step();
+  t.step();
+  assert.equal(prompt.town(), 1);
+  t.game.sceneId = 2;
+  t.step();
+  assert.equal(t.command('status').sentToTown, true);
+});
+
+test('a training spot on another map is refused', async () => {
+  const t = fixture((await loadPage).combatPage);
+  assert.match(t.startWith({ ...homeward, home: { sceneId: 2, tx: 60, ty: 10 } }).message, /bản đồ khác/);
+});

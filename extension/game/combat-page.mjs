@@ -7,7 +7,7 @@ export function combatPage(command, origin, characterId, runId, settings = {}) {
     targetMode = 'monsters', loot = null, range = 20, playerRange = range, revive = false, oneShot: requestedOneShot = false, elites = true,
     jumpToPlayers = false, pkJumpStyle = 'around', interceptName = '', spare = 'none', leaseMs = 2000, map = null, runsHidden = false, townOnDeath = false,
     moneyFirst = false, wholeMap = false, bossSpacing = false, quarry = null, prey = null, bossFirst = false, tenthKill = false, singleTarget = false, expPill = false, repairStone = false,
-    oneShotWalk = 'loop', lootAside = null,
+    oneShotWalk = 'loop', lootAside = null, home = null,
   } = settings ?? {};
   const key = Symbol.for('auto-mct.combat-run');
   const now = () => performance.now();
@@ -118,6 +118,10 @@ export function combatPage(command, origin, characterId, runId, settings = {}) {
   const sparesSpouse = canTargetPlayers && spareRules.spouse === true;
   const sparedNames = new Set(canTargetPlayers ? (spareRules.names ?? []).map(name => name.trim()).filter(Boolean) : []);
   const targetLabel = prey ? prey.name : quarry ? quarry.name : monstersOnly ? 'quái' : playersOnly ? 'người chơi' : 'mục tiêu';
+  // A walk back to the training spot: the spot, not the tile Tự Đánh starts on, is the middle of the training area.
+  if (home !== null && (map || quarry || prey || ![home?.sceneId, home?.tx, home?.ty].every(value => Number.isSafeInteger(value) && value >= 0))) {
+    return report('Cài đặt chỗ luyện không hợp lệ.');
+  }
   if (previous?.status().active) return report('Tự Đánh đang chạy trong tab này rồi.');
   const client = window.vlcm;
   const { game, scene, bus } = client ?? {};
@@ -129,7 +133,7 @@ export function combatPage(command, origin, characterId, runId, settings = {}) {
   const buffs = game?.buffStore;
   const ground = game?.items?.ground;
   const store = game?.items?.store;
-  const { tx: anchorX, ty: anchorY } = player ?? {};
+  const { tx: anchorX, ty: anchorY } = (player && home) ?? player ?? {};
   const grid = scene?.grid;
   const radius = anywhere ? Infinity : range;
   // Players first can leave the training area to reach a player within this range, then walks back.
@@ -170,6 +174,8 @@ export function combatPage(command, origin, characterId, runId, settings = {}) {
   const jumpPauseMs = 60_000;
   // A walk back into the area that found no route tries again after this long.
   const returnRetryMs = 2000;
+  // The way home goes in legs this long. H5 mounts by itself on a route over 40 steps, which replaces the route.
+  const homeSteps = 30;
   // A tick that throws is retried. Only errors that last this long end the session.
   const errorLimitMs = 30_000;
   // The player's own input pauses training, and training takes back control once the input has
@@ -233,6 +239,7 @@ export function combatPage(command, origin, characterId, runId, settings = {}) {
   if (sparesGuild && !guildReadable()) return report('Chưa đọc được danh sách bang hội. Hãy vào game rồi thử lại.');
   if (sparesSpouse && !spouseReadable()) return report('Chưa đọc được thông tin phu thê. Hãy vào game rồi thử lại.');
   if (map && sceneId !== map.sceneId) return report(`Hãy vào ${map.name} trước.`);
+  if (home && home.sceneId !== sceneId) return report('Chỗ luyện ở bản đồ khác.');
   if (guarding && (anchorX !== map.spot.tx || anchorY !== map.spot.ty)) return report(`Hãy đứng ở ô (${map.spot.tx}, ${map.spot.ty}) trước.`);
   if (anywhere && (!Number.isSafeInteger(grid.w) || grid.w < 1 || !Number.isSafeInteger(grid.h) || grid.h < 1)) {
     return report('Chưa đọc được kích thước bản đồ.');
@@ -383,8 +390,9 @@ export function combatPage(command, origin, characterId, runId, settings = {}) {
   // A running trainer does not interact with unrelated dialogs. Check them when starting or reviving.
   if (blockingDialog()) return report('Hãy đóng hộp thoại trong game trước.');
   if (autoJump()) return report(`Hãy tắt ${autoJump()} của game trước.`);
-  if (player.dead) return report('Hãy hồi sinh nhân vật trước khi bắt đầu.');
-  if (!validHealth()) return report('Chưa đọc được máu của nhân vật.');
+  // Killed on the way home, just before this start, is handled like any death in training.
+  if (player.dead && !home) return report('Hãy hồi sinh nhân vật trước khi bắt đầu.');
+  if (!player.dead && !validHealth()) return report('Chưa đọc được máu của nhân vật.');
   if (!singleTarget && !orderDone() && !skills().length) return report('Hãy đặt một chiêu tấn công lên phím 1–0 trước.');
   if (hotbar.pending() || player.moving || player.jumping || game.autoAttack || game.keyWalking || game.stickHeld || game.route
     || (loot && ground.want !== 0)) {
@@ -436,6 +444,11 @@ export function combatPage(command, origin, characterId, runId, settings = {}) {
   let strayLimit = 0;
   let returnAfter = 0;
   let returnStalls = 0;
+  // On the way to `home`. Like a loot trip, it fires at whoever a ready attack reaches from where the character is,
+  // and never chases or approaches. Outside the training area only players count, so monsters along the way don't
+  // slow it down. It ends at the spot, or in the area as soon as there is something there to fight.
+  let arriving = !!home && !anywhere && distance(anchorX, anchorY, player) > 2;
+  if (arriving && !inArea(player.tx, player.ty)) strayLimit = distance(anchorX, anchorY, player);
   let errorSince = null;
   let approach = null;
   // One chance to step back after a sent boss attack, and the short route it started, if any.
@@ -500,7 +513,7 @@ export function combatPage(command, origin, characterId, runId, settings = {}) {
   const sweepSteps = 12;
   const gateGap = 2;
   const waypoints = [];
-  const gates = (anywhere && Array.isArray(scene.info?.trans) ? scene.info.trans : [])
+  const gates = ((anywhere || arriving) && Array.isArray(scene.info?.trans) ? scene.info.trans : [])
     .filter(gate => Number.isSafeInteger(gate?.x) && Number.isSafeInteger(gate.y));
   const byGate = (x, y) => gates.some(gate => Math.max(Math.abs(gate.x - x), Math.abs(gate.y - y)) <= gateGap);
   if (anywhere) {
@@ -744,7 +757,7 @@ export function combatPage(command, origin, characterId, runId, settings = {}) {
     && actor.id > 0 && actor.id !== characterId && !(isPlayer(actor) && (spared(actor) || peaceful(actor)))
     && !actor.dead && !actor.noHit && (finite(actor.hp, 1) || downed(actor))
     && finite(actor.tx) && finite(actor.ty) && scene.chars.get(actor.id) === actor
-    && (ignoreRange || distance(anchorX, anchorY, actor) <= chaseLimit(actor))
+    && (ignoreRange || (arriving && isPlayer(actor)) || distance(anchorX, anchorY, actor) <= chaseLimit(actor))
     && !(isPlayer(actor) && shielded(actor)) && game.canAttack(actor);
 
   function updateIntercept() {
@@ -1149,14 +1162,14 @@ export function combatPage(command, origin, characterId, runId, settings = {}) {
       return nearest;
     }
     const canHitNow = actor => readyAttacks.some(({ known }) => inReach(known.def, actor));
-    if (aggressor && (!looting() || canHitNow(aggressor))) return aggressor;
+    if (aggressor && (!(looting() || arriving) || canHitNow(aggressor))) return aggressor;
     const reachable = actor => !(blocked.get(actor) > at || shotUntil.get(actor) > at);
     // Stay with a live boss during cooldowns instead of resuming one-shot farming around it.
     if (!looting() && spacingBoss(target) && valid(target) && reachable(target)) return target;
     if (oneShot && monstersOnly && !readyAttacks.length) return null;
     // Outside the training area, only a hunted player is approached; anything else waits for the walk back.
     const outside = !inArea(player.tx, player.ty);
-    const canChase = actor => !looting() && (hunted(actor) || (!outside && (!oneShot || !isMonster(actor))));
+    const canChase = actor => !looting() && !arriving && (hunted(actor) || (!outside && (!oneShot || !isMonster(actor))));
     const current = valid(target) && reachable(target) ? target : null;
     // Boss first: keep a boss being fought, else take the nearest one before any player. On a loot trip, only one
     // a ready attack reaches.
@@ -1782,15 +1795,30 @@ export function combatPage(command, origin, characterId, runId, settings = {}) {
     return true;
   }
 
+  // The last part of the way home, inside the training area with nothing to fight yet. Returns whether it goes on;
+  // with no way there inside the area, training starts from here.
+  function arrive(at, moving) {
+    message = `Đang về chỗ luyện (${anchorX}, ${anchorY})…`;
+    if (moving || at < patrolRetryAt) return true;
+    const path = game.findRoute(anchorX, anchorY);
+    if (!isTileRoute(path) || path.length < 4 || !routeInArea(path)) {
+      arriving = false;
+      return false;
+    }
+    if (startWalk(path.slice(0, (homeSteps + 1) * 2))) followLeg();
+    return true;
+  }
+
   function returnToArea(at) {
-    message = 'Đang quay về phạm vi luyện…';
+    message = arriving ? `Đang về chỗ luyện (${anchorX}, ${anchorY})…` : 'Đang quay về phạm vi luyện…';
     if (player.moving || game.route || at < returnAfter) return;
     const clamp = (value, anchor) => Math.min(anchor + radius, Math.max(anchor - radius, value));
     const edge = scene.grid.nearestWalkable(clamp(player.tx, anchorX), clamp(player.ty, anchorY));
     // Try the nearby edge first, then toward the anchor, and the other way round after a stalled
     // walk back. Stop at the first tile back inside. A route that stays where the character may
     // stand goes first; otherwise take the way around.
-    const ends = returnStalls % 2 ? [[anchorX, anchorY], edge] : [edge, [anchorX, anchorY]];
+    // On the way home, the way to the spot itself goes first.
+    const ends = returnStalls % 2 !== Number(arriving) ? [[anchorX, anchorY], edge] : [edge, [anchorX, anchorY]];
     let detour = null;
     for (const end of ends) {
       const path = end && game.findRoute(end[0], end[1]);
@@ -1807,7 +1835,7 @@ export function combatPage(command, origin, characterId, runId, settings = {}) {
     }
     if (detour) {
       for (let i = 0; i < detour.length; i += 2) strayLimit = Math.max(strayLimit, reach(detour[i], detour[i + 1]));
-      note('Đang đi đường vòng về phạm vi luyện.');
+      if (!arriving) note('Đang đi đường vòng về phạm vi luyện.');
       return walkBack(detour, at);
     }
     returnAfter = at + returnRetryMs;
@@ -1815,7 +1843,8 @@ export function combatPage(command, origin, characterId, runId, settings = {}) {
     note('Không có đường về phạm vi luyện. Đang thử lại.');
   }
 
-  function walkBack(route, at) {
+  function walkBack(path, at) {
+    const route = arriving ? path.slice(0, (homeSteps + 1) * 2) : path;
     movingSince = null;
     if (startWalk(route)) followLeg();
     else returnAfter = at + returnRetryMs;
@@ -2052,6 +2081,7 @@ export function combatPage(command, origin, characterId, runId, settings = {}) {
           // A stalled leg toward a monster skips that monster. Any other skips its waypoint.
           if (legToward) blocked.set(legToward, at + 3000);
           else if (pkHeading?.leg === leg) pkStalled();
+          else if (arriving) arriving = !inArea(player.tx, player.ty);
           else nextPatrolPoint();
           leg = null;
         }
@@ -2101,7 +2131,14 @@ export function combatPage(command, origin, characterId, runId, settings = {}) {
       queued = null;
     }
     if (game.canAct !== true || at < retryAt) return;
-    if (!moving || leg) {
+    if (arriving && inArea(player.tx, player.ty)) {
+      // Off first, so this looks only at what training there would fight.
+      arriving = false;
+      arriving = distance(anchorX, anchorY, player) > 2 && !attackable(aggressor) && !scene.list.some(valid);
+    }
+    // Stopping beside a gate would send the character through it, so nothing is cast there on the way home.
+    const passingGate = arriving && byGate(player.tx, player.ty);
+    if (!passingGate && (!moving || leg)) {
       const boost = support(at);
       if (boost) {
         // Attacks hold for the rest of the gap, so a due buff isn't crowded out.
@@ -2161,7 +2198,7 @@ export function combatPage(command, origin, characterId, runId, settings = {}) {
       message = `Đang thử lại đường tới ${intercept.name}…`;
       return;
     }
-    target = intercept ?? pick(at, readyAttacks);
+    target = intercept ?? (passingGate ? null : pick(at, readyAttacks));
     if (!target && airborne) return;
     if (!target) {
       if (approach && player.moving) game.haltHere();
@@ -2179,6 +2216,7 @@ export function combatPage(command, origin, characterId, runId, settings = {}) {
         message = `Đang chờ ${shieldedRival.name || 'người chơi'} hết Trạng thái hòa bình…`;
         return;
       }
+      if (arriving && !airborne && arrive(at, moving)) return;
       if (anywhere && !oneShot) {
         if (leg || (pkHunts && pkHunt(at, moving))) return;
         return search(at, moving);
@@ -2314,7 +2352,7 @@ export function combatPage(command, origin, characterId, runId, settings = {}) {
 
   function liveInRange() {
     try {
-      if (!active || player.dead || game.loading || game.sceneId !== sceneId || !tiedToCharacter()
+      if (!active || arriving || player.dead || game.loading || game.sceneId !== sceneId || !tiedToCharacter()
         || scene.info?.isFuben === true || [...document.querySelectorAll('.pb-hud')].some(isVisible)) return null;
       let count = 0;
       // Use target eligibility, not temporary chase or cast cooldowns.
@@ -2395,7 +2433,7 @@ export function combatPage(command, origin, characterId, runId, settings = {}) {
     bus.on('notice', onNotice);
   }
   window.addEventListener('pagehide', pageHidden);
-  note(`Bắt đầu tại ${anchorX}, ${anchorY}.`, true);
+  note(arriving ? `Đang về chỗ luyện ${anchorX}, ${anchorY}. Đánh trên đường đi.` : `Bắt đầu tại ${anchorX}, ${anchorY}.`, true);
   timer = setInterval(runTick, 80);
   // The panel can remember the training spot to walk back to.
   const info = scene.info;

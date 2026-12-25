@@ -5,6 +5,7 @@ const load = import('../../extension/runner/training-session.mjs');
 const origin = 'http://localhost:3100';
 const trainingSpot = { sceneId: 20005, sceneName: 'Tuyệt Tình Cốc', tx: 120, ty: 40 };
 const settings = { targetMode: 'monsters', range: 20, townOnDeath: true };
+const home = { sceneId: trainingSpot.sceneId, tx: trainingSpot.tx, ty: trainingSpot.ty };
 
 function memoryStorage(initial = {}) {
   const data = { ...initial };
@@ -230,10 +231,11 @@ test('a death walks back to where training started and trains again with the sam
   await s.start(settings);
   await checks(t, 2);
   assert.deepEqual(trip.calls.map(([name]) => name), ['start']);
-  assert.deepEqual(trip.calls[0][1], { origin, characterId: 3, ...trainingSpot, vipFlight: true });
+  assert.deepEqual(trip.calls[0][1], { origin, characterId: 3, ...trainingSpot, vipFlight: true, handOver: true });
   const starts = combat.calls.filter(([name]) => name === 'start');
   assert.equal(starts.length, 2);
-  assert.deepEqual(starts[1][1], settings);
+  assert.equal(starts[0][1].home, undefined);
+  assert.deepEqual(starts[1][1], { ...settings, home }, 'Tự Đánh walks the last tiles to the spot itself');
   // The restart goes to the game page, not to the saved spot.
   assert.deepEqual(combat.targets.filter(([name]) => name === 'start').map(([, target]) => target), [combat.target, combat.target]);
   assert.equal(s.snapshot().training.phase, 'on');
@@ -331,10 +333,10 @@ test('Hàng ngày walks back to the saved spot and trains there with the saved s
   const result = await s.trainAtSpot();
   assert.deepEqual(result, { trained: true, message: 'Đang Tự Đánh ở Tuyệt Tình Cốc (120, 40).' });
   assert.deepEqual(trip.calls.map(([name]) => name), ['start']);
-  assert.deepEqual(trip.calls[0][1], { ...spot, vipFlight: true });
+  assert.deepEqual(trip.calls[0][1], { ...spot, vipFlight: true, handOver: true });
   const [[, started]] = combat.calls.filter(([name]) => name === 'start');
   assert.deepEqual(started, {
-    targetMode: 'players', loot: { categories: ['money', 'drug'], minLevel: 0, minQuality: 0, ownSect: false },
+    home, targetMode: 'players', loot: { categories: ['money', 'drug'], minLevel: 0, minQuality: 0, ownSect: false },
     wholeMap: false, range: 10, playerRange: 12, revive: true, townOnDeath: true,
     oneShot: true, oneShotWalk: 'loop', elites: true, jumpToPlayers: false, pkJumpStyle: 'around', tenthKill: false,
     spare: { guild: false, party: false, spouse: false, names: [] },
@@ -360,15 +362,15 @@ test('rotation waits for 30 continuous seconds, travels free and makes the new s
   await checks(t, 60);
   assert.deepEqual(trip.calls, [], 'a repopulated spot reset the timer');
   await checks(t, 1);
-  assert.deepEqual(trip.calls, [['start', { ...second, vipFlight: true }]]);
-  assert.deepEqual(combat.calls.filter(([name]) => name !== 'status'), [['start', original], ['stop', undefined], ['start', original]]);
+  assert.deepEqual(trip.calls, [['start', { ...second, vipFlight: true, handOver: true }]]);
+  assert.deepEqual(combat.calls.filter(([name]) => name !== 'status'), [['start', original], ['stop', undefined], ['start', { ...original, home: { sceneId: 20006, tx: 50, ty: 40 } }]]);
   assert.equal(s.snapshot().outing.kind, 'spot');
   assert.equal(s.snapshot().training.phase, 'on');
   assert.deepEqual(s.snapshot().spot, second);
   assert.deepEqual(storage.data.trainingSpot, second);
   live = 2;
   await checks(t, 85);
-  assert.deepEqual(trip.calls.at(-1), ['start', { ...second, vipFlight: true }]);
+  assert.deepEqual(trip.calls.at(-1), ['start', { ...second, vipFlight: true, handOver: true }]);
   assert.equal(trip.calls.filter(([name]) => name === 'start').length, 2);
   assert.equal(s.snapshot().training.phase, 'on');
   await s.stop();
@@ -408,9 +410,9 @@ test('repair pauses combat, travels for free, repairs, returns and resumes witho
   assert.deepEqual(supplier.calls, [['read', { names: [] }], ['start', { op: 'repair', cap: 500_000 }]]);
   assert.deepEqual(trip.calls, [
     ['start', { origin, characterId: 3, sceneId: 20002, sceneName: 'Tương Dương', npcId: 1638, vipFlight: true }],
-    ['start', { origin, characterId: 3, ...trainingSpot, vipFlight: true }],
+    ['start', { origin, characterId: 3, ...trainingSpot, vipFlight: true, handOver: true }],
   ]);
-  assert.deepEqual(combat.calls.filter(([name]) => name !== 'status'), [['start', original], ['stop', undefined], ['start', original]]);
+  assert.deepEqual(combat.calls.filter(([name]) => name !== 'status'), [['start', original], ['stop', undefined], ['start', { ...original, home }]]);
   assert.ok(seen.some(({ active, message }) => active && message === 'Đang đi sửa đồ…'));
   assert.deepEqual(s.snapshot().outing, { kind: 'repair', active: false, message: 'Đã sửa đồ (100 đồng).' });
   assert.equal(s.snapshot().training.phase, 'on');
@@ -518,7 +520,7 @@ test('rotation skips a Mật Thất floor it is not on, but moves within its own
   const inside = await session({ supplier: supplies({ broken: [{ slot: 1 }] }), combat: combatFixture('A', { spot: floor, live: () => 1 }) });
   await inside.session.start({ ...settings, repair: true, spotRotation: true, spots: [first, second] });
   await checks(t, 80);
-  assert.deepEqual(inside.trip.calls[0], ['start', { ...second, vipFlight: true }]);
+  assert.deepEqual(inside.trip.calls[0], ['start', { ...second, vipFlight: true, handOver: true }]);
   assert.equal(inside.session.snapshot().training.phase, 'on');
   await inside.session.stop();
 });
@@ -679,7 +681,7 @@ test('a two-channel boss outing skips a crowd, kills and loots, and resumes at h
   assert.deepEqual(visits, [['walk', 2, row.sceneId], ['channel', 1], ['walk', 1, row.sceneId], ['fight', 1],
     ['stopped fight', 1], ['channel', 2], ['walk', 2, trainingSpot.sceneId]]);
   assert.ok(trip.calls.every(([, args]) => args.vipFlight === true));
-  assert.deepEqual(combat.calls.filter(([op]) => op === 'start').map(([, args]) => args), [original, original]);
+  assert.deepEqual(combat.calls.filter(([op]) => op === 'start').map(([, args]) => args), [original, { ...original, home }]);
   assert.equal(s.snapshot().training.phase, 'on');
   assert.match(s.snapshot().outing.message, /hạ 1 boss/);
   assert.deepEqual(storage.data.trainingBossCatalog, [{ name: row.name, level: row.level, map: row.map }]);
@@ -757,7 +759,7 @@ test('a three-channel Sóc Báu outing skips an empty and a refused channel, kil
   assert.ok(trip.calls.every(([, args]) => args.vipFlight === true));
   for (const message of ['Sóc Báu: kênh 1/3. Không thấy Sóc Báu.', 'Sóc Báu: kênh 2/3. Đang đánh Sóc Báu…',
     'Sóc Báu: kênh 3/3. Không đổi được sang kênh 3.']) assert.ok(seen.includes(message), message);
-  assert.deepEqual(combat.calls.filter(([op]) => op === 'start').map(([, args]) => args), [original, original]);
+  assert.deepEqual(combat.calls.filter(([op]) => op === 'start').map(([, args]) => args), [original, { ...original, home }]);
   assert.equal(s.snapshot().training.phase, 'on');
   assert.deepEqual(s.snapshot().outing, { kind: 'socBau', active: false, message: 'Đã săn Sóc Báu: hạ 1 con, qua 2/3 kênh.' });
   assert.deepEqual(storage.data.trainingSocDone, ['2026-12-21#13']);

@@ -91,7 +91,7 @@ export function createTrainingOutings({ supplier, walker, teleport, runner, boss
   // The way home after an errand. A floor with no way in on foot takes the return trip through its teleport NPC,
   // pinned to the outing's own page.
   async function goHome(s, home) {
-    if (!entryFor(home.sceneId)) return leg(s, walker, { ...home, vipFlight: true }, true);
+    if (!entryFor(home.sceneId)) return leg(s, walker, { ...home, vipFlight: true, handOver: true }, true);
     s.trip = createReturnTrip({
       walker: { prepare: async () => ({ target: s.target }), command: (...args) => walker.command(...args) },
       teleport,
@@ -171,13 +171,13 @@ export function createTrainingOutings({ supplier, walker, teleport, runner, boss
         if (supplied.done !== true || supplied.uncertain === true || supplied.unstocked === true) return;
         show(`${message} Đang về chỗ luyện…`);
       }
-      const arrived = rotating ? await leg(s, walker, { ...destination, vipFlight: true }, true) : await goHome(s, home);
+      const arrived = rotating ? await leg(s, walker, { ...destination, vipFlight: true, handOver: true }, true) : await goHome(s, home);
       if (s.cancelled) return;
       if (arrived.arrived !== true) {
         message = rotating ? `Chưa đến được chỗ luyện mới. ${arrived.message}` : `${message} Chưa về được chỗ luyện. ${arrived.message}`;
         return;
       }
-      const problem = await resume(settings, target, rotating ? destination : null);
+      const problem = await resume(settings, target, destination);
       if (rotating) message = problem || `Đã đổi chỗ luyện: ${spotLabel(destination)}.`;
       else if (problem) message = `${message} ${problem}`;
     } catch {

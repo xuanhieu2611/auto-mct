@@ -33,7 +33,7 @@ export function createTrainingSession({ combat, walker, teleport, supplier, boss
   };
   // A rotation replaces the home; a walk-back or supply trip keeps it so it doesn't drift.
   let chain = null;
-  let resumedHome; // undefined on manual start; null on resume without changing home
+  let resumedHome = null; // The spot a resumed run goes on at; null on a start, which takes its own tile
   // A spot saved before the saved one is read wins.
   let spotSaved = false;
   let catalogRead = false;
@@ -54,7 +54,7 @@ export function createTrainingSession({ combat, walker, teleport, supplier, boss
   let bagChecks = [];
   const runner = createCombatRun(combat, training => notify({ training }), (result, target, runId) => {
     if (!chain) return;
-    const spot = resumedHome === undefined ? makeSpot(target, result.spot) : resumedHome;
+    const spot = resumedHome ?? makeSpot(target, result.spot);
     if (spot) {
       chain.home = spot;
       spotSaved = true;
@@ -118,26 +118,29 @@ export function createTrainingSession({ combat, walker, teleport, supplier, boss
     if (tripBusy() || trainingBusy() || otherBusy()) return { arrived: false, message: 'Một chức năng khác đang chạy.' };
     return trip.start(home, { patient: true });
   }
-  async function resume(settings, target, home = null) {
+  async function resume(settings, target, home) {
     if (fighting() || tripBusy() || otherBusy()) return 'Một chức năng khác đang chạy, nên Tự Đánh không chạy lại.';
     resumedHome = home;
     try {
-      await runner.start(settings, { patient: true, target });
+      await runner.start(atHome(settings, home), { patient: true, target });
       const { phase, message } = runner.getState();
       if (phase !== 'on') return message;
     } finally {
-      resumedHome = undefined;
+      resumedHome = null;
     }
   }
 
+  // Training after a walk back: Tự Đánh walks the last tiles to the spot itself, firing on the way.
+  const atHome = (settings, { sceneId, tx, ty }) => ({ ...settings, home: { sceneId, tx, ty } });
+
   // Hàng ngày's walk back to the saved spot, while it runs. Stopping the trip cancels the training after it too.
   let toSpot = null;
-  function start(settings) {
+  function start(settings, spot = null) {
     if (trainingBusy() || tripBusy() || otherBusy()) return;
     notify({ outing: null });
     chain = { settings, walkBack: settings.townOnDeath === true, home: null,
       schedule: { roundAt: null, huntedAt: null, refreshAt: 0 } };
-    return runner.start(settings);
+    return spot ? runner.start(atHome(settings, spot), { patient: true }) : runner.start(settings);
   }
 
   void loadTrainingSettings(storage).then(settings => notify({ settings }));
@@ -237,7 +240,7 @@ export function createTrainingSession({ combat, walker, teleport, supplier, boss
       const settings = saved && trainingStartSettings(saved);
       if (!settings) return { trained: false, message: 'Kiểm tra cài đặt Tự Đánh trước.' };
       if (!spot) return { trained: false, message: 'Chưa có chỗ luyện. Hãy bắt đầu Tự Đánh ở chỗ luyện một lần.' };
-      return trainAt(spot, () => start(settings));
+      return trainAt(spot, () => start(settings, spot));
     },
     approveTrip: () => trip.approve(),
     stopTrip() {
