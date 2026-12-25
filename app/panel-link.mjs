@@ -42,6 +42,10 @@ export function createPanelLink({ hasAccount, toHost, toPanel }) {
       shown = accountId ?? null;
       present();
     },
+    // The account's sessions ended. If its tab opens again, nothing the panel got of the old ones counts.
+    closed(accountId) {
+      received.delete(accountId);
+    },
     // The panel's page has loaded and listens.
     ready() {
       ready = true;

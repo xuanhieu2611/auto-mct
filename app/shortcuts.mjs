@@ -1,5 +1,5 @@
 // The app's keyboard shortcuts. Pure: no electron import, so tests load it directly.
-// Switching accounts copies Chrome's tab shortcuts, and Cmd+, is Chrome's Settings on macOS. Chrome has no Settings
+// Closing a tab and switching accounts copy Chrome's tab shortcuts, and Cmd+, is Chrome's Settings on macOS. Chrome has no Settings
 // shortcut on Windows, so Ctrl+, there follows other Windows apps. Main reads the keys before the page does, so the
 // game, whose attack keys are 1 to 9, never sees one.
 
@@ -13,7 +13,7 @@ export function shortcutFor(input, mac) {
   // By position, because the digit row of a Vietnamese keyboard layout types letters.
   const digit = /^(?:Digit|Numpad)([1-9])$/.exec(input.code)?.[1];
   if (digit) return digit === '9' ? 'account-last' : `account-${digit}`;
-  return { ',': 'settings', Enter: 'start', '.': 'stop' }[input.key] ?? null;
+  return { ',': 'settings', Enter: 'start', '.': 'stop', w: 'close-tab', W: 'close-tab' }[input.key] ?? null;
 }
 
 // The account an account shortcut goes to, or null when there is none, such as Cmd+5 with three accounts.

@@ -571,3 +571,18 @@ test('the panel stand-in starts Tự PK and shows it busy; its settings and Stop
   await assert.rejects(pk.start(), /another account/);
   assert.equal(app.state('a', 'pk').phase, 'off', 'the stale start is not sent');
 });
+
+test('an account whose tab was closed is not fresh when it opens again', async () => {
+  const { createPanelLink } = await loadPanelLink;
+  const sessions = ['training', 'market', 'pk', 'dungeon', 'mission', 'skill', 'escort', 'assassin', 'arena', 'gift', 'daily', 'graphics', 'recovery'];
+  const toPanel = [];
+  const link = createPanelLink({ hasAccount: () => true, toHost: () => {}, toPanel: m => toPanel.push(m) });
+  link.ready();
+  link.show('a');
+  for (const session of sessions) link.fromHost('a', { type: 'update', session, snapshot: {} });
+  link.show('a');
+  assert.equal(toPanel.at(-1).fresh, true);
+  link.closed('a');
+  link.show('a');
+  assert.equal(toPanel.at(-1).fresh, false);
+});

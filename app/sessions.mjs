@@ -344,7 +344,7 @@ export function createSessionHost({ modules, post, version = '' }) {
         case 'stop':
           if (entry) stopAll(entry.sessions);
           return;
-        // The account was removed. Its game view is already gone, so its routines end with their page, and its
+        // The account was removed or its tab closed. Its game view is already gone, so its routines end with their page, and its
         // teammates read it as unavailable.
         case 'close':
           if (!entry) return;

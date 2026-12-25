@@ -18,6 +18,8 @@ test('macOS uses Cmd and Windows Ctrl, and both switch with Ctrl+Tab', async () 
     assert.equal(named('Comma', ','), 'settings');
     assert.equal(named('Enter', 'Enter'), 'start');
     assert.equal(named('Period', '.'), 'stop');
+    assert.equal(named('KeyW', 'w'), 'close-tab');
+    assert.equal(named('KeyW', 'W'), 'close-tab');
     // A Vietnamese layout types letters on the digit row.
     assert.equal(named('Digit1', 'ă'), 'account-1');
     assert.equal(named('Digit1', '1', { alt: true }), null);
@@ -27,7 +29,7 @@ test('macOS uses Cmd and Windows Ctrl, and both switch with Ctrl+Tab', async () 
     assert.equal(shortcutFor(press('Tab', 'Tab', ctrl), mac), 'account-next');
     assert.equal(shortcutFor(press('Tab', 'Tab', { ...ctrl, shift: true }), mac), 'account-previous');
     // The game's own keys pass.
-    for (const [code, key] of [['Digit1', '1'], ['Tab', 'Tab'], ['Enter', 'Enter'], ['Period', '.']]) {
+    for (const [code, key] of [['Digit1', '1'], ['Tab', 'Tab'], ['Enter', 'Enter'], ['Period', '.'], ['KeyW', 'w']]) {
       assert.equal(shortcutFor(press(code, key), mac), null);
     }
   }

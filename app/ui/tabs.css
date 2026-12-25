@@ -64,6 +64,9 @@ html, body {
   cursor: pointer;
 }
 
+/* Its game is closed. A click opens it again. */
+.tab-item[data-closed="true"] .tab { opacity: 0.55; font-style: italic; }
+
 .tab-item:hover .tab, .tab[aria-selected="true"] { color: var(--text); }
 
 .tab-close {

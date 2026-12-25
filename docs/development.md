@@ -56,6 +56,8 @@ npm start
 
 Electron downloads its binary on the first start. Add an account with **Thêm tài khoản**, then log in to the game by hand in its tab. Double-click a tab to rename it. Its **×** removes the account after a confirmation. That stops its routines and deletes the account's login and panel settings from the app. The game account itself isn't affected.
 
+Cmd+W (Ctrl+W on Windows) closes the selected tab's game after a confirmation, which stops its routines. The tab stays in the strip, dimmed, with its login and settings; a click opens it again, and every start opens every tab. Quitting the app or closing its window also asks first while any game is open. In each of these questions Enter and Escape cancel. A computer shutdown or logout isn't held up.
+
 The app keeps its files in Electron's user data folder, `~/Library/Application Support/Auto MCT` on macOS and `%APPDATA%\Auto MCT` on Windows:
 - `accounts.json` holds the account list.
 - `storage/<accountId>.json` holds each account's panel settings.
@@ -69,7 +71,8 @@ Keyboard shortcuts work while the app is focused, wherever the focus is in its w
 |---|---|---|---|
 | Cmd+1 to Cmd+8 | Ctrl+1 to Ctrl+8 | Go to that account's tab | Chrome |
 | Cmd+9 | Ctrl+9 | Go to the last tab | Chrome |
-| Ctrl+Tab, Ctrl+Shift+Tab | Ctrl+Tab, Ctrl+Shift+Tab | Next or previous tab, wrapping around | Chrome |
+| Ctrl+Tab, Ctrl+Shift+Tab | Ctrl+Tab, Ctrl+Shift+Tab | Next or previous open tab, wrapping around | Chrome |
+| Cmd+W | Ctrl+W | Close the selected tab, after a confirmation. It never closes the window | Chrome |
 | Cmd+, | Ctrl+, | Open **Cài đặt** | Chrome on macOS. Chrome has none on Windows, so there it follows other apps |
 | Cmd+Enter | Ctrl+Enter | Press the start button of the panel tab on screen. It never stops anything | Ours |
 | Cmd+. | Ctrl+. | Stop every routine of the selected account | The macOS key for cancel |

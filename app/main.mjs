@@ -1,7 +1,7 @@
 // The desktop app: one window, a tab strip, per account a game view with its own login storage, and beside them one
 // side panel, the extension's, showing the selected account. Every account's routine sessions run in one session host
 // process, apart from the panel; main relays between it, the game views, and the panel.
-import { app, BaseWindow, dialog, ipcMain, Menu, Notification, powerSaveBlocker, protocol, session, shell, utilityProcess, WebContentsView } from 'electron';
+import { app, BaseWindow, dialog, ipcMain, Menu, Notification, powerMonitor, powerSaveBlocker, protocol, session, shell, utilityProcess, WebContentsView } from 'electron';
 import { appendFile, mkdir, readdir, unlink } from 'node:fs/promises';
 import { join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
@@ -72,6 +72,9 @@ let keepAwakeId = null;
 let broadcastFilter;
 // Per account: { accountId, tabId, game, documents, ports, storage }.
 const accountViews = new Map();
+// Accounts whose tab the player closed, by id, each with its local storage area, which may still be writing. They stay
+// in the tab strip with no game page, keep their login, and open again on a click or at the next start.
+const closedAccounts = new Map();
 // The accounts the session host says run a routine, for the tab strip.
 const running = new Set();
 // How each account's connection is when it isn't fine: `reconnecting` or `login`.
@@ -81,6 +84,10 @@ const notifications = new Set();
 // The session host process, and messages for it held until it says it's ready.
 let sessionHost = null;
 let quitting = false;
+// The player has agreed to quit, or the computer is shutting down.
+let quitConfirmed = false;
+// One question at a time, so a repeated key can't stack dialogs.
+let asking = false;
 
 function openExternal(url) {
   if (isExternalWebUrl(url)) shell.openExternal(url);
@@ -179,16 +186,13 @@ function sendTo(view, channel, ...args) {
   if (!view.webContents.isDestroyed()) view.webContents.send(channel, ...args);
 }
 
-function createAccountViews(account) {
+function createAccountViews(account, local = createStorageArea(join(app.getPath('userData'), 'storage', `${account.id}.json`))) {
   const tabId = nextTabId++;
   const views = {
     accountId: account.id,
     tabId,
     documents: createDocumentIds(account.id),
-    storage: {
-      local: createStorageArea(join(app.getPath('userData'), 'storage', `${account.id}.json`)),
-      session: createStorageArea(),
-    },
+    storage: { local, session: createStorageArea() },
   };
   views.game = createGameView(account, views);
   views.ports = createPortRelay({
@@ -210,6 +214,7 @@ function closeAccountViews(id) {
   running.delete(id);
   links.delete(id);
   postToHost({ type: 'close', accountId: id });
+  panelLink.closed(id);
   window.contentView.removeChildView(views.game);
   views.game.webContents.close();
   return views;
@@ -312,7 +317,7 @@ function layout() {
 }
 
 function state() {
-  return { accounts, selected, memoryMB, keepAwake: keepAwakeId !== null, panelOpen, running: [...running], links: Object.fromEntries(links) };
+  return { accounts, closed: [...closedAccounts.keys()], selected, memoryMB, keepAwake: keepAwakeId !== null, panelOpen, running: [...running], links: Object.fromEntries(links) };
 }
 
 function sendState() {
@@ -327,6 +332,73 @@ function select(id) {
   panel.setVisible(id !== null && panelOpen);
   panelLink.show(id);
   sendState();
+}
+
+// Goes to an account's tab, opening its game again if the player had closed it.
+function goTo(id) {
+  if (closedAccounts.has(id)) {
+    const local = closedAccounts.get(id);
+    closedAccounts.delete(id);
+    createAccountViews(accounts.find(account => account.id === id), local);
+    layout();
+  }
+  select(id);
+}
+
+const openAccounts = () => accounts.filter(({ id }) => accountViews.has(id));
+
+// Asks before something that ends a game. Enter and Escape both cancel, so a stray key can't confirm.
+async function ask({ action, message, detail }) {
+  if (asking) return false;
+  asking = true;
+  try {
+    if (window.isMinimized()) window.restore();
+    window.show();
+    const { response } = await dialog.showMessageBox(window, {
+      type: 'warning', buttons: [action, 'Hủy'], defaultId: 1, cancelId: 1, noLink: true, message, detail,
+    });
+    return response === 0;
+  } finally {
+    asking = false;
+  }
+}
+
+// Closes an account's game page but keeps its tab, login, and settings, unlike removing it.
+async function closeTab(id) {
+  const { label } = accounts.find(account => account.id === id);
+  const confirmed = await ask({
+    action: 'Đóng tab',
+    message: `Đóng tab ${label}?`,
+    detail: `Game của tài khoản này sẽ đóng${running.has(id) ? ' và mọi việc đang chạy sẽ dừng' : ''}. Đăng nhập và cài đặt vẫn được giữ. Bấm vào tab để mở lại.`,
+  });
+  if (!confirmed || !accountViews.has(id)) return;
+  const next = selected === id ? neighborOf(openAccounts(), id) : selected;
+  closedAccounts.set(id, closeAccountViews(id).storage.local);
+  select(next);
+  accountViews.get(next)?.game.webContents.focus();
+}
+
+// Whether quitting needs no question: it was answered, or no game is open. A benchmark run ends unattended.
+const mayQuit = () => quitConfirmed || benchmark !== null || !window || window.isDestroyed() || accountViews.size === 0;
+
+async function confirmQuit() {
+  const runs = running.size ? `, ${running.size} tài khoản đang chạy việc` : '';
+  const confirmed = await ask({
+    action: 'Thoát',
+    message: 'Thoát Auto MCT?',
+    detail: `${accountViews.size} tài khoản đang mở${runs}. Mọi game sẽ đóng và mọi việc đang chạy sẽ dừng.`,
+  });
+  if (!confirmed) return;
+  quitConfirmed = true;
+  app.quit();
+}
+
+// For the window's close and the app's quit: holds either until the player agrees.
+function guardQuit(event) {
+  if (mayQuit()) return true;
+  event.preventDefault();
+  void confirmQuit();
+  return false;
 }
 
 // Shows or hides the panel beside the selected game, from the tab strip or the menu. The game takes the room.
@@ -349,34 +421,38 @@ function stopAccount(id) {
   if (accountViews.has(id)) postToHost({ type: 'stop', accountId: id });
 }
 
-// Does what a shortcut or its menu item names, always for the selected account. Start and settings show a hidden
+// Does what a shortcut or its menu item names, for the selected account. Start and settings show a hidden
 // panel first, so the player sees what started and any reason it didn't.
 function runShortcut(shortcut) {
   closeShortcuts();
-  if (selected === null) return;
+  if (!shortcut.startsWith('account-') && selected === null) return;
   if (shortcut === 'stop') {
     stopAccount(selected);
+  } else if (shortcut === 'close-tab') {
+    void closeTab(selected);
   } else if (shortcut === 'start' || shortcut === 'settings') {
     setPanelOpen(true);
     if (shortcut === 'settings') panel.webContents.focus();
     panelLink.shortcut(shortcut);
   } else {
-    const id = accountFor(shortcut, accounts, selected);
+    // Next and previous pass over closed tabs, so cycling never opens a game. A tab's own number does open it.
+    const cycling = shortcut === 'account-next' || shortcut === 'account-previous';
+    const id = accountFor(shortcut, cycling ? openAccounts() : accounts, selected);
     if (id === null) return;
-    if (id !== selected) select(id);
+    if (id !== selected) goTo(id);
     // The keys go to the game now on screen, not to the hidden one.
     accountViews.get(id)?.game.webContents.focus();
   }
 }
 
 // Takes the shortcuts before the page and the menu see them. The menu shows the same keys, and gets them only while
-// no view has focus. A held key presses Start and Stop once.
+// no view has focus. A held key presses Start, Stop, and Đóng tab once.
 function listenForShortcuts(contents) {
   contents.on('before-input-event', (event, input) => {
     const shortcut = shortcutFor(input, process.platform === 'darwin');
     if (!shortcut) return;
     event.preventDefault();
-    if (input.isAutoRepeat && (shortcut === 'start' || shortcut === 'stop')) return;
+    if (input.isAutoRepeat && ['start', 'stop', 'close-tab'].includes(shortcut)) return;
     runShortcut(shortcut);
   });
 }
@@ -418,11 +494,13 @@ function closeShortcuts() {
 }
 
 // The default menu, with Cài đặt, the accounts' shortcuts, and the panel's switch added. Edit stays, so copy and
-// paste keep working on macOS.
+// paste keep working on macOS. The default File menu on macOS and Window menu on Windows close the window with Cmd+W or
+// Ctrl+W, so neither is used: those keys close only the selected tab.
 function setMenu() {
   const item = (label, accelerator, shortcut, more) => ({ label, accelerator, click: () => runShortcut(shortcut), ...more });
   const separator = { type: 'separator' };
   const settings = item('Cài đặt…', 'CmdOrCtrl+,', 'settings');
+  const closeItem = item('Đóng tab', 'CmdOrCtrl+W', 'close-tab');
   Menu.setApplicationMenu(Menu.buildFromTemplate([
     ...(process.platform === 'darwin' ? [{
       label: app.name,
@@ -430,7 +508,7 @@ function setMenu() {
         { role: 'about' }, separator, settings, separator, { role: 'services' }, separator,
         { role: 'hide' }, { role: 'hideOthers' }, { role: 'unhide' }, separator, { role: 'quit' },
       ],
-    }, { role: 'fileMenu' }] : [{ label: 'File', submenu: [settings, separator, { role: 'quit' }] }]),
+    }, { label: 'File', submenu: [closeItem] }] : [{ label: 'File', submenu: [settings, separator, closeItem, { role: 'quit' }] }]),
     { role: 'editMenu' },
     {
       label: 'View',
@@ -461,7 +539,7 @@ function setMenu() {
         item('Tài khoản cuối', 'CmdOrCtrl+9', 'account-last', { visible: false }),
       ],
     },
-    { role: 'windowMenu' },
+    process.platform === 'darwin' ? { role: 'windowMenu' } : { label: 'Window', submenu: [{ role: 'minimize' }, { role: 'zoom' }] },
   ]));
 }
 
@@ -490,7 +568,7 @@ handle('tabs:add', async () => {
   select(added.account.id);
   await save();
 });
-handle('tabs:select', (id) => select(id));
+handle('tabs:select', (id) => goTo(id));
 handle('tabs:rename', async (id, label) => {
   accounts = renameAccount(accounts, id, label);
   sendState();
@@ -500,24 +578,22 @@ handle('tabs:rename', async (id, label) => {
 handle('tabs:remove', async (id) => {
   const account = accounts.find(entry => entry.id === id);
   if (!account) return;
-  const { response } = await dialog.showMessageBox(window, {
-    type: 'warning',
-    buttons: ['Remove', 'Cancel'],
-    defaultId: 1,
-    cancelId: 1,
-    message: `Remove ${account.label}?`,
-    detail: 'Its tab closes and any routine running there stops. Auto MCT forgets its login and its panel settings, so adding it again means logging in again. The game account itself is not changed.',
+  const confirmed = await ask({
+    action: 'Xóa',
+    message: `Xóa ${account.label}?`,
+    detail: 'Tab của tài khoản này sẽ đóng và mọi việc đang chạy sẽ dừng. Auto MCT xóa đăng nhập và cài đặt của nó, nên khi thêm lại phải đăng nhập lại. Tài khoản game không bị ảnh hưởng.',
   });
-  if (response !== 0 || !accountViews.has(id)) return;
-  const next = selected === id ? neighborOf(accounts, id) : selected;
+  if (!confirmed || !accounts.some(entry => entry.id === id)) return;
+  const next = selected === id ? neighborOf(openAccounts(), id) : selected;
   accounts = removeAccount(accounts, id);
-  const { storage } = closeAccountViews(id);
-  select(next ?? null);
+  const local = closedAccounts.get(id) ?? closeAccountViews(id).storage.local;
+  closedAccounts.delete(id);
+  select(next);
   await save();
   // The list is saved first, so a failed clear leaves unused data behind rather than a half-removed account.
   try {
     const partition = session.fromPartition(`persist:${id}`);
-    await Promise.all([partition.clearStorageData(), partition.clearCache(), storage.local.remove()]);
+    await Promise.all([partition.clearStorageData(), partition.clearCache(), local.remove()]);
   } catch (error) {
     console.error(`Auto MCT could not delete the data of account ${id}:`, error);
   }
@@ -682,10 +758,13 @@ function createWindow() {
   layout();
   select(accounts[0]?.id ?? null);
   window.on('resize', layout);
+  window.on('close', guardQuit);
   window.on('closed', () => app.quit());
 }
 
-app.on('before-quit', () => { quitting = true; });
+app.on('before-quit', (event) => {
+  if (guardQuit(event)) quitting = true;
+});
 
 // Two copies would share every account's storage, so a second launch focuses the first.
 if (!app.requestSingleInstanceLock()) {
@@ -696,6 +775,8 @@ if (!app.requestSingleInstanceLock()) {
     window?.focus();
   });
   app.whenReady().then(async () => {
+    // Never hold up a shutdown or logout. On Windows those don't ask the window to close.
+    powerMonitor.on('shutdown', () => { quitConfirmed = true; });
     protocol.handle('mct', request => panelResponse(request, panelRoots));
     ({ BROADCAST_FILTER: broadcastFilter } = await import(pathToFileURL(join(extensionRoot, 'game/broadcast-filter.mjs')).href));
     accountsPath = join(app.getPath('userData'), 'accounts.json');

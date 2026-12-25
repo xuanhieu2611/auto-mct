@@ -58,6 +58,9 @@ One name per idea, so the code, the docs, the panel, and what players say all po
 | The tab strip's mark on an account that runs a routine, and the Stop that stands in for the panel's while it is hidden, which stops every routine of the selected account | dot **Đang chạy**, button **Dừng** | `running`, `tabs:stop`, host message `stop` | đang treo, dừng hết |
 | The desktop app's shortcut menu, for the selected account: press the panel tab's start button, stop every routine, and go to the next or previous account | **Tài khoản** (menu), **Bắt đầu**, **Dừng**, **Tài khoản kế tiếp**, **Tài khoản trước**; **Cài đặt…** (app menu on macOS, File on Windows) | `shortcuts`, `runShortcut` | phím tắt, chuyển tab |
 | The tab strip's keyboard button: a card that lists every shortcut with its keys spelled out (Cmd or Ctrl, Shift, Enter, Tab) and says what it does | **Phím tắt** | `openShortcuts`, `tabs:shortcuts`, `app/ui/shortcuts.html` | phím nóng, xem phím tắt |
+| Close an account's game but keep its tab, login, and settings, after a question; a click on the dimmed tab opens it again. Shortcut Cmd+W on macOS and Ctrl+W on Windows | **Đóng tab** (File menu and question), "đã đóng, bấm để mở lại" | `closeTab`, `closedAccounts`, `close-tab` | tắt tab, đóng acc |
+| Remove an account with its login and settings, after a question | **Xóa** (the tab's ×) | `tabs:remove` | xóa acc |
+| The question before the app quits or its window closes while a game is open | **Thoát Auto MCT?**, **Thoát**, **Hủy** | `confirmQuit`, `guardQuit` | tắt app |
 | The rest of the tab strip: add an account, the app's total memory, and keeping the computer from sleeping | **Thêm tài khoản**, **Bộ nhớ …**, **Không cho máy ngủ** | `tabs:add`, `memoryMB`, `keepAwake` | thêm acc, RAM, treo máy không ngủ |
 | Chrome extension | **tiện ích Chrome** | `extension/` | extension, tiện ích |
 

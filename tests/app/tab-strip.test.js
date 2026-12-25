@@ -169,3 +169,17 @@ test('an account whose connection is down, or that needs a login, says so on its
   main.push({ running: [] });
   assert.equal(dot.hidden, true);
 });
+
+test('a closed tab stays in place, marked, and a click asks main to open it again', async () => {
+  const { main, strip, tabOf } = await mount();
+  const items = [...strip.children];
+  main.push({ closed: ['b'] });
+  assert.deepEqual(strip.children, items);
+  assert.deepEqual(items.map(item => item.dataset.closed), ['false', 'true']);
+  assert.equal(tabOf(1).title, 'Account 2 - đã đóng, bấm để mở lại');
+  tabOf(1).click();
+  assert.deepEqual(main.calls, [['select', 'b']]);
+  main.push({ closed: [] });
+  assert.equal(items[1].dataset.closed, 'false');
+  assert.equal(tabOf(1).title, 'Account 2 - nhấp đúp để đổi tên');
+});

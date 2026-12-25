@@ -2,6 +2,7 @@
 // button, total memory, keep-awake, the Phím tắt card, and the switch that hides or shows the side panel. A dot marks each account
 // that runs a routine, and changes color while its connection is down or it needs a login. While the panel is hidden and the selected account runs one, Stop stands in for the panel's
 // Stop controls. `tabs` is the preload's mctTabs, or a stand-in in tests.
+// A closed tab stays, dimmed, and a click opens its game again.
 // Each update changes only what changed: a tab is made when its account is added and removed with it, so a
 // memory reading, a selection, or a rename keeps every tab, its focus, and the strip's scroll position.
 const formatMemory = megabytes => (megabytes >= 1024 ? `${(megabytes / 1024).toFixed(2)} GB` : `${Math.round(megabytes)} MB`);
@@ -17,7 +18,7 @@ export async function mountTabStrip(document, tabs) {
   const keys = key => `${tabs.mac ? 'Cmd' : 'Ctrl'}+${key}`;
   stop.title = `Dừng mọi việc đang chạy của tài khoản này (${keys('.')})`;
   let shown = { selected: null, panelOpen: true };
-  // Per account ID: { item, tab, close, account }, where account is the one the tab shows.
+  // Per account ID: { item, tab, close, dot, account }, where account is the one the tab shows.
   const entries = new Map();
   let editing = null;
 
@@ -51,7 +52,7 @@ export async function mountTabStrip(document, tabs) {
     return entry;
   }
 
-  function showAccount(entry, account, selected, runs, link) {
+  function showAccount(entry, account, selected, runs, link, closed) {
     const { item, tab, close, dot } = entry;
     const hidden = !runs && !link;
     if (dot.hidden !== hidden) dot.hidden = hidden;
@@ -63,17 +64,20 @@ export async function mountTabStrip(document, tabs) {
     }
     if (entry.account?.label !== account.label) {
       tab.textContent = account.label;
-      tab.title = `${account.label} - nhấp đúp để đổi tên`;
       close.title = `Xóa ${account.label}`;
       close.setAttribute('aria-label', `Xóa ${account.label}`);
     }
     entry.account = account;
+    const isClosed = String(closed);
+    if (item.dataset.closed !== isClosed) item.dataset.closed = isClosed;
+    const title = closed ? `${account.label} - đã đóng, bấm để mở lại` : `${account.label} - nhấp đúp để đổi tên`;
+    if (tab.title !== title) tab.title = title;
     const isSelected = String(account.id === selected);
     if (item.dataset.selected !== isSelected) item.dataset.selected = isSelected;
     if (tab.getAttribute('aria-selected') !== isSelected) tab.setAttribute('aria-selected', isSelected);
   }
 
-  function render({ accounts, selected, memoryMB, keepAwake: awake, panelOpen, running, links = {} }) {
+  function render({ accounts, closed = [], selected, memoryMB, keepAwake: awake, panelOpen, running, links = {} }) {
     setText(memory, memoryMB == null ? 'Bộ nhớ -' : `Bộ nhớ ${formatMemory(memoryMB)}`);
     if (keepAwake.checked !== awake) keepAwake.checked = awake;
     shown = { selected, panelOpen };
@@ -95,7 +99,7 @@ export async function mountTabStrip(document, tabs) {
     accounts.forEach((account, index) => {
       if (!entries.has(account.id)) entries.set(account.id, createEntry(account.id));
       const entry = entries.get(account.id);
-      showAccount(entry, account, selected, runs.has(account.id), links[account.id] ?? '');
+      showAccount(entry, account, selected, runs.has(account.id), links[account.id] ?? '', closed.includes(account.id));
       // Only a new tab, or one out of order, is placed, so the others stay put.
       const at = strip.children[index] ?? null;
       if (at !== entry.item) strip.insertBefore(entry.item, at);
