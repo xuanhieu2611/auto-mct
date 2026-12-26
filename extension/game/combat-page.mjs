@@ -185,9 +185,9 @@ export function combatPage(command, origin, characterId, runId, settings = {}) {
   // reach is fought from the ground.
   const leapRefusalLimit = 3;
   const jumpRetryMs = 1000;
-  // A jump around a player picks among the landings whose flight is at least this share of the
-  // longest one, so it stays long in the air without always taking the same path.
-  const leapShare = 0.75;
+  // A jump around a player goes at most this many tiles. At normal speeds, H5's 500 ms minimum flight
+  // covers about 6 tiles, so a longer jump only takes longer, up to about 1.7 s for 20 tiles.
+  const hopTiles = 6;
   // A 20-tile jump takes about 2 s at normal speed. One still in the air after this is waited out,
   // and jumping pauses for a while after it lands.
   const leapLimitMs = 5000;
@@ -1634,7 +1634,7 @@ export function combatPage(command, origin, characterId, runId, settings = {}) {
   }
 
   function approachTo(actor, def, at) {
-    if (leapAt(actor, at, false, hopsIslands && !routeTo(actor, def, chaseLimit(actor)))) return;
+    if (leapAt(actor, at, { outOfReach: true, cutOff: hopsIslands && !routeTo(actor, def, chaseLimit(actor)) })) return;
     message = `Đang tới gần ${actor.name || targetLabel}…`;
     if (approach?.actor === actor && player.moving
       && (at < approach.at + 400 || (approach.tx === actor.tx && approach.ty === actor.ty))) return;
@@ -1659,17 +1659,23 @@ export function combatPage(command, origin, characterId, runId, settings = {}) {
   // out mid-air, so the fight becomes a chain of jumps with casts in between. `inner` keeps two tiles
   // of the shortest affordable reach in hand, so one step by the player doesn't take them out of it.
   // A player farther than that is jumped toward, landing `inner` from them on the straight line, and
-  // H5 shortens a jump past its 20-tile limit or onto a wall. One within it is jumped around: to a
-  // random tile inside the same circle, among the longest flights. Both ends are inside the circle,
-  // so the whole flight stays in reach, and a longer flight stays longer in the air. The landing
-  // keeps to the same limit as walking there. The retreat style instead uses the second-longest
-  // affordable ranged reach and backs off along the ray from a nearby player when there's room.
+  // H5 shortens a jump past its 20-tile limit or onto a wall. One within it is jumped around: a short
+  // hop to a random tile inside the same circle. Both ends are inside the circle, so the whole flight
+  // stays in reach. The landing keeps to the same limit as walking there. The retreat style instead
+  // uses the second-longest affordable ranged reach and backs off along the ray from a nearby player
+  // when there's room.
+  // When the jump toward or away is too short for H5 (under sqrt(2) tiles lands back on the same tile)
+  // or blocked, it makes such a hop too. From outside the circle, that always gets closer. With no tile
+  // to hop to, it jumps on the spot if an attack will still reach the player, so the character never
+  // just stands there. The caller walks to a player out of its attack's reach (`outOfReach`) instead.
+  // All of this is measured to where a player in the air will land: aiming at the tile they are over
+  // would leave the character out of reach once both land.
   // A PK sweep or hunt leg is cut short for a jump like any other walk.
-  // Returns true while a jump is sent or waiting for the
-  // character to settle, and false to walk or fight from the ground instead: no Thể lực, a map
-  // without jumping, a refused jump, a landing outside the area, or nothing gained.
-  // `cutOff` says no walk reaches the player (see hopsIslands): then it only jumps toward them, whatever the switch.
-  function leapAt(actor, at, waitingForRevive = false, cutOff = false) {
+  // Returns true while a jump is sent or waiting for the character to settle, and false to walk or
+  // fight from the ground instead: no Thể lực, a map without jumping, a refused jump, or a player out
+  // of reach with no jump that gets closer.
+  // `cutOff` says no walk reaches the player (see hopsIslands): then it jumps to reach them, whatever the switch.
+  function leapAt(actor, at, { outOfReach = false, waitingForRevive = false, cutOff = false } = {}) {
     if ((!jumps && !cutOff && actor !== intercept) || !isPlayer(actor) || looting() || (leg && !pkFromSearch()) || leap || hotbar.pending()
       || game.canAct !== true || at < jumpAfter) return false;
     const { state } = leaper;
@@ -1680,8 +1686,11 @@ export function combatPage(command, origin, characterId, runId, settings = {}) {
     if (!waitingForRevive && !reaches.length) return false;
     const inner = waitingForRevive ? 3 : Math.max(Math.min(...reaches) - 2, 1);
     const limit = chaseLimit(actor);
-    const dx = player.tx - actor.tx;
-    const dy = player.ty - actor.ty;
+    const flight = leaper.flights?.get?.(actor.id);
+    const spot = flight?.c === actor && Number.isSafeInteger(flight.ex) && Number.isSafeInteger(flight.ey)
+      ? { tx: flight.ex, ty: flight.ey } : actor;
+    const dx = player.tx - spot.tx;
+    const dy = player.ty - spot.ty;
     const gap = Math.hypot(dx, dy);
     // Back off only from nearby players, leaving at least two affordable ranged attacks in reach.
     const ranged = !waitingForRevive && !cutOff && pkJumpStyle === 'retreat'
@@ -1701,8 +1710,8 @@ export function combatPage(command, origin, characterId, runId, settings = {}) {
           const error = Math.hypot(rx - x, ry - y);
           const endGap = Math.hypot(rx, ry);
           if (error >= bestError || endGap > retreatReach || endGap < gap + 0.5) continue;
-          const tx = actor.tx + rx;
-          const ty = actor.ty + ry;
+          const tx = spot.tx + rx;
+          const ty = spot.ty + ry;
           if (!inArea(tx, ty, limit)) continue;
           const end = leaper.preview(tx, ty, {});
           if (end?.ok && end.x === tx && end.y === ty) {
@@ -1711,33 +1720,30 @@ export function combatPage(command, origin, characterId, runId, settings = {}) {
           }
         }
       }
-      if (!landing) return false;
     } else if (toward) {
       const scale = (gap - circle) / gap;
       const end = leaper.preview(player.tx + Math.round(-dx * scale), player.ty + Math.round(-dy * scale), {});
-      if (!end?.ok || !Number.isSafeInteger(end.x) || !Number.isSafeInteger(end.y) || !inArea(end.x, end.y, limit)
-        || Math.hypot(actor.tx - end.x, actor.ty - end.y) > gap - 0.5) return false;
-      landing = { x: end.x, y: end.y };
-    } else {
-      const tiles = [];
-      for (let dx = -Math.floor(circle); dx <= circle; dx++) {
-        for (let dy = -Math.floor(circle); dy <= circle; dy++) {
-          const x = actor.tx + dx, y = actor.ty + dy;
-          if ((!dx && !dy) || dx * dx + dy * dy > circle * circle || (x === player.tx && y === player.ty)
-            || (x === takeoff?.x && y === takeoff?.y) || !inArea(x, y, limit)) continue;
-          tiles.push({ x, y, flight: Math.hypot(x - player.tx, y - player.ty) });
+      if (end?.ok && Number.isSafeInteger(end.x) && Number.isSafeInteger(end.y) && inArea(end.x, end.y, limit)
+        && Math.hypot(spot.tx - end.x, spot.ty - end.y) <= gap - 0.5) landing = { x: end.x, y: end.y };
+    }
+    if (!landing) {
+      const hops = [];
+      for (let hx = -hopTiles; hx <= hopTiles; hx++) {
+        for (let hy = -hopTiles; hy <= hopTiles; hy++) {
+          const x = player.tx + hx, y = player.ty + hy;
+          if ((!hx && !hy) || Math.hypot(hx, hy) > hopTiles || (x === spot.tx && y === spot.ty)
+            || Math.hypot(x - spot.tx, y - spot.ty) > circle || (x === takeoff?.x && y === takeoff?.y)
+            || !inArea(x, y, limit)) continue;
+          // Only a landing H5 doesn't move counts: a wall would shorten the hop out of the circle.
+          const end = leaper.preview(x, y, {});
+          if (end?.ok && end.x === x && end.y === y) hops.push({ x, y });
         }
       }
-      tiles.sort((a, b) => b.flight - a.flight);
-      // Only a landing H5 doesn't move counts: a wall would shorten the flight out of the circle.
-      const choices = [];
-      for (const tile of tiles) {
-        if (choices.length && tile.flight < choices[0].flight * leapShare) break;
-        const end = leaper.preview(tile.x, tile.y, {});
-        if (end?.ok && end.x === tile.x && end.y === tile.y) choices.push(tile);
-      }
-      if (!choices.length) return false;
-      landing = choices[Math.floor(Math.random() * choices.length)];
+      if (hops.length) landing = hops[Math.floor(Math.random() * hops.length)];
+      // A corpse has no attack's reach to go by, so it counts as near from two tiles outside the circle.
+      else if (waitingForRevive ? gap > inner + 2 : outOfReach || !reaches.some(range => inReach({ range }, spot))) return false;
+      // H5's preview is never ok for the character's own tile, but its tryJump does jump on the spot.
+      else landing = { x: player.tx, y: player.ty };
     }
     if (toward && !waitingForRevive) message = `Đang nhảy tới ${actor.name || targetLabel}…`;
     if (player.moving || game.route) {
@@ -1766,7 +1772,8 @@ export function combatPage(command, origin, characterId, runId, settings = {}) {
   }
 
   // Movement waits for the landing; casts at targets in reach don't. The client ends the flight at
-  // once if the server refuses it, short of the landing tile and the 500 ms minimum.
+  // once if the server refuses it, short of the landing tile and the 500 ms minimum. For a hop of a tile
+  // or on the spot, only the time tells.
   function inFlight(at) {
     if (player.jumping || leaper.isFlying(player)) {
       if (at - leap.at >= leapLimitMs && !leap.late) {
@@ -2380,7 +2387,7 @@ export function combatPage(command, origin, characterId, runId, settings = {}) {
     if (interceptDead) {
       if (scene.target === intercept) game.setTarget(null);
       message = `Đang chờ ${intercept.name} hồi sinh…`;
-      if (!airborne) leapAt(intercept, at, true);
+      if (!airborne) leapAt(intercept, at, { waitingForRevive: true });
       return;
     }
     if (interceptReturning) {
