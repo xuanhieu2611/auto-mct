@@ -5,6 +5,7 @@ import { TRAINING_SETTINGS_KEY, spareChoice } from './training-settings.mjs';
 const KEY = 'pkSettings';
 
 export const DEFAULT_PK_SETTINGS = Object.freeze({
+  mouseMove: false,
   wholeMap: true,
   range: 20,
   jumpToPlayers: false,
@@ -16,6 +17,7 @@ export function normalizePkSettings(raw) {
   const defaults = DEFAULT_PK_SETTINGS;
   const settings = raw && typeof raw === 'object' ? raw : {};
   return {
+    mouseMove: typeof settings.mouseMove === 'boolean' ? settings.mouseMove : defaults.mouseMove,
     wholeMap: typeof settings.wholeMap === 'boolean' ? settings.wholeMap : defaults.wholeMap,
     range: Number.isInteger(settings.range) && settings.range >= 1 && settings.range <= 100 ? settings.range : defaults.range,
     jumpToPlayers: typeof settings.jumpToPlayers === 'boolean' ? settings.jumpToPlayers : defaults.jumpToPlayers,
@@ -25,12 +27,13 @@ export function normalizePkSettings(raw) {
 }
 
 // What Tự PK's Bắt đầu sends to the shared Tự Đánh engine: players only, never monsters or drops, and no revive or walk
-// back, since it waits for the game's revive or the player's, as Liên Đấu 3vs3 does.
+// back, since it waits for the game's revive or the player's, as Liên Đấu 3vs3 does. With Di chuyển bằng chuột, the
+// player goes anywhere on the map and Tự PK never jumps, whatever the saved area and jump choices.
 export function pkStartSettings(saved) {
-  const { wholeMap, range, jumpToPlayers, pkJumpStyle, spare } = normalizePkSettings(saved);
+  const { mouseMove, wholeMap, range, jumpToPlayers, pkJumpStyle, spare } = normalizePkSettings(saved);
   return {
-    targetMode: 'playersOnly', wholeMap, range, playerRange: range, loot: null, revive: false, townOnDeath: false,
-    oneShot: false, elites: true, tenthKill: false, jumpToPlayers, pkJumpStyle, spare,
+    targetMode: 'playersOnly', mouseMove, wholeMap: mouseMove || wholeMap, range, playerRange: range,
+    loot: null, revive: false, townOnDeath: false, oneShot: false, elites: true, tenthKill: false, jumpToPlayers: jumpToPlayers && !mouseMove, pkJumpStyle, spare,
   };
 }
 

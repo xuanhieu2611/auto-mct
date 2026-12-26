@@ -118,11 +118,12 @@ Filtered pickup uses the client's item definitions and skips items it can't yet 
 **Tự PK** shares the **Luyện** tab with Tự Đánh: pick it with the **Tự Đánh | Tự PK** switch at the top, which the panel remembers for the account. It runs the same engine as Tự Đánh, but fights only players, with its own settings, saved for the account apart from Tự Đánh's. Tự PK and Tự Đánh never run together, and like every routine that controls the character, Tự PK runs only while no other one does.
 
 1. Turn off the game's built-in **Tự Đánh**, put attack skills on hotbar keys **1–0**, and set the game's PK mode to the one that lets you attack whom you want.
-2. Choose the settings on **Luyện**, with **Tự PK** picked: **Toàn bản đồ** or **Phạm vi**, and the **Người chơi** box. Tự PK has no Cài đặt section. They save as you change them and lock while Tự PK runs. An account that has none yet starts with its Tự Đánh range, jump, and spare choices, once, and with **Toàn bản đồ** on unless Tự Đánh fought only players with it off; after that the two are separate.
+2. Choose the settings on **Luyện**, with **Tự PK** picked: **Di chuyển bằng chuột**, or **Toàn bản đồ** or **Phạm vi**, and the **Người chơi** box. Tự PK has no Cài đặt section. They save as you change them and lock while Tự PK runs. An account that has none yet starts with its Tự Đánh range, jump, and spare choices, once, and with **Toàn bản đồ** on unless Tự Đánh fought only players with it off; after that the two are separate.
+   - **Di chuyển bằng chuột** (off by default): you steer with the mouse, and Tự PK only picks players and casts. See [below](#steer-with-the-mouse). It hides **Toàn bản đồ** and **Phạm vi**, which it doesn't use, and keeps their saved values.
    - **Toàn bản đồ** (on by default): every player in sight anywhere on the current map can be chased. Off, **Phạm vi** (1 to 100 tiles, 20 by default) keeps fights within that many tiles of the starting tile on each axis, and with nobody to fight it waits on the spot.
-   - **Nhảy liên tục khi PK** (off by default) with **Kiểu nhảy**: **Quanh mục tiêu** or **Lùi giữ tầm**, as described for [Tự Đánh](#try-custom-tự-đánh). Liên Đấu 3vs3 and Thích Khách jump with these too.
+   - **Nhảy liên tục khi PK** (off by default) with **Kiểu nhảy**: **Quanh mục tiêu** or **Lùi giữ tầm**, as described for [Tự Đánh](#try-custom-tự-đánh). Liên Đấu 3vs3 and Thích Khách jump with these too. **Di chuyển bằng chuột** doesn't.
    - **Chừa bang hội**, **Chừa tổ đội** (on by default), **Chừa phu thê**, and **Chừa theo tên**, as in Tự Đánh: spared players are never targeted, chased, jumped at, or fought back.
-3. Click **Bắt đầu Tự PK** at the bottom of Luyện, and **Dừng Tự PK** to end it. The status line, the **Nhật ký** with its **Sao chép nhật ký**, and pausing for your own input work as in Tự Đánh.
+3. Click **Bắt đầu Tự PK** at the bottom of Luyện, and **Dừng Tự PK** to end it. The status line, the **Nhật ký** with its **Sao chép nhật ký**, and pausing for your own input work as in Tự Đánh. With **Di chuyển bằng chuột**, your input never pauses it.
 
 What it does:
 
@@ -133,7 +134,18 @@ What it does:
 - When the server refuses an attack with "Trạng thái hòa bình, không thể tấn công", it skips that player for 30 minutes, as Tự Đánh does. In a Liên Đấu 3vs3 match (Vân Đài and Thập Tự), where the shield after the arena's revive goes within about 5 seconds, it skips them for only 5 seconds: it fights another player in sight meanwhile, and with nobody else it stands where it is and waits, status **Đang chờ … hết Trạng thái hòa bình…**, then attacks them again. In a match it also waits like this for a player whose protection ends within 10 seconds, instead of searching away from them.
 - It doesn't revive or walk back on its own: after a death it waits for the game's revive, as in Liên Đấu 3vs3, or for yours, and fights on once the character stands up on the same map. Going back to town ends it. It picks up nothing and spends nothing.
 
-Tự PK has only run in fixture tests.
+### Steer with the mouse
+
+With **Di chuyển bằng chuột** on:
+
+- **Bắt đầu Tự PK** turns on the game's own **Tự động nhảy (F4)**, which keeps jumping toward the mouse pointer, without saving it to the account. When the run ends, for whatever reason, it is turned off again, unless it was already on before the start. F4 still turns jumping off and on during the run. If the game's F4 can't be reached, the run starts anyway and the Nhật ký says to jump with Shift + left click.
+- You can start while moving or jumping, and nothing you do pauses the run: clicks, jumps, arrow keys, and skill keys are all yours to use.
+- Tự PK never walks, stops, or jumps the character. It attacks only a player a ready attack reaches from where the character is, picked as described above, and doesn't chase or search. With nobody in reach the status is **Đang chờ người chơi vào tầm chiêu…**.
+- It casts while the character stands still or is in the air. It doesn't cast while the character walks on foot, since the game stops a walk to cast.
+- Clicking a player only moves you: Tự PK ends the game's own attack on them, and goes on picking by itself.
+- Keep the game tab in front, since the game jumps toward the pointer on its page.
+
+Tự PK, **Di chuyển bằng chuột** included, has only run in fixture tests.
 
 ## Clear a phó bản
 

@@ -242,6 +242,14 @@
               </div>
 
               <div id="pk-quick" class="quick">
+                <div class="row">
+                  <span class="row-label"><label for="pk-mouse-move"><span>Di chuyển bằng chuột<small>bạn lái, Tự PK chọn người và ra chiêu</small></span></label>
+                    <button type="button" class="q" aria-expanded="false" aria-controls="pk-mouse-move-note" aria-label="Giải thích di chuyển bằng chuột">?</button>
+                  </span>
+                  <input id="pk-mouse-move" class="switch" type="checkbox" role="switch" aria-describedby="pk-mouse-move-note">
+                  <p id="pk-mouse-move-note" class="hint" hidden>Bạn lái nhân vật bằng chuột, Tự PK không bao giờ tự di chuyển nhân vật. Bắt đầu sẽ bật Tự động nhảy (F4) của game để nhảy theo con trỏ chuột, và Dừng trả lại như cũ. Trong lúc chạy, bạn vẫn bấm F4 để tắt hoặc bật nhảy. Tự PK chỉ đánh người chơi trong tầm chiêu, khi bạn đứng yên hoặc đang trên không, không ra chiêu khi bạn đang đi bộ. Tab game phải đang mở ở phía trước.</p>
+                </div>
+
                 <div class="row" id="pk-range-row" hidden>
                   <span class="row-label"><label for="pk-range"><span>Phạm vi<small>tính từ chỗ bắt đầu</small></span></label>
                     <button type="button" class="q" aria-expanded="false" aria-controls="pk-range-note" aria-label="Giải thích phạm vi">?</button>
@@ -256,7 +264,7 @@
                   <p id="pk-range-note" class="hint" hidden>Chỉ đánh người chơi trong phạm vi này tính từ ô bắt đầu, theo mỗi chiều. Không thấy ai thì đứng chờ.</p>
                 </div>
 
-                <div class="row">
+                <div class="row" id="pk-whole-map-row">
                   <span class="row-label"><label for="pk-whole-map"><span>Toàn bản đồ<small>đi tìm người chơi khắp bản đồ</small></span></label>
                     <button type="button" class="q" aria-expanded="false" aria-controls="pk-whole-map-note" aria-label="Giải thích toàn bản đồ">?</button>
                   </span>
@@ -271,7 +279,7 @@
                 </div>
                 <div id="pk-players-note" class="hint" hidden>
                   <p id="pk-spare-note">Chừa người chơi: có thể chọn nhiều mục cùng lúc. Người khớp với bất kỳ lựa chọn hoặc tên nào sẽ không bị nhắm, đuổi hay đánh trả, kể cả ở nơi PK Toàn thể như Cổ Mộ. Nếu không đọc được thông tin đã chọn, Tự PK sẽ không bắt đầu hoặc sẽ ngừng nhắm người chơi. Luật PK vẫn áp dụng, và chiêu diện rộng vẫn có thể trúng người được chừa.</p>
-                  <p id="pk-jump-note">Nhảy liên tục khi PK: trong lúc đánh người chơi, nhảy liên tục theo kiểu đã chọn, gần như không đáp đất. Chiêu vẫn ra trên không. Người chơi ngoài tầm thì nhảy tới gần, kể cả từ lúc đang đi tìm. Hết Thể lực thì đánh dưới đất cho tới khi đủ để nhảy lại. Cũng dùng cho Liên Đấu 3vs3 và Thích Khách.</p>
+                  <p id="pk-jump-note">Nhảy liên tục khi PK: trong lúc đánh người chơi, nhảy liên tục theo kiểu đã chọn, gần như không đáp đất. Chiêu vẫn ra trên không. Người chơi ngoài tầm thì nhảy tới gần, kể cả từ lúc đang đi tìm. Hết Thể lực thì đánh dưới đất cho tới khi đủ để nhảy lại. Cũng dùng cho Liên Đấu 3vs3 và Thích Khách. Di chuyển bằng chuột không dùng mục này.</p>
                 </div>
 
                 <div class="pl">

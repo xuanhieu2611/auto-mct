@@ -18,6 +18,8 @@ export function mountPkPanel({ document, api, session, clipboard, otherBusy, hol
   const quick = byId('pk-quick');
   const players = byId('pk-players');
   const live = byId('pk-live');
+  const mouseMove = byId('pk-mouse-move');
+  const wholeMapRow = byId('pk-whole-map-row');
   const wholeMap = byId('pk-whole-map');
   const rangeRow = byId('pk-range-row');
   const range = byId('pk-range');
@@ -33,11 +35,13 @@ export function mountPkPanel({ document, api, session, clipboard, otherBusy, hol
 
   function readSettings() {
     return {
-      wholeMap: wholeMap.checked, range: Number(range.value), jumpToPlayers: jumpToPlayers.checked, pkJumpStyle: pkJumpStyle.value,
+      mouseMove: mouseMove.checked, wholeMap: wholeMap.checked, range: Number(range.value),
+      jumpToPlayers: jumpToPlayers.checked, pkJumpStyle: pkJumpStyle.value,
       spare: { ...Object.fromEntries(spareOptions.map(option => [option.value, option.checked])), names: spareNames(spareNamesInput.value) },
     };
   }
   function applySettings(saved) {
+    mouseMove.checked = saved.mouseMove;
     wholeMap.checked = saved.wholeMap;
     range.value = saved.range;
     jumpToPlayers.checked = saved.jumpToPlayers;
@@ -45,14 +49,15 @@ export function mountPkPanel({ document, api, session, clipboard, otherBusy, hol
     for (const option of spareOptions) option.checked = saved.spare[option.value];
     spareNamesInput.value = saved.spare.names.join(', ');
   }
-  // Rows [label, parts] for the copied log. Every part can hit players, so none is marked.
+  // Rows [label, parts] for the copied log. Every part can hit players, so none is marked. Di chuyển bằng chuột uses
+  // neither the area nor the jumps, so it stands in for them.
   function summaryRows() {
     return [
-      ['Phạm vi', [[wholeMap.checked ? 'Toàn bản đồ' : `${range.value || '?'} ô`]]],
+      ['Phạm vi', [[mouseMove.checked ? 'Di chuyển bằng chuột' : wholeMap.checked ? 'Toàn bản đồ' : `${range.value || '?'} ô`]]],
       ['Người chơi', [
         ...spareOptions.filter(option => option.checked).map(option => [option.nextElementSibling.textContent]),
         ...spareNames(spareNamesInput.value).length ? [['Chừa theo tên']] : [],
-        ...jumpToPlayers.checked ? [[pkJumpStyle.value === 'retreat' ? 'Lùi giữ tầm' : 'Nhảy']] : [],
+        ...jumpToPlayers.checked && !mouseMove.checked ? [[pkJumpStyle.value === 'retreat' ? 'Lùi giữ tầm' : 'Nhảy']] : [],
       ]],
     ];
   }
@@ -66,8 +71,9 @@ export function mountPkPanel({ document, api, session, clipboard, otherBusy, hol
   function sync() {
     const running = session.busy();
     const locked = running || otherBusy();
-    for (const control of [wholeMap, range, jumpToPlayers, spareNamesInput, ...spareOptions]) control.disabled = locked;
-    rangeRow.hidden = wholeMap.checked;
+    for (const control of [mouseMove, wholeMap, range, jumpToPlayers, spareNamesInput, ...spareOptions]) control.disabled = locked;
+    wholeMapRow.hidden = mouseMove.checked;
+    rangeRow.hidden = mouseMove.checked || wholeMap.checked;
     pkJumpStyleRow.hidden = !jumpToPlayers.checked;
     pkJumpStyle.disabled = locked || pkJumpStyleRow.hidden;
     start.disabled = locked || !loaded;
@@ -100,8 +106,10 @@ export function mountPkPanel({ document, api, session, clipboard, otherBusy, hol
     if ((focused === start && start.hidden) || (focused === stop && (stop.hidden || stop.disabled))) (status.hidden ? stop : status).focus();
     onChange();
   }
-  // An invalid number is still being typed; the next valid edit saves everything.
+  // An invalid number is still being typed; the next valid edit saves everything. Di chuyển bằng chuột hides the range,
+  // so a number left unfinished there goes back to the saved one.
   function changed() {
+    if (loaded && mouseMove.checked && !range.validity.valid) range.value = shown.settings.range;
     sync();
     if (loaded && range.validity.valid) void session.saveSettings(readSettings()).catch(() => {});
   }
@@ -111,7 +119,7 @@ export function mountPkPanel({ document, api, session, clipboard, otherBusy, hol
   }
   start.addEventListener('click', event => {
     if (start.disabled || start.hidden || event.detail >= 2) return;
-    if (!wholeMap.checked && !range.checkValidity()) {
+    if (!rangeRow.hidden && !range.checkValidity()) {
       range.reportValidity();
       return;
     }

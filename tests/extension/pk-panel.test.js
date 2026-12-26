@@ -73,7 +73,7 @@ async function mount(session, { otherBusy = () => false, holder = () => null } =
 
 test('the saved settings load, each change saves them all, and Bắt đầu starts the session', async () => {
   const session = await fakeSession({
-    settings: { wholeMap: false, range: 12, jumpToPlayers: true, pkJumpStyle: 'retreat', spare: { guild: true, party: false, spouse: false, names: ['Bạn', 'Bè'] } },
+    settings: { mouseMove: false, wholeMap: false, range: 12, jumpToPlayers: true, pkJumpStyle: 'retreat', spare: { guild: true, party: false, spouse: false, names: ['Bạn', 'Bè'] } },
   });
   const { byId, options, change } = await mount(session);
   assert.equal(byId('pk-whole-map').checked, false);
@@ -92,7 +92,7 @@ test('the saved settings load, each change saves them all, and Bắt đầu star
   byId('pk-spare-names').value = ' Ba, Bốn ';
   change();
   assert.deepEqual(session.saves.at(-1), {
-    wholeMap: true, range: 12, jumpToPlayers: false, pkJumpStyle: 'retreat', spare: { guild: true, party: true, spouse: false, names: ['Ba', 'Bốn'] },
+    mouseMove: false, wholeMap: true, range: 12, jumpToPlayers: false, pkJumpStyle: 'retreat', spare: { guild: true, party: true, spouse: false, names: ['Ba', 'Bốn'] },
   });
   assert.equal(byId('pk-range-row').hidden, true);
   assert.equal(byId('pk-jump-style-row').hidden, true);
@@ -108,10 +108,46 @@ test('the saved settings load, each change saves them all, and Bắt đầu star
   assert.equal(session.starts, 1);
 });
 
+test('Di chuyển bằng chuột hides the area, keeps its saved choices, and starts past an unfinished range', async () => {
+  const session = await fakeSession({
+    settings: { mouseMove: false, wholeMap: false, range: 12, jumpToPlayers: true, pkJumpStyle: 'retreat', spare: { guild: false, party: true, spouse: false, names: [] } },
+  });
+  const { panel, byId, copy } = await mount(session);
+  const range = byId('pk-range');
+  Object.defineProperty(range, 'validity', { get: () => ({ valid: Number(range.value) >= 1 && Number(range.value) <= 100 }) });
+  range.value = '';
+  byId('pk-quick').dispatchEvent({ type: 'input' });
+  byId('start-pk').click();
+  assert.equal(session.starts, 0, 'an unfinished range in sight still holds Bắt đầu');
+
+  byId('pk-mouse-move').checked = true;
+  byId('pk-quick').dispatchEvent({ type: 'change' });
+  assert.equal(byId('pk-whole-map-row').hidden, true);
+  assert.equal(byId('pk-range-row').hidden, true);
+  assert.equal(byId('pk-jump-style-row').hidden, false, 'Liên Đấu 3vs3 and Thích Khách still use the jump settings');
+  const { mouseMove, wholeMap, range: savedRange, jumpToPlayers } = session.saves.at(-1);
+  assert.deepEqual({ mouseMove, wholeMap, savedRange, jumpToPlayers }, { mouseMove: true, wholeMap: false, savedRange: 12, jumpToPlayers: true });
+  session.reply({ events: [event('Đánh Kẻ Thù', 3)] });
+  assert.match(await copy(), /Phạm vi: Di chuyển bằng chuột\nNgười chơi: Chừa tổ đội\n/);
+  byId('start-pk').click();
+  assert.equal(session.starts, 1);
+  await session.stop();
+
+  byId('pk-mouse-move').checked = false;
+  byId('pk-quick').dispatchEvent({ type: 'change' });
+  assert.equal(byId('pk-whole-map-row').hidden, false);
+  assert.equal(byId('pk-range-row').hidden, false);
+  assert.equal(range.value, 12);
+
+  byId('pk-mouse-move').checked = true;
+  panel.show(await fakeSession({ settings: null }));
+  assert.equal(byId('pk-mouse-move').checked, false, 'nothing carries over to another account');
+});
+
 test('the settings lock while Tự PK runs, Dừng stops it, and the status line says what it does', async () => {
   const session = await fakeSession();
   const { byId, options } = await mount(session);
-  const controls = () => [byId('pk-whole-map'), byId('pk-range'), byId('pk-jump'), byId('pk-spare-names'), ...options];
+  const controls = () => [byId('pk-mouse-move'), byId('pk-whole-map'), byId('pk-range'), byId('pk-jump'), byId('pk-spare-names'), ...options];
   assert.ok(controls().every(control => !control.disabled));
   assert.equal(byId('stop-pk').hidden, true);
   assert.equal(byId('pk-dock-note').textContent, 'Tắt Tự Đánh của game trước khi bắt đầu.');

@@ -4608,3 +4608,201 @@ test('a training spot on another map is refused', async () => {
   const t = fixture((await loadPage).combatPage);
   assert.match(t.startWith({ ...homeward, home: { sceneId: 2, tx: 60, ty: 10 } }).message, /bản đồ khác/);
 });
+
+// Tự PK with Di chuyển bằng chuột. The fake Tự động nhảy (F4) keeps each set() call; `f4` says whether it was on.
+async function steering({ f4 = false, settings = {}, before = () => {} } = {}) {
+  const t = fixture((await loadPage).combatPage);
+  Object.assign(t.scene.grid, { w: 60, h: 40 });
+  const sets = [];
+  let on = f4;
+  t.game.trochien = {
+    general: {
+      on: flag => flag === 1 && on,
+      set(flag, value, save = true) {
+        sets.push([flag, value, save]);
+        on = value;
+      },
+    },
+  };
+  t.f4 = { sets, get on() { return on; }, press() { on = !on; } };
+  t.fly = () => {
+    t.game.jump.flight = { x: t.player.tx, y: t.player.ty };
+    t.player.jumping = true;
+  };
+  // Nothing the engine did moved the character. The tests move it without the fixture's own walk and jump.
+  t.unmoved = label => assert.deepEqual([t.routes, t.jumps, t.halts], [[], [], 0], label);
+  before(t);
+  t.started = t.startWith({ targetMode: 'playersOnly', wholeMap: true, mouseMove: true, leaseMs: 60_000, ...settings });
+  return t;
+}
+
+test('Di chuyển bằng chuột turns F4 on without saving it, and off again however the run ends', async () => {
+  const ends = {
+    stop: t => t.command('stop'),
+    lease: t => t.step(60_000),
+    map: t => { t.game.sceneId = 2; t.step(); },
+    page: t => t.event('pagehide'),
+  };
+  for (const [name, end] of Object.entries(ends)) {
+    const t = await steering();
+    assert.equal(t.started.active, true, name);
+    assert.deepEqual(t.f4.sets, [[1, true, false]], name);
+    t.step();
+    end(t);
+    assert.equal(t.command('status').active, false, name);
+    assert.deepEqual(t.f4.sets, [[1, true, false], [1, false, false]], name);
+    t.unmoved(name);
+  }
+});
+
+test('Di chuyển bằng chuột leaves F4 alone when it was already on, was turned off meanwhile, or belongs to a new game', async () => {
+  let t = await steering({ f4: true });
+  t.step();
+  t.command('stop');
+  assert.deepEqual(t.f4.sets, []);
+  assert.equal(t.f4.on, true);
+
+  t = await steering();
+  t.f4.press();
+  t.command('stop');
+  assert.deepEqual(t.f4.sets, [[1, true, false]]);
+
+  t = await steering();
+  t.game.trochien = { general: { ...t.game.trochien.general } };
+  t.command('stop');
+  assert.deepEqual(t.f4.sets, [[1, true, false]]);
+
+  // A refused start never touches it, and one without F4 runs and says so.
+  t = await steering({ settings: { spare: 7 } });
+  assert.equal(t.started.active, false);
+  assert.deepEqual(t.f4.sets, []);
+  for (const trochien of [undefined, { general: { on: () => false } }]) {
+    t = await steering({ before: page => { page.game.trochien = trochien; } });
+    assert.equal(t.started.active, true);
+    assert.ok(t.started.events.some(event => /Không bật được Tự động nhảy \(F4\)/.test(event.text)));
+  }
+});
+
+test('nothing the player does pauses Di chuyển bằng chuột, and F4 turned off mid-run doesn’t hold it', async () => {
+  const t = await steering();
+  t.addMonster(20, 12, 10, { kind: 1, name: 'Keo Quai' });
+  const inputs = {
+    walk: () => t.bus.emit('self:walk', { tay: true }),
+    'client walk': () => t.bus.emit('self:walk', { tay: false }),
+    jump: () => t.bus.emit('self:jump', { tay: true }),
+    'F4 jump': () => t.bus.emit('self:jump', { tay: false }),
+    'touch pad': () => t.bus.emit('pad:act', { kind: 'attack' }),
+    arrow: () => t.event('keydown', { isTrusted: true, code: 'ArrowUp' }),
+    'number key': () => t.event('keydown', { isTrusted: true, code: 'Digit1' }),
+    'skill click': () => t.event('click', {
+      isTrusted: true, button: 0,
+      target: { closest: selector => (selector.startsWith('.skill-slot') ? { dataset: { slot: '1' } } : null) },
+    }),
+    'F4 off': () => t.f4.press(),
+  };
+  t.step();
+  for (const [name, input] of Object.entries(inputs)) {
+    const casts = t.attempts.length;
+    input();
+    t.step(400);
+    assert.equal(t.attempts.length, casts + 1, name);
+    assert.doesNotMatch(t.command('status').message, /Tạm dừng|Hãy tắt/, name);
+  }
+  assert.equal(t.command('status').active, true);
+  assert.ok(!t.command('status').events.some(event => /Tạm dừng|F4/.test(event.text)));
+  t.unmoved();
+});
+
+test('Di chuyển bằng chuột casts standing and in the air, never while walking on foot or at a player out of reach', async () => {
+  const t = await steering();
+  const rival = t.addMonster(20, 30, 10, { kind: 1, name: 'Keo Quai' });
+  t.step();
+  t.step(400);
+  assert.deepEqual(t.attempts, []);
+  assert.equal(t.command('status').message, 'Đang chờ người chơi vào tầm chiêu…');
+
+  rival.tx = 12;
+  t.step();
+  assert.equal(t.attempts.length, 1, 'standing');
+  assert.equal(t.command('status').message, 'Đang đánh Keo Quai');
+
+  const walks = {
+    moving: on => { t.player.moving = on; },
+    route: on => { t.game.route = on ? [10, 10, 11, 10] : null; },
+    keys: on => { t.game.keyWalking = on; },
+    stick: on => { t.game.stickHeld = on; },
+  };
+  for (const [name, walk] of Object.entries(walks)) {
+    const casts = t.attempts.length;
+    walk(true);
+    t.step(400);
+    assert.equal(t.attempts.length, casts, `walking: ${name}`);
+    // A jump ends the walk itself in H5, whatever is still held.
+    if (name === 'moving') walk(false);
+    t.fly();
+    t.step(400);
+    assert.equal(t.attempts.length, casts + 1, `in the air: ${name}`);
+    t.game.jump.land();
+    walk(false);
+  }
+
+  // Out of reach in the air, too.
+  rival.tx = 30;
+  t.fly();
+  const casts = t.attempts.length;
+  t.step(400);
+  assert.equal(t.attempts.length, casts);
+  t.unmoved();
+});
+
+test('Di chuyển bằng chuột ends the client’s own attack chase, waits out a pending cast, and rotates and buffs as usual', async () => {
+  const t = await steering();
+  t.addMonster(20, 12, 10, { kind: 1, name: 'Keo Quai' });
+  t.game.autoAttack = true;
+  t.step();
+  assert.equal(t.game.autoAttack, false);
+  t.step(400);
+  assert.deepEqual(t.attempts, [[20, 1], [20, 3]], 'the skill cast longest ago goes next');
+
+  t.game.holdCasts = true;
+  t.step(400);
+  t.step(400);
+  assert.equal(t.attempts.length, 3, 'nothing goes out while a cast is pending');
+  t.game.holdCasts = false;
+  t.arrive(10);
+  t.equip(3, 52008);
+  t.buffDurations.set(52008, 60_000);
+  t.step();
+  assert.equal(t.command('status').casts, 3);
+  assert.equal(t.attempts.length, 3, 'attacks hold for the due buff');
+  t.step(1000);
+  assert.deepEqual(t.attempts.at(-1), [0, 52008]);
+  t.step(400);
+  assert.equal(t.attempts.at(-1)[0], 20);
+  t.unmoved();
+});
+
+test('Di chuyển bằng chuột starts while moving but not with a cast pending, and refuses settings it can’t go with', async () => {
+  let t = await steering({ before: page => {
+    page.fly();
+    Object.assign(page.player, { moving: true });
+    Object.assign(page.game, { route: [10, 10, 11, 10], keyWalking: true });
+  } });
+  assert.equal(t.started.active, true);
+  t.unmoved();
+
+  t = await steering({ before: page => page.recast(page.game.skillBar.bar[0].known, [10, 10, 11, 10]) });
+  assert.equal(t.started.active, false);
+  assert.equal(t.started.retry, true);
+  assert.deepEqual(t.f4.sets, []);
+
+  for (const settings of [
+    { mouseMove: 'yes' }, { targetMode: 'players' }, { targetMode: 'monsters' }, { wholeMap: false, range: 20 },
+    { wholeMap: false, range: 20, prey: { id: 14, name: 'x' } }, { bossFirst: true }, { loot: lootSettings(['money']) },
+    { jumpToPlayers: true }, { interceptName: 'Đối Thủ' }, { home: { sceneId: 1, tx: 10, ty: 10 } },
+  ]) {
+    t = await steering({ settings });
+    assert.equal(t.started.message, 'Cài đặt Di chuyển bằng chuột không hợp lệ.', JSON.stringify(settings));
+    assert.deepEqual(t.f4.sets, []);
+  }
+});

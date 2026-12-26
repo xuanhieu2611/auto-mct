@@ -57,7 +57,7 @@ test('Tự PK starts with the saved settings, players only, shows the fight, and
   assert.equal(pk.busy(), false);
   await pk.start();
   assert.deepEqual(combat.calls[0], ['start', {
-    targetMode: 'playersOnly', wholeMap: false, range: 15, playerRange: 15, loot: null, revive: false, townOnDeath: false,
+    targetMode: 'playersOnly', mouseMove: false, wholeMap: false, range: 15, playerRange: 15, loot: null, revive: false, townOnDeath: false,
     oneShot: false, elites: true, tenthKill: false, jumpToPlayers: true, pkJumpStyle: 'retreat', spare,
   }]);
   assert.equal(pk.busy(), true);
@@ -109,7 +109,7 @@ test('settings are saved normalized, shown at once, and win over a slower read o
   const seen = [];
   pk.subscribe(snap => seen.push(snap.settings));
   await pk.saveSettings({ wholeMap: false, range: 7, jumpToPlayers: 'yes' });
-  const saved = { wholeMap: false, range: 7, jumpToPlayers: false, pkJumpStyle: 'around', spare: { guild: false, party: true, spouse: false, names: [] } };
+  const saved = { mouseMove: false, wholeMap: false, range: 7, jumpToPlayers: false, pkJumpStyle: 'around', spare: { guild: false, party: true, spouse: false, names: [] } };
   assert.deepEqual(pk.snapshot().settings, saved);
   assert.deepEqual(seen, [saved]);
   assert.deepEqual(storage.data.pkSettings, saved);

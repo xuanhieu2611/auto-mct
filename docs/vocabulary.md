@@ -141,7 +141,10 @@ Tự PK reuses Tự Đánh's labels where the idea is the same. Its choices are 
 | English name | Panel label | Code | Players may say |
 | --- | --- | --- | --- |
 | Area: tiles around the start, or the whole map (on by default) | **Phạm vi** (ô), **Toàn bản đồ** | `range`, `wholeMap` | cả map |
-| Keep jumping in fights; also applies to Liên Đấu 3vs3 and Thích Khách | **Nhảy liên tục khi PK**, **Kiểu nhảy**: **Quanh mục tiêu**, **Lùi giữ tầm** | `jumpToPlayers`, `pkJumpStyle` | khinh công đuổi, nhảy né |
+| Mouse-controlled movement: the player steers, with the game's own **Tự động nhảy (F4)** turned on for the run, and Tự PK only picks players in skill reach and casts. Off by default. Small text "bạn lái, Tự PK chọn người và ra chiêu". Not "Tự di chuyển", which would read as moving automatically | **Di chuyển bằng chuột** | `mouseMove` | lái chuột, nhảy theo chuột |
+| Mouse-controlled movement with nobody in reach, status line | **Đang chờ người chơi vào tầm chiêu…** | `steered` | |
+| Mouse-controlled movement when the game's F4 can't be turned on, log note | **Không bật được Tự động nhảy (F4) của game. Hãy tự nhảy bằng Shift + chuột trái.** | `startAssist` | |
+| Keep jumping in fights; also applies to Liên Đấu 3vs3 and Thích Khách, not to **Di chuyển bằng chuột** | **Nhảy liên tục khi PK**, **Kiểu nhảy**: **Quanh mục tiêu**, **Lùi giữ tầm** | `jumpToPlayers`, `pkJumpStyle` | khinh công đuổi, nhảy né |
 | Spare players, as in Tự Đánh (Chừa tổ đội on by default) | **Chừa bang hội**, **Chừa tổ đội**, **Chừa phu thê**, **Chừa theo tên** | `spare` | |
 | Hunting with no player in sight, status lines | **Đang tới chỗ vừa thấy người chơi…**, **Đang ra giữa bản đồ tìm người chơi…**, **Đang quét bản đồ tìm người chơi…** | `hunt` | đi tìm người |
 | A refusal in a Liên Đấu 3vs3 match, log note | **… đang ở Trạng thái hòa bình. Đánh người khác hoặc chờ 5 giây.** | `peaceSkips` | |
