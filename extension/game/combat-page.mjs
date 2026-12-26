@@ -7,7 +7,7 @@ export function combatPage(command, origin, characterId, runId, settings = {}) {
     targetMode = 'monsters', loot = null, range = 20, playerRange = range, revive = false, oneShot: requestedOneShot = false, elites = true,
     jumpToPlayers = false, pkJumpStyle = 'around', interceptName = '', spare = 'none', leaseMs = 2000, map = null, runsHidden = false, townOnDeath = false,
     moneyFirst = false, wholeMap = false, bossSpacing = false, quarry = null, prey = null, bossFirst = false, tenthKill = false, singleTarget = false, expPill = false, repairStone = false,
-    oneShotWalk = 'loop', lootAside = null, home = null, mouseMove = false, enemies = null,
+    oneShotWalk = 'loop', lootAside = null, home = null, mouseMove = false, enemies = null, switchTargets = false,
   } = settings ?? {};
   const key = Symbol.for('auto-mct.combat-run');
   const now = () => performance.now();
@@ -119,6 +119,9 @@ export function combatPage(command, origin, characterId, runId, settings = {}) {
   const enemyGuilds = nameSet(enemies?.guilds ?? []);
   const hasEnemies = enemyNames.size > 0 || enemyGuilds.size > 0;
   if (hasEnemies && (!playersOnly || prey || bossFirst)) return report('Danh sách kẻ thù chỉ dùng cho Tự PK.');
+  // Đổi mục tiêu liên tục, for Tự PK: each attack goes to a different player in reach (see pkRound).
+  if (typeof switchTargets !== 'boolean') return report('Cài đặt Đổi mục tiêu liên tục không hợp lệ.');
+  if (switchTargets && (!playersOnly || prey || bossFirst)) return report('Đổi mục tiêu liên tục chỉ dùng cho Tự PK.');
   // Older callers (including the arena) can still send a single rule.
   const spareRules = spare === 'none' ? {} : spare === 'guild' || spare === 'party' ? { [spare]: true } : spare;
   if (!spareRules || typeof spareRules !== 'object' || Array.isArray(spareRules)
@@ -903,6 +906,8 @@ export function combatPage(command, origin, characterId, runId, settings = {}) {
   // Players shot recently, by when, to blame a Trạng thái hòa bình refusal on. With more than one,
   // the next refusal, once the others have aged out, decides.
   const playerShots = new Map();
+  // With Đổi mục tiêu liên tục nearly every refusal follows shots at several players, so it's noted once a run.
+  let sharedRefusalNoted = false;
   function onNotice(event) {
     if (!active || !event?.srv) return;
     const text = String(event.text ?? '').normalize('NFC').trim();
@@ -911,7 +916,10 @@ export function combatPage(command, origin, characterId, runId, settings = {}) {
     const at = now();
     for (const [actor, shotAt] of playerShots) if (at - shotAt > peaceBlameMs) playerShots.delete(actor);
     if (playerShots.size !== 1) {
-      if (playerShots.size) note('Có người chơi đang ở Trạng thái hòa bình, nhưng vừa đánh nhiều hơn một người. Chưa bỏ qua ai.');
+      if (playerShots.size && !(switchTargets && sharedRefusalNoted)) {
+        sharedRefusalNoted = true;
+        note('Có người chơi đang ở Trạng thái hòa bình, nhưng vừa đánh nhiều hơn một người. Chưa bỏ qua ai.');
+      }
       return;
     }
     const [actor] = playerShots.keys();
@@ -1060,7 +1068,8 @@ export function combatPage(command, origin, characterId, runId, settings = {}) {
   // 6 s, 0.6 for the current target, and 0.7 for a player below 35% HP (the game's own weight there is
   // 2.5 against, for a player others are hitting). A player who hits us is weighted, not fought back
   // outright. First the players a ready attack can hit now, then those to chase. Tự PK's listed enemies go
-  // through both steps before anyone else, so one in sight is chased even with someone else in reach.
+  // through both steps before anyone else, so one in sight is chased even with someone else in reach. With Đổi mục
+  // tiêu liên tục, the players in reach take turns, one attack each, and the current one gets no weight among them.
   // On the whole map, with nobody in sight, it hunts instead of going straight to the sweep: to where a
   // player was last seen in the last 30 s, an enemy's spot before a newer one, then once to the map's middle, then the sweep. A player
   // seen on any of those legs is taken on the next tick: with jumping on, jumped at from the leg, and
@@ -1107,19 +1116,41 @@ export function combatPage(command, origin, characterId, runId, settings = {}) {
     }
   }
 
+  // Đổi mục tiêu liên tục: the players already attacked this round, and the last one attacked.
+  const pkStruck = new Set();
+  let pkLastStruck = null;
+  // Of the players in reach, those whose turn it is. Once all had theirs, a new round starts for them, and the last
+  // one attacked waits while anyone else is in reach. Someone out of reach keeps their mark, so a short skill that
+  // reaches only one player doesn't restart the round for the rest.
+  function pkRound(near) {
+    if (near.every(actor => pkStruck.has(actor))) for (const actor of near) pkStruck.delete(actor);
+    const others = near.filter(actor => actor !== pkLastStruck);
+    const fresh = others.filter(actor => !pkStruck.has(actor));
+    return fresh.length ? fresh : others.length ? others : near;
+  }
+
   function pkPick(at, canHitNow, canChase, reachable) {
+    for (const actor of pkStruck) if (scene.chars.get(actor.id) !== actor) pkStruck.delete(actor);
     const low = actor => finite(actor.maxHp, 1) && finite(actor.hp) && actor.hp / actor.maxHp < 0.35;
-    const score = actor => distance(player.tx, player.ty, actor) * (pkHitRecently(actor, at) ? 0.35 : 1)
-      * (actor === target ? 0.6 : 1) * (low(actor) ? 0.7 : 1);
-    const best = enemiesOnly => {
-      let hit = null, hitScore = Infinity, chase = null, chaseScore = Infinity;
-      for (const actor of scene.list) {
-        if (!valid(actor) || !isPlayer(actor) || !reachable(actor) || (enemiesOnly && !isEnemy(actor))) continue;
-        const value = score(actor);
-        if (value < hitScore && canHitNow(actor)) { hit = actor; hitScore = value; }
-        if (value < chaseScore && canChase(actor)) { chase = actor; chaseScore = value; }
+    const lowest = (actors, currentWeight = 0.6) => {
+      let least = null, leastScore = Infinity;
+      for (const actor of actors) {
+        const score = distance(player.tx, player.ty, actor) * (pkHitRecently(actor, at) ? 0.35 : 1)
+          * (actor === target ? currentWeight : 1) * (low(actor) ? 0.7 : 1);
+        if (score < leastScore) { least = actor; leastScore = score; }
       }
-      return hit ?? chase;
+      return least;
+    };
+    const best = enemiesOnly => {
+      const rivals = scene.list.filter(actor => valid(actor) && isPlayer(actor) && reachable(actor) && (!enemiesOnly || isEnemy(actor)));
+      const near = rivals.filter(canHitNow);
+      if (near.length) return switchTargets ? lowest(pkRound(near), 1) : lowest(near);
+      const chased = rivals.filter(canChase);
+      if (!switchTargets) return lowest(chased);
+      // Between casts, stay with those an attack still cooling down reaches, instead of leaving them for someone farther.
+      const attacks = skills().filter(({ known }) => known.mpCost <= model.mp);
+      const soon = chased.filter(actor => attacks.some(({ known }) => inReach(known.def, actor)));
+      return lowest(soon.length ? soon : chased);
     };
     return (hasEnemies ? best(true) : null) ?? best(false);
   }
@@ -1422,7 +1453,13 @@ export function combatPage(command, origin, characterId, runId, settings = {}) {
       if (pickup) pickup.firedFrom = { tx: player.tx, ty: player.ty, at };
       spacingShot = spacingBoss(aim) ? aim : null;
     }
-    if (aim && isPlayer(aim)) playerShots.set(aim, at);
+    if (aim && isPlayer(aim)) {
+      playerShots.set(aim, at);
+      if (switchTargets) {
+        pkStruck.add(aim);
+        pkLastStruck = aim;
+      }
+    }
     // One shot won't kill a Tinh Anh, so it isn't skipped like a normal monster.
     if (actor && !isElite(actor)) shotUntil.set(actor, at + shotGraceMs);
     if (kind === 'buff') confirming = { id: known.def.id, name: known.def.name || 'Chiêu hỗ trợ', until: at + buffConfirmMs };

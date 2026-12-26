@@ -280,6 +280,7 @@
                 <div id="pk-players-note" class="hint" hidden>
                   <p id="pk-enemies-note">Kẻ thù: Tự PK đánh người có tên hoặc bang hội trong danh sách trước mọi người khác. Tên phải khớp hoàn toàn, kể cả chữ hoa và dấu. Thấy kẻ thù ngoài tầm thì vẫn đuổi, dù người khác ở gần hơn, trừ khi bật Di chuyển bằng chuột. Ai cũng nằm trong Chừa thì vẫn được chừa. Liên Đấu 3vs3 và Thích Khách không dùng danh sách này.</p>
                   <p id="pk-spare-note">Chừa người chơi: có thể chọn nhiều mục cùng lúc. Người khớp với bất kỳ lựa chọn hoặc tên nào sẽ không bị nhắm, đuổi hay đánh trả, kể cả ở nơi PK Toàn thể như Cổ Mộ. Nếu không đọc được thông tin đã chọn, Tự PK sẽ không bắt đầu hoặc sẽ ngừng nhắm người chơi. Luật PK vẫn áp dụng, và chiêu diện rộng vẫn có thể trúng người được chừa.</p>
+                  <p id="pk-switch-note">Đổi mục tiêu liên tục: sau mỗi chiêu, Tự PK chuyển sang đánh người khác đang trong tầm, lần lượt hết một vòng rồi quay lại. Có kẻ thù trong tầm thì chỉ đổi giữa các kẻ thù. Không bỏ người trong tầm để đuổi người ở xa. Hợp với trận đông người để ép nhiều người cùng lúc, nhưng mỗi người chết chậm hơn, nên hãy tắt khi đánh ít người. Liên Đấu 3vs3 và Thích Khách không dùng mục này.</p>
                   <p id="pk-jump-note">Nhảy liên tục khi PK: trong lúc đánh người chơi, nhảy liên tục theo kiểu đã chọn, gần như không đáp đất. Chiêu vẫn ra trên không. Người chơi ngoài tầm thì nhảy tới gần, kể cả từ lúc đang đi tìm. Hết Thể lực thì đánh dưới đất cho tới khi đủ để nhảy lại. Cũng dùng cho Liên Đấu 3vs3 và Thích Khách. Di chuyển bằng chuột không dùng mục này.</p>
                 </div>
 
@@ -303,6 +304,10 @@
                   </div>
                 </div>
 
+                <div class="row">
+                  <span class="row-label"><label for="pk-switch-targets"><span>Đổi mục tiêu liên tục<small>mỗi chiêu đánh một người khác</small></span></label></span>
+                  <input id="pk-switch-targets" class="switch" type="checkbox" role="switch" aria-describedby="pk-switch-note">
+                </div>
                 <div class="row">
                   <span class="row-label"><label for="pk-jump"><span>Nhảy liên tục khi PK<small>bằng Khinh công</small></span></label></span>
                   <input id="pk-jump" class="switch" type="checkbox" role="switch" aria-describedby="pk-jump-note">

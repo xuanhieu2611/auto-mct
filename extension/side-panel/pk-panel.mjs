@@ -30,6 +30,7 @@ export function mountPkPanel({ document, api, session, clipboard, otherBusy, hol
   const enemyGuilds = byId('pk-enemy-guilds');
   const spareOptions = [...byId('pk-spare').querySelectorAll('input')];
   const spareNamesInput = byId('pk-spare-names');
+  const switchTargets = byId('pk-switch-targets');
   const log = mountCombatLog({ document, name: 'pk', clipboard, describe: reportLines });
   let loaded = false;
   let shown = null;
@@ -41,6 +42,7 @@ export function mountPkPanel({ document, api, session, clipboard, otherBusy, hol
       jumpToPlayers: jumpToPlayers.checked, pkJumpStyle: pkJumpStyle.value,
       spare: { ...Object.fromEntries(spareOptions.map(option => [option.value, option.checked])), names: spareNames(spareNamesInput.value) },
       enemies: { names: spareNames(enemyNames.value), guilds: spareNames(enemyGuilds.value) },
+      switchTargets: switchTargets.checked,
     };
   }
   function applySettings(saved) {
@@ -53,6 +55,7 @@ export function mountPkPanel({ document, api, session, clipboard, otherBusy, hol
     spareNamesInput.value = saved.spare.names.join(', ');
     enemyNames.value = saved.enemies.names.join(', ');
     enemyGuilds.value = saved.enemies.guilds.join(', ');
+    switchTargets.checked = saved.switchTargets;
   }
   // Rows [label, parts] for the copied log. Every part can hit players, so none is marked. Di chuyển bằng chuột uses
   // neither the area nor the jumps, so it stands in for them.
@@ -63,6 +66,7 @@ export function mountPkPanel({ document, api, session, clipboard, otherBusy, hol
         ...[enemyNames, enemyGuilds].some(input => spareNames(input.value).length) ? [['Kẻ thù']] : [],
         ...spareOptions.filter(option => option.checked).map(option => [option.nextElementSibling.textContent]),
         ...spareNames(spareNamesInput.value).length ? [['Chừa theo tên']] : [],
+        ...switchTargets.checked ? [['Đổi mục tiêu']] : [],
         ...jumpToPlayers.checked && !mouseMove.checked ? [[pkJumpStyle.value === 'retreat' ? 'Lùi giữ tầm' : 'Nhảy']] : [],
       ]],
     ];
@@ -77,7 +81,7 @@ export function mountPkPanel({ document, api, session, clipboard, otherBusy, hol
   function sync() {
     const running = session.busy();
     const locked = running || otherBusy();
-    for (const control of [mouseMove, wholeMap, range, jumpToPlayers, enemyNames, enemyGuilds, spareNamesInput, ...spareOptions]) control.disabled = locked;
+    for (const control of [mouseMove, wholeMap, range, jumpToPlayers, enemyNames, enemyGuilds, spareNamesInput, switchTargets, ...spareOptions]) control.disabled = locked;
     wholeMapRow.hidden = mouseMove.checked;
     rangeRow.hidden = mouseMove.checked || wholeMap.checked;
     pkJumpStyleRow.hidden = !jumpToPlayers.checked;

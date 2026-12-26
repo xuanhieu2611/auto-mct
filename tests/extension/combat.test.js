@@ -4979,3 +4979,127 @@ test('malformed enemy lists, and lists outside Tự PK, are refused', async () =
     assert.equal((await hunting({ enemies: { names: [], guilds: [] }, settings })).started.active, true, JSON.stringify(settings));
   }
 });
+
+// Tự PK with Đổi mục tiêu liên tục: strangers 20, 21, and 22 stand 2, 3, and 4 tiles away, all in reach.
+const crowd = t => {
+  t.addMonster(21, 13, 10, { kind: 1, name: 'Khách 2' });
+  t.addMonster(22, 14, 10, { kind: 1, name: 'Khách 3' });
+};
+const shotIds = (t, count) => {
+  for (let i = 0; i < count; i++) t.step(400);
+  return t.attempts.map(([id]) => id);
+};
+
+test('Đổi mục tiêu liên tục hits a different player with each cast, in rounds that never repeat the last one', async () => {
+  let t = await hunting({ settings: { switchTargets: true }, before: crowd });
+  assert.deepEqual(shotIds(t, 7), [20, 21, 22, 20, 21, 22, 20]);
+  assert.deepEqual([t.routes, t.halts], [[], 0]);
+  // Player 20 comes nearest and is hit last in the round, so the new one starts with someone else.
+  t = await hunting({ settings: { switchTargets: true }, before: page => {
+    crowd(page);
+    page.scene.chars.get(20).tx = 16;
+  } });
+  shotIds(t, 2);
+  t.stranger.tx = 11;
+  assert.deepEqual(shotIds(t, 6), [21, 22, 20, 21, 20, 22, 20, 21]);
+});
+
+test('Đổi mục tiêu liên tục keeps the weights for a player who hit us and a low-HP one', async () => {
+  let t = await hunting({ settings: { switchTargets: true }, before: crowd });
+  t.bus.emit('combat:hit', { attackerId: 22, targetId: 3, dmg: 5 });
+  assert.deepEqual(shotIds(t, 3), [22, 20, 21]);
+  t = await hunting({ settings: { switchTargets: true }, before: page => {
+    crowd(page);
+    Object.assign(page.scene.chars.get(22), { hp: 20, maxHp: 100, tx: 12, ty: 12 });
+  } });
+  assert.deepEqual(shotIds(t, 3), [22, 20, 21]);
+});
+
+test('Đổi mục tiêu liên tục keeps attacking the only player in reach, and walks to no one else meanwhile', async () => {
+  const t = await hunting({ settings: { switchTargets: true }, before: page => {
+    page.stranger.tx = 14;
+    page.far = page.addMonster(21, 16, 10, { kind: 1, name: 'Xa' });
+  } });
+  // The far player hits us, which would put them first by weight. Ticks between casts find every attack cooling down.
+  t.bus.emit('combat:hit', { attackerId: 21, targetId: 3, dmg: 5 });
+  for (let i = 0; i < 30; i++) t.step(80);
+  assert.ok(t.attempts.length >= 4);
+  assert.ok(t.attempts.every(([id]) => id === 20));
+  assert.deepEqual(t.routes, []);
+  t.stranger.dead = true;
+  t.step(400);
+  assert.equal(t.scene.target, t.far);
+  assert.equal(t.routes.length, 1, 'with nobody in reach, chasing works as before');
+});
+
+test('a player who comes back into sight, or new in reach, is due in Đổi mục tiêu liên tục', async () => {
+  const t = await hunting({ settings: { switchTargets: true }, before: crowd });
+  // One attack, so the tick with player 20 out of sight finds nothing ready.
+  t.game.skillBar.bar[2].known.cdEnd = Infinity;
+  assert.deepEqual(shotIds(t, 2), [20, 21]);
+  t.scene.list.splice(t.scene.list.indexOf(t.stranger), 1);
+  t.scene.chars.delete(20);
+  t.step(80);
+  t.scene.list.push(t.stranger);
+  t.scene.chars.set(20, t.stranger);
+  assert.deepEqual(shotIds(t, 2), [20, 21, 20, 22]);
+});
+
+test('Đổi mục tiêu liên tục with enemies in reach alternates between them only', async () => {
+  const t = await hunting({ enemies: enemyGuild, settings: { switchTargets: true }, before: page => {
+    crowd(page);
+    for (const id of [21, 22]) page.tag(page.scene.chars.get(id), 'Huyết Minh');
+  } });
+  assert.deepEqual(shotIds(t, 5), [21, 22, 21, 22, 21]);
+  t.scene.chars.get(21).dead = true;
+  assert.deepEqual(shotIds(t, 2).slice(5), [22, 22], 'one enemy in reach is attacked every time');
+  t.scene.chars.get(22).dead = true;
+  assert.equal(shotIds(t, 1).at(-1), 20, 'then a stranger');
+});
+
+test('Đổi mục tiêu liên tục works in Di chuyển bằng chuột', async () => {
+  const t = await steering({ settings: { switchTargets: true }, before: page => {
+    page.addMonster(20, 12, 10, { kind: 1, name: 'Khách' });
+    crowd(page);
+    page.addMonster(23, 24, 10, { kind: 1, name: 'Xa' });
+  } });
+  t.fly();
+  assert.deepEqual(shotIds(t, 4), [20, 21, 22, 20]);
+  t.unmoved();
+});
+
+test('without Đổi mục tiêu liên tục, Tự PK stays on its target', async () => {
+  for (const settings of [{}, { switchTargets: false }]) {
+    const t = await hunting({ settings, before: crowd });
+    assert.deepEqual(shotIds(t, 4), [20, 20, 20, 20]);
+  }
+});
+
+test('Đổi mục tiêu liên tục blames no one for a Trạng thái hòa bình refusal after several shots, and notes it once', async () => {
+  const t = await hunting({ settings: { switchTargets: true }, before: crowd });
+  shotIds(t, 3);
+  const shared = () => t.command('status').events.filter(({ text }) => /nhiều hơn một người/.test(text));
+  t.bus.emit('notice', peaceRefusal);
+  t.bus.emit('notice', peaceRefusal);
+  assert.equal(shared().length, 1);
+  assert.equal(shared()[0].count, 1);
+  assert.deepEqual(shotIds(t, 3), [20, 21, 22, 20, 21, 22], 'nobody is skipped');
+  // With one player shot lately, the refusal is theirs, as before.
+  t.scene.chars.get(21).dead = t.scene.chars.get(22).dead = true;
+  t.stranger.dead = true;
+  t.step(6000);
+  t.stranger.dead = false;
+  shotIds(t, 1);
+  t.bus.emit('notice', peaceRefusal);
+  assert.match(t.command('status').events.at(-1).text, /^Khách đang ở Trạng thái hòa bình/);
+});
+
+test('a malformed Đổi mục tiêu liên tục, or one outside Tự PK, is refused', async () => {
+  for (const switchTargets of ['yes', 1, null]) {
+    assert.equal((await hunting({ settings: { switchTargets } })).started.message, 'Cài đặt Đổi mục tiêu liên tục không hợp lệ.');
+  }
+  for (const settings of [{ targetMode: 'monsters' }, { targetMode: 'players', playerRange: 20 }, { targetMode: 'all' }, { bossFirst: true },
+    { wholeMap: false, prey: { id: 14, name: 'x' } }]) {
+    assert.equal((await hunting({ settings: { ...settings, switchTargets: true } })).started.message, 'Đổi mục tiêu liên tục chỉ dùng cho Tự PK.', JSON.stringify(settings));
+  }
+});

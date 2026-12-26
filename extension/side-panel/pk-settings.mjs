@@ -12,6 +12,7 @@ export const DEFAULT_PK_SETTINGS = Object.freeze({
   pkJumpStyle: 'around',
   spare: Object.freeze({ guild: false, party: true, spouse: false, names: Object.freeze([]) }),
   enemies: Object.freeze({ names: Object.freeze([]), guilds: Object.freeze([]) }),
+  switchTargets: false,
 });
 
 export function normalizePkSettings(raw) {
@@ -25,6 +26,7 @@ export function normalizePkSettings(raw) {
     pkJumpStyle: settings.pkJumpStyle === 'retreat' ? 'retreat' : defaults.pkJumpStyle,
     spare: spareChoice(settings.spare, defaults.spare.party),
     enemies: { names: spareNames(settings.enemies?.names), guilds: spareNames(settings.enemies?.guilds) },
+    switchTargets: typeof settings.switchTargets === 'boolean' ? settings.switchTargets : defaults.switchTargets,
   };
 }
 
@@ -32,10 +34,10 @@ export function normalizePkSettings(raw) {
 // back, since it waits for the game's revive or the player's, as Liên Đấu 3vs3 does. With Di chuyển bằng chuột, the
 // player goes anywhere on the map and Tự PK never jumps, whatever the saved area and jump choices.
 export function pkStartSettings(saved) {
-  const { mouseMove, wholeMap, range, jumpToPlayers, pkJumpStyle, spare, enemies } = normalizePkSettings(saved);
+  const { mouseMove, wholeMap, range, jumpToPlayers, pkJumpStyle, spare, enemies, switchTargets } = normalizePkSettings(saved);
   return {
     targetMode: 'playersOnly', mouseMove, wholeMap: mouseMove || wholeMap, range, playerRange: range,
-    loot: null, revive: false, townOnDeath: false, oneShot: false, elites: true, tenthKill: false, jumpToPlayers: jumpToPlayers && !mouseMove, pkJumpStyle, spare, enemies,
+    loot: null, revive: false, townOnDeath: false, oneShot: false, elites: true, tenthKill: false, jumpToPlayers: jumpToPlayers && !mouseMove, pkJumpStyle, spare, enemies, switchTargets,
   };
 }
 
