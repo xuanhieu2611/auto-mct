@@ -10,6 +10,52 @@ export const setHidden = (node, hidden) => {
 export const eventText = ({ text, count }) => count > 1 ? `${text} (×${count})` : text;
 export const clock = when => when.toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: false });
 
+// What the player's own Dừng leaves on the status line (game/combat-page.mjs). It matters only until skills already
+// queued have landed.
+const STOPPED = 'Đã dừng. Chiêu đã xếp hàng có thể vẫn ra.';
+const STOPPED_MS = 8_000;
+
+// The status line of a mode: `show(message)` shows a message, or hides the line when there is none. The plain stopped
+// message goes by itself after a few seconds, its text kept for a copied log; any other stays, since it says why a run
+// ended or what it is doing. `next` is the button that takes the focus over from a line that goes.
+export function mountStatusLine({ document, status, next }) {
+  let timer;
+  let gone = false;
+  return (message) => {
+    if (status.textContent !== message) {
+      clearTimeout(timer);
+      gone = false;
+      status.textContent = message;
+      if (message === STOPPED) {
+        timer = setTimeout(() => {
+          gone = true;
+          if (document.activeElement === status) next.focus();
+          status.hidden = true;
+        }, STOPPED_MS);
+      }
+    }
+    setHidden(status, !message || gone);
+  };
+}
+
+// Nhảy khi PK is one choice over two saved settings: whether to jump, and how. Tắt keeps the style last picked.
+export function mountJumpChoice(select) {
+  let style = 'around';
+  return {
+    set({ jumpToPlayers, pkJumpStyle }) {
+      style = pkJumpStyle;
+      select.value = jumpToPlayers ? pkJumpStyle : 'off';
+    },
+    read() {
+      const jumpToPlayers = select.value !== 'off';
+      if (jumpToPlayers) style = select.value;
+      return { jumpToPlayers, pkJumpStyle: style };
+    },
+    // Its word in a summary, or null while off.
+    summary: () => ({ around: 'Nhảy', retreat: 'Lùi giữ tầm' })[select.value] ?? null,
+  };
+}
+
 // One summary value, from parts [text, strong]: strong marks what spends items or can hit players.
 export function summaryParts(document, parts) {
   const value = document.createElement('span');
@@ -48,7 +94,7 @@ export function reportHeading(api) {
 // The log's elements are named after `name`: the `${name}-log` details, its `${name}-events` list, `${name}-latest`,
 // `${name}-note-count`, and the `copy-${name}-log` button with its `copy-${name}-status`. `describe()` gives the lines
 // a copy starts with, above every note. The log is hidden until something besides the start and end of a session is
-// noted, then headed by the newest note. Inside, newest first, so the reason a session ended sits at the top. The rows
+// noted, then headed by the newest note and how many there are. Inside, newest first, so the reason a session ended sits at the top. The rows
 // are built only while the log is open, and again only when the entries they show changed.
 export function mountCombatLog({ document, name, clipboard, describe }) {
   const byId = id => document.getElementById(id);
@@ -68,7 +114,7 @@ export function mountCombatLog({ document, name, clipboard, describe }) {
     if (log.hidden && log.open) log.open = false;
     const newest = notes.at(-1);
     setText(latest, newest ? eventText(newest) : '');
-    setText(noteCount, `${notes.length} ghi chú`);
+    setText(noteCount, String(notes.length));
     if (log.open) renderRows();
   }
   // Status replies carry fresh copies, so entries are compared by what they say.

@@ -74,7 +74,14 @@ async function mount(session, prepare = () => {}, { otherBusy = () => false, hol
     byId('copy-training-log').click();
     return copied.at(-1);
   };
-  return { panel, byId, rows, openLog, copy };
+  // The names in a list, as its chips show them, and typing into its box.
+  const names = id => byId(`${id}-list`).children.map(chip => chip.textContent);
+  const type = (id, text) => {
+    byId(id).value = text;
+    byId(id).dispatchEvent({ type: 'change' });
+    byId('training-players').dispatchEvent({ type: 'change' });
+  };
+  return { panel, byId, rows, openLog, copy, names, type };
 }
 
 test('repeated status updates keep unchanged stats and log rows, and change only what changed', async () => {
@@ -118,35 +125,34 @@ test('player spare controls restore, save, and start together and lock while tra
   session.saveSettings = async settings => saves.push(settings.spare);
   session.start = async settings => starts.push(settings.spare);
   const options = [];
-  const { byId, copy } = await mount(session, document => {
-    for (const [value, textContent] of [['guild', 'Chừa bang hội'], ['party', 'Chừa tổ đội'], ['spouse', 'Chừa phu thê']]) {
+  const { byId, copy, names, type } = await mount(session, document => {
+    for (const [value, label] of [['guild', 'Chừa bang hội'], ['party', 'Chừa tổ đội'], ['spouse', 'Chừa phu thê']]) {
       const option = document.createElement('input');
-      Object.assign(option, { value, nextElementSibling: { textContent } });
+      option.value = value;
+      option.setAttribute('aria-label', label);
       options.push(option);
     }
     document.getElementById('training-spare').querySelectorAll = () => options;
   });
-  const names = byId('training-spare-names');
   const row = byId('training-spare-row');
   const players = byId('training-players');
   const target = byId('training-target-mode');
   assert.equal(row.hidden, false);
   assert.deepEqual(options.map(option => option.checked), [true, false, true]);
-  assert.equal(names.value, 'Tên Một');
+  assert.deepEqual(names('training-spare-names'), ['Tên Một']);
   target.value = 'monsters';
   byId('training-quick').dispatchEvent({ type: 'change' });
   assert.equal(row.hidden, true);
   target.value = 'all';
   options[1].checked = true;
-  names.value = '  Tên Một, Tên Hai, Tên Ba ';
-  players.dispatchEvent({ type: 'input' });
+  type('training-spare-names', '  Tên Một, Tên Hai, Tên Ba ');
   byId('start-training').click();
   const expected = { guild: true, party: true, spouse: true, names: ['Tên Một', 'Tên Hai', 'Tên Ba'] };
   assert.deepEqual(saves.at(-1), expected);
   assert.deepEqual(starts, [expected]);
   assert.match(copy(), /Người chơi: Chừa bang hội, Chừa tổ đội, Chừa phu thê, Chừa theo tên/);
   session.reply({ phase: 'on' });
-  assert.ok([...options, names].every(input => input.disabled));
+  assert.ok([...options, byId('training-spare-names'), ...byId('training-spare-names-list').children].every(input => input.disabled));
   assert.equal(players.hidden, true, 'the Người chơi box hides while Tự Đánh runs');
 });
 
@@ -157,22 +163,22 @@ test('the named intercept control loads a single name and saves multiple names i
   const saves = [], starts = [];
   session.saveSettings = async settings => saves.push(settings.interceptName);
   session.start = async settings => starts.push(settings.interceptName);
-  const { byId, copy } = await mount(session);
+  const { byId, copy, names, type } = await mount(session);
   const name = byId('training-intercept-name');
   const row = byId('training-intercept-row');
   assert.equal(row.hidden, false);
-  assert.equal(name.value, 'Đối Thủ');
-  name.value = 'Tên Mới,Tên Khác';
-  byId('training-players').dispatchEvent({ type: 'input' });
+  assert.deepEqual(names('training-intercept-name'), ['Đối Thủ']);
+  byId('training-intercept-name-list').children[0].click();
+  type('training-intercept-name', 'Tên Mới,Tên Khác');
   byId('start-training').click();
-  assert.equal(saves.at(-1), 'Tên Mới,Tên Khác');
+  assert.equal(saves.at(-1), 'Tên Mới, Tên Khác');
   assert.deepEqual(starts, ['Tên Mới, Tên Khác']);
   assert.match(copy(), /Người chơi: Chặn Tên Mới, Tên Khác/);
   session.reply({ phase: 'on' });
   assert.equal(name.disabled, true);
 });
 
-test('PK jump style is only shown with jumping on and saves the choice for the next fight', async () => {
+test('Nhảy khi PK is one choice that saves for the next fight', async () => {
   const snap = await snapshotWith({ phase: 'off' });
   snap.settings.targetMode = 'all';
   const session = fakeSession(snap);
@@ -180,23 +186,18 @@ test('PK jump style is only shown with jumping on and saves the choice for the n
   session.saveSettings = async settings => saves.push(settings.pkJumpStyle);
   session.start = async settings => starts.push(settings.pkJumpStyle);
   const { byId, copy } = await mount(session);
-  const style = byId('training-pk-jump-style');
-  const row = byId('training-pk-jump-style-row');
-  const toggle = byId('training-jump');
+  const jump = byId('training-jump');
   const settings = byId('training-players');
-  assert.equal(style.value, 'around');
-  assert.equal(row.hidden, true);
-  toggle.checked = true;
-  settings.dispatchEvent({ type: 'change' });
-  assert.equal(row.hidden, false);
-  style.value = 'retreat';
+  assert.equal(jump.value, 'off');
+  assert.doesNotMatch(copy(), /Người chơi: [^\n]*(Nhảy|Lùi)/);
+  jump.value = 'retreat';
   settings.dispatchEvent({ type: 'change' });
   assert.equal(saves.at(-1), 'retreat');
   assert.match(copy(), /Người chơi: Lùi giữ tầm/);
   byId('start-training').click();
   assert.deepEqual(starts, ['retreat']);
   session.reply({ phase: 'on' });
-  assert.equal(style.disabled, true);
+  assert.equal(jump.disabled, true);
 });
 
 test('the walk between shots offers two choices, saves and starts the chosen one, and needs one-shot farming in an area', async () => {
@@ -270,7 +271,7 @@ test('the Luyện sections of Cài đặt say they are locked only while Tự Đ
   assert.equal(byId('settings-train').getAttribute('data-locked'), null);
 });
 
-test('Đang áp dụng repeats each section summary on Luyện and says it is locked while Tự Đánh runs', async () => {
+test('Đang áp dụng repeats each section summary on Luyện and opens while Tự Đánh runs', async () => {
   const snap = await snapshotWith({ phase: 'off' });
   Object.assign(snap.settings, { repair: true });
   const session = fakeSession(snap);
@@ -291,9 +292,15 @@ test('Đang áp dụng repeats each section summary on Luyện and says it is lo
   assert.equal(lines.items.textContent, 'Kinh Nghiệm Đơn x2');
   assert.equal(byId('set-items-sum').textContent, 'Kinh Nghiệm Đơn x2');
 
-  assert.equal(byId('training-applied-note').textContent, 'Bấm một dòng để đổi');
+  const applied = byId('training-applied');
+  assert.equal(applied.open, false);
   session.reply({ phase: 'on' });
-  assert.equal(byId('training-applied-note').textContent, 'Khóa khi đang chạy');
+  assert.equal(applied.open, true);
+  applied.open = false;
+  session.reply();
+  assert.equal(applied.open, false, 'a status update leaves it as the player did');
+  session.reply({ phase: 'off' });
+  assert.equal(applied.open, false);
 });
 
 test('while Tự Đánh runs, Đang áp dụng shows the hidden Mục tiêu, Phạm vi, and Người chơi', async () => {
@@ -301,7 +308,7 @@ test('while Tự Đánh runs, Đang áp dụng shows the hidden Mục tiêu, Ph�
   Object.assign(snap.settings, { targetMode: 'players', range: 12, playerRange: 30 });
   const session = fakeSession(snap);
   const labels = { monsters: 'Chỉ đánh quái', players: 'Ưu tiên người chơi' };
-  const { byId } = await mount(session, document => {
+  const { byId, type } = await mount(session, document => {
     const target = document.getElementById('training-target-mode');
     Object.defineProperty(target, 'selectedOptions', { get: () => [{ textContent: labels[target.value], dataset: {} }] });
   });
@@ -315,7 +322,7 @@ test('while Tự Đánh runs, Đang áp dụng shows the hidden Mục tiêu, Ph�
   assert.equal(byId('training-range-sum').textContent, '12 ôngười chơi 30 ô');
   session.reply({ phase: 'off' });
   byId('training-target-mode').value = 'monsters';
-  byId('training-intercept-name').value = 'Tên Một';
+  type('training-intercept-name', 'Tên Một');
   byId('training-quick').dispatchEvent({ type: 'change' });
   session.reply({ phase: 'on' });
   assert.deepEqual(lineHidden(), [false, false, false]);
@@ -332,18 +339,16 @@ test('while Tự Đánh runs, Luyện hides its quick choices and Người chơi
   assert.equal(byId('training-quick').hidden, false);
   assert.equal(byId('training-players').hidden, false);
   assert.equal(byId('training-live').getAttribute('data-running'), null);
-  assert.equal(byId('training-dock-note').textContent, 'Tắt Tự Đánh của game trước khi bắt đầu.');
+  assert.equal(byId('training-dock-note').hidden, true);
   session.reply({ phase: 'on', message: 'Đang tìm quái…' });
   assert.equal(byId('training-quick').hidden, true);
   assert.equal(byId('training-players').hidden, true);
   assert.equal(byId('training-live').getAttribute('data-running'), '');
   assert.equal(byId('training-status').hidden, false);
   assert.equal(byId('training-status').textContent, 'Đang tìm quái…');
-  assert.equal(byId('training-dock-note').hidden, true);
   session.reply({ phase: 'off', message: 'Đã dừng.' });
   assert.equal(byId('training-quick').hidden, false);
   assert.equal(byId('training-live').getAttribute('data-running'), null);
-  assert.equal(byId('training-dock-note').hidden, false);
 });
 
 test('another routine holding the character disables Bắt đầu and is named under it', async () => {
@@ -357,7 +362,7 @@ test('another routine holding the character disables Bắt đầu and is named u
   assert.equal(byId('training-dock-note').textContent, 'Chờ Thích Khách dừng');
   other = false;
   panel.sync();
-  assert.equal(byId('training-dock-note').textContent, 'Tắt Tự Đánh của game trước khi bắt đầu.');
+  assert.equal(byId('training-dock-note').hidden, true);
 });
 
 test('an outing keeps Stop visible while combat is paused and reports its result', async () => {
@@ -414,7 +419,7 @@ test('a collapsed log keeps the latest entries, so it copies and opens with them
   for (let count = 1; count <= 3; count++) session.reply({ events: [event('Bắt đầu', 0), event('Hết máu', 4, count)] });
   assert.equal(byId('training-events').children.length, 0, 'no rows built while collapsed');
   assert.equal(byId('training-latest').textContent, 'Hết máu (×3)');
-  assert.equal(byId('training-note-count').textContent, '2 ghi chú');
+  assert.equal(byId('training-note-count').textContent, '2');
   assert.match(copy(), /Bắt đầu\n.*Hết máu \(×3\)$/);
 
   openLog();
@@ -429,7 +434,7 @@ test('a collapsed log keeps the latest entries, so it copies and opens with them
   session.reply({ events: [event('Muộn', 10)] });
   assert.equal(byId('training-log').open, false);
   assert.equal(byId('training-latest').textContent, 'Tài khoản B');
-  assert.equal(byId('training-note-count').textContent, '1 ghi chú');
+  assert.equal(byId('training-note-count').textContent, '1');
   const report = copy();
   assert.match(report, /Tài khoản B$/);
   assert.doesNotMatch(report, /Hết máu|Muộn/);

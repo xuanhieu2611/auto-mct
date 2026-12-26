@@ -209,14 +209,13 @@ body:not([data-view='developer']) [data-dev], body:not([data-developer]) [data-d
 .seg button { min-height: 2.25rem; border: 0; border-radius: 3px; background: transparent; color: var(--ink-3); font: 600 .875rem/1 system-ui, -apple-system, sans-serif; cursor: pointer; transition: background-color 160ms var(--ease-out), color 160ms var(--ease-out); }
 .seg button:hover { color: var(--ink); }
 .seg button[aria-pressed='true'] { background: var(--ink); color: var(--on-ink); }
-.seg-note { margin-block: .5rem .25rem; font-size: .75rem; color: var(--ink-3); }
 .train-view .btn-hero { margin-block-start: .875rem; }
 .quick { margin-block-start: .5rem; }
 /* Only a row under another shown row has a line above it, since Phạm vi hides with Toàn bản đồ on. */
 .quick > .row { border-top: 0; }
 .quick > .row:not([hidden]) ~ .row { border-top: 1px solid var(--line); }
 /* While a run goes, its live box shows the status with a pulsing dot, the totals, and the Nhật ký. Idle, it is plain
-   and keeps the last status and totals. */
+   and keeps the last totals on one line, shared with the Nhật ký, which opens over it. */
 .live-head { display: flex; align-items: baseline; gap: .5rem; }
 .live-head .status { flex: 1; min-width: 0; }
 .live-head .state { flex: none; }
@@ -225,6 +224,15 @@ body:not([data-view='developer']) [data-dev], body:not([data-developer]) [data-d
 .live[data-running] .status::before { content: ''; flex: none; width: .45rem; height: .45rem; border-radius: 50%; background: var(--cinnabar); animation: breathe 2.4s ease-in-out infinite; }
 .live[data-running] .stats { margin-block-start: .75rem; }
 .live[data-running] > .log:last-child > summary { min-height: 2.25rem; margin-block-start: .5rem; }
+.live:not([data-running]) .stats:not([hidden]) { display: flex; align-items: center; gap: .75rem; min-height: 2.75rem; margin-block-start: .25rem; }
+.live:not([data-running]) .stats div { display: flex; flex-direction: row-reverse; align-items: baseline; gap: .25rem; white-space: nowrap; }
+.live:not([data-running]) .stats dt { font-size: .75rem; font-weight: 400; letter-spacing: 0; text-transform: none; }
+.live:not([data-running]) .stats div:nth-child(2) dt { text-transform: lowercase; }
+.live:not([data-running]) .stats div:first-child dt { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
+.live:not([data-running]) .stats:has(+ .log:not([hidden], [open])) small { display: none; }
+.live:not([data-running]) .stats:not([hidden]) + .log { margin-block-start: -2.75rem; }
+.live:not([data-running]) .stats:not([hidden]) + .log > summary { border-top: 0; }
+.live:not([data-running]) .stats:not([hidden]) + .log > summary > :is(.log-title, .log-latest) { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
 /* Boxes on a start tab: Người chơi, Đang áp dụng, and the Tự nâng võ công switch */
 .box { margin-block-start: 1.125rem; border: 1px solid var(--line); border-radius: 4px; }
 .box-head { display: flex; align-items: center; gap: .5rem; padding: .625rem .75rem .375rem; }
@@ -235,8 +243,6 @@ body:not([data-view='developer']) [data-dev], body:not([data-developer]) [data-d
 .box .row { padding-inline: .75rem; }
 .box > .row:first-child { border-top: 0; }
 .box > .field-note, .box > .status { margin: -.25rem .75rem .625rem; }
-.box .row.sub-row { min-height: 0; padding-block: 0 .625rem; border-top: 0; }
-.box .row.sub-row .row-label { font-size: .8125rem; font-weight: 400; color: var(--ink-2); }
 .line { display: grid; grid-template-columns: 6.25rem minmax(0, 1fr) auto; align-items: baseline; gap: .5rem; width: 100%; padding: .5rem .75rem; border: 0; border-top: 1px solid var(--line); background: transparent; color: inherit; font: inherit; text-align: start; cursor: pointer; }
 .line:hover { background: color-mix(in srgb, var(--ink) 4%, transparent); }
 .line:focus-visible { outline-offset: -2px; }
@@ -249,13 +255,38 @@ body:not([data-view='developer']) [data-dev], body:not([data-developer]) [data-d
 .line.line-static { cursor: default; }
 .line.line-static:hover { background: transparent; }
 .line.line-static::after { content: none; }
-/* Người chơi: the spare chips and names, jumping, and Chặn nhân vật theo tên */
-.pl { padding: .5rem .75rem .75rem; border-top: 1px solid var(--line); }
-.pl .field-lbl { margin-block-end: .375rem; }
-.pl .spare-options { gap: 0; }
-.pl .input + .input { margin-block-start: .5rem; }
-.pl .chips { margin-block-end: .5rem; }
-.pl .chip span { padding-block: .3rem; font-size: .78rem; }
+/* A box that folds to its title */
+.fold > summary { display: flex; align-items: center; justify-content: space-between; min-height: 2.875rem; padding-inline: .75rem; list-style: none; cursor: pointer; font-size: .875rem; font-weight: 500; }
+.fold > summary::-webkit-details-marker { display: none; }
+.fold > summary::after { content: ''; width: .375rem; height: .375rem; border-right: 1.5px solid var(--ink-3); border-bottom: 1.5px solid var(--ink-3); transform: rotate(-45deg); transition: transform 220ms var(--ease-out); }
+.fold[open] > summary::after { transform: rotate(45deg); }
+/* A setting's label that shows its explanation when tapped */
+.tip { padding: .25rem 0; border: 0; background: none; color: var(--ink); font: 500 .875rem/1.3 system-ui, -apple-system, sans-serif; text-align: start; text-decoration: underline dotted; text-decoration-color: var(--line-strong); text-underline-offset: 4px; cursor: help; }
+.tip:hover, .tip[aria-expanded='true'] { text-decoration-color: var(--jade); }
+.pick { display: flex; align-items: center; gap: .5rem; }
+.pick .chip span { height: 2.25rem; }
+/* Người chơi: whom to fight first, spare, or hunt, as chips on one line. The box after them (name-list.mjs) looks like
+   a plain "+ Tên" until used, and grows with what is typed. */
+.who { display: grid; grid-template-columns: 3.25rem minmax(0, 1fr); align-items: baseline; gap: .25rem .5rem; padding: .5rem .75rem; border-top: 1px solid var(--line); }
+.who:first-child, .who[hidden]:first-child + .who { border-top: 0; }
+.who > .hint { grid-column: 1 / -1; }
+.names { display: contents; }
+.who .chip span { padding: .3rem .6rem; }
+.who .chip span::before { content: none; }
+.name { display: inline-flex; align-items: center; gap: .3rem; max-width: 100%; padding: .3rem .6rem; border: 1px solid color-mix(in srgb, var(--jade) 55%, transparent); border-radius: 3px; background: var(--jade-wash); color: var(--ink); font: .8125rem/1.45 system-ui, -apple-system, sans-serif; text-align: start; overflow-wrap: anywhere; cursor: pointer; }
+.foes .name { border-color: color-mix(in srgb, var(--cinnabar-text) 50%, transparent); background: var(--cinnabar-wash); }
+.name small { color: var(--ink-3); }
+.name::after { content: '×'; color: var(--ink-3); }
+.name:hover:not(:disabled)::after { color: var(--cinnabar-text); }
+.name:disabled { opacity: .5; cursor: not-allowed; }
+.add { width: 5.25rem; max-width: 100%; padding: .3rem .4rem; border: 1px solid transparent; border-radius: 3px; background: transparent; color: var(--ink); font: .8125rem/1.45 system-ui, -apple-system, sans-serif; }
+@supports (field-sizing: content) { .add { width: auto; field-sizing: content; } }
+.add::placeholder { color: var(--ink-3); opacity: 1; }
+.add:hover:not(:disabled)::placeholder { color: var(--ink); }
+.add:focus { border-color: var(--line-strong); background: color-mix(in srgb, var(--paper-deep) 70%, transparent); outline: none; }
+.add:disabled { opacity: .5; cursor: not-allowed; }
+/* The Tab key on Tự PK's button, while it starts and stops it */
+.btn kbd { padding: .25rem .4rem; border: 1px solid color-mix(in srgb, currentColor 40%, transparent); border-radius: 3px; font: 600 .6875rem/1 system-ui, sans-serif; opacity: .7; }
 .dock-note { margin-block-start: .375rem; font-size: .6875rem; color: var(--ink-3); text-align: center; }
 /* Sections stacked in one tab */
 [role='tabpanel'] > .sect:not([hidden]) ~ .sect { margin-block-start: 1.75rem; padding-block-start: 1.25rem; border-top: 1px solid var(--line-strong); }
@@ -368,8 +399,9 @@ body:not([data-view='developer']) [data-dev], body:not([data-developer]) [data-d
 .log-actions { display: flex; align-items: center; flex-wrap: wrap; gap: .5rem; }
 .log-actions .status { margin: 0; }
 .log-help { margin-block: .375rem .75rem; font-size: .75rem; color: var(--ink-3); }
-.log-latest { min-width: 0; overflow-wrap: anywhere; }
-.log-count { flex: none; margin-inline-start: auto; font-size: .75rem; font-weight: 600; color: var(--cinnabar-text); font-variant-numeric: tabular-nums; }
+.log > summary { position: relative; }
+.log-latest { min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.log-count { flex: none; min-width: 1.25rem; margin-inline-start: auto; padding: 0 .3rem; border-radius: .625rem; background: var(--cinnabar); color: var(--on-cinnabar); font-size: .6875rem; font-weight: 600; line-height: 1.25rem; text-align: center; font-variant-numeric: tabular-nums; }
 .log > summary::after { margin-inline-start: .25rem; }
 .scroll-view:has(> .events) { margin-block-end: .625rem; }
 .events { max-height: 16rem; margin: 0; padding: 0; list-style: none; font-size: .75rem; color: var(--ink-2); animation: fade-in 220ms var(--ease-out); }
@@ -448,7 +480,6 @@ select.input { appearance: none; -webkit-appearance: none; cursor: pointer; }
 .loot-filters > legend { float: left; width: 100%; padding: 0; }
 .loot-filters > .chips { clear: both; }
 .chips { display: flex; flex-wrap: wrap; gap: .375rem; }
-.spare-options { display: grid; gap: .5rem; width: 100%; }
 .chip { position: relative; }
 .chip input { position: absolute; inset: 0; margin: 0; opacity: 0; cursor: pointer; }
 .chip span { display: inline-flex; align-items: center; gap: .45rem; padding: .375rem .6875rem .375rem .5625rem; border: 1px dashed var(--line-strong); border-radius: 3px; font-size: .8125rem; color: var(--ink-3); transition: background-color 160ms var(--ease-out), border-color 160ms var(--ease-out), color 160ms var(--ease-out); }

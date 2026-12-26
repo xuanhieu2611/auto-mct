@@ -143,7 +143,7 @@ export function joinStep(team, self, roster) {
 // Tự Đánh in a match: the whole arena map, enemy players only (and, with Ưu tiên đánh Boss, the enemy boss first),
 // teammates spared, and no revive of ours: the arena revives on its own. With Nhặt đồ trong trận it also picks up every
 // kind of item within DROP_RANGE before anything else, firing at whoever is in reach on the way, without jumping. Otherwise it
-// jumps as the player's Tự PK switch Nhảy liên tục khi PK and its style say.
+// jumps as the player's Tự PK choice Nhảy khi PK says.
 export const arenaFight = (settings, { jumpToPlayers, pkJumpStyle = 'around' }) => ({
   targetMode: 'playersOnly', wholeMap: true, bossFirst: settings.preferBoss, revive: false, townOnDeath: false,
   loot: settings.drops ? { categories: ['money', 'equip', 'task', 'drug', 'material', 'other'], minLevel: 0, minQuality: 0, ownSect: false } : null,

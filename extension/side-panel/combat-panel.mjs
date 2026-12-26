@@ -1,10 +1,11 @@
 import { sameSpot } from '../routines/outings.mjs';
 import { spotLabel } from '../routines/travel.mjs';
 import {
-  mountCombatLog, renderSectionSummary, reportHeading, setHidden, setText, summaryLines,
+  mountCombatLog, mountJumpChoice, mountStatusLine, renderSectionSummary, reportHeading, setHidden, setText, summaryLines,
 } from './combat-view.mjs';
+import { mountNameList } from './name-list.mjs';
 import { showHolder } from './ui.mjs';
-import { DEFAULT_TRAINING_SETTINGS, MAX_POTIONS, MAX_SPOTS, formatInterceptNames, spareNames, trainingStartSettings } from './training-settings.mjs';
+import { DEFAULT_TRAINING_SETTINGS, MAX_POTIONS, MAX_SPOTS, spareNames, trainingStartSettings } from './training-settings.mjs';
 
 // Shows a training session (runner/training-session.mjs) and passes the player's actions to it.
 // `otherBusy` says a routine outside the session controls the character, and `holder` names it, or the one running.
@@ -12,7 +13,8 @@ import { DEFAULT_TRAINING_SETTINGS, MAX_POTIONS, MAX_SPOTS, formatInterceptNames
 // `reveal(element)` brings a control into view wherever it sits, in Luyện or in a Cài đặt section.
 // The controls sit on Luyện, as quick choices (#training-quick) and the Người chơi box (#training-players), and in Cài
 // đặt's Luyện group (#settings-train), which says while Tự Đánh runs that its controls are locked. While it runs, Luyện
-// hides the quick choices and the Người chơi box, and its live box (#training-live) shows the run.
+// hides the quick choices and the Người chơi box, its live box (#training-live) shows the run, and Đang áp dụng, folded
+// otherwise, opens.
 // `show(session, api)` shows another account's session in the same controls, as if they had just mounted for it.
 // Status updates change only what they change on screen: stats in place, and log rows only while the log is open.
 export function mountCombatPanel({
@@ -24,14 +26,13 @@ export function mountCombatPanel({
   const quick = document.getElementById('training-quick');
   const players = document.getElementById('training-players');
   const live = document.getElementById('training-live');
-  const appliedNote = document.getElementById('training-applied-note');
+  const applied = document.getElementById('training-applied');
   const settingsGroup = document.getElementById('settings-train');
   const settingsAreas = [quick, players, settingsGroup];
   const targetMode = document.getElementById('training-target-mode');
-  const interceptName = document.getElementById('training-intercept-name');
-  const targetNote = document.getElementById('training-target-note');
+  const intercept = mountNameList({ document, id: 'training-intercept-name', label: 'Chặn' });
   const wholeMap = document.getElementById('training-whole-map');
-  const rangeRow = document.getElementById('training-range-row');
+  const rangeStepper = document.getElementById('training-range-stepper');
   const range = document.getElementById('training-range');
   const playerRow = document.getElementById('training-player-range-row');
   const playerRange = document.getElementById('training-player-range');
@@ -40,12 +41,11 @@ export function mountCombatPanel({
   const elites = document.getElementById('training-elites');
   const tenthKill = document.getElementById('training-tenth-kill');
   const jumpRow = document.getElementById('training-jump-row');
-  const jumpToPlayers = document.getElementById('training-jump');
-  const pkJumpStyleRow = document.getElementById('training-pk-jump-style-row');
-  const pkJumpStyle = document.getElementById('training-pk-jump-style');
+  const jump = document.getElementById('training-jump');
+  const jumpChoice = mountJumpChoice(jump);
   const spareRow = document.getElementById('training-spare-row');
   const spareOptions = [...document.getElementById('training-spare').querySelectorAll('input')];
-  const spareNamesInput = document.getElementById('training-spare-names');
+  const spareList = mountNameList({ document, id: 'training-spare-names', label: 'Chừa' });
   const revive = document.getElementById('training-revive');
   const walkBack = document.getElementById('training-walk-back');
   const repair = document.getElementById('training-repair');
@@ -125,6 +125,7 @@ export function mountCombatPanel({
   const statTime = document.getElementById('training-stat-time');
   const statCopper = document.getElementById('training-stat-copper');
   const statExp = document.getElementById('training-stat-exp');
+  const showStatus = mountStatusLine({ document, status, next: start });
   const log = mountCombatLog({ document, name: 'training', clipboard, describe: reportLines });
   const badge = document.getElementById('training-state');
   let loaded = false;
@@ -132,16 +133,17 @@ export function mountCombatPanel({
   let shown = null;
   let shownOuting = null;
   let refreshingBosses;
+  let shownRunning = null;
   let detach = () => {};
   const busy = () => session.trainingBusy();
   const categories = () => lootOptions.filter(option => option.checked).map(option => option.value);
   function readSettings() {
     return {
-      targetMode: targetMode.value, interceptName: interceptName.value, wholeMap: wholeMap.checked,
+      targetMode: targetMode.value, interceptName: intercept.names().join(', '), wholeMap: wholeMap.checked,
       range: Number(range.value), playerRange: Number(playerRange.value),
-      oneShot: oneShot.checked, oneShotWalk: oneShotWalk.value, elites: elites.checked, tenthKill: tenthKill.checked, jumpToPlayers: jumpToPlayers.checked,
-      pkJumpStyle: pkJumpStyle.value,
-      spare: { ...Object.fromEntries(spareOptions.map(option => [option.value, option.checked])), names: spareNames(spareNamesInput.value) },
+      oneShot: oneShot.checked, oneShotWalk: oneShotWalk.value, elites: elites.checked, tenthKill: tenthKill.checked,
+      ...jumpChoice.read(),
+      spare: { ...Object.fromEntries(spareOptions.map(option => [option.value, option.checked])), names: spareList.names() },
       revive: revive.checked, walkBack: walkBack.checked, repair: repair.checked, repairStone: repairStone.checked, expPill: expPill.checked,
       spots, spotRotation: spotRotation.checked,
       bossHunt: { enabled: bossHunt.checked, names: selectedBosses() }, socBau: socBau.checked,
@@ -181,7 +183,7 @@ export function mountCombatPanel({
   function applySettings(saved) {
     lastSaved = saved;
     targetMode.value = saved.targetMode;
-    interceptName.value = saved.interceptName;
+    intercept.set(spareNames(saved.interceptName));
     wholeMap.checked = saved.wholeMap;
     range.value = saved.range;
     playerRange.value = saved.playerRange;
@@ -189,10 +191,9 @@ export function mountCombatPanel({
     oneShotWalk.value = saved.oneShotWalk;
     elites.checked = saved.elites;
     tenthKill.checked = saved.tenthKill;
-    jumpToPlayers.checked = saved.jumpToPlayers;
-    pkJumpStyle.value = saved.pkJumpStyle;
+    jumpChoice.set(saved);
     for (const option of spareOptions) option.checked = saved.spare[option.value];
-    spareNamesInput.value = saved.spare.names.join(', ');
+    spareList.set(saved.spare.names);
     revive.checked = saved.revive;
     walkBack.checked = saved.walkBack;
     repair.checked = saved.repair;
@@ -223,7 +224,7 @@ export function mountCombatPanel({
   // them while the run hides them. Khi chết's comes from settings-list.mjs, since it shows Phó bản's revive too.
   function summaryGroups() {
     const hitsPlayers = targetMode.value !== 'monsters';
-    const watchedNames = formatInterceptNames(interceptName.value);
+    const watchedNames = intercept.names().join(', ');
     const canSpare = hitsPlayers || !!watchedNames;
     const groups = [
       ['target', 'Mục tiêu', [[targetMode.selectedOptions[0].textContent, hitsPlayers]]],
@@ -255,9 +256,9 @@ export function mountCombatPanel({
       ]],
       ['players', 'Người chơi', [
         watchedNames && [`Chặn ${watchedNames}`],
-        ...spareOptions.filter(option => canSpare && option.checked).map(option => [option.nextElementSibling.textContent]),
-        canSpare && spareNames(spareNamesInput.value).length > 0 && ['Chừa theo tên'],
-        hitsPlayers && jumpToPlayers.checked && [pkJumpStyle.value === 'retreat' ? 'Lùi giữ tầm' : 'Nhảy'],
+        ...spareOptions.filter(option => canSpare && option.checked).map(option => [option.getAttribute('aria-label')]),
+        canSpare && spareList.names().length > 0 && ['Chừa theo tên'],
+        hitsPlayers && jumpChoice.summary() && [jumpChoice.summary()],
       ]],
     ];
     return groups.map(([fold, label, parts]) => ({ fold, label, parts: parts.filter(Boolean) }));
@@ -292,19 +293,20 @@ export function mountCombatPanel({
     setHidden(quick, running);
     setHidden(players, running);
     live.toggleAttribute('data-running', running);
-    setText(appliedNote, session.busy() ? 'Khóa khi đang chạy' : 'Bấm một dòng để đổi');
-    showHolder(dockNote, running ? null : holder(), running ? '' : 'Tắt Tự Đánh của game trước khi bắt đầu.');
+    // Only when a run starts or ends, so in between it stays as the player left it.
+    if (running !== shownRunning) applied.open = shownRunning = running;
+    showHolder(dockNote, running ? null : holder());
     const selected = categories();
     equipFilters.disabled = !selected.includes('equip');
     lootFilters.hidden = !lootToggle.checked || busy();
     lootFilters.disabled = lootFilters.hidden || locked;
     lootNote.hidden = selected.length > 0;
     revive.disabled = walkBack.disabled = lootToggle.disabled = targetMode.disabled = wholeMap.disabled = range.disabled = playerRange.disabled = locked;
-    oneShot.disabled = elites.disabled = tenthKill.disabled = jumpToPlayers.disabled = interceptName.disabled = locked;
+    oneShot.disabled = elites.disabled = tenthKill.disabled = jump.disabled = locked;
+    for (const list of [intercept, spareList]) list.lock(locked);
     // It only applies to one-shot farming inside a training area.
     oneShotWalk.disabled = locked || !oneShot.checked || wholeMap.checked;
     for (const option of spareOptions) option.disabled = locked;
-    spareNamesInput.disabled = locked;
     repair.disabled = repairStone.disabled = expPill.disabled = potions.disabled = locked;
     bossHunt.disabled = refreshBosses.disabled = locked || !loaded;
     // The boss checklist only matters, and only shows, while Săn Boss thế giới is on.
@@ -320,19 +322,12 @@ export function mountCombatPanel({
       name.disabled = count.disabled = potionCap.disabled;
       count.required = Boolean(name.value.trim());
     }
-    rangeRow.hidden = wholeMap.checked;
+    rangeStepper.hidden = wholeMap.checked;
     playerRow.hidden = wholeMap.checked || targetMode.value !== 'players';
     jumpRow.hidden = targetMode.value === 'monsters';
-    spareRow.hidden = jumpRow.hidden && !formatInterceptNames(interceptName.value);
-    pkJumpStyleRow.hidden = jumpRow.hidden || !jumpToPlayers.checked;
-    pkJumpStyle.disabled = locked || pkJumpStyleRow.hidden;
+    spareRow.hidden = jumpRow.hidden && !intercept.names().length;
     playerRange.min = range.validity.valid ? range.value : 1;
     start.disabled = locked || !loaded || !!readingSpot || (lootToggle.checked && !selected.length);
-    const note = targetMode.selectedOptions[0].dataset.note;
-    targetNote.textContent = note ?? '';
-    targetNote.hidden = !note;
-    if (targetNote.hidden) targetMode.removeAttribute('aria-describedby');
-    else targetMode.setAttribute('aria-describedby', targetNote.id);
     renderSummary(running);
     onLootChanged?.();
   }
@@ -363,8 +358,7 @@ export function mountCombatPanel({
     badge.dataset.mode = phase === 'on' ? 'on' : 'off';
     // Start and Stop already say On and Off.
     badge.hidden = phase === 'on' || phase === 'off';
-    if (message !== status.textContent) status.textContent = message;
-    status.hidden = !message;
+    showStatus(message);
     log.render(events ?? []);
     renderStats(stats);
     start.hidden = busy();
@@ -527,6 +521,7 @@ export function mountCombatPanel({
     api = nextApi;
     loaded = false;
     shown = null;
+    shownRunning = null;
     readingSpot = null;
     spotNote();
     if (switching) {

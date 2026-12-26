@@ -49,7 +49,7 @@ One name per idea, so the code, the docs, the panel, and what players say all po
 | Auto-upgrade | **Tự nâng võ công** (switch on **Luyện**) | `auto-upgrade`, `notification-upgrades` | auto nâng skill, tự up skill |
 | Hide top announcements | **Ẩn thông báo đầu màn hình** | `hideBroadcasts`, `broadcast-filter` | tắt chữ vàng, tắt thông báo chạy |
 | Low graphics: the game's own lighter settings (30 frames per second, no skill effects, other players and all names hidden, no screen shake) for this game window only, off by default, kept on across reloads and put back when switched off | **Đồ họa nhẹ** (switch in **Cài đặt › Hiển thị**) | `lowGraphics`, `graphics-session`, `graphics-page` | giảm đồ họa, đồ họa thấp, chế độ máy yếu, giảm lag |
-| Activity log | **Nhật ký**, button **Sao chép nhật ký** | `events`, `training-log` | log |
+| Activity log | **Nhật ký**, button **Sao chép nhật ký**, a red number for how many notes it has | `events`, `training-log` | log |
 | Running bar: one stop per running routine, which also marks that routine's tab; while a teleport waits for approval, a button to show it | **Đang chạy**, "N đang chạy", stops **Tự Đánh**, **Tự PK**, **Phó bản**, **Nhiệm vụ ngày**, **Nhiệm vụ tuần**, **Hàng ngày**, **Vận tiêu**, **Thích Khách**, **Liên Đấu 3vs3**, **Nhận quà**, **Gian hàng**, **Nâng võ công**, **Chuyến đi**; **Cần duyệt**, **Xem giá** | `running-bar`, `data-proxy`, `data-tab` | |
 | Site access (extension only) | **Quyền truy cập trang game**, button **Cho phép truy cập** | H5 access, `optional_host_permissions` | |
 | Developer view: the badge in the tab bar, the Cài đặt section, and the map probe on Phó bản | Developer, **Preview the user view**, **Check game tab**, **Check map** | `developer`, `RELEASE`, `set-dev` | |
@@ -80,10 +80,11 @@ The side panel has three tabs that start things and one that holds every option.
 | Cài đặt search | placeholder "Tìm cài đặt, ví dụ: hồi sinh, đồ họa", named **Tìm cài đặt** for screen readers, result "… trong Khi chết", none "Không có cài đặt nào khớp." | `searchSettings` | tìm cài đặt |
 | A Luyện section of Cài đặt while Tự Đánh runs | "Khóa trong lúc Tự Đánh chạy. Dừng Tự Đánh để đổi." | | |
 | Cài đặt › Nhiệm vụ's note that one copy of its choices serves both ways to run | "Dùng cho cả khi chạy riêng lẫn trong Hàng ngày." | `missionSettings` | |
-| What else is on, on a start tab, one line per Cài đặt section; a line opens its section. While Tự Đánh runs and hides its quick choices, Luyện's also shows Mục tiêu, Phạm vi, and Người chơi (only when something in it is on), as lines that open nothing | **Đang áp dụng**, "Bấm một dòng để đổi", "Khóa khi đang chạy" | `.line`, `.line-static` | |
+| What else is on, on a start tab, one line per Cài đặt section; a line opens its section. While Tự Đánh runs and hides its quick choices, Luyện's also shows Mục tiêu, Phạm vi, and Người chơi (only when something in it is on), as lines that open nothing. Luyện's is folded until Tự Đánh runs | **Đang áp dụng**; on Phó bản also "Bấm một dòng để đổi", "Khóa khi đang chạy" | `.line`, `.line-static` | |
 | Phó bản's Đang áp dụng line for boss spacing | **Với boss**: "Giữ khoảng cách", "Không giữ khoảng cách" | `bossSpacing` | |
 | The player options on Luyện, for the selected mode | **Người chơi** | `.pl` | |
-| The dock: the tab's one main button, always in the same place | **Bắt đầu Tự Đánh**, **Bắt đầu Tự PK**, **Dừng Tự Đánh**, **Dừng Tự PK**, **Bắt đầu N phó bản**, **Hàng chờ trống**, **Bắt đầu N việc**, **Dừng**, note "Tắt Tự Đánh của game trước khi bắt đầu." | `.dock`, `data-dock` | nút bắt đầu |
+| A setting's explanation: on **Luyện** the setting's own label, underlined with dots, shows it when tapped, so no small text or **?** sits beside it; elsewhere a **?** button does | the setting's label; **?** | `.tip`, `.q`, `.hint` | |
+| The dock: the tab's one main button, always in the same place | **Bắt đầu Tự Đánh**, **Bắt đầu Tự PK**, **Dừng Tự Đánh**, **Dừng Tự PK**, **Bắt đầu N phó bản**, **Hàng chờ trống**, **Bắt đầu N việc**, **Dừng**. While another routine holds the character, a note under it, "Chờ X dừng". Tự PK's buttons show **Tab** while the key works them | `.dock`, `data-dock` | nút bắt đầu |
 | Waiting on another routine that holds the character | "Chờ X dừng" | `runningElsewhere`, `showHolder` | |
 | A Hàng ngày row: run only that task now, ticked or not, and stop it | **Chạy**, **Dừng** | `.job-run` | chạy riêng, chạy một việc |
 | Hàng ngày row summaries | "Tới hết lượt hôm nay", "Tới hết lượt tuần này", "Lượt miễn phí, không tốn TPoint", "Điểm danh, Hoạt động, rương Năng động", "Chỗ luyện: …", "Chỉ làm lần 10, 20 · Tăng tới Chân Long" | `.job-sum` | |
@@ -99,12 +100,12 @@ The side panel has three tabs that start things and one that holds every option.
 | Monsters only | **Chỉ đánh quái** | `monsters` | |
 | Any target | **Mọi mục tiêu** | `all` | |
 | Players first | **Ưu tiên người chơi** | `players` | giữ bãi, đuổi người |
-| Intercept named characters | **Chặn nhân vật theo tên** | `interceptName` | ưu tiên người cụ thể |
-| Spare players | **Chừa người chơi** | `spare` | |
-| Spare guildmates | **Chừa bang hội** | `spare.guild` | |
-| Spare party members | **Chừa tổ đội** | `spare.party` | |
-| Spare spouse | **Chừa phu thê** | `spare.spouse` | |
-| Spare named characters | **Chừa theo tên** | `spare.names` | |
+| Intercept named characters | **Chặn**; full name **Chặn nhân vật theo tên** for screen readers | `interceptName` | ưu tiên người cụ thể |
+| Spare players | **Chừa**, on both modes | `spare` | |
+| Spare guildmates | **Bang hội** in the Chừa row; **Chừa bang hội** elsewhere | `spare.guild` | |
+| Spare party members | **Tổ đội** in the Chừa row; **Chừa tổ đội** elsewhere | `spare.party` | |
+| Spare spouse | **Phu thê** in the Chừa row; **Chừa phu thê** elsewhere | `spare.spouse` | |
+| Spare named characters | **+ Tên** in the Chừa row; **Chừa theo tên** elsewhere | `spare.names` | |
 | Friends | **Hảo hữu** (game term, option deferred) | `game.isFriend` | bạn bè |
 | Whole map | **Toàn bản đồ** | `wholeMap` | cả map, full map |
 | Training range | **Phạm vi** | `range` | tầm, bán kính |
@@ -115,8 +116,7 @@ The side panel has three tabs that start things and one that holds every option.
 | Where one-shot farming walks between shots in a training area. **Đi vòng quanh** (`loop`, default) follows the fixed loop. **Tới quái gần nhất** (`nearest`), experimental, goes to the nearest monster not just shot and waits beside it, and casts a ready area skill (**chiêu diện rộng**) before the others. The summary names it | **Cách đi giữa các chiêu** (thử nghiệm) | `oneShotWalk` | đuổi quái, săn quái |
 | Save the 10th kill of each Liên trảm streak for the normal monster in reach with the most HP; summary **Liên trảm 10** | **Liên trảm thứ 10** | `tenthKill` | dồn chiêu thứ 10, chém thứ 10 |
 | Dungeon boss spacing | **Giữ khoảng cách với boss** | `bossSpacing` | thả diều |
-| Keep jumping in fights with players while training. Tự PK has its own switch with the same label | **Nhảy liên tục khi PK** | `jumpToPlayers` | khinh công đuổi, nhảy né |
-| Choose how to jump in player fights | **Kiểu nhảy** | `pkJumpStyle` | |
+| Keep jumping in fights with players while training, and how: one choice, off by default. Tự PK has its own with the same label | **Nhảy khi PK**: **Tắt**, **Quanh mục tiêu**, **Lùi giữ tầm** | `jumpToPlayers`, `pkJumpStyle` | khinh công đuổi, nhảy né, kiểu nhảy |
 | Jump around the target, the default style | **Quanh mục tiêu** | `around` | |
 | Jump away from the target while staying in skill reach | **Lùi giữ tầm** | `retreat` | |
 | Revive in place, in Tự Đánh and Phó bản, each with its own switch in **Cài đặt › Khi chết** | **Hồi sinh tại chỗ** (short), **Hồi sinh tại chỗ khi luyện** (Tự Đánh), **Hồi sinh tại chỗ trong phó bản** (Phó bản) | `revive`, `training-revive`, `dungeon-revive` | hồi sinh bằng hoa hồng |
@@ -141,17 +141,17 @@ Tự PK reuses Tự Đánh's labels where the idea is the same. Its choices are 
 | English name | Panel label | Code | Players may say |
 | --- | --- | --- | --- |
 | Area: tiles around the start, or the whole map (on by default) | **Phạm vi** (ô), **Toàn bản đồ** | `range`, `wholeMap` | cả map |
-| Mouse-controlled movement: the player steers, with the game's own **Tự động nhảy (F4)** turned on for the run, and Tự PK only picks players in skill reach and casts. Off by default. Small text "bạn lái, Tự PK chọn người và ra chiêu, chuột phải để đổi người". Not "Tự di chuyển", which would read as moving automatically | **Di chuyển bằng chuột** | `mouseMove` | lái chuột, nhảy theo chuột |
-| Tab key: with it on, pressing Tab in the game starts Tự PK with the saved settings, or stops it. Off by default, since a stray Tab would start a fight. Small text "bấm Tab trong game để bắt đầu hoặc dừng" | **Bật tắt bằng phím Tab** | `tabKey`, `pk-key` | phím tắt PK, bật nhanh |
+| Mouse-controlled movement: the player steers, with the game's own **Tự động nhảy (F4)** turned on for the run, and Tự PK only picks players in skill reach and casts. Off by default. Not "Tự di chuyển", which would read as moving automatically | **Di chuyển bằng chuột** | `mouseMove` | lái chuột, nhảy theo chuột |
+| Tab key: with it on, pressing Tab in the game starts Tự PK with the saved settings, or stops it. Off by default, since a stray Tab would start a fight. | **Bật tắt bằng phím Tab** | `tabKey`, `pk-key` | phím tắt PK, bật nhanh |
 | Next target, with **Di chuyển bằng chuột**: a right-click on the map moves to the next player in skill reach and stays on them. Log note **Đổi mục tiêu sang …**; "(đã chọn)" or "đã chọn …" on the on-screen status | **chuột phải để đổi người** | `nextTarget`, `chosen` | đổi mục tiêu tay, chuyển người |
 | On-screen status: a small line over the game while Tự PK runs, with the same text as the panel's status line | **Tự PK · …** | `showStatus` | |
 | Mouse-controlled movement with nobody in reach, status line | **Đang chờ người chơi vào tầm chiêu…** | `steered` | |
 | Mouse-controlled movement when the game's F4 can't be turned on, log note | **Không bật được Tự động nhảy (F4) của game. Hãy tự nhảy bằng Shift + chuột trái.** | `startAssist` | |
-| Keep jumping in fights; also applies to Liên Đấu 3vs3 and Thích Khách, not to **Di chuyển bằng chuột** | **Nhảy liên tục khi PK**, **Kiểu nhảy**: **Quanh mục tiêu**, **Lùi giữ tầm** | `jumpToPlayers`, `pkJumpStyle` | khinh công đuổi, nhảy né |
-| Enemies: players fought before anyone else, by exact character name or exact guild name. **Chừa** wins over it, and Liên Đấu 3vs3 and Thích Khách don't use it. Not Tự Đánh's **Chặn nhân vật theo tên** (`interceptName`), which guards a training spot: names only, one player at a time, waits for them to revive, then goes back to the spot. Group label "Kẻ thù · đánh trước mọi người khác"; **Kẻ thù** in the copied log | **Kẻ thù theo tên**, **Kẻ thù theo bang hội** | `enemies.names`, `enemies.guilds` | đánh kẻ thù, ưu tiên bang địch |
+| Keep jumping in fights; also applies to Liên Đấu 3vs3 and Thích Khách, not to **Di chuyển bằng chuột** | **Nhảy khi PK**: **Tắt**, **Quanh mục tiêu**, **Lùi giữ tầm** | `jumpToPlayers`, `pkJumpStyle` | khinh công đuổi, nhảy né |
+| Enemies: players fought before anyone else, by exact character name or exact guild name. **Chừa** wins over it, and Liên Đấu 3vs3 and Thích Khách don't use it. Not Tự Đánh's **Chặn nhân vật theo tên** (`interceptName`), which guards a training spot: names only, one player at a time, waits for them to revive, then goes back to the spot. Also **Kẻ thù** in the copied log | **Kẻ thù**, with **+ Tên** and **+ Bang hội**; **Kẻ thù theo tên**, **Kẻ thù theo bang hội** for screen readers | `enemies.names`, `enemies.guilds` | đánh kẻ thù, ưu tiên bang địch |
 | Fighting a listed enemy, status line; **Đánh trả …** wins when they hit first | **Đang đánh kẻ thù …** | `isEnemy` | |
-| Switching targets: each attack goes to a different player in reach, in rounds. Off by default. Small text "mỗi chiêu đánh một người khác"; **Đổi mục tiêu** in the copied log. Liên Đấu 3vs3 and Thích Khách don't use it. Not **Một chiêu một quái**, which is for monsters | **Đổi mục tiêu liên tục** | `switchTargets` | đánh lan, xoay mục tiêu |
-| Spare players, as in Tự Đánh (Chừa tổ đội on by default) | **Chừa bang hội**, **Chừa tổ đội**, **Chừa phu thê**, **Chừa theo tên** | `spare` | |
+| Switching targets: each attack goes to a different player in reach, in rounds. Off by default. **Đổi mục tiêu** in the copied log. Liên Đấu 3vs3 and Thích Khách don't use it. Not **Một chiêu một quái**, which is for monsters | **Đổi mục tiêu liên tục** | `switchTargets` | đánh lan, xoay mục tiêu |
+| Spare players, as in Tự Đánh (Chừa tổ đội on by default) | **Chừa**: **Bang hội**, **Tổ đội**, **Phu thê**, **+ Tên** | `spare` | |
 | Hunting with no player in sight, status lines | **Đang tới chỗ vừa thấy người chơi…**, **Đang ra giữa bản đồ tìm người chơi…**, **Đang quét bản đồ tìm người chơi…** | `hunt` | đi tìm người |
 | A refusal in a Liên Đấu 3vs3 match, log note | **… đang ở Trạng thái hòa bình. Đánh người khác hoặc chờ 5 giây.** | `peaceSkips` | |
 | In a match, with no one else to fight, waiting on the spot for a shield to end, status line | **Đang chờ … hết Trạng thái hòa bình…** | `pkWaitFor` | đứng chờ hết bảo vệ |

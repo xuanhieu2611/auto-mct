@@ -50,9 +50,10 @@ function fakeSession(snap) {
 
 // Spare chips for one mode's Người chơi box.
 function chips(document) {
-  return [['guild', 'Chừa bang hội'], ['party', 'Chừa tổ đội'], ['spouse', 'Chừa phu thê']].map(([value, textContent]) => {
+  return [['guild', 'Chừa bang hội'], ['party', 'Chừa tổ đội'], ['spouse', 'Chừa phu thê']].map(([value, label]) => {
     const option = document.createElement('input');
-    Object.assign(option, { value, nextElementSibling: { textContent } });
+    option.value = value;
+    option.setAttribute('aria-label', label);
     return option;
   });
 }

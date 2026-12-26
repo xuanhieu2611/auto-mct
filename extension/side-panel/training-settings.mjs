@@ -76,7 +76,7 @@ export function spareChoice(raw, party = false) {
   };
 }
 
-export function formatInterceptNames(raw) {
+function formatInterceptNames(raw) {
   return spareNames(typeof raw === 'string' ? raw.normalize('NFC') : '').join(', ');
 }
 

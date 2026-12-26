@@ -4,10 +4,10 @@ import { mountSettingsList } from './settings-list.mjs';
 // Presentation only: tabs, the dock, the scroll areas, the Cài đặt sections, hint toggles, range stepper, quality swatch,
 // links between tabs, and the running bar. The bar only mirrors and forwards to each routine's own stop button, so it never decides anything.
 
-// A routine that waits on another running one says so: `note` reads "Chờ X dừng" with X the routine's name, or `idle`
-// (hidden when empty) while none holds it. The controls stay locked by the panel's own sync.
-export function showHolder(note, name, idle = '') {
-  const text = name ? `Chờ ${name} dừng` : idle;
+// A routine that waits on another running one says so: `note` reads "Chờ X dừng" with X the routine's name, and
+// is hidden while none holds it. The controls stay locked by the panel's own sync.
+export function showHolder(note, name) {
+  const text = name ? `Chờ ${name} dừng` : '';
   if (note.textContent !== text) note.textContent = text;
   note.hidden = !text;
 }
@@ -115,7 +115,9 @@ export function mountUi(document, api) {
   }
   // Presses the dock's start button on screen. There is none to press on Cài đặt or while the tab's routine runs, and a
   // disabled one, such as one waiting for another routine, does nothing, so this never does more than a click would.
+  // The keys don't take the focus from a box being typed in as a click does, so it is left first and counts.
   function pressStart() {
+    if (scroller.contains(document.activeElement)) document.activeElement.blur();
     [...dock.querySelectorAll('[id^="start-"]')].find(button => !button.closest('[hidden]'))?.click();
   }
   function openSettings() {
@@ -132,7 +134,8 @@ export function mountUi(document, api) {
     link.addEventListener('click', () => reveal(link.dataset.goto, link.dataset.focus && byId(link.dataset.focus)));
   }
 
-  for (const button of document.querySelectorAll('.q')) {
+  // A ? button, or on Luyện a setting's own underlined label, shows and hides its explanation.
+  for (const button of document.querySelectorAll('.q, .tip')) {
     button.addEventListener('click', () => {
       const open = button.getAttribute('aria-expanded') !== 'true';
       button.setAttribute('aria-expanded', String(open));

@@ -1,6 +1,6 @@
-import { mountCombatLog, reportHeading, setHidden, setText, summaryLines } from './combat-view.mjs';
+import { mountCombatLog, mountJumpChoice, mountStatusLine, reportHeading, setHidden, setText, summaryLines } from './combat-view.mjs';
+import { mountNameList } from './name-list.mjs';
 import { DEFAULT_PK_SETTINGS } from './pk-settings.mjs';
-import { spareNames } from './training-settings.mjs';
 import { showHolder } from './ui.mjs';
 
 // Shows a Tự PK session (runner/pk-session.mjs) on Luyện and passes the player's actions to it. Every valid change of a
@@ -20,18 +20,19 @@ export function mountPkPanel({ document, api, session, clipboard, otherBusy, hol
   const live = byId('pk-live');
   const mouseMove = byId('pk-mouse-move');
   const tabKey = byId('pk-tab-key');
-  const wholeMapRow = byId('pk-whole-map-row');
+  const keyHints = [byId('pk-start-key'), byId('pk-stop-key')];
+  const areaRow = byId('pk-area-row');
   const wholeMap = byId('pk-whole-map');
-  const rangeRow = byId('pk-range-row');
+  const rangeStepper = byId('pk-range-stepper');
   const range = byId('pk-range');
-  const jumpToPlayers = byId('pk-jump');
-  const pkJumpStyleRow = byId('pk-jump-style-row');
-  const pkJumpStyle = byId('pk-jump-style');
-  const enemyNames = byId('pk-enemy-names');
-  const enemyGuilds = byId('pk-enemy-guilds');
+  const jump = byId('pk-jump');
+  const jumpChoice = mountJumpChoice(jump);
+  const enemyNames = mountNameList({ document, id: 'pk-enemy-names', label: 'Kẻ thù' });
+  const enemyGuilds = mountNameList({ document, id: 'pk-enemy-guilds', label: 'Kẻ thù theo bang hội', mark: 'Bang' });
   const spareOptions = [...byId('pk-spare').querySelectorAll('input')];
-  const spareNamesInput = byId('pk-spare-names');
+  const spareList = mountNameList({ document, id: 'pk-spare-names', label: 'Chừa' });
   const switchTargets = byId('pk-switch-targets');
+  const showStatus = mountStatusLine({ document, status, next: start });
   const log = mountCombatLog({ document, name: 'pk', clipboard, describe: reportLines });
   let loaded = false;
   let shown = null;
@@ -40,9 +41,9 @@ export function mountPkPanel({ document, api, session, clipboard, otherBusy, hol
   function readSettings() {
     return {
       mouseMove: mouseMove.checked, wholeMap: wholeMap.checked, range: Number(range.value),
-      jumpToPlayers: jumpToPlayers.checked, pkJumpStyle: pkJumpStyle.value,
-      spare: { ...Object.fromEntries(spareOptions.map(option => [option.value, option.checked])), names: spareNames(spareNamesInput.value) },
-      enemies: { names: spareNames(enemyNames.value), guilds: spareNames(enemyGuilds.value) },
+      ...jumpChoice.read(),
+      spare: { ...Object.fromEntries(spareOptions.map(option => [option.value, option.checked])), names: spareList.names() },
+      enemies: { names: enemyNames.names(), guilds: enemyGuilds.names() },
       switchTargets: switchTargets.checked, tabKey: tabKey.checked,
     };
   }
@@ -50,26 +51,26 @@ export function mountPkPanel({ document, api, session, clipboard, otherBusy, hol
     mouseMove.checked = saved.mouseMove;
     wholeMap.checked = saved.wholeMap;
     range.value = saved.range;
-    jumpToPlayers.checked = saved.jumpToPlayers;
-    pkJumpStyle.value = saved.pkJumpStyle;
+    jumpChoice.set(saved);
     for (const option of spareOptions) option.checked = saved.spare[option.value];
-    spareNamesInput.value = saved.spare.names.join(', ');
-    enemyNames.value = saved.enemies.names.join(', ');
-    enemyGuilds.value = saved.enemies.guilds.join(', ');
+    spareList.set(saved.spare.names);
+    enemyNames.set(saved.enemies.names);
+    enemyGuilds.set(saved.enemies.guilds);
     switchTargets.checked = saved.switchTargets;
     tabKey.checked = saved.tabKey;
   }
   // Rows [label, parts] for the copied log. Every part can hit players, so none is marked. Di chuyển bằng chuột uses
   // neither the area nor the jumps, so it stands in for them.
   function summaryRows() {
+    const jumping = !mouseMove.checked && jumpChoice.summary();
     return [
       ['Phạm vi', [[mouseMove.checked ? 'Di chuyển bằng chuột' : wholeMap.checked ? 'Toàn bản đồ' : `${range.value || '?'} ô`]]],
       ['Người chơi', [
-        ...[enemyNames, enemyGuilds].some(input => spareNames(input.value).length) ? [['Kẻ thù']] : [],
-        ...spareOptions.filter(option => option.checked).map(option => [option.nextElementSibling.textContent]),
-        ...spareNames(spareNamesInput.value).length ? [['Chừa theo tên']] : [],
+        ...[enemyNames, enemyGuilds].some(list => list.names().length) ? [['Kẻ thù']] : [],
+        ...spareOptions.filter(option => option.checked).map(option => [option.getAttribute('aria-label')]),
+        ...spareList.names().length ? [['Chừa theo tên']] : [],
         ...switchTargets.checked ? [['Đổi mục tiêu']] : [],
-        ...jumpToPlayers.checked && !mouseMove.checked ? [[pkJumpStyle.value === 'retreat' ? 'Lùi giữ tầm' : 'Nhảy']] : [],
+        ...jumping ? [[jumping]] : [],
       ]],
     ];
   }
@@ -83,16 +84,16 @@ export function mountPkPanel({ document, api, session, clipboard, otherBusy, hol
   function sync() {
     const running = session.busy();
     const locked = running || otherBusy();
-    for (const control of [mouseMove, tabKey, wholeMap, range, jumpToPlayers, enemyNames, enemyGuilds, spareNamesInput, switchTargets, ...spareOptions]) control.disabled = locked;
-    wholeMapRow.hidden = mouseMove.checked;
-    rangeRow.hidden = mouseMove.checked || wholeMap.checked;
-    pkJumpStyleRow.hidden = !jumpToPlayers.checked;
-    pkJumpStyle.disabled = locked || pkJumpStyleRow.hidden;
+    for (const control of [mouseMove, tabKey, wholeMap, range, jump, switchTargets, ...spareOptions]) control.disabled = locked;
+    for (const list of [enemyNames, enemyGuilds, spareList]) list.lock(locked);
+    areaRow.hidden = mouseMove.checked;
+    rangeStepper.hidden = wholeMap.checked;
+    for (const hint of keyHints) hint.hidden = !tabKey.checked;
     start.disabled = locked || !loaded;
     setHidden(quick, running);
     setHidden(players, running);
     live.toggleAttribute('data-running', running);
-    showHolder(dockNote, running ? null : holder(), running ? '' : 'Tắt Tự Đánh của game trước khi bắt đầu.');
+    showHolder(dockNote, running ? null : holder());
   }
   // Settings show once they load, or at once when the session already has them. Later changes come from here.
   function update(snap) {
@@ -108,8 +109,7 @@ export function mountPkPanel({ document, api, session, clipboard, otherBusy, hol
     // Start and Stop already say On and Off.
     badge.hidden = phase === 'on' || phase === 'off';
     // The status line stays on while it runs, since it says how Tự PK is searching for players.
-    setText(status, message);
-    status.hidden = !message;
+    showStatus(message);
     log.render(events ?? []);
     start.hidden = phase !== 'off';
     stop.hidden = phase === 'off';
@@ -131,7 +131,7 @@ export function mountPkPanel({ document, api, session, clipboard, otherBusy, hol
   }
   start.addEventListener('click', event => {
     if (start.disabled || start.hidden || event.detail >= 2) return;
-    if (!rangeRow.hidden && !range.checkValidity()) {
+    if (!areaRow.hidden && !rangeStepper.hidden && !range.checkValidity()) {
       range.reportValidity();
       return;
     }

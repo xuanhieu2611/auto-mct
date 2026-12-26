@@ -268,7 +268,7 @@ export function combatPage(command, origin, characterId, runId, settings = {}) {
   const jumps = jumpToPlayers && !monstersOnly;
   const leaper = game.jump;
   // Vân Đài (20215), Liên Đấu 3vs3's flags map, is islands with no way between them on foot. There Players only jumps to a
-  // player no walk reaches even with Nhảy liên tục khi PK off, and otherwise still fights from the ground.
+  // player no walk reaches even with Nhảy khi PK off, and otherwise still fights from the ground.
   const hopsIslands = playersOnly && sceneId === 20215 && typeof leaper?.tryJump === 'function'
     && typeof leaper.preview === 'function' && typeof leaper.isFlying === 'function';
   const pkLeaps = jumps || watchesPlayers || hopsIslands;
