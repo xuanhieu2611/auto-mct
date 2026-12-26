@@ -102,6 +102,8 @@ function fixture(combatPage, origin = 'http://localhost:3100') {
         const scale = d > 20 ? 20 / d : 1;
         out.x = player.tx + Math.round(dx * scale);
         out.y = player.ty + Math.round(dy * scale);
+        // H5 lands a jump of under sqrt(2) tiles on the character's own tile.
+        if ((out.x - player.tx) ** 2 + (out.y - player.ty) ** 2 < 2) [out.x, out.y] = [player.tx, player.ty];
         out.lands = out.x !== player.tx || out.y !== player.ty;
         out.ok = out.lands && game.canAct && this.state.permit && (this.state.free || this.state.pp >= 20);
         return out;
@@ -2129,7 +2131,7 @@ test('jumping to players flies inside the reach instead of walking, then fights 
   t.game.jump.land();
   t.step();
   assert.deepEqual(t.attempts, [[20, 1]]);
-  assert.deepEqual(t.jumps.at(-1), [25, 9], 'then jumps around the player, within the player range');
+  assert.deepEqual(t.jumps.at(-1), [23, 9], 'then jumps around the player, within the player range');
   assert.equal(t.command('status').active, true, 'landing past the training range is allowed');
   rival.dead = true;
   t.step(300);
@@ -2153,7 +2155,7 @@ test('jumping to players keeps jumping around a player in reach, casting in the 
   assert.deepEqual(t.jumps, [], 'waits until the server has seen the character stand still');
   t.step(300);
   assert.deepEqual(t.attempts.at(-1), [20, 3]);
-  assert.deepEqual(t.jumps, [[14, 10]], 'right after the cast, the longest flight inside 2 tiles of the player');
+  assert.deepEqual(t.jumps, [[11, 9]], 'right after the cast, inside 2 tiles of the player');
   assert.equal(t.command('status').active, true);
   t.step(300);
   assert.deepEqual(t.attempts.at(-1), [20, 1], 'a ready skill fires in the air');
@@ -2162,7 +2164,7 @@ test('jumping to players keeps jumping around a player in reach, casting in the 
   t.game.jump.land();
   t.frame();
   assert.equal(t.jumps.length, 2, 'jumps again on the landing frame, like holding Shift+click');
-  assert.deepEqual(t.jumps[1], [11, 9], 'to another tile, not back where it took off');
+  assert.deepEqual(t.jumps[1], [11, 11], 'to another tile, not back where it took off');
   assert.ok(tilesFrom(t.jumps[1], rival) <= 2);
   t.step(500);
   t.game.jump.land();
@@ -2186,16 +2188,24 @@ test('jumping to players keeps jumping around a player in reach, casting in the 
   assert.ok(tilesFrom(t.jumps[4], rival) <= 2);
 });
 
-test('jumping to players picks at random among the longest flights around the player', async () => {
-  const t = fixture((await loadPage).combatPage);
-  const rival = t.addMonster(20, 12, 10, { kind: 1 });
-  t.random = () => 0.99;
-  t.startJumping();
-  t.step(400);
-  assert.deepEqual(t.jumps, [[13, 10]], 'the last of the flights at least 75% of the longest');
-  const [x, y] = t.jumps[0];
-  assert.ok(tilesFrom([x, y], rival) <= 2, 'inside 2 tiles of the player');
-  assert.ok(Math.hypot(x - 10, y - 10) >= 0.75 * 4, 'among the longest flights');
+test('jumping to players picks at random among hops of at most 6 tiles around the player', async () => {
+  const page = (await loadPage).combatPage;
+  const landing = random => {
+    const t = fixture(page);
+    const rival = t.addMonster(20, 12, 10, { kind: 1 });
+    t.game.skillBar.bar[0].known.def.range = 10;
+    t.game.skillBar.bar[2].known.def.range = 10;
+    t.random = () => random;
+    t.startJumping();
+    t.step(400);
+    assert.equal(t.jumps.length, 1);
+    const [x, y] = t.jumps[0];
+    assert.ok(tilesFrom([x, y], rival) <= 8, 'inside 8 tiles of the player');
+    assert.ok(Math.hypot(x - 10, y - 10) <= 6, 'a short hop, though the circle has room for a longer one');
+    return [x, y];
+  };
+  assert.deepEqual(landing(0.999), [16, 10], 'the last of the hops');
+  assert.notDeepEqual(landing(0), landing(0.999));
 });
 
 test('jumping to players rules out a landing a wall would shorten', async () => {
@@ -2204,12 +2214,12 @@ test('jumping to players rules out a landing a wall would shorten', async () => 
   const { preview } = t.game.jump;
   t.game.jump.preview = function (tx, ty, out) {
     preview.call(this, tx, ty, out);
-    if (tx === 14 && ty === 10) out.x = 13;
+    if (tx === 11 && ty === 9) out.x = 10;
     return out;
   };
   t.startJumping();
   t.step(400);
-  assert.deepEqual(t.jumps, [[13, 9]], 'the longest flight hits a wall, so the next one goes');
+  assert.deepEqual(t.jumps, [[11, 11]], 'the first hop hits a wall, so the next one goes');
 });
 
 test('jumping to players hops between tiles next to the player with a melee bar', async () => {
@@ -2226,7 +2236,7 @@ test('jumping to players hops between tiles next to the player with a melee bar'
     t.game.jump.land();
     t.step();
   }
-  assert.deepEqual(t.jumps.slice(0, 3), [[12, 10], [11, 9], [11, 11]]);
+  assert.deepEqual(t.jumps.slice(0, 3), [[11, 9], [11, 11], [10, 10]]);
 });
 
 test('Lùi giữ tầm backs off to the second-longest affordable attack, rounding inside its reach', async () => {
@@ -2265,7 +2275,7 @@ test('Lùi giữ tầm falls back to Quanh mục tiêu with fewer than two affor
     t.step(400);
     return t.jumps;
   };
-  assert.deepEqual(firstLanding(), [[12, 10]]);
+  assert.deepEqual(firstLanding(), [[11, 9]]);
   assert.deepEqual(firstLanding('retreat'), firstLanding('around'));
 });
 
@@ -2281,7 +2291,12 @@ test('Lùi giữ tầm respects the area, wall preview, stamina and jumping perm
     if (block === 'permit') t.game.jump.state.permit = false;
     t.startWith({ targetMode: 'playersOnly', range: block === 'area' ? 4 : 20, jumpToPlayers: true, pkJumpStyle: 'retreat' });
     t.step(400);
-    assert.deepEqual(t.jumps, [], block);
+    if (block === 'area') {
+      assert.equal(t.jumps.length, 1, 'hops around instead of backing off past the area');
+      assert.ok(t.jumps[0].every(tile => Math.abs(tile - 10) <= 4), 'inside the area');
+    } else if (block === 'wall') {
+      assert.deepEqual(t.jumps, [[9, 10]], 'only the tile the wall lets it land on');
+    } else assert.deepEqual(t.jumps, [], block);
   }
 });
 
