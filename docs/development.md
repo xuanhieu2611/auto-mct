@@ -79,7 +79,9 @@ Keyboard shortcuts work while the app is focused, wherever the focus is in its w
 
 The keyboard button in the tab strip opens **Phím tắt**, a card that lists and explains them all (`app/ui/shortcuts.html`; keep it in step with `app/shortcuts.mjs`). Escape, a click outside it, or any shortcut closes it. It is its own view, made when it opens and gone when it closes.
 
-Main takes these keys before the page does, so the game, whose attack keys are 1 to 9, never sees them (`app/shortcuts.mjs`).
+The card also lists Tab, which starts and stops Tự PK with **Bật tắt bằng phím Tab** on. It isn't one of the app's shortcuts: a script in the game page hears it (`extension/game/pk-key.js`), so it knows when the player is typing, and works in Chrome too.
+
+Main takes the keys in the table before the page does, so the game, whose attack keys are 1 to 9, never sees them (`app/shortcuts.mjs`).
 
 The tab strip shows the latest total memory. **Không cho máy ngủ**, on at every start, stops the computer from going to sleep while the app runs; the screen can still turn off. Untick it to let the computer sleep.
 

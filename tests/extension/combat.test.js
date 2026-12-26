@@ -4837,6 +4837,153 @@ test('Di chuyển bằng chuột starts while moving but not with a cast pending
   }
 });
 
+// A right-click on the map with Di chuyển bằng chuột. `next` clicks and lets the engine react, then says who it attacks.
+async function choosing(options) {
+  const t = await steering(options);
+  t.rightClick = async (data = {}) => {
+    t.event('mousedown', { isTrusted: true, button: 2, target: { id: 'game' }, ...data });
+    await new Promise(resolve => setImmediate(resolve));
+  };
+  t.next = async () => {
+    await t.rightClick();
+    t.step(400);
+    return t.attempts.at(-1)[0];
+  };
+  return t;
+}
+
+test('a right-click moves to the next player in reach, passes everyone once, and starts over', async () => {
+  const t = await choosing();
+  t.addMonster(20, 11, 10, { kind: 1, name: 'A' });
+  t.addMonster(21, 12, 10, { kind: 1, name: 'B' });
+  t.addMonster(22, 13, 10, { kind: 1, name: 'C' });
+  t.addMonster(23, 30, 10, { kind: 1, name: 'Ở xa' });
+  t.addMonster(24, 11, 10, { name: 'Quái' });
+  t.step();
+  assert.equal(t.attempts.at(-1)[0], 20);
+  const order = [];
+  for (let i = 0; i < 6; i++) order.push(await t.next());
+  assert.deepEqual(order, [21, 22, 20, 21, 22, 20]);
+  assert.ok(t.command('status').events.some(({ text }) => text === 'Đổi mục tiêu sang B.'));
+  t.unmoved();
+});
+
+test('the player chosen with a right-click stays the target over the score, the enemy list, and Đổi mục tiêu liên tục', async () => {
+  for (const settings of [{}, { enemies: enemyName }, { switchTargets: true }]) {
+    const t = await choosing({ settings });
+    t.addMonster(20, 11, 10, { kind: 1, name: 'A' });
+    t.addMonster(21, 13, 10, { kind: 1, name: 'B' });
+    t.step();
+    assert.equal(await t.next(), 21);
+    t.addMonster(22, 11, 11, { kind: 1, name: 'Kẻ Thù', hp: 1, maxHp: 100 });
+    const from = t.attempts.length;
+    for (let i = 0; i < 5; i++) {
+      t.bus.emit('combat:hit', { attackerId: 20, targetId: 3, dmg: 5 });
+      t.step(400);
+    }
+    assert.deepEqual(t.attempts.slice(from).map(([id]) => id), [21, 21, 21, 21, 21], JSON.stringify(settings));
+  }
+});
+
+test('a chosen player out of reach comes back as the target once in reach, and the automatic choice returns when they can’t be fought', async () => {
+  const t = await choosing();
+  t.addMonster(20, 11, 10, { kind: 1, name: 'A' });
+  const b = t.addMonster(21, 13, 10, { kind: 1, name: 'B' });
+  t.step();
+  assert.equal(await t.next(), 21);
+  b.tx = 30;
+  t.step(400);
+  assert.equal(t.attempts.at(-1)[0], 20, 'someone else meanwhile');
+  b.tx = 13;
+  t.step(400);
+  assert.equal(t.attempts.at(-1)[0], 21, 'then the chosen one again');
+
+  const ends = {
+    dead: () => { b.dead = true; return () => { b.dead = false; }; },
+    protected: () => { t.shield(21, 80001); return () => t.actorBuffs.delete(21); },
+    'out of sight': () => { t.scene.chars.delete(21); return () => t.scene.chars.set(21, b); },
+  };
+  for (const [name, end] of Object.entries(ends)) {
+    if (t.attempts.at(-1)[0] !== 21) assert.equal(await t.next(), 21, name);
+    const back = end();
+    t.step(400);
+    assert.equal(t.attempts.at(-1)[0], 20, name);
+    back();
+    t.step(400);
+    assert.equal(t.attempts.at(-1)[0], 20, `${name}: no longer the choice`);
+  }
+});
+
+test('a chosen player is waited for while their attack is about to be ready, not left for someone else', async () => {
+  const t = await choosing();
+  t.addMonster(20, 11, 10, { kind: 1, name: 'A' });
+  t.addMonster(21, 13, 10, { kind: 1, name: 'B' });
+  // Skill 3 reaches only A; skill 1 reaches both.
+  t.game.skillBar.bar[2].known.def.range = 1;
+  t.step();
+  assert.equal(await t.next(), 21);
+  const long = t.game.skillBar.bar[0].known;
+  const casts = t.attempts.length;
+  long.cdEnd = t.game.nowMs + 1400;
+  t.step(400);
+  assert.equal(t.attempts.length, casts);
+  assert.equal(t.scene.target.id, 21);
+  long.cdEnd = t.game.nowMs + 9000;
+  t.step(400);
+  assert.equal(t.attempts.at(-1)[0], 20, 'a long wait goes to someone else');
+});
+
+test('only the player’s own right-click on the map changes the target, and one in reach alone is kept', async () => {
+  const t = await choosing();
+  t.addMonster(20, 11, 10, { kind: 1, name: 'A' });
+  t.step();
+  assert.equal(await t.next(), 20, 'the only one in reach');
+  t.addMonster(21, 12, 10, { kind: 1, name: 'B' });
+  for (const data of [{ button: 0 }, { button: 1 }, { isTrusted: false }, { target: { id: 'ui' } }, { target: null }]) {
+    await t.rightClick(data);
+    t.step(400);
+    assert.equal(t.attempts.at(-1)[0], 20, JSON.stringify(data));
+  }
+  assert.equal(await t.next(), 21);
+  t.command('stop');
+  await t.rightClick();
+
+  // Without Di chuyển bằng chuột the right button isn't taken, and a spared player is never next.
+  const auto = await hunting({});
+  auto.addMonster(21, 13, 10, { kind: 1, name: 'B' });
+  auto.step();
+  auto.event('mousedown', { isTrusted: true, button: 2, target: { id: 'game' } });
+  auto.step(400);
+  assert.deepEqual(auto.attempts.map(([id]) => id), [20, 20]);
+  const spared = await choosing({ settings: { spare: { names: ['B'] } } });
+  spared.addMonster(20, 11, 10, { kind: 1, name: 'A' });
+  spared.addMonster(21, 12, 10, { kind: 1, name: 'B' });
+  spared.step();
+  assert.equal(await spared.next(), 20);
+});
+
+test('the on-screen status follows the run, marks the chosen player, and goes with the run', async () => {
+  const shown = [];
+  const t = await choosing({ settings: { showStatus: true }, before: page => {
+    page.dom.createElement = () => ({ style: {}, textContent: '', remove() { shown.splice(shown.indexOf(this), 1); } });
+    page.dom.body = { append: node => shown.push(node) };
+  } });
+  assert.equal(shown.length, 1);
+  assert.equal(shown[0].textContent, 'Tự PK · Đang tìm người chơi…');
+  t.addMonster(20, 11, 10, { kind: 1, name: 'A' });
+  const b = t.addMonster(21, 13, 10, { kind: 1, name: 'B' });
+  t.step();
+  assert.equal(shown[0].textContent, 'Tự PK · Đang đánh A');
+  await t.next();
+  assert.equal(shown[0].textContent, 'Tự PK · Đang đánh B (đã chọn)');
+  b.tx = 30;
+  t.step(400);
+  assert.equal(shown[0].textContent, 'Tự PK · Đang đánh A · đã chọn B');
+  t.command('stop');
+  assert.deepEqual(shown, []);
+  assert.equal((await steering({ settings: { showStatus: 'yes' } })).started.active, false);
+});
+
 // Tự PK with Kẻ thù, on the whole map. Player 20 is a stranger 2 tiles away, in reach of the fixture's 4-tile skills.
 async function hunting({ enemies, settings = {}, before = () => {} } = {}) {
   const t = fixture((await loadPage).combatPage);

@@ -19,6 +19,7 @@ import { stallPage } from '../game/stall-page.mjs';
 import { supplyPage } from '../game/supply-page.mjs';
 import { teleportPage } from '../game/teleport-page.mjs';
 import { travelPage } from '../game/travel-page.mjs';
+import { watchPkKey } from '../game/watch-pk-key.mjs';
 import { watchSkillNotices } from '../game/watch-skill-notices.mjs';
 import { createArenaSession } from './arena-session.mjs';
 import { createAssassinSession } from './assassin-session.mjs';
@@ -30,6 +31,7 @@ import { createGiftSession } from './gift-session.mjs';
 import { createGraphicsSession } from './graphics-session.mjs';
 import { createMarketSession } from './market-session.mjs';
 import { createMissionSession } from './mission-session.mjs';
+import { createPkKey } from './pk-key.mjs';
 import { createPkSession } from './pk-session.mjs';
 import { createRecoverySession } from './recovery-session.mjs';
 import { createSkillSession } from './skill-session.mjs';
@@ -129,5 +131,7 @@ export function createAccountSessions(api) {
     }
     return [name, own];
   }));
-  return { ...byPlayer, skill, gift, graphics, market, recovery };
+  // Tab in the game starts and stops Tự PK as the player's own buttons do. It isn't a routine and has nothing to show.
+  const pkKey = createPkKey({ pk: byPlayer.pk, recovery, attach: handlers => watchPkKey(api, handlers) });
+  return { ...byPlayer, skill, gift, graphics, market, recovery, pkKey };
 }

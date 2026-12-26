@@ -58,7 +58,7 @@ test('Tự PK starts with the saved settings, players only, shows the fight, and
   await pk.start();
   assert.deepEqual(combat.calls[0], ['start', {
     targetMode: 'playersOnly', mouseMove: false, wholeMap: false, range: 15, playerRange: 15, loot: null, revive: false, townOnDeath: false,
-    oneShot: false, elites: true, tenthKill: false, jumpToPlayers: true, pkJumpStyle: 'retreat', spare, enemies: { names: [], guilds: [] }, switchTargets: false,
+    oneShot: false, elites: true, tenthKill: false, jumpToPlayers: true, pkJumpStyle: 'retreat', spare, enemies: { names: [], guilds: [] }, switchTargets: false, showStatus: true,
   }]);
   assert.equal(pk.busy(), true);
   t.mock.timers.tick(500);
@@ -109,7 +109,7 @@ test('settings are saved normalized, shown at once, and win over a slower read o
   const seen = [];
   pk.subscribe(snap => seen.push(snap.settings));
   await pk.saveSettings({ wholeMap: false, range: 7, jumpToPlayers: 'yes' });
-  const saved = { mouseMove: false, wholeMap: false, range: 7, jumpToPlayers: false, pkJumpStyle: 'around', spare: { guild: false, party: true, spouse: false, names: [] }, enemies: { names: [], guilds: [] }, switchTargets: false };
+  const saved = { mouseMove: false, wholeMap: false, range: 7, jumpToPlayers: false, pkJumpStyle: 'around', spare: { guild: false, party: true, spouse: false, names: [] }, enemies: { names: [], guilds: [] }, switchTargets: false, tabKey: false };
   assert.deepEqual(pk.snapshot().settings, saved);
   assert.deepEqual(seen, [saved]);
   assert.deepEqual(storage.data.pkSettings, saved);

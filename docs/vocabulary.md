@@ -141,7 +141,10 @@ Tự PK reuses Tự Đánh's labels where the idea is the same. Its choices are 
 | English name | Panel label | Code | Players may say |
 | --- | --- | --- | --- |
 | Area: tiles around the start, or the whole map (on by default) | **Phạm vi** (ô), **Toàn bản đồ** | `range`, `wholeMap` | cả map |
-| Mouse-controlled movement: the player steers, with the game's own **Tự động nhảy (F4)** turned on for the run, and Tự PK only picks players in skill reach and casts. Off by default. Small text "bạn lái, Tự PK chọn người và ra chiêu". Not "Tự di chuyển", which would read as moving automatically | **Di chuyển bằng chuột** | `mouseMove` | lái chuột, nhảy theo chuột |
+| Mouse-controlled movement: the player steers, with the game's own **Tự động nhảy (F4)** turned on for the run, and Tự PK only picks players in skill reach and casts. Off by default. Small text "bạn lái, Tự PK chọn người và ra chiêu, chuột phải để đổi người". Not "Tự di chuyển", which would read as moving automatically | **Di chuyển bằng chuột** | `mouseMove` | lái chuột, nhảy theo chuột |
+| Tab key: with it on, pressing Tab in the game starts Tự PK with the saved settings, or stops it. Off by default, since a stray Tab would start a fight. Small text "bấm Tab trong game để bắt đầu hoặc dừng" | **Bật tắt bằng phím Tab** | `tabKey`, `pk-key` | phím tắt PK, bật nhanh |
+| Next target, with **Di chuyển bằng chuột**: a right-click on the map moves to the next player in skill reach and stays on them. Log note **Đổi mục tiêu sang …**; "(đã chọn)" or "đã chọn …" on the on-screen status | **chuột phải để đổi người** | `nextTarget`, `chosen` | đổi mục tiêu tay, chuyển người |
+| On-screen status: a small line over the game while Tự PK runs, with the same text as the panel's status line | **Tự PK · …** | `showStatus` | |
 | Mouse-controlled movement with nobody in reach, status line | **Đang chờ người chơi vào tầm chiêu…** | `steered` | |
 | Mouse-controlled movement when the game's F4 can't be turned on, log note | **Không bật được Tự động nhảy (F4) của game. Hãy tự nhảy bằng Shift + chuột trái.** | `startAssist` | |
 | Keep jumping in fights; also applies to Liên Đấu 3vs3 and Thích Khách, not to **Di chuyển bằng chuột** | **Nhảy liên tục khi PK**, **Kiểu nhảy**: **Quanh mục tiêu**, **Lùi giữ tầm** | `jumpToPlayers`, `pkJumpStyle` | khinh công đuổi, nhảy né |

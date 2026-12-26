@@ -20,14 +20,14 @@ function memoryStorage(initial = {}) {
 test('Tự PK defaults to the whole map, 20 tiles, no jumping, and sparing the party', async () => {
   const { DEFAULT_PK_SETTINGS, normalizePkSettings } = await load;
   assert.deepEqual(normalizePkSettings(), {
-    mouseMove: false, wholeMap: true, range: 20, jumpToPlayers: false, pkJumpStyle: 'around', spare: { guild: false, party: true, spouse: false, names: [] }, enemies: { names: [], guilds: [] }, switchTargets: false,
+    mouseMove: false, wholeMap: true, range: 20, jumpToPlayers: false, pkJumpStyle: 'around', spare: { guild: false, party: true, spouse: false, names: [] }, enemies: { names: [], guilds: [] }, switchTargets: false, tabKey: false,
   });
   assert.deepEqual(normalizePkSettings(), DEFAULT_PK_SETTINGS);
 });
 
 test('malformed values fall back field by field, and names split as in Tự Đánh', async () => {
   const { DEFAULT_PK_SETTINGS, normalizePkSettings } = await load;
-  assert.deepEqual(normalizePkSettings({ mouseMove: 'yes', wholeMap: 'no', range: 101, jumpToPlayers: 1, pkJumpStyle: 'up', spare: 7, enemies: 'x', switchTargets: 1 }), DEFAULT_PK_SETTINGS);
+  assert.deepEqual(normalizePkSettings({ mouseMove: 'yes', wholeMap: 'no', range: 101, jumpToPlayers: 1, pkJumpStyle: 'up', spare: 7, enemies: 'x', switchTargets: 1, tabKey: 'on' }), DEFAULT_PK_SETTINGS);
   assert.equal(normalizePkSettings({ range: 0 }).range, 20);
   assert.equal(normalizePkSettings({ range: 2.5 }).range, 20);
   assert.equal(normalizePkSettings({ range: 100 }).range, 100);
@@ -43,12 +43,12 @@ test('Bắt đầu sends players only, never monsters, drops, or a revive, with 
   const spare = { guild: true, party: false, spouse: false, names: ['Bạn'] };
   assert.deepEqual(pkStartSettings({ wholeMap: false, range: 12, jumpToPlayers: true, pkJumpStyle: 'retreat', spare }), {
     targetMode: 'playersOnly', mouseMove: false, wholeMap: false, range: 12, playerRange: 12, loot: null, revive: false, townOnDeath: false,
-    oneShot: false, elites: true, tenthKill: false, jumpToPlayers: true, pkJumpStyle: 'retreat', spare, enemies: { names: [], guilds: [] }, switchTargets: false,
+    oneShot: false, elites: true, tenthKill: false, jumpToPlayers: true, pkJumpStyle: 'retreat', spare, enemies: { names: [], guilds: [] }, switchTargets: false, showStatus: true,
   });
   assert.deepEqual(pkStartSettings(), {
     targetMode: 'playersOnly', mouseMove: false, wholeMap: true, range: 20, playerRange: 20, loot: null, revive: false, townOnDeath: false,
     oneShot: false, elites: true, tenthKill: false, jumpToPlayers: false, pkJumpStyle: 'around',
-    spare: { guild: false, party: true, spouse: false, names: [] }, enemies: { names: [], guilds: [] }, switchTargets: false,
+    spare: { guild: false, party: true, spouse: false, names: [] }, enemies: { names: [], guilds: [] }, switchTargets: false, showStatus: true,
   });
 });
 
@@ -102,10 +102,15 @@ test('Đổi mục tiêu liên tục reaches Tự PK, and stays out of Liên Đ�
   }
 });
 
+test('Bật tắt bằng phím Tab stays with the panel and never reaches a fight', async () => {
+  const { pkStartSettings } = await load;
+  assert.equal('tabKey' in pkStartSettings({ tabKey: true }), false);
+});
+
 test('saved settings round-trip, normalized', async () => {
   const { loadPkSettings, savePkSettings } = await load;
   const storage = memoryStorage();
-  const settings = { mouseMove: true, wholeMap: false, range: 35, jumpToPlayers: true, pkJumpStyle: 'retreat', spare: { guild: true, party: false, spouse: true, names: ['A'] }, enemies: { names: ['B'], guilds: ['C'] }, switchTargets: true };
+  const settings = { mouseMove: true, wholeMap: false, range: 35, jumpToPlayers: true, pkJumpStyle: 'retreat', spare: { guild: true, party: false, spouse: true, names: ['A'] }, enemies: { names: ['B'], guilds: ['C'] }, switchTargets: true, tabKey: true };
   await savePkSettings(storage, { ...settings, extra: true });
   assert.deepEqual(storage.data.pkSettings, settings);
   assert.deepEqual(await loadPkSettings(storage), settings);
@@ -119,7 +124,7 @@ test('an account without Tự PK settings is seeded once from Tự Đánh\'s, an
   };
   const storage = memoryStorage({ trainingSettings: training });
   const seeded = {
-    mouseMove: false, wholeMap: true, range: 30, jumpToPlayers: true, pkJumpStyle: 'retreat', spare: { guild: true, party: false, spouse: true, names: ['Bạn'] }, enemies: { names: [], guilds: [] }, switchTargets: false,
+    mouseMove: false, wholeMap: true, range: 30, jumpToPlayers: true, pkJumpStyle: 'retreat', spare: { guild: true, party: false, spouse: true, names: ['Bạn'] }, enemies: { names: [], guilds: [] }, switchTargets: false, tabKey: false,
   };
   assert.deepEqual(await loadPkSettings(storage), seeded);
   assert.deepEqual(storage.data.pkSettings, seeded);

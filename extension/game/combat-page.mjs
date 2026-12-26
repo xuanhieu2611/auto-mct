@@ -7,7 +7,7 @@ export function combatPage(command, origin, characterId, runId, settings = {}) {
     targetMode = 'monsters', loot = null, range = 20, playerRange = range, revive = false, oneShot: requestedOneShot = false, elites = true,
     jumpToPlayers = false, pkJumpStyle = 'around', interceptName = '', spare = 'none', leaseMs = 2000, map = null, runsHidden = false, townOnDeath = false,
     moneyFirst = false, wholeMap = false, bossSpacing = false, quarry = null, prey = null, bossFirst = false, tenthKill = false, singleTarget = false, expPill = false, repairStone = false,
-    oneShotWalk = 'loop', lootAside = null, home = null, mouseMove = false, enemies = null, switchTargets = false,
+    oneShotWalk = 'loop', lootAside = null, home = null, mouseMove = false, enemies = null, switchTargets = false, showStatus = false,
   } = settings ?? {};
   const key = Symbol.for('auto-mct.combat-run');
   const now = () => performance.now();
@@ -122,6 +122,8 @@ export function combatPage(command, origin, characterId, runId, settings = {}) {
   // Đổi mục tiêu liên tục, for Tự PK: each attack goes to a different player in reach (see pkRound).
   if (typeof switchTargets !== 'boolean') return report('Cài đặt Đổi mục tiêu liên tục không hợp lệ.');
   if (switchTargets && (!playersOnly || prey || bossFirst)) return report('Đổi mục tiêu liên tục chỉ dùng cho Tự PK.');
+  // A small line over the game with the status, for a player who looks at the game and not at the panel.
+  if (typeof showStatus !== 'boolean') return report('Cài đặt hiện trạng thái không hợp lệ.');
   // Older callers (including the arena) can still send a single rule.
   const spareRules = spare === 'none' ? {} : spare === 'guild' || spare === 'party' ? { [spare]: true } : spare;
   if (!spareRules || typeof spareRules !== 'object' || Array.isArray(spareRules)
@@ -639,6 +641,8 @@ export function combatPage(command, origin, characterId, runId, settings = {}) {
     if (shotFrame !== null) cancelAnimationFrame(shotFrame);
     window.removeEventListener('click', manualClick, true);
     window.removeEventListener('keydown', manualKey, true);
+    if (mouseMove) window.removeEventListener('mousedown', rightClick, true);
+    statusLine?.remove();
     if (hasInputEvents) {
       bus.off('self:walk', onWalk);
       bus.off('self:jump', onJump);
@@ -651,6 +655,15 @@ export function combatPage(command, origin, characterId, runId, settings = {}) {
     window.removeEventListener('pagehide', pageHidden);
     if (retreat && game.route === retreat.route && !guard() && client.socket?.open === true) game.haltHere();
     if (assistStarted && game.trochien?.general === assist && assist.on(1)) assist.set(1, false, false);
+  }
+  // Clicks go through the line. It sits between the character and the game's skill bar, over the map but under H5's
+  // windows, which are all inside #ui (z-index 10).
+  const statusLine = showStatus ? document.createElement('div') : null;
+  function showLine() {
+    if (!statusLine || !active) return;
+    const name = chosen && (chosen.name || targetLabel);
+    const text = `Tự PK · ${message}${!chosen ? '' : target === chosen && message.includes(name) ? ' (đã chọn)' : ` · đã chọn ${name}`}`;
+    if (statusLine.textContent !== text) statusLine.textContent = text;
   }
   // Di chuyển bằng chuột moves with the game's own Tự động nhảy (F4), turned on without saving it to the account.
   function startAssist() {
@@ -1133,18 +1146,52 @@ export function combatPage(command, origin, characterId, runId, settings = {}) {
     return fresh.length ? fresh : others.length ? others : near;
   }
 
+  function pkLowest(at, actors, currentWeight = 0.6) {
+    const low = actor => finite(actor.maxHp, 1) && finite(actor.hp) && actor.hp / actor.maxHp < 0.35;
+    let least = null, leastScore = Infinity;
+    for (const actor of actors) {
+      const score = distance(player.tx, player.ty, actor) * (pkHitRecently(actor, at) ? 0.35 : 1)
+        * (actor === target ? currentWeight : 1) * (low(actor) ? 0.7 : 1);
+      if (score < leastScore) { least = actor; leastScore = score; }
+    }
+    return least;
+  }
+
+  // Di chuyển bằng chuột: a right-click on the map moves to the next player an attack reaches, by the same score with
+  // listed enemies first, and passes each of them once before starting over. Whoever it lands on stays the target until
+  // they can't be attacked any more, whatever the score, the enemy list, or Đổi mục tiêu liên tục says (see steered).
+  let chosen = null;
+  const passed = new Set();
+  function release() {
+    chosen = null;
+    passed.clear();
+  }
+  // H5 answers only the left button on its map canvas, so the right one is free there. Its windows use it themselves.
+  function rightClick(event) {
+    if (event.isTrusted && event.button === 2 && event.target?.id === 'game' && !player.dead) nextTarget();
+  }
+  function nextTarget() {
+    const at = now();
+    const attacks = skills();
+    const near = scene.list.filter(actor => valid(actor) && isPlayer(actor) && !(blocked.get(actor) > at)
+      && attacks.some(({ known }) => inReach(known.def, actor)));
+    const current = chosen ?? target;
+    if (current) passed.add(current);
+    if (near.every(actor => passed.has(actor))) for (const actor of near) passed.delete(actor);
+    const others = near.filter(actor => actor !== current);
+    // With no one else in reach, the current one is kept, now as the player's choice.
+    const fresh = others.length ? others.filter(actor => !passed.has(actor)) : near;
+    if (!fresh.length) return;
+    const foes = fresh.filter(isEnemy);
+    chosen = pkLowest(at, foes.length ? foes : fresh);
+    passed.add(chosen);
+    if (chosen !== current) note(`Đổi mục tiêu sang ${chosen.name || targetLabel}.`);
+    reactNow();
+  }
+
   function pkPick(at, canHitNow, canChase, reachable) {
     for (const actor of pkStruck) if (scene.chars.get(actor.id) !== actor) pkStruck.delete(actor);
-    const low = actor => finite(actor.maxHp, 1) && finite(actor.hp) && actor.hp / actor.maxHp < 0.35;
-    const lowest = (actors, currentWeight = 0.6) => {
-      let least = null, leastScore = Infinity;
-      for (const actor of actors) {
-        const score = distance(player.tx, player.ty, actor) * (pkHitRecently(actor, at) ? 0.35 : 1)
-          * (actor === target ? currentWeight : 1) * (low(actor) ? 0.7 : 1);
-        if (score < leastScore) { least = actor; leastScore = score; }
-      }
-      return least;
-    };
+    const lowest = (actors, currentWeight) => pkLowest(at, actors, currentWeight);
     const best = enemiesOnly => {
       const rivals = scene.list.filter(actor => valid(actor) && isPlayer(actor) && reachable(actor) && (!enemiesOnly || isEnemy(actor)));
       const near = rivals.filter(canHitNow);
@@ -2130,8 +2177,12 @@ export function combatPage(command, origin, characterId, runId, settings = {}) {
   }
 
   // Di chuyển bằng chuột: a whole tick of it, in place of everything that walks, jumps, or picks up. The player steers,
-  // mostly with the game's Tự động nhảy (F4), and this only casts at whoever a ready attack reaches from here.
+  // mostly with the game's Tự động nhảy (F4), and this only casts at whoever a ready attack reaches from here. A player
+  // chosen with a right-click gets every attack that reaches them, and one about to be ready is waited for. Only when
+  // none does is someone else attacked, until the chosen one is back in reach.
+  const chosenWaitMs = 1500;
   function steered(at) {
+    if (chosen && !valid(chosen)) release();
     // The player clicked someone to move, and the client would walk up to them and keep attacking.
     if (game.autoAttack) game.setTarget(null);
     settleCast(at);
@@ -2153,7 +2204,9 @@ export function combatPage(command, origin, characterId, runId, settings = {}) {
       return;
     }
     const readyAttacks = affordable.filter(ready);
-    const next = pick(at, readyAttacks);
+    const held = chosen && !(blocked.get(chosen) > at)
+      && affordable.some(({ known }) => inReach(known.def, chosen) && known.cdEnd - game.nowMs <= chosenWaitMs);
+    const next = held ? chosen : pick(at, readyAttacks);
     // The current target stays while the attacks that reach them cool down.
     if (!next && valid(target) && affordable.some(({ known }) => inReach(known.def, target))) {
       message = fighting(at);
@@ -2164,7 +2217,9 @@ export function combatPage(command, origin, characterId, runId, settings = {}) {
       message = 'Đang chờ người chơi vào tầm chiêu…';
       return;
     }
-    if (selectTarget(at)) cast(nextInRotation(readyAttacks.filter(({ known }) => inReach(known.def, target))), at);
+    if (!selectTarget(at)) return;
+    const usable = readyAttacks.filter(({ known }) => inReach(known.def, target));
+    if (usable.length) cast(nextInRotation(usable), at);
   }
 
   function tick() {
@@ -2467,6 +2522,7 @@ export function combatPage(command, origin, characterId, runId, settings = {}) {
       note(`Bỏ qua một nhịp vì lỗi: ${error?.message ?? error}`);
       if (lastTick - errorSince >= errorLimitMs) stop('Trạng thái chiến đấu đã thay đổi. Tự Đánh đã dừng.');
     }
+    showLine();
   }
 
   // The phó bản HUD, from the server's dungeon state. Đã hạ counts every kill on the map, bosses
@@ -2590,7 +2646,16 @@ export function combatPage(command, origin, characterId, runId, settings = {}) {
   window.addEventListener('pagehide', pageHidden);
   note(arriving ? `Đang về chỗ luyện ${anchorX}, ${anchorY}. Đánh trên đường đi.` : `Bắt đầu tại ${anchorX}, ${anchorY}.`, true);
   timer = setInterval(runTick, 80);
-  if (mouseMove) startAssist();
+  if (mouseMove) {
+    window.addEventListener('mousedown', rightClick, true);
+    startAssist();
+  }
+  if (statusLine) {
+    statusLine.style.cssText = 'position:fixed;left:50%;bottom:140px;transform:translateX(-50%);z-index:5;pointer-events:none;'
+      + 'max-width:80%;padding:4px 12px;border-radius:4px;background:#000000a6;color:#ffd34d;font:13px/1.4 sans-serif;white-space:nowrap;overflow:hidden;text-overflow:ellipsis';
+    showLine();
+    document.body.append(statusLine);
+  }
   // The panel can remember the training spot to walk back to.
   const info = scene.info;
   const spot = info?.id === sceneId && Number.isSafeInteger(anchorX) && Number.isSafeInteger(anchorY)

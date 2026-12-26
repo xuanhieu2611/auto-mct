@@ -13,6 +13,8 @@ export const DEFAULT_PK_SETTINGS = Object.freeze({
   spare: Object.freeze({ guild: false, party: true, spouse: false, names: Object.freeze([]) }),
   enemies: Object.freeze({ names: Object.freeze([]), guilds: Object.freeze([]) }),
   switchTargets: false,
+  // Tab in the game starts and stops Tự PK (runner/pk-key.mjs).
+  tabKey: false,
 });
 
 export function normalizePkSettings(raw) {
@@ -27,6 +29,7 @@ export function normalizePkSettings(raw) {
     spare: spareChoice(settings.spare, defaults.spare.party),
     enemies: { names: spareNames(settings.enemies?.names), guilds: spareNames(settings.enemies?.guilds) },
     switchTargets: typeof settings.switchTargets === 'boolean' ? settings.switchTargets : defaults.switchTargets,
+    tabKey: typeof settings.tabKey === 'boolean' ? settings.tabKey : defaults.tabKey,
   };
 }
 
@@ -37,7 +40,7 @@ export function pkStartSettings(saved) {
   const { mouseMove, wholeMap, range, jumpToPlayers, pkJumpStyle, spare, enemies, switchTargets } = normalizePkSettings(saved);
   return {
     targetMode: 'playersOnly', mouseMove, wholeMap: mouseMove || wholeMap, range, playerRange: range,
-    loot: null, revive: false, townOnDeath: false, oneShot: false, elites: true, tenthKill: false, jumpToPlayers: jumpToPlayers && !mouseMove, pkJumpStyle, spare, enemies, switchTargets,
+    loot: null, revive: false, townOnDeath: false, oneShot: false, elites: true, tenthKill: false, jumpToPlayers: jumpToPlayers && !mouseMove, pkJumpStyle, spare, enemies, switchTargets, showStatus: true,
   };
 }
 

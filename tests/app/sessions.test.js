@@ -164,7 +164,7 @@ function fakeModules() {
         stop: () => session.notify({ phase: 'off', message: 'stopped', link: 'online' }),
         close() {},
       }));
-      const sessions = { training, pk, dungeon, mission, skill, escort, assassin, arena, gift, daily, graphics, market, recovery };
+      const sessions = { training, pk, dungeon, mission, skill, escort, assassin, arena, gift, daily, graphics, market, recovery, pkKey: { close() { sessions.pkKey.closed = true; } } };
       created.push(sessions);
       apis.push(api);
       return sessions;

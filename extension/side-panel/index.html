@@ -243,11 +243,19 @@
 
               <div id="pk-quick" class="quick">
                 <div class="row">
-                  <span class="row-label"><label for="pk-mouse-move"><span>Di chuyển bằng chuột<small>bạn lái, Tự PK chọn người và ra chiêu</small></span></label>
+                  <span class="row-label"><label for="pk-mouse-move"><span>Di chuyển bằng chuột<small>bạn lái, Tự PK chọn người và ra chiêu, chuột phải để đổi người</small></span></label>
                     <button type="button" class="q" aria-expanded="false" aria-controls="pk-mouse-move-note" aria-label="Giải thích di chuyển bằng chuột">?</button>
                   </span>
                   <input id="pk-mouse-move" class="switch" type="checkbox" role="switch" aria-describedby="pk-mouse-move-note">
-                  <p id="pk-mouse-move-note" class="hint" hidden>Bạn lái nhân vật bằng chuột, Tự PK không bao giờ tự di chuyển nhân vật. Bắt đầu sẽ bật Tự động nhảy (F4) của game để nhảy theo con trỏ chuột, và Dừng trả lại như cũ. Trong lúc chạy, bạn vẫn bấm F4 để tắt hoặc bật nhảy. Tự PK chỉ đánh người chơi trong tầm chiêu, khi bạn đứng yên hoặc đang trên không, không ra chiêu khi bạn đang đi bộ. Tab game phải đang mở ở phía trước.</p>
+                  <p id="pk-mouse-move-note" class="hint" hidden>Bạn lái nhân vật bằng chuột, Tự PK không bao giờ tự di chuyển nhân vật. Bắt đầu sẽ bật Tự động nhảy (F4) của game để nhảy theo con trỏ chuột, và Dừng trả lại như cũ. Trong lúc chạy, bạn vẫn bấm F4 để tắt hoặc bật nhảy. Tự PK chỉ đánh người chơi trong tầm chiêu, khi bạn đứng yên hoặc đang trên không, không ra chiêu khi bạn đang đi bộ. Bấm chuột phải vào bất kỳ đâu trên bản đồ để đổi sang người kế tiếp trong tầm: Tự PK đánh người đó tới khi họ chết, được bảo vệ hoặc rời khỏi tầm nhìn, rồi lại tự chọn. Người đó ra khỏi tầm chiêu thì Tự PK đánh người khác, và quay lại khi họ vào tầm. Tab game phải đang mở ở phía trước.</p>
+                </div>
+
+                <div class="row">
+                  <span class="row-label"><label for="pk-tab-key"><span>Bật tắt bằng phím Tab<small>bấm Tab trong game để bắt đầu hoặc dừng</small></span></label>
+                    <button type="button" class="q" aria-expanded="false" aria-controls="pk-tab-key-note" aria-label="Giải thích bật tắt bằng phím Tab">?</button>
+                  </span>
+                  <input id="pk-tab-key" class="switch" type="checkbox" role="switch" aria-describedby="pk-tab-key-note">
+                  <p id="pk-tab-key-note" class="hint" hidden>Đang ở trong game, bấm Tab để bắt đầu Tự PK với các lựa chọn đã lưu, bấm lại để dừng, giống nút Bắt đầu và Dừng. Không cần mở mục này trước. Khi bạn đang gõ chữ, Tab không bật Tự PK. Nếu một chức năng khác đang chạy, hãy dừng nó trước. Với tiện ích Chrome, bảng Auto MCT phải đang mở.</p>
                 </div>
 
                 <div class="row" id="pk-range-row" hidden>

@@ -73,7 +73,7 @@ async function mount(session, { otherBusy = () => false, holder = () => null } =
 
 test('the saved settings load, each change saves them all, and Bắt đầu starts the session', async () => {
   const session = await fakeSession({
-    settings: { mouseMove: false, wholeMap: false, range: 12, jumpToPlayers: true, pkJumpStyle: 'retreat', spare: { guild: true, party: false, spouse: false, names: ['Bạn', 'Bè'] }, enemies: { names: ['Địch'], guilds: ['Bang A', 'Bang B'] }, switchTargets: true },
+    settings: { mouseMove: false, wholeMap: false, range: 12, jumpToPlayers: true, pkJumpStyle: 'retreat', spare: { guild: true, party: false, spouse: false, names: ['Bạn', 'Bè'] }, enemies: { names: ['Địch'], guilds: ['Bang A', 'Bang B'] }, switchTargets: true, tabKey: true },
   });
   const { byId, options, change } = await mount(session);
   assert.equal(byId('pk-whole-map').checked, false);
@@ -87,6 +87,7 @@ test('the saved settings load, each change saves them all, and Bắt đầu star
   assert.equal(byId('pk-enemy-names').value, 'Địch');
   assert.equal(byId('pk-enemy-guilds').value, 'Bang A, Bang B');
   assert.equal(byId('pk-switch-targets').checked, true);
+  assert.equal(byId('pk-tab-key').checked, true);
   assert.equal(byId('start-pk').disabled, false);
 
   byId('pk-whole-map').checked = true;
@@ -99,7 +100,7 @@ test('the saved settings load, each change saves them all, and Bắt đầu star
   change();
   assert.deepEqual(session.saves.at(-1), {
     mouseMove: false, wholeMap: true, range: 12, jumpToPlayers: false, pkJumpStyle: 'retreat', spare: { guild: true, party: true, spouse: false, names: ['Ba', 'Bốn'] },
-    enemies: { names: ['Năm', 'Sáu'], guilds: [] }, switchTargets: false,
+    enemies: { names: ['Năm', 'Sáu'], guilds: [] }, switchTargets: false, tabKey: true,
   });
   assert.equal(byId('pk-range-row').hidden, true);
   assert.equal(byId('pk-jump-style-row').hidden, true);

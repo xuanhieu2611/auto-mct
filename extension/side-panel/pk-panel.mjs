@@ -19,6 +19,7 @@ export function mountPkPanel({ document, api, session, clipboard, otherBusy, hol
   const players = byId('pk-players');
   const live = byId('pk-live');
   const mouseMove = byId('pk-mouse-move');
+  const tabKey = byId('pk-tab-key');
   const wholeMapRow = byId('pk-whole-map-row');
   const wholeMap = byId('pk-whole-map');
   const rangeRow = byId('pk-range-row');
@@ -42,7 +43,7 @@ export function mountPkPanel({ document, api, session, clipboard, otherBusy, hol
       jumpToPlayers: jumpToPlayers.checked, pkJumpStyle: pkJumpStyle.value,
       spare: { ...Object.fromEntries(spareOptions.map(option => [option.value, option.checked])), names: spareNames(spareNamesInput.value) },
       enemies: { names: spareNames(enemyNames.value), guilds: spareNames(enemyGuilds.value) },
-      switchTargets: switchTargets.checked,
+      switchTargets: switchTargets.checked, tabKey: tabKey.checked,
     };
   }
   function applySettings(saved) {
@@ -56,6 +57,7 @@ export function mountPkPanel({ document, api, session, clipboard, otherBusy, hol
     enemyNames.value = saved.enemies.names.join(', ');
     enemyGuilds.value = saved.enemies.guilds.join(', ');
     switchTargets.checked = saved.switchTargets;
+    tabKey.checked = saved.tabKey;
   }
   // Rows [label, parts] for the copied log. Every part can hit players, so none is marked. Di chuyển bằng chuột uses
   // neither the area nor the jumps, so it stands in for them.
@@ -81,7 +83,7 @@ export function mountPkPanel({ document, api, session, clipboard, otherBusy, hol
   function sync() {
     const running = session.busy();
     const locked = running || otherBusy();
-    for (const control of [mouseMove, wholeMap, range, jumpToPlayers, enemyNames, enemyGuilds, spareNamesInput, switchTargets, ...spareOptions]) control.disabled = locked;
+    for (const control of [mouseMove, tabKey, wholeMap, range, jumpToPlayers, enemyNames, enemyGuilds, spareNamesInput, switchTargets, ...spareOptions]) control.disabled = locked;
     wholeMapRow.hidden = mouseMove.checked;
     rangeRow.hidden = mouseMove.checked || wholeMap.checked;
     pkJumpStyleRow.hidden = !jumpToPlayers.checked;

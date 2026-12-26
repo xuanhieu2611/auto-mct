@@ -165,6 +165,7 @@ if (chrome.host?.showAccounts) {
   window.addEventListener('pagehide', () => {
     // Nothing goes on again, and Hàng ngày first, so it starts no step after the one that stops.
     sessions.recovery.stop();
+    sessions.pkKey.close();
     sessions.daily.stop();
     sessions.skill.stopAuto();
     void sessions.training.stop();

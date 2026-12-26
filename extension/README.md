@@ -122,12 +122,13 @@ Filtered pickup uses the client's item definitions and skips items it can't yet 
 1. Turn off the game's built-in **Tự Đánh**, put attack skills on hotbar keys **1–0**, and set the game's PK mode to the one that lets you attack whom you want.
 2. Choose the settings on **Luyện**, with **Tự PK** picked: **Di chuyển bằng chuột**, or **Toàn bản đồ** or **Phạm vi**, and the **Người chơi** box. Tự PK has no Cài đặt section. They save as you change them and lock while Tự PK runs. An account that has none yet starts with its Tự Đánh range, jump, and spare choices, once, and with **Toàn bản đồ** on unless Tự Đánh fought only players with it off; after that the two are separate.
    - **Di chuyển bằng chuột** (off by default): you steer with the mouse, and Tự PK only picks players and casts. See [below](#steer-with-the-mouse). It hides **Toàn bản đồ** and **Phạm vi**, which it doesn't use, and keeps their saved values.
+   - **Bật tắt bằng phím Tab** (off by default): press Tab in the game to start or stop Tự PK. See [below](#start-and-stop-with-tab).
    - **Toàn bản đồ** (on by default): every player in sight anywhere on the current map can be chased. Off, **Phạm vi** (1 to 100 tiles, 20 by default) keeps fights within that many tiles of the starting tile on each axis, and with nobody to fight it waits on the spot.
    - **Nhảy liên tục khi PK** (off by default) with **Kiểu nhảy**: **Quanh mục tiêu** or **Lùi giữ tầm**, as described for [Tự Đánh](#try-custom-tự-đánh). Liên Đấu 3vs3 and Thích Khách jump with these too. **Di chuyển bằng chuột** doesn't.
    - **Kẻ thù theo tên** and **Kẻ thù theo bang hội** (empty by default): players to fight before anyone else, by character name or guild name, separated by commas. A name must match exactly, including capitals and accents. Anyone who is also spared stays spared. Liên Đấu 3vs3 and Thích Khách don't use the list. It is separate from Tự Đánh's **Chặn nhân vật theo tên**, which guards a training spot.
    - **Chừa bang hội**, **Chừa tổ đội** (on by default), **Chừa phu thê**, and **Chừa theo tên**, as in Tự Đánh: spared players are never targeted, chased, jumped at, or fought back.
    - **Đổi mục tiêu liên tục** (off by default): each attack goes to a different player in reach. It puts pressure on many people in a big fight, but each one dies more slowly, so leave it off for small fights. Liên Đấu 3vs3 and Thích Khách don't use it.
-3. Click **Bắt đầu Tự PK** at the bottom of Luyện, and **Dừng Tự PK** to end it. The status line, the **Nhật ký** with its **Sao chép nhật ký**, and pausing for your own input work as in Tự Đánh. With **Di chuyển bằng chuột**, your input never pauses it.
+3. Click **Bắt đầu Tự PK** at the bottom of Luyện, and **Dừng Tự PK** to end it. The status line, the **Nhật ký** with its **Sao chép nhật ký**, and pausing for your own input work as in Tự Đánh. With **Di chuyển bằng chuột**, your input never pauses it. While Tự PK runs, a small line over the game shows the same status, starting with **Tự PK ·**, so you can follow it with the panel hidden.
 
 What it does:
 
@@ -140,6 +141,16 @@ What it does:
 - When the server refuses an attack with "Trạng thái hòa bình, không thể tấn công", it skips that player for 30 minutes, as Tự Đánh does. In a Liên Đấu 3vs3 match (Vân Đài and Thập Tự), where the shield after the arena's revive goes within about 5 seconds, it skips them for only 5 seconds: it fights another player in sight meanwhile, and with nobody else it stands where it is and waits, status **Đang chờ … hết Trạng thái hòa bình…**, then attacks them again. In a match it also waits like this for a player whose protection ends within 10 seconds, instead of searching away from them.
 - It doesn't revive or walk back on its own: after a death it waits for the game's revive, as in Liên Đấu 3vs3, or for yours, and fights on once the character stands up on the same map. Going back to town ends it. It picks up nothing and spends nothing.
 
+### Start and stop with Tab
+
+With **Bật tắt bằng phím Tab** on, pressing Tab in the game does what **Bắt đầu Tự PK** and **Dừng Tự PK** do, with the saved settings, whatever tab the panel shows:
+
+- It works while the game has the keyboard focus, and not while you type in the game's chat or another text box, or with Ctrl, Shift, Alt, or Cmd held. H5 has no use for Tab.
+- It never takes over from another routine. If one runs, or waits to reconnect, or Tự PK can't start for any other reason, a line over the game says why for 4 seconds.
+- If Tự PK itself waits to go on after a lost connection, Tab ends that wait.
+- A new map still ends the run. Press Tab again there.
+- In the desktop app it also works with the panel hidden. In Chrome, the panel must be open, since closing it ends every routine. After the game page loads or reloads, Tab can take up to 2 seconds to work.
+
 ### Steer with the mouse
 
 With **Di chuyển bằng chuột** on:
@@ -149,9 +160,11 @@ With **Di chuyển bằng chuột** on:
 - Tự PK never walks, stops, or jumps the character. It attacks only a player a ready attack reaches from where the character is, picked as described above, and doesn't chase or search, so a listed enemy goes first only when in reach. With nobody in reach the status is **Đang chờ người chơi vào tầm chiêu…**.
 - It casts while the character stands still or is in the air. It doesn't cast while the character walks on foot, since the game stops a walk to cast.
 - Clicking a player only moves you: Tự PK ends the game's own attack on them, and goes on picking by itself.
+- **Right-click anywhere on the map** to move to the next player: the one with the lowest score (see above) among those one of your attacks reaches, listed enemies first. Each further right-click goes to someone you haven't been to yet, and once everyone in reach had a turn, it starts over. With nobody else in reach, it keeps the current one.
+- The player you moved to stays the target over the score, the **Kẻ thù** lists, and **Đổi mục tiêu liên tục**, until they die, are protected, or leave your sight. Then Tự PK picks by itself again. When none of your attacks that are ready within 1.5 seconds reaches them, it attacks someone else, and returns to them once one does. The line over the game marks them with **(đã chọn)**, or **đã chọn …** while it attacks someone else.
 - Keep the game tab in front, since the game jumps toward the pointer on its page.
 
-Tự PK, with **Di chuyển bằng chuột**, the **Kẻ thù** lists, and **Đổi mục tiêu liên tục**, has only run in fixture tests.
+Tự PK, with **Di chuyển bằng chuột** and its right-click, **Bật tắt bằng phím Tab**, the **Kẻ thù** lists, and **Đổi mục tiêu liên tục**, has only run in fixture tests.
 
 ## Clear a phó bản
 

@@ -15,6 +15,7 @@ const modules = Promise.all([
   import('../../app/extension-scripts.mjs'),
   import('../../app/storage.mjs'),
   import('../../extension/game/watch-skill-notices.mjs'),
+  import('../../extension/game/watch-pk-key.mjs'),
   import('../../extension/game/broadcast-filter.mjs'),
 ]).then(loaded => Object.assign({}, ...loaded));
 const later = fn => setImmediate(fn);
@@ -30,16 +31,20 @@ function gamePage(api, key) {
   const rootAttributes = new Set();
   const feed = { children: [] };
   const ui = { querySelector: () => feed };
+  const lines = [];
   const document = {
     visibilityState: 'visible',
+    activeElement: null,
+    body: { append: node => lines.push(node) },
     documentElement: { toggleAttribute: (name, on) => (on ? rootAttributes.add(name) : rootAttributes.delete(name)) },
     head: { append() {} },
-    createElement: () => ({ textContent: '' }),
+    createElement: () => ({ textContent: '', style: {}, remove() { if (lines.includes(this)) lines.splice(lines.indexOf(this), 1); } }),
     getElementById: id => (id === 'ui' ? ui : null),
     querySelectorAll: () => [notice('Already ready')],
   };
   const context = vm.createContext({
     [key]: api,
+    setTimeout, clearTimeout,
     chrome: { builtIn: true },
     location: { pathname: '/choi/' },
     document,
@@ -51,7 +56,7 @@ function gamePage(api, key) {
     },
   });
   return {
-    context, handlers,
+    context, handlers, document, lines,
     mutate: records => { for (const observer of observers) if (observer.target === document.documentElement) observer.fn(records); },
     hiding: () => rootAttributes.has('data-mct-hide-broadcasts'),
   };
@@ -171,6 +176,47 @@ test('a port the page has no listener for ends with Chrome\'s error', async () =
   const port = api.tabs.connect(7, { name: 'mct-skill-notices' });
   const lastError = await new Promise(resolve => port.onDisconnect.addListener(() => resolve(api.runtime.lastError)));
   assert.deepEqual(lastError, { message: 'Could not establish connection. Receiving end does not exist.' });
+});
+
+test('Tab in the game reaches the session, but not while typing, with other keys held, or once the watch ends', async () => {
+  const { m, api, page, ports } = await app();
+  let presses = 0;
+  const stops = [];
+  const watch = await m.watchPkKey(api, { onPress: () => { presses++; }, onStop: reason => stops.push(reason) });
+  const field = { closest: () => ({}) };
+  const map = { closest: () => null };
+  const tab = (data = {}) => {
+    let prevented = false;
+    page.handlers.keydown?.({ isTrusted: true, code: 'Tab', target: map, preventDefault: () => { prevented = true; }, ...data });
+    return prevented;
+  };
+  assert.equal(tab(), true, 'the focus stays on the game');
+  assert.equal(tab({ repeat: true }), true);
+  for (const data of [{ isTrusted: false }, { code: 'KeyT' }, { ctrlKey: true }, { shiftKey: true }, { altKey: true }, { metaKey: true }, { target: field }]) {
+    assert.equal(tab(data), false, JSON.stringify(data));
+  }
+  page.document.activeElement = field;
+  assert.equal(tab(), false);
+  page.document.activeElement = null;
+  await settle();
+  assert.equal(presses, 1);
+
+  watch.say('Hãy dừng nó trước.');
+  await settle();
+  assert.deepEqual(page.lines.map(({ textContent }) => textContent), ['Hãy dừng nó trước.']);
+  watch.hush();
+  await settle();
+  assert.deepEqual(page.lines, []);
+  assert.equal(await watch.current(), true);
+
+  watch.close();
+  await settle();
+  assert.equal(tab(), false);
+  const again = await m.watchPkKey(api, { onPress: () => {}, onStop: reason => stops.push(reason) });
+  ports.pageGone();
+  await settle();
+  assert.deepEqual(stops, ['Tab game đã ngắt kết nối.']);
+  again.close();
 });
 
 test('the broadcast filter reads the saved switch and follows the panel\'s changes', async () => {

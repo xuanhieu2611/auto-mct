@@ -354,6 +354,7 @@ export function createSessionHost({ modules, post, version = '' }) {
           for (const off of entry.detach) off();
           stopAll(entry.sessions);
           entry.sessions.recovery.close();
+          entry.sessions.pkKey.close();
           void entry.sessions.graphics.end();
           return;
       }
