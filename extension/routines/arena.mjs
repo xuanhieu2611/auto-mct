@@ -60,7 +60,7 @@ export function normalizeArenaSettings(raw) {
     drops: settings.drops !== false,
     claim: settings.claim !== false,
     loot: settings.loot === true,
-    sort: settings.sort === true,
+    sort: settings.sort !== false,
     stopAtLimit: settings.stopAtLimit !== false,
   };
 }

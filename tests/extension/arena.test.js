@@ -22,12 +22,13 @@ const OPEN = Date.UTC(2026, 11, 20, 3, 0);
 
 test('the choices are normalized to Làm đội trưởng and the switches, and old saved names are dropped', () => {
   const settings = normalizeArenaSettings({ leader: LEADER, members: MEMBERS, lead: 'yes', loot: 'yes', stopAtLimit: false });
-  assert.deepEqual(settings, { lead: false, matchPower: true, matchLevel: true, preferBoss: false, charms: true, drops: true, claim: true, loot: false, sort: false, stopAtLimit: false });
+  assert.deepEqual(settings, { lead: false, matchPower: true, matchLevel: true, preferBoss: false, charms: true, drops: true, claim: true, loot: false, sort: true, stopAtLimit: false });
   assert.deepEqual(normalizeArenaSettings(null), {
-    lead: false, matchPower: true, matchLevel: true, preferBoss: false, charms: true, drops: true, claim: true, loot: false, sort: false, stopAtLimit: true,
+    lead: false, matchPower: true, matchLevel: true, preferBoss: false, charms: true, drops: true, claim: true, loot: false, sort: true, stopAtLimit: true,
   });
   assert.equal(normalizeArenaSettings({ lead: true }).lead, true);
   assert.equal(normalizeArenaSettings({ charms: false }).charms, false);
+  assert.equal(normalizeArenaSettings({ sort: false }).sort, false);
   assert.equal(plainName('[3] Nhị Đệ'), 'Nhị Đệ');
 });
 
@@ -522,7 +523,7 @@ test('with a third account never started, the two stop after the wait, saying wh
 });
 
 // Choices that skip the Túi Liên Đấu, for accounts beyond the world's three.
-const NO_BAG = { claim: false, stopAtLimit: false };
+const NO_BAG = { claim: false, sort: false, stopAtLimit: false };
 
 test('two accounts with Làm đội trưởng on stop every account, which presses nothing', async () => {
   const world = arenaWorld();
@@ -933,7 +934,7 @@ test('the panel saves Làm đội trưởng and the switches as set', async () =
   await new Promise(resolve => setImmediate(resolve));
   assert.equal(document.getElementById('arena-charms').checked, true);
   assert.deepEqual(storage.data.arenaSettings, {
-    lead: true, matchPower: true, matchLevel: true, preferBoss: false, charms: true, drops: true, claim: true, loot: true, sort: false, stopAtLimit: true,
+    lead: true, matchPower: true, matchLevel: true, preferBoss: false, charms: true, drops: true, claim: true, loot: true, sort: true, stopAtLimit: true,
   });
   assert.equal(session.snapshot().settings.lead, true);
   document.getElementById('arena-charms').checked = false;
