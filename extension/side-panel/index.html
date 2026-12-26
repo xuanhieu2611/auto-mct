@@ -278,8 +278,17 @@
                   <button type="button" class="q" aria-expanded="false" aria-controls="pk-players-note" aria-label="Giải thích người chơi">?</button>
                 </div>
                 <div id="pk-players-note" class="hint" hidden>
+                  <p id="pk-enemies-note">Kẻ thù: Tự PK đánh người có tên hoặc bang hội trong danh sách trước mọi người khác. Tên phải khớp hoàn toàn, kể cả chữ hoa và dấu. Thấy kẻ thù ngoài tầm thì vẫn đuổi, dù người khác ở gần hơn, trừ khi bật Di chuyển bằng chuột. Ai cũng nằm trong Chừa thì vẫn được chừa. Liên Đấu 3vs3 và Thích Khách không dùng danh sách này.</p>
                   <p id="pk-spare-note">Chừa người chơi: có thể chọn nhiều mục cùng lúc. Người khớp với bất kỳ lựa chọn hoặc tên nào sẽ không bị nhắm, đuổi hay đánh trả, kể cả ở nơi PK Toàn thể như Cổ Mộ. Nếu không đọc được thông tin đã chọn, Tự PK sẽ không bắt đầu hoặc sẽ ngừng nhắm người chơi. Luật PK vẫn áp dụng, và chiêu diện rộng vẫn có thể trúng người được chừa.</p>
                   <p id="pk-jump-note">Nhảy liên tục khi PK: trong lúc đánh người chơi, nhảy liên tục theo kiểu đã chọn, gần như không đáp đất. Chiêu vẫn ra trên không. Người chơi ngoài tầm thì nhảy tới gần, kể cả từ lúc đang đi tìm. Hết Thể lực thì đánh dưới đất cho tới khi đủ để nhảy lại. Cũng dùng cho Liên Đấu 3vs3 và Thích Khách. Di chuyển bằng chuột không dùng mục này.</p>
+                </div>
+
+                <div class="pl">
+                  <span class="field-lbl" id="pk-enemies-label">Kẻ thù · đánh trước mọi người khác</span>
+                  <div class="spare-options" role="group" aria-labelledby="pk-enemies-label" aria-describedby="pk-enemies-note">
+                    <input id="pk-enemy-names" class="input" type="text" placeholder="Kẻ thù theo tên, cách nhau bằng dấu phẩy" aria-label="Kẻ thù theo tên" spellcheck="false" autocomplete="off">
+                    <input id="pk-enemy-guilds" class="input" type="text" placeholder="Kẻ thù theo bang hội, cách nhau bằng dấu phẩy" aria-label="Kẻ thù theo bang hội" spellcheck="false" autocomplete="off">
+                  </div>
                 </div>
 
                 <div class="pl">

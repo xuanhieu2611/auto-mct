@@ -1,6 +1,6 @@
 // Tự PK preferences, saved apart from Tự Đánh's. Liên Đấu 3vs3 and Thích Khách fight with its jump settings too.
 // Anything missing or malformed falls back to its default.
-import { TRAINING_SETTINGS_KEY, spareChoice } from './training-settings.mjs';
+import { TRAINING_SETTINGS_KEY, spareChoice, spareNames } from './training-settings.mjs';
 
 const KEY = 'pkSettings';
 
@@ -11,6 +11,7 @@ export const DEFAULT_PK_SETTINGS = Object.freeze({
   jumpToPlayers: false,
   pkJumpStyle: 'around',
   spare: Object.freeze({ guild: false, party: true, spouse: false, names: Object.freeze([]) }),
+  enemies: Object.freeze({ names: Object.freeze([]), guilds: Object.freeze([]) }),
 });
 
 export function normalizePkSettings(raw) {
@@ -23,6 +24,7 @@ export function normalizePkSettings(raw) {
     jumpToPlayers: typeof settings.jumpToPlayers === 'boolean' ? settings.jumpToPlayers : defaults.jumpToPlayers,
     pkJumpStyle: settings.pkJumpStyle === 'retreat' ? 'retreat' : defaults.pkJumpStyle,
     spare: spareChoice(settings.spare, defaults.spare.party),
+    enemies: { names: spareNames(settings.enemies?.names), guilds: spareNames(settings.enemies?.guilds) },
   };
 }
 
@@ -30,10 +32,10 @@ export function normalizePkSettings(raw) {
 // back, since it waits for the game's revive or the player's, as Liên Đấu 3vs3 does. With Di chuyển bằng chuột, the
 // player goes anywhere on the map and Tự PK never jumps, whatever the saved area and jump choices.
 export function pkStartSettings(saved) {
-  const { mouseMove, wholeMap, range, jumpToPlayers, pkJumpStyle, spare } = normalizePkSettings(saved);
+  const { mouseMove, wholeMap, range, jumpToPlayers, pkJumpStyle, spare, enemies } = normalizePkSettings(saved);
   return {
     targetMode: 'playersOnly', mouseMove, wholeMap: mouseMove || wholeMap, range, playerRange: range,
-    loot: null, revive: false, townOnDeath: false, oneShot: false, elites: true, tenthKill: false, jumpToPlayers: jumpToPlayers && !mouseMove, pkJumpStyle, spare,
+    loot: null, revive: false, townOnDeath: false, oneShot: false, elites: true, tenthKill: false, jumpToPlayers: jumpToPlayers && !mouseMove, pkJumpStyle, spare, enemies,
   };
 }
 

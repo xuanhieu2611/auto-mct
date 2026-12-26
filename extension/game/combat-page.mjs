@@ -7,7 +7,7 @@ export function combatPage(command, origin, characterId, runId, settings = {}) {
     targetMode = 'monsters', loot = null, range = 20, playerRange = range, revive = false, oneShot: requestedOneShot = false, elites = true,
     jumpToPlayers = false, pkJumpStyle = 'around', interceptName = '', spare = 'none', leaseMs = 2000, map = null, runsHidden = false, townOnDeath = false,
     moneyFirst = false, wholeMap = false, bossSpacing = false, quarry = null, prey = null, bossFirst = false, tenthKill = false, singleTarget = false, expPill = false, repairStone = false,
-    oneShotWalk = 'loop', lootAside = null, home = null, mouseMove = false,
+    oneShotWalk = 'loop', lootAside = null, home = null, mouseMove = false, enemies = null,
   } = settings ?? {};
   const key = Symbol.for('auto-mct.combat-run');
   const now = () => performance.now();
@@ -109,6 +109,16 @@ export function combatPage(command, origin, characterId, runId, settings = {}) {
     || jumpToPlayers || watchesPlayers || home !== null))) {
     return report('Cài đặt Di chuyển bằng chuột không hợp lệ.');
   }
+  // Kẻ thù, for Tự PK: players fought before anyone else, by exact character or guild name (see isEnemy).
+  const nameSet = names => new Set(names.map(name => name.normalize('NFC').trim()).filter(Boolean));
+  if (enemies !== null && (typeof enemies !== 'object' || Object.keys(enemies).some(key => !['names', 'guilds'].includes(key))
+    || ![enemies.names, enemies.guilds].every(names => Array.isArray(names) && names.every(name => typeof name === 'string')))) {
+    return report('Danh sách kẻ thù không hợp lệ.');
+  }
+  const enemyNames = nameSet(enemies?.names ?? []);
+  const enemyGuilds = nameSet(enemies?.guilds ?? []);
+  const hasEnemies = enemyNames.size > 0 || enemyGuilds.size > 0;
+  if (hasEnemies && (!playersOnly || prey || bossFirst)) return report('Danh sách kẻ thù chỉ dùng cho Tự PK.');
   // Older callers (including the arena) can still send a single rule.
   const spareRules = spare === 'none' ? {} : spare === 'guild' || spare === 'party' ? { [spare]: true } : spare;
   if (!spareRules || typeof spareRules !== 'object' || Array.isArray(spareRules)
@@ -737,6 +747,13 @@ export function combatPage(command, origin, characterId, runId, settings = {}) {
     }
     return sparedNames.size > 0 && typeof actor.name === 'string' && sparedNames.has(actor.name.trim());
   };
+  // Only an order of preference, so unlike sparing, an unreadable guild list just matches no one.
+  const isEnemy = actor => {
+    if (!hasEnemies || !isPlayer(actor)) return false;
+    if (typeof actor.name === 'string' && enemyNames.has(actor.name.normalize('NFC').trim())) return true;
+    const tag = enemyGuilds.size > 0 && typeof scene.guildTags?.get === 'function' ? scene.guildTags.get(actor.id) : null;
+    return typeof tag === 'string' && tag.startsWith('[Bang hội]') && enemyGuilds.has(tag.slice('[Bang hội]'.length).normalize('NFC').trim());
+  };
   // An entry in an older shape has no `until`, so it is dropped.
   const peaceful = actor => {
     const skip = peaceSkips.get(actor.id);
@@ -1042,9 +1059,10 @@ export function combatPage(command, origin, characterId, runId, settings = {}) {
   // `se`, build 0df63b6751ac): the lowest tile distance times 0.35 for a player who hit us in the last
   // 6 s, 0.6 for the current target, and 0.7 for a player below 35% HP (the game's own weight there is
   // 2.5 against, for a player others are hitting). A player who hits us is weighted, not fought back
-  // outright. First the players a ready attack can hit now, then those to chase.
+  // outright. First the players a ready attack can hit now, then those to chase. Tự PK's listed enemies go
+  // through both steps before anyone else, so one in sight is chased even with someone else in reach.
   // On the whole map, with nobody in sight, it hunts instead of going straight to the sweep: to where a
-  // player was last seen in the last 30 s, then once to the map's middle, then the sweep. A player
+  // player was last seen in the last 30 s, an enemy's spot before a newer one, then once to the map's middle, then the sweep. A player
   // seen on any of those legs is taken on the next tick: with jumping on, jumped at from the leg, and
   // in reach while every attack cools down, waited for where the leg stopped.
   const pkOrder = playersOnly && !prey;
@@ -1053,8 +1071,10 @@ export function combatPage(command, origin, characterId, runId, settings = {}) {
   const pkSeenMs = 30_000;
   // Player ID -> when they last hit us.
   const pkHits = new Map();
-  // Player ID -> { actor, x, y, at }: where and when a valid target was last seen.
+  // Player ID -> { actor, x, y, at, enemy }: where and when a valid target was last seen, and whether it was an
+  // enemy then, since the client may drop a guild tag once its player is out of sight.
   const pkSightings = new Map();
+  const pkSaw = (actor, at) => pkSightings.set(actor.id, { actor, x: actor.tx, y: actor.ty, at, enemy: isEnemy(actor) });
   // Whether this stretch with nobody in sight has been to the middle already.
   let pkCentered = false;
   const pkMiddle = pkHunts ? grid.nearestWalkable(Math.floor(grid.w / 2), Math.floor(grid.h / 2)) : null;
@@ -1070,7 +1090,7 @@ export function combatPage(command, origin, characterId, runId, settings = {}) {
     for (const [id, hitAt] of pkHits) if (at - hitAt > pkHitMs) pkHits.delete(id);
     pkHits.set(actor.id, at);
     if (!attackable(actor)) return;
-    if (pkHunts) pkSightings.set(actor.id, { actor, x: actor.tx, y: actor.ty, at });
+    if (pkHunts) pkSaw(actor, at);
     reactNow();
   }
 
@@ -1083,7 +1103,7 @@ export function combatPage(command, origin, characterId, runId, settings = {}) {
     for (const actor of scene.list) {
       if (!valid(actor)) continue;
       pkCentered = false;
-      if (isPlayer(actor) && !(blocked.get(actor) > at)) pkSightings.set(actor.id, { actor, x: actor.tx, y: actor.ty, at });
+      if (isPlayer(actor) && !(blocked.get(actor) > at)) pkSaw(actor, at);
     }
   }
 
@@ -1091,24 +1111,26 @@ export function combatPage(command, origin, characterId, runId, settings = {}) {
     const low = actor => finite(actor.maxHp, 1) && finite(actor.hp) && actor.hp / actor.maxHp < 0.35;
     const score = actor => distance(player.tx, player.ty, actor) * (pkHitRecently(actor, at) ? 0.35 : 1)
       * (actor === target ? 0.6 : 1) * (low(actor) ? 0.7 : 1);
-    let hit = null, hitScore = Infinity, chase = null, chaseScore = Infinity;
-    for (const actor of scene.list) {
-      if (!valid(actor) || !isPlayer(actor) || !reachable(actor)) continue;
-      const value = score(actor);
-      if (value < hitScore && canHitNow(actor)) { hit = actor; hitScore = value; }
-      if (value < chaseScore && canChase(actor)) { chase = actor; chaseScore = value; }
-    }
-    return hit ?? chase;
+    const best = enemiesOnly => {
+      let hit = null, hitScore = Infinity, chase = null, chaseScore = Infinity;
+      for (const actor of scene.list) {
+        if (!valid(actor) || !isPlayer(actor) || !reachable(actor) || (enemiesOnly && !isEnemy(actor))) continue;
+        const value = score(actor);
+        if (value < hitScore && canHitNow(actor)) { hit = actor; hitScore = value; }
+        if (value < chaseScore && canChase(actor)) { chase = actor; chaseScore = value; }
+      }
+      return hit ?? chase;
+    };
+    return (hasEnemies ? best(true) : null) ?? best(false);
   }
 
   // Returns true while hunting, false for the sweep.
   function pkHunt(at, moving) {
+    const sooner = (a, b) => (a.enemy !== b.enemy ? a.enemy : a.at !== b.at ? a.at > b.at
+      : distance(a.x, a.y, player) < distance(b.x, b.y, player));
     for (;;) {
       let seen = null;
-      for (const entry of pkSightings.values()) {
-        if (!seen || entry.at > seen.at
-          || (entry.at === seen.at && distance(entry.x, entry.y, player) < distance(seen.x, seen.y, player))) seen = entry;
-      }
+      for (const entry of pkSightings.values()) if (!seen || sooner(entry, seen)) seen = entry;
       if (!seen) break;
       if (distance(seen.x, seen.y, player) <= 2) {
         pkSightings.delete(seen.actor.id);
@@ -2050,7 +2072,7 @@ export function combatPage(command, origin, characterId, runId, settings = {}) {
   const nextInRotation = entries => entries.reduce((next, entry) => !next || waited(entry) < waited(next) ? entry : next, null);
 
   const fighting = at => (target === aggressor || (pkOrder && pkHitRecently(target, at))
-    ? `Đánh trả ${target.name || 'kẻ tấn công'}` : `Đang đánh ${target.name || targetLabel}`);
+    ? `Đánh trả ${target.name || 'kẻ tấn công'}` : `Đang đánh ${isEnemy(target) ? 'kẻ thù ' : ''}${target.name || targetLabel}`);
 
   // Makes the picked target the client's. Returns false, and skips it for a while, if the client won't take it.
   function selectTarget(at) {
