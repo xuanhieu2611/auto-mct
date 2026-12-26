@@ -7,7 +7,7 @@ export function combatPage(command, origin, characterId, runId, settings = {}) {
     targetMode = 'monsters', loot = null, range = 20, playerRange = range, revive = false, oneShot: requestedOneShot = false, elites = true,
     jumpToPlayers = false, pkJumpStyle = 'around', interceptName = '', spare = 'none', leaseMs = 2000, map = null, runsHidden = false, townOnDeath = false,
     moneyFirst = false, wholeMap = false, bossSpacing = false, quarry = null, prey = null, bossFirst = false, tenthKill = false, singleTarget = false, expPill = false, repairStone = false,
-    oneShotWalk = 'loop', lootAside = null, home = null,
+    oneShotWalk = 'loop', lootAside = null, home = null, mouseMove = false, enemies = null, switchTargets = false,
   } = settings ?? {};
   const key = Symbol.for('auto-mct.combat-run');
   const now = () => performance.now();
@@ -104,6 +104,24 @@ export function combatPage(command, origin, characterId, runId, settings = {}) {
   if (typeof jumpToPlayers !== 'boolean' || !['around', 'retreat'].includes(pkJumpStyle)) {
     return report('Cài đặt nhảy không hợp lệ.');
   }
+  // Di chuyển bằng chuột, for Tự PK: the player moves the character, and Tự PK only picks and casts (see steered).
+  if (typeof mouseMove !== 'boolean' || (mouseMove && (!playersOnly || !wholeMap || prey || bossFirst || map || loot
+    || jumpToPlayers || watchesPlayers || home !== null))) {
+    return report('Cài đặt Di chuyển bằng chuột không hợp lệ.');
+  }
+  // Kẻ thù, for Tự PK: players fought before anyone else, by exact character or guild name (see isEnemy).
+  const nameSet = names => new Set(names.map(name => name.normalize('NFC').trim()).filter(Boolean));
+  if (enemies !== null && (typeof enemies !== 'object' || Object.keys(enemies).some(key => !['names', 'guilds'].includes(key))
+    || ![enemies.names, enemies.guilds].every(names => Array.isArray(names) && names.every(name => typeof name === 'string')))) {
+    return report('Danh sách kẻ thù không hợp lệ.');
+  }
+  const enemyNames = nameSet(enemies?.names ?? []);
+  const enemyGuilds = nameSet(enemies?.guilds ?? []);
+  const hasEnemies = enemyNames.size > 0 || enemyGuilds.size > 0;
+  if (hasEnemies && (!playersOnly || prey || bossFirst)) return report('Danh sách kẻ thù chỉ dùng cho Tự PK.');
+  // Đổi mục tiêu liên tục, for Tự PK: each attack goes to a different player in reach (see pkRound).
+  if (typeof switchTargets !== 'boolean') return report('Cài đặt Đổi mục tiêu liên tục không hợp lệ.');
+  if (switchTargets && (!playersOnly || prey || bossFirst)) return report('Đổi mục tiêu liên tục chỉ dùng cho Tự PK.');
   // Older callers (including the arena) can still send a single rule.
   const spareRules = spare === 'none' ? {} : spare === 'guild' || spare === 'party' ? { [spare]: true } : spare;
   if (!spareRules || typeof spareRules !== 'object' || Array.isArray(spareRules)
@@ -353,6 +371,7 @@ export function combatPage(command, origin, characterId, runId, settings = {}) {
   // H5's Trợ Chiến settings can jump the character toward the mouse pointer by themselves: Tự động nhảy
   // (F4) all the time, and Tự nhảy trong Doanh Trại after any walk on a Doanh Trại floor (scenes
   // 20060–20069 and 20110–20119). Training can't run through those jumps. Returns the setting's name.
+  // With Di chuyển bằng chuột, those jumps are how the player moves, so they never hold it.
   const assist = game.trochien?.general;
   const doanhTrai = (sceneId >= 20060 && sceneId <= 20069) || (sceneId >= 20110 && sceneId <= 20119);
   // During Doanh Trại clearing only, dismiss the known leave prompt without interrupting combat.
@@ -373,7 +392,7 @@ export function combatPage(command, origin, characterId, runId, settings = {}) {
     cancel.click();
   }
   function autoJump() {
-    if (typeof assist?.on !== 'function') return '';
+    if (mouseMove || typeof assist?.on !== 'function') return '';
     if (assist.on(1)) return 'Tự động nhảy (F4)';
     return doanhTrai && assist.on(2) ? 'Tự nhảy trong Doanh Trại' : '';
   }
@@ -396,8 +415,8 @@ export function combatPage(command, origin, characterId, runId, settings = {}) {
   if (player.dead && !home) return report('Hãy hồi sinh nhân vật trước khi bắt đầu.');
   if (!player.dead && !validHealth()) return report('Chưa đọc được máu của nhân vật.');
   if (!singleTarget && !orderDone() && !skills().length) return report('Hãy đặt một chiêu tấn công lên phím 1–0 trước.');
-  if (hotbar.pending() || player.moving || player.jumping || game.autoAttack || game.keyWalking || game.stickHeld || game.route
-    || (loot && ground.want !== 0)) {
+  if (hotbar.pending() || (!mouseMove && (player.moving || player.jumping || game.autoAttack || game.keyWalking || game.stickHeld
+    || game.route)) || (loot && ground.want !== 0)) {
     // A runner switching phases can try again once the last walk or cast finishes.
     return { ...report('Hãy đứng yên và làm xong thao tác đang dở trước.'), retry: true };
   }
@@ -495,6 +514,8 @@ export function combatPage(command, origin, characterId, runId, settings = {}) {
   let deaths = 0;
   // Set when the session ends because a death took the character to another map.
   let sentToTown = false;
+  // Whether this run turned on the game's Tự động nhảy (F4), for Di chuyển bằng chuột.
+  let assistStarted = false;
   const attempted = new WeakSet();
   const refusals = new WeakMap();
   // Targets we can't reach without leaving the area, skipped until the time stored here.
@@ -629,12 +650,22 @@ export function combatPage(command, origin, characterId, runId, settings = {}) {
     }
     window.removeEventListener('pagehide', pageHidden);
     if (retreat && game.route === retreat.route && !guard() && client.socket?.open === true) game.haltHere();
+    if (assistStarted && game.trochien?.general === assist && assist.on(1)) assist.set(1, false, false);
+  }
+  // Di chuyển bằng chuột moves with the game's own Tự động nhảy (F4), turned on without saving it to the account.
+  function startAssist() {
+    if (typeof assist?.on !== 'function' || typeof assist.set !== 'function') {
+      note('Không bật được Tự động nhảy (F4) của game. Hãy tự nhảy bằng Shift + chuột trái.');
+    } else if (!assist.on(1)) {
+      assistStarted = true;
+      assist.set(1, true, false);
+    }
   }
   // Something other than Tự Đánh moved the character or attacked: the player, or the game on its own.
   // Training pauses and lets it be. Each new input from the player pushes the end of the pause back;
-  // what the game does on its own only starts one.
+  // what the game does on its own only starts one. With Di chuyển bằng chuột, moving is the player's part, so nothing pauses.
   function pause(reason, input = true) {
-    if (!active || (pausedUntil && !input)) return;
+    if (!active || mouseMove || (pausedUntil && !input)) return;
     if (!pausedUntil || reason !== pausedFor) note(`Tạm dừng: ${reason}.`);
     if (!pausedUntil) {
       releasePickup();
@@ -718,6 +749,13 @@ export function combatPage(command, origin, characterId, runId, settings = {}) {
       if (guild?.id && scene.guildTags.get(actor.id) === `[Bang hội]${guild.name}`) return true;
     }
     return sparedNames.size > 0 && typeof actor.name === 'string' && sparedNames.has(actor.name.trim());
+  };
+  // Only an order of preference, so unlike sparing, an unreadable guild list just matches no one.
+  const isEnemy = actor => {
+    if (!hasEnemies || !isPlayer(actor)) return false;
+    if (typeof actor.name === 'string' && enemyNames.has(actor.name.normalize('NFC').trim())) return true;
+    const tag = enemyGuilds.size > 0 && typeof scene.guildTags?.get === 'function' ? scene.guildTags.get(actor.id) : null;
+    return typeof tag === 'string' && tag.startsWith('[Bang hội]') && enemyGuilds.has(tag.slice('[Bang hội]'.length).normalize('NFC').trim());
   };
   // An entry in an older shape has no `until`, so it is dropped.
   const peaceful = actor => {
@@ -868,6 +906,8 @@ export function combatPage(command, origin, characterId, runId, settings = {}) {
   // Players shot recently, by when, to blame a Trạng thái hòa bình refusal on. With more than one,
   // the next refusal, once the others have aged out, decides.
   const playerShots = new Map();
+  // With Đổi mục tiêu liên tục nearly every refusal follows shots at several players, so it's noted once a run.
+  let sharedRefusalNoted = false;
   function onNotice(event) {
     if (!active || !event?.srv) return;
     const text = String(event.text ?? '').normalize('NFC').trim();
@@ -876,7 +916,10 @@ export function combatPage(command, origin, characterId, runId, settings = {}) {
     const at = now();
     for (const [actor, shotAt] of playerShots) if (at - shotAt > peaceBlameMs) playerShots.delete(actor);
     if (playerShots.size !== 1) {
-      if (playerShots.size) note('Có người chơi đang ở Trạng thái hòa bình, nhưng vừa đánh nhiều hơn một người. Chưa bỏ qua ai.');
+      if (playerShots.size && !(switchTargets && sharedRefusalNoted)) {
+        sharedRefusalNoted = true;
+        note('Có người chơi đang ở Trạng thái hòa bình, nhưng vừa đánh nhiều hơn một người. Chưa bỏ qua ai.');
+      }
       return;
     }
     const [actor] = playerShots.keys();
@@ -1024,19 +1067,23 @@ export function combatPage(command, origin, characterId, runId, settings = {}) {
   // `se`, build 0df63b6751ac): the lowest tile distance times 0.35 for a player who hit us in the last
   // 6 s, 0.6 for the current target, and 0.7 for a player below 35% HP (the game's own weight there is
   // 2.5 against, for a player others are hitting). A player who hits us is weighted, not fought back
-  // outright. First the players a ready attack can hit now, then those to chase.
+  // outright. First the players a ready attack can hit now, then those to chase. Tự PK's listed enemies go
+  // through both steps before anyone else, so one in sight is chased even with someone else in reach. With Đổi mục
+  // tiêu liên tục, the players in reach take turns, one attack each, and the current one gets no weight among them.
   // On the whole map, with nobody in sight, it hunts instead of going straight to the sweep: to where a
-  // player was last seen in the last 30 s, then once to the map's middle, then the sweep. A player
+  // player was last seen in the last 30 s, an enemy's spot before a newer one, then once to the map's middle, then the sweep. A player
   // seen on any of those legs is taken on the next tick: with jumping on, jumped at from the leg, and
   // in reach while every attack cools down, waited for where the leg stopped.
   const pkOrder = playersOnly && !prey;
-  const pkHunts = playersOnly && wholeMap;
+  const pkHunts = playersOnly && wholeMap && !mouseMove;
   const pkHitMs = 6000;
   const pkSeenMs = 30_000;
   // Player ID -> when they last hit us.
   const pkHits = new Map();
-  // Player ID -> { actor, x, y, at }: where and when a valid target was last seen.
+  // Player ID -> { actor, x, y, at, enemy }: where and when a valid target was last seen, and whether it was an
+  // enemy then, since the client may drop a guild tag once its player is out of sight.
   const pkSightings = new Map();
+  const pkSaw = (actor, at) => pkSightings.set(actor.id, { actor, x: actor.tx, y: actor.ty, at, enemy: isEnemy(actor) });
   // Whether this stretch with nobody in sight has been to the middle already.
   let pkCentered = false;
   const pkMiddle = pkHunts ? grid.nearestWalkable(Math.floor(grid.w / 2), Math.floor(grid.h / 2)) : null;
@@ -1052,7 +1099,7 @@ export function combatPage(command, origin, characterId, runId, settings = {}) {
     for (const [id, hitAt] of pkHits) if (at - hitAt > pkHitMs) pkHits.delete(id);
     pkHits.set(actor.id, at);
     if (!attackable(actor)) return;
-    if (pkHunts) pkSightings.set(actor.id, { actor, x: actor.tx, y: actor.ty, at });
+    if (pkHunts) pkSaw(actor, at);
     reactNow();
   }
 
@@ -1065,32 +1112,56 @@ export function combatPage(command, origin, characterId, runId, settings = {}) {
     for (const actor of scene.list) {
       if (!valid(actor)) continue;
       pkCentered = false;
-      if (isPlayer(actor) && !(blocked.get(actor) > at)) pkSightings.set(actor.id, { actor, x: actor.tx, y: actor.ty, at });
+      if (isPlayer(actor) && !(blocked.get(actor) > at)) pkSaw(actor, at);
     }
   }
 
+  // Đổi mục tiêu liên tục: the players already attacked this round, and the last one attacked.
+  const pkStruck = new Set();
+  let pkLastStruck = null;
+  // Of the players in reach, those whose turn it is. Once all had theirs, a new round starts for them, and the last
+  // one attacked waits while anyone else is in reach. Someone out of reach keeps their mark, so a short skill that
+  // reaches only one player doesn't restart the round for the rest.
+  function pkRound(near) {
+    if (near.every(actor => pkStruck.has(actor))) for (const actor of near) pkStruck.delete(actor);
+    const others = near.filter(actor => actor !== pkLastStruck);
+    const fresh = others.filter(actor => !pkStruck.has(actor));
+    return fresh.length ? fresh : others.length ? others : near;
+  }
+
   function pkPick(at, canHitNow, canChase, reachable) {
+    for (const actor of pkStruck) if (scene.chars.get(actor.id) !== actor) pkStruck.delete(actor);
     const low = actor => finite(actor.maxHp, 1) && finite(actor.hp) && actor.hp / actor.maxHp < 0.35;
-    const score = actor => distance(player.tx, player.ty, actor) * (pkHitRecently(actor, at) ? 0.35 : 1)
-      * (actor === target ? 0.6 : 1) * (low(actor) ? 0.7 : 1);
-    let hit = null, hitScore = Infinity, chase = null, chaseScore = Infinity;
-    for (const actor of scene.list) {
-      if (!valid(actor) || !isPlayer(actor) || !reachable(actor)) continue;
-      const value = score(actor);
-      if (value < hitScore && canHitNow(actor)) { hit = actor; hitScore = value; }
-      if (value < chaseScore && canChase(actor)) { chase = actor; chaseScore = value; }
-    }
-    return hit ?? chase;
+    const lowest = (actors, currentWeight = 0.6) => {
+      let least = null, leastScore = Infinity;
+      for (const actor of actors) {
+        const score = distance(player.tx, player.ty, actor) * (pkHitRecently(actor, at) ? 0.35 : 1)
+          * (actor === target ? currentWeight : 1) * (low(actor) ? 0.7 : 1);
+        if (score < leastScore) { least = actor; leastScore = score; }
+      }
+      return least;
+    };
+    const best = enemiesOnly => {
+      const rivals = scene.list.filter(actor => valid(actor) && isPlayer(actor) && reachable(actor) && (!enemiesOnly || isEnemy(actor)));
+      const near = rivals.filter(canHitNow);
+      if (near.length) return switchTargets ? lowest(pkRound(near), 1) : lowest(near);
+      const chased = rivals.filter(canChase);
+      if (!switchTargets) return lowest(chased);
+      // Between casts, stay with those an attack still cooling down reaches, instead of leaving them for someone farther.
+      const attacks = skills().filter(({ known }) => known.mpCost <= model.mp);
+      const soon = chased.filter(actor => attacks.some(({ known }) => inReach(known.def, actor)));
+      return lowest(soon.length ? soon : chased);
+    };
+    return (hasEnemies ? best(true) : null) ?? best(false);
   }
 
   // Returns true while hunting, false for the sweep.
   function pkHunt(at, moving) {
+    const sooner = (a, b) => (a.enemy !== b.enemy ? a.enemy : a.at !== b.at ? a.at > b.at
+      : distance(a.x, a.y, player) < distance(b.x, b.y, player));
     for (;;) {
       let seen = null;
-      for (const entry of pkSightings.values()) {
-        if (!seen || entry.at > seen.at
-          || (entry.at === seen.at && distance(entry.x, entry.y, player) < distance(seen.x, seen.y, player))) seen = entry;
-      }
+      for (const entry of pkSightings.values()) if (!seen || sooner(entry, seen)) seen = entry;
       if (!seen) break;
       if (distance(seen.x, seen.y, player) <= 2) {
         pkSightings.delete(seen.actor.id);
@@ -1171,7 +1242,7 @@ export function combatPage(command, origin, characterId, runId, settings = {}) {
     if (oneShot && monstersOnly && !readyAttacks.length) return null;
     // Outside the training area, only a hunted player is approached; anything else waits for the walk back.
     const outside = !inArea(player.tx, player.ty);
-    const canChase = actor => !looting() && !arriving && (hunted(actor) || (!outside && (!oneShot || !isMonster(actor))));
+    const canChase = actor => !mouseMove && !looting() && !arriving && (hunted(actor) || (!outside && (!oneShot || !isMonster(actor))));
     const current = valid(target) && reachable(target) ? target : null;
     // Boss first: keep a boss being fought, else take the nearest one before any player. On a loot trip, only one
     // a ready attack reaches.
@@ -1382,7 +1453,13 @@ export function combatPage(command, origin, characterId, runId, settings = {}) {
       if (pickup) pickup.firedFrom = { tx: player.tx, ty: player.ty, at };
       spacingShot = spacingBoss(aim) ? aim : null;
     }
-    if (aim && isPlayer(aim)) playerShots.set(aim, at);
+    if (aim && isPlayer(aim)) {
+      playerShots.set(aim, at);
+      if (switchTargets) {
+        pkStruck.add(aim);
+        pkLastStruck = aim;
+      }
+    }
     // One shot won't kill a Tinh Anh, so it isn't skipped like a normal monster.
     if (actor && !isElite(actor)) shotUntil.set(actor, at + shotGraceMs);
     if (kind === 'buff') confirming = { id: known.def.id, name: known.def.name || 'Chiêu hỗ trợ', until: at + buffConfirmMs };
@@ -1778,9 +1855,10 @@ export function combatPage(command, origin, characterId, runId, settings = {}) {
   }
 
   // When the server refuses a shot because it can't find the target, H5 casts it again once, for up
-  // to 2.5 s after sending it, and walks closer first if it has to. That walk and cast are ours.
+  // to 2.5 s after sending it, and walks closer first if it has to. That walk and cast are ours. With Di chuyển
+  // bằng chuột, a skill the player cast looks the same, so it isn't taken over, only waited out.
   function adoptRetry() {
-    if (!lastShot || !hotbar.pending() || game.nowMs - lastShot.entry.known.sentAt > castRetryMs) return false;
+    if (mouseMove || !lastShot || !hotbar.pending() || game.nowMs - lastShot.entry.known.sentAt > castRetryMs) return false;
     const { entry, actor, aim } = lastShot;
     queued = { entry, sentAt: entry.known.sentAt, actor, walk: null, aim };
     lastShot = null;
@@ -1973,6 +2051,118 @@ export function combatPage(command, origin, characterId, runId, settings = {}) {
     message = `${reason} Hãy hồi sinh tại đây để luyện tiếp…`;
   }
 
+  // Before the next action: counts a cast that has gone out since it was queued, and watches for a sent buff to show up.
+  function settleCast(at) {
+    // A submitted cast advances sentAt; damage, hit animations, and HP deltas are not gates.
+    if (queued && queued.entry.known.sentAt > queued.sentAt) {
+      sent(queued.entry, at, queued.actor, queued.aim);
+      queued = null;
+    }
+    // A sent buff that never shows up is an ambiguous outcome; don't keep paying MP for it on every
+    // cooldown. Try it again later, waiting longer after each miss.
+    if (confirming && buffLeft(confirming.id, at) >= buffLeadMs) {
+      buffSkips.delete(confirming.id);
+      confirming = null;
+    } else if (confirming && at >= confirming.until) {
+      const fails = buffSkips.get(confirming.id)?.fails ?? 0;
+      const wait = buffRetryMs[Math.min(fails, buffRetryMs.length - 1)];
+      buffSkips.set(confirming.id, { fails: fails + 1, until: at + wait });
+      note(`${confirming.name} chưa có hiệu lực. Thử lại sau ${wait / 1000} giây.`);
+      confirming = null;
+    }
+  }
+
+  // A queued cast the client let go of without sending.
+  function dropQueued(at) {
+    if (!queued) return;
+    if (!queued.dropped) rejectedCast(at, 'Game không ra được chiêu đã xếp hàng.');
+    queued = null;
+  }
+
+  // Casts a due heal or buff. Returns true while it takes the tick from the attacks.
+  function castSupport(at) {
+    const boost = support(at);
+    if (!boost) return false;
+    // Attacks hold for the rest of the gap, so a due buff isn't crowded out.
+    if (boost.kind === 'buff' && at - lastSentAt < buffGapMs) {
+      message = `Đang chờ ra ${boost.known.def.name || 'chiêu hỗ trợ'}…`;
+      return true;
+    }
+    if (leg) {
+      haltLeg();
+      if (player.moving) return true;
+    }
+    message = `Đang ra ${boost.known.def.name || 'chiêu hỗ trợ'}…`;
+    cast(boost, at);
+    return true;
+  }
+
+  function noAttacks() {
+    message = 'Thanh phím không có chiêu tấn công. Hãy đặt một chiêu lên phím 1–0 để luyện tiếp…';
+    note('Thanh phím không có chiêu tấn công.');
+  }
+
+  // Of the attacks that can fire, the one cast longest ago goes next, so a skill passed over for
+  // cooldown or reach, or refused by the server, keeps its turn. Ties, such as skills not cast
+  // yet, go by hotbar slot.
+  const waited = ({ known }) => lastCast.get(known.def.id) ?? -Infinity;
+  const nextInRotation = entries => entries.reduce((next, entry) => !next || waited(entry) < waited(next) ? entry : next, null);
+
+  const fighting = at => (target === aggressor || (pkOrder && pkHitRecently(target, at))
+    ? `Đánh trả ${target.name || 'kẻ tấn công'}` : `Đang đánh ${isEnemy(target) ? 'kẻ thù ' : ''}${target.name || targetLabel}`);
+
+  // Makes the picked target the client's. Returns false, and skips it for a while, if the client won't take it.
+  function selectTarget(at) {
+    message = fighting(at);
+    if (scene.target !== target) game.setTarget(target);
+    if (scene.target !== target || !eligible(target)) {
+      note(`Không chọn được ${target.name || targetLabel}. Bỏ qua 3 giây.`);
+      blocked.set(target, at + 3000);
+      if (target === aggressor) aggressor = null;
+      target = null;
+      return false;
+    }
+    return true;
+  }
+
+  // Di chuyển bằng chuột: a whole tick of it, in place of everything that walks, jumps, or picks up. The player steers,
+  // mostly with the game's Tự động nhảy (F4), and this only casts at whoever a ready attack reaches from here.
+  function steered(at) {
+    // The player clicked someone to move, and the client would walk up to them and keep attacking.
+    if (game.autoAttack) game.setTarget(null);
+    settleCast(at);
+    if (hotbar.pending()) return;
+    dropQueued(at);
+    if (game.canAct !== true || at < retryAt) return;
+    // On foot, the client stops the walk to cast, which would fight the player's steering. In the air it casts at once.
+    const flying = player.jumping || game.jump?.isFlying?.(player);
+    if (!flying && (player.moving || game.route || game.keyWalking || game.stickHeld)) {
+      message = 'Đang di chuyển…';
+      return;
+    }
+    if (castSupport(at)) return;
+    const attacks = skills();
+    if (!attacks.length) return noAttacks();
+    const affordable = attacks.filter(({ known }) => known.mpCost <= model.mp);
+    if (!affordable.length) {
+      message = 'Đang chờ hồi MP…';
+      return;
+    }
+    const readyAttacks = affordable.filter(ready);
+    const next = pick(at, readyAttacks);
+    // The current target stays while the attacks that reach them cool down.
+    if (!next && valid(target) && affordable.some(({ known }) => inReach(known.def, target))) {
+      message = fighting(at);
+      return;
+    }
+    target = next;
+    if (!target) {
+      message = 'Đang chờ người chơi vào tầm chiêu…';
+      return;
+    }
+    if (selectTarget(at)) cast(nextInRotation(readyAttacks.filter(({ known }) => inReach(known.def, target))), at);
+  }
+
   function tick() {
     recheckShot = false;
     const at = now();
@@ -2039,6 +2229,7 @@ export function combatPage(command, origin, characterId, runId, settings = {}) {
       message = 'Đã đánh xong. Đang chờ…';
       return;
     }
+    if (mouseMove) return steered(at);
     if (game.autoAttack) pause('có đòn đánh không do Tự Đánh', false);
     else if (!queued && hotbar.pending() && !adoptRetry()) pause('có chiêu không do Tự Đánh', false);
     else if (game.keyWalking) pause('bạn tự di chuyển', false);
@@ -2099,23 +2290,7 @@ export function combatPage(command, origin, characterId, runId, settings = {}) {
     lastX = player.tx;
     lastY = player.ty;
 
-    // A submitted cast advances sentAt; damage, hit animations, and HP deltas are not gates.
-    if (queued && queued.entry.known.sentAt > queued.sentAt) {
-      sent(queued.entry, at, queued.actor, queued.aim);
-      queued = null;
-    }
-    // A sent buff that never shows up is an ambiguous outcome; don't keep paying MP for it on every
-    // cooldown. Try it again later, waiting longer after each miss.
-    if (confirming && buffLeft(confirming.id, at) >= buffLeadMs) {
-      buffSkips.delete(confirming.id);
-      confirming = null;
-    } else if (confirming && at >= confirming.until) {
-      const fails = buffSkips.get(confirming.id)?.fails ?? 0;
-      const wait = buffRetryMs[Math.min(fails, buffRetryMs.length - 1)];
-      buffSkips.set(confirming.id, { fails: fails + 1, until: at + wait });
-      note(`${confirming.name} chưa có hiệu lực. Thử lại sau ${wait / 1000} giây.`);
-      confirming = null;
-    }
+    settleCast(at);
     keepInArea(at);
     if (!active) return;
     pickupBusy(at);
@@ -2131,10 +2306,7 @@ export function combatPage(command, origin, characterId, runId, settings = {}) {
       }
       return;
     }
-    if (queued) {
-      if (!queued.dropped) rejectedCast(at, 'Game không ra được chiêu đã xếp hàng.');
-      queued = null;
-    }
+    dropQueued(at);
     if (game.canAct !== true || at < retryAt) return;
     if (arriving && inArea(player.tx, player.ty)) {
       // Off first, so this looks only at what training there would fight.
@@ -2144,18 +2316,7 @@ export function combatPage(command, origin, characterId, runId, settings = {}) {
     // Stopping beside a gate would send the character through it, so nothing is cast there on the way home.
     const passingGate = arriving && byGate(player.tx, player.ty);
     if (!passingGate && (!moving || leg)) {
-      const boost = support(at);
-      if (boost) {
-        // Attacks hold for the rest of the gap, so a due buff isn't crowded out.
-        if (boost.kind === 'buff' && at - lastSentAt < buffGapMs) {
-          message = `Đang chờ ra ${boost.known.def.name || 'chiêu hỗ trợ'}…`;
-          return;
-        }
-        haltLeg();
-        if (player.moving) return;
-        message = `Đang ra ${boost.known.def.name || 'chiêu hỗ trợ'}…`;
-        return cast(boost, at);
-      }
+      if (castSupport(at)) return;
     }
     if (interceptDead) {
       if (scene.target === intercept) game.setTarget(null);
@@ -2193,9 +2354,7 @@ export function combatPage(command, origin, characterId, runId, settings = {}) {
         message = 'Đang chờ chiêu đánh một mục tiêu…';
         return;
       }
-      message = 'Thanh phím không có chiêu tấn công. Hãy đặt một chiêu lên phím 1–0 để luyện tiếp…';
-      note('Thanh phím không có chiêu tấn công.');
-      return;
+      return noAttacks();
     }
     const affordable = equipped.filter(({ known }) => known.mpCost <= model.mp);
     const readyAttacks = affordable.filter(ready);
@@ -2238,16 +2397,7 @@ export function combatPage(command, origin, characterId, runId, settings = {}) {
       if (!moving) patrol(at);
       return;
     }
-    message = target === aggressor || (pkOrder && pkHitRecently(target, at))
-      ? `Đánh trả ${target.name || 'kẻ tấn công'}` : `Đang đánh ${target.name || targetLabel}`;
-    if (scene.target !== target) game.setTarget(target);
-    if (scene.target !== target || !eligible(target)) {
-      note(`Không chọn được ${target.name || targetLabel}. Bỏ qua 3 giây.`);
-      blocked.set(target, at + 3000);
-      if (target === aggressor) aggressor = null;
-      target = null;
-      return;
-    }
+    if (!selectTarget(at)) return;
 
     if (order) orderTarget = target;
 
@@ -2258,11 +2408,6 @@ export function combatPage(command, origin, characterId, runId, settings = {}) {
       message = 'Đang chờ hồi MP…';
       return;
     }
-    // Of the attacks that can fire, the one cast longest ago goes next, so a skill passed over for
-    // cooldown or reach, or refused by the server, keeps its turn. Ties, such as skills not cast
-    // yet, go by hotbar slot.
-    const waited = ({ known }) => lastCast.get(known.def.id) ?? -Infinity;
-    const nextInRotation = entries => entries.reduce((next, entry) => !next || waited(entry) < waited(next) ? entry : next, null);
     const usable = readyAttacks.filter(({ known }) => inReach(known.def, target));
     const area = seeks && isMonster(target) ? usable.filter(({ known }) => areaAttack(known.def)) : [];
     const action = nextInRotation(area.length ? area : usable);
@@ -2441,6 +2586,7 @@ export function combatPage(command, origin, characterId, runId, settings = {}) {
   window.addEventListener('pagehide', pageHidden);
   note(arriving ? `Đang về chỗ luyện ${anchorX}, ${anchorY}. Đánh trên đường đi.` : `Bắt đầu tại ${anchorX}, ${anchorY}.`, true);
   timer = setInterval(runTick, 80);
+  if (mouseMove) startAssist();
   // The panel can remember the training spot to walk back to.
   const info = scene.info;
   const spot = info?.id === sceneId && Number.isSafeInteger(anchorX) && Number.isSafeInteger(anchorY)

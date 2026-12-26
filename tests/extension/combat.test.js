@@ -4608,3 +4608,498 @@ test('a training spot on another map is refused', async () => {
   const t = fixture((await loadPage).combatPage);
   assert.match(t.startWith({ ...homeward, home: { sceneId: 2, tx: 60, ty: 10 } }).message, /bản đồ khác/);
 });
+
+// Tự PK with Di chuyển bằng chuột. The fake Tự động nhảy (F4) keeps each set() call; `f4` says whether it was on.
+async function steering({ f4 = false, settings = {}, before = () => {} } = {}) {
+  const t = fixture((await loadPage).combatPage);
+  Object.assign(t.scene.grid, { w: 60, h: 40 });
+  const sets = [];
+  let on = f4;
+  t.game.trochien = {
+    general: {
+      on: flag => flag === 1 && on,
+      set(flag, value, save = true) {
+        sets.push([flag, value, save]);
+        on = value;
+      },
+    },
+  };
+  t.f4 = { sets, get on() { return on; }, press() { on = !on; } };
+  t.fly = () => {
+    t.game.jump.flight = { x: t.player.tx, y: t.player.ty };
+    t.player.jumping = true;
+  };
+  // Nothing the engine did moved the character. The tests move it without the fixture's own walk and jump.
+  t.unmoved = label => assert.deepEqual([t.routes, t.jumps, t.halts], [[], [], 0], label);
+  before(t);
+  t.started = t.startWith({ targetMode: 'playersOnly', wholeMap: true, mouseMove: true, leaseMs: 60_000, ...settings });
+  return t;
+}
+
+test('Di chuyển bằng chuột turns F4 on without saving it, and off again however the run ends', async () => {
+  const ends = {
+    stop: t => t.command('stop'),
+    lease: t => t.step(60_000),
+    map: t => { t.game.sceneId = 2; t.step(); },
+    page: t => t.event('pagehide'),
+  };
+  for (const [name, end] of Object.entries(ends)) {
+    const t = await steering();
+    assert.equal(t.started.active, true, name);
+    assert.deepEqual(t.f4.sets, [[1, true, false]], name);
+    t.step();
+    end(t);
+    assert.equal(t.command('status').active, false, name);
+    assert.deepEqual(t.f4.sets, [[1, true, false], [1, false, false]], name);
+    t.unmoved(name);
+  }
+});
+
+test('Di chuyển bằng chuột leaves F4 alone when it was already on, was turned off meanwhile, or belongs to a new game', async () => {
+  let t = await steering({ f4: true });
+  t.step();
+  t.command('stop');
+  assert.deepEqual(t.f4.sets, []);
+  assert.equal(t.f4.on, true);
+
+  t = await steering();
+  t.f4.press();
+  t.command('stop');
+  assert.deepEqual(t.f4.sets, [[1, true, false]]);
+
+  t = await steering();
+  t.game.trochien = { general: { ...t.game.trochien.general } };
+  t.command('stop');
+  assert.deepEqual(t.f4.sets, [[1, true, false]]);
+
+  // A refused start never touches it, and one without F4 runs and says so.
+  t = await steering({ settings: { spare: 7 } });
+  assert.equal(t.started.active, false);
+  assert.deepEqual(t.f4.sets, []);
+  for (const trochien of [undefined, { general: { on: () => false } }]) {
+    t = await steering({ before: page => { page.game.trochien = trochien; } });
+    assert.equal(t.started.active, true);
+    assert.ok(t.started.events.some(event => /Không bật được Tự động nhảy \(F4\)/.test(event.text)));
+  }
+});
+
+test('nothing the player does pauses Di chuyển bằng chuột, and F4 turned off mid-run doesn’t hold it', async () => {
+  const t = await steering();
+  t.addMonster(20, 12, 10, { kind: 1, name: 'Keo Quai' });
+  const inputs = {
+    walk: () => t.bus.emit('self:walk', { tay: true }),
+    'client walk': () => t.bus.emit('self:walk', { tay: false }),
+    jump: () => t.bus.emit('self:jump', { tay: true }),
+    'F4 jump': () => t.bus.emit('self:jump', { tay: false }),
+    'touch pad': () => t.bus.emit('pad:act', { kind: 'attack' }),
+    arrow: () => t.event('keydown', { isTrusted: true, code: 'ArrowUp' }),
+    'number key': () => t.event('keydown', { isTrusted: true, code: 'Digit1' }),
+    'skill click': () => t.event('click', {
+      isTrusted: true, button: 0,
+      target: { closest: selector => (selector.startsWith('.skill-slot') ? { dataset: { slot: '1' } } : null) },
+    }),
+    'F4 off': () => t.f4.press(),
+  };
+  t.step();
+  for (const [name, input] of Object.entries(inputs)) {
+    const casts = t.attempts.length;
+    input();
+    t.step(400);
+    assert.equal(t.attempts.length, casts + 1, name);
+    assert.doesNotMatch(t.command('status').message, /Tạm dừng|Hãy tắt/, name);
+  }
+  assert.equal(t.command('status').active, true);
+  assert.ok(!t.command('status').events.some(event => /Tạm dừng|F4/.test(event.text)));
+  t.unmoved();
+});
+
+test('Di chuyển bằng chuột casts standing and in the air, never while walking on foot or at a player out of reach', async () => {
+  const t = await steering();
+  const rival = t.addMonster(20, 30, 10, { kind: 1, name: 'Keo Quai' });
+  t.step();
+  t.step(400);
+  assert.deepEqual(t.attempts, []);
+  assert.equal(t.command('status').message, 'Đang chờ người chơi vào tầm chiêu…');
+
+  rival.tx = 12;
+  t.step();
+  assert.equal(t.attempts.length, 1, 'standing');
+  assert.equal(t.command('status').message, 'Đang đánh Keo Quai');
+
+  const walks = {
+    moving: on => { t.player.moving = on; },
+    route: on => { t.game.route = on ? [10, 10, 11, 10] : null; },
+    keys: on => { t.game.keyWalking = on; },
+    stick: on => { t.game.stickHeld = on; },
+  };
+  for (const [name, walk] of Object.entries(walks)) {
+    const casts = t.attempts.length;
+    walk(true);
+    t.step(400);
+    assert.equal(t.attempts.length, casts, `walking: ${name}`);
+    // A jump ends the walk itself in H5, whatever is still held.
+    if (name === 'moving') walk(false);
+    t.fly();
+    t.step(400);
+    assert.equal(t.attempts.length, casts + 1, `in the air: ${name}`);
+    t.game.jump.land();
+    walk(false);
+  }
+
+  // Out of reach in the air, too.
+  rival.tx = 30;
+  t.fly();
+  const casts = t.attempts.length;
+  t.step(400);
+  assert.equal(t.attempts.length, casts);
+  t.unmoved();
+});
+
+test('Di chuyển bằng chuột ends the client’s own attack chase, waits out a pending cast, and rotates and buffs as usual', async () => {
+  const t = await steering();
+  t.addMonster(20, 12, 10, { kind: 1, name: 'Keo Quai' });
+  t.game.autoAttack = true;
+  t.step();
+  assert.equal(t.game.autoAttack, false);
+  t.step(400);
+  assert.deepEqual(t.attempts, [[20, 1], [20, 3]], 'the skill cast longest ago goes next');
+
+  t.game.holdCasts = true;
+  t.step(400);
+  t.step(400);
+  assert.equal(t.attempts.length, 3, 'nothing goes out while a cast is pending');
+  t.game.holdCasts = false;
+  t.arrive(10);
+  t.equip(3, 52008);
+  t.buffDurations.set(52008, 60_000);
+  t.step();
+  assert.equal(t.command('status').casts, 3);
+  assert.equal(t.attempts.length, 3, 'attacks hold for the due buff');
+  t.step(1000);
+  assert.deepEqual(t.attempts.at(-1), [0, 52008]);
+  t.step(400);
+  assert.equal(t.attempts.at(-1)[0], 20);
+  t.unmoved();
+});
+
+test('Di chuyển bằng chuột starts while moving but not with a cast pending, and refuses settings it can’t go with', async () => {
+  let t = await steering({ before: page => {
+    page.fly();
+    Object.assign(page.player, { moving: true });
+    Object.assign(page.game, { route: [10, 10, 11, 10], keyWalking: true });
+  } });
+  assert.equal(t.started.active, true);
+  t.unmoved();
+
+  t = await steering({ before: page => page.recast(page.game.skillBar.bar[0].known, [10, 10, 11, 10]) });
+  assert.equal(t.started.active, false);
+  assert.equal(t.started.retry, true);
+  assert.deepEqual(t.f4.sets, []);
+
+  for (const settings of [
+    { mouseMove: 'yes' }, { targetMode: 'players' }, { targetMode: 'monsters' }, { wholeMap: false, range: 20 },
+    { wholeMap: false, range: 20, prey: { id: 14, name: 'x' } }, { bossFirst: true }, { loot: lootSettings(['money']) },
+    { jumpToPlayers: true }, { interceptName: 'Đối Thủ' }, { home: { sceneId: 1, tx: 10, ty: 10 } },
+  ]) {
+    t = await steering({ settings });
+    assert.equal(t.started.message, 'Cài đặt Di chuyển bằng chuột không hợp lệ.', JSON.stringify(settings));
+    assert.deepEqual(t.f4.sets, []);
+  }
+});
+
+// Tự PK with Kẻ thù, on the whole map. Player 20 is a stranger 2 tiles away, in reach of the fixture's 4-tile skills.
+async function hunting({ enemies, settings = {}, before = () => {} } = {}) {
+  const t = fixture((await loadPage).combatPage);
+  Object.assign(t.scene.grid, { w: 64, h: 64 });
+  t.stranger = t.addMonster(20, 12, 10, { kind: 1, name: 'Khách' });
+  t.tag = (actor, guild) => t.scene.guildTags.set(actor.id, `[Bang hội]${guild}`);
+  before(t);
+  t.started = t.startWith({ targetMode: 'playersOnly', wholeMap: true, leaseMs: 3_600_000, enemies, ...settings });
+  return t;
+}
+const enemyName = { names: ['Kẻ Thù'], guilds: [] };
+const enemyGuild = { names: [], guilds: ['Huyết Minh'] };
+
+test('Tự PK attacks a listed enemy before a nearer stranger, by name or guild, and says so', async () => {
+  for (const enemies of [enemyName, enemyGuild]) {
+    const t = await hunting({ enemies });
+    // Live names can arrive decomposed or with spaces around them.
+    const enemy = t.addMonster(21, 14, 10, { kind: 1, name: enemies === enemyName ? ` ${'Kẻ Thù'.normalize('NFD')} ` : 'Người Lạ' });
+    t.tag(enemy, 'Huyết Minh');
+    t.tag(t.stranger, 'Huyết Minh Khác');
+    t.step();
+    t.step(400);
+    assert.deepEqual(t.attempts.map(([id]) => id), [21, 21]);
+    assert.match(t.command('status').message, /^Đang đánh kẻ thù /);
+    t.bus.emit('combat:hit', { attackerId: 21, targetId: 3, dmg: 5 });
+    t.step(400);
+    assert.match(t.command('status').message, /^Đánh trả /, 'fighting back is said first');
+    enemy.dead = true;
+    t.step(400);
+    assert.equal(t.attempts.at(-1)[0], 20);
+    assert.equal(t.command('status').message, 'Đang đánh Khách');
+  }
+});
+
+test('Tự PK chases a listed enemy out of reach while a stranger is in reach, and picks the best among enemies', async () => {
+  const t = await hunting({ enemies: { names: ['Kẻ Thù'], guilds: ['Huyết Minh'] } });
+  const enemy = t.addMonster(21, 24, 10, { kind: 1, name: 'Kẻ Thù' });
+  t.step();
+  assert.equal(t.scene.target, enemy);
+  assert.deepEqual(t.attempts, []);
+  assert.equal(t.routes.length, 1, 'walks to the enemy');
+  assert.equal(t.command('status').message, 'Đang tới gần Kẻ Thù…');
+  const other = t.addMonster(22, 13, 10, { kind: 1, name: 'Người Lạ' });
+  t.tag(other, 'Huyết Minh');
+  t.step(400);
+  t.step(400);
+  assert.equal(t.scene.target, other, 'an enemy in reach goes before one to chase');
+  assert.ok(t.attempts.every(([id]) => id === 22));
+  assert.ok(t.attempts.length > 0);
+});
+
+test('with no enemy to fight, Tự PK fights strangers as before', async () => {
+  const cases = {
+    'none in sight': () => {},
+    dead: t => { t.enemy.dead = true; },
+    shielded: t => t.shield(21, 80001),
+    'not attackable': t => { t.game.canAttack = actor => actor !== t.enemy; },
+    'different capitals': t => { t.enemy.name = 'Kẻ thù'; },
+    'part of the name': t => { t.enemy.name = 'Kẻ Thù 2'; },
+  };
+  for (const [name, change] of Object.entries(cases)) {
+    const t = await hunting({ enemies: enemyName, before: page => {
+      if (name !== 'none in sight') page.enemy = page.addMonster(21, 13, 10, { kind: 1, name: 'Kẻ Thù' });
+      change(page);
+    } });
+    t.step();
+    t.step(400);
+    assert.deepEqual(t.attempts.map(([id]) => id), [20, 20], name);
+    assert.equal(t.command('status').message, 'Đang đánh Khách', name);
+  }
+  const t = await hunting({ enemies: { names: ['Kẻ Thù'], guilds: ['Huyết Minh'] }, settings: { spare: { names: ['Kẻ Thù'] } } });
+  t.tag(t.addMonster(21, 11, 10, { kind: 1, name: 'Kẻ Thù' }), 'Huyết Minh');
+  t.bus.emit('combat:hit', { attackerId: 21, targetId: 3, dmg: 5 });
+  t.step();
+  t.step(400);
+  assert.deepEqual(t.attempts.map(([id]) => id), [20, 20], 'Chừa wins over the list');
+});
+
+test('Tự PK fights a stranger for 3 s when no route reaches the enemy, then tries the enemy again', async () => {
+  const t = await hunting({ enemies: enemyName });
+  const enemy = t.addMonster(21, 24, 10, { kind: 1, name: 'Kẻ Thù' });
+  t.game.findRoute = () => null;
+  t.step();
+  assert.equal(t.scene.target, enemy);
+  assert.deepEqual(t.attempts, []);
+  t.step();
+  t.step(400);
+  assert.deepEqual(t.attempts.map(([id]) => id), [20, 20]);
+  t.step(3000);
+  assert.equal(t.scene.target, enemy);
+});
+
+test('unreadable guild tags match no enemy and don’t stop Tự PK', async () => {
+  for (const guildTags of [undefined, {}]) {
+    const t = await hunting({ enemies: { names: ['Kẻ Thù'], guilds: ['Huyết Minh'] }, before: page => { page.scene.guildTags = guildTags; } });
+    assert.equal(t.started.active, true);
+    const enemy = t.addMonster(21, 13, 10, { kind: 1, name: 'Người Lạ' });
+    t.step();
+    assert.equal(t.scene.target, t.stranger);
+    enemy.name = 'Kẻ Thù';
+    t.step(400);
+    assert.equal(t.scene.target, enemy, 'names still count');
+    assert.equal(t.command('status').active, true);
+  }
+});
+
+test('Di chuyển bằng chuột attacks a listed enemy first only when in reach, and never chases one', async () => {
+  const t = await steering({ settings: { enemies: enemyName } });
+  t.addMonster(20, 12, 10, { kind: 1, name: 'Khách' });
+  const enemy = t.addMonster(21, 24, 10, { kind: 1, name: 'Kẻ Thù' });
+  t.step();
+  assert.deepEqual(t.attempts.map(([id]) => id), [20]);
+  enemy.tx = 14;
+  t.step(400);
+  assert.deepEqual(t.attempts.map(([id]) => id), [20, 21]);
+  assert.equal(t.command('status').message, 'Đang đánh kẻ thù Kẻ Thù');
+  t.unmoved();
+});
+
+test('Tự PK goes to where an enemy was last seen before a newer sighting of someone else', async () => {
+  for (const [enemies, end] of [[enemyGuild, [10, 22]], [{ names: [], guilds: [] }, [22, 10]]]) {
+    const t = await hunting({ enemies, before: page => { page.scene.list.length = 0; page.scene.chars.clear(); } });
+    const leave = actor => {
+      t.scene.list.splice(t.scene.list.indexOf(actor), 1);
+      t.scene.chars.delete(actor.id);
+      // The client may drop the tag with the player.
+      t.scene.guildTags.delete(actor.id);
+    };
+    const enemy = t.addMonster(21, 10, 30, { kind: 1, name: 'Người Lạ' });
+    t.tag(enemy, 'Huyết Minh');
+    t.step();
+    leave(enemy);
+    const stranger = t.addMonster(22, 30, 10, { kind: 1, name: 'Khách' });
+    t.step();
+    leave(stranger);
+    t.game.route = t.player.path = null;
+    t.player.moving = false;
+    t.step();
+    assert.equal(t.command('status').message, 'Đang tới chỗ vừa thấy người chơi…');
+    assert.deepEqual([...t.routes.at(-1)].slice(-2), end);
+  }
+});
+
+test('empty enemy lists leave the target order as it was', async () => {
+  const order = async enemies => {
+    const t = await hunting({ enemies, before: page => {
+      page.addMonster(21, 13, 10, { kind: 1, hp: 30, maxHp: 100, name: 'Kẻ Thù' });
+      page.addMonster(22, 24, 10, { kind: 1, name: 'Xa' });
+    } });
+    for (let i = 0; i < 4; i++) t.step(400);
+    t.bus.emit('combat:hit', { attackerId: 22, targetId: 3, dmg: 5 });
+    for (let i = 0; i < 4; i++) t.step(400);
+    t.scene.chars.get(20).dead = true;
+    for (let i = 0; i < 4; i++) t.step(400);
+    return [t.attempts, t.routes, t.command('status').message];
+  };
+  const before = await order(undefined);
+  assert.ok(before[0].length > 0);
+  for (const enemies of [null, { names: [], guilds: [] }, { names: [' '], guilds: [''] }]) assert.deepEqual(await order(enemies), before);
+});
+
+test('malformed enemy lists, and lists outside Tự PK, are refused', async () => {
+  for (const enemies of ['Kẻ Thù', [], {}, { names: ['a'] }, { names: 'a', guilds: [] }, { names: [1], guilds: [] }, { names: [], guilds: [], ids: [] }]) {
+    assert.equal((await hunting({ enemies })).started.message, 'Danh sách kẻ thù không hợp lệ.', JSON.stringify(enemies));
+  }
+  const elsewhere = [{ targetMode: 'monsters' }, { targetMode: 'players', playerRange: 20 }, { targetMode: 'all' }, { bossFirst: true },
+    { wholeMap: false, prey: { id: 14, name: 'x' } }];
+  for (const settings of elsewhere) {
+    assert.equal((await hunting({ enemies: enemyName, settings })).started.message, 'Danh sách kẻ thù chỉ dùng cho Tự PK.', JSON.stringify(settings));
+    assert.equal((await hunting({ enemies: { names: [], guilds: [] }, settings })).started.active, true, JSON.stringify(settings));
+  }
+});
+
+// Tự PK with Đổi mục tiêu liên tục: strangers 20, 21, and 22 stand 2, 3, and 4 tiles away, all in reach.
+const crowd = t => {
+  t.addMonster(21, 13, 10, { kind: 1, name: 'Khách 2' });
+  t.addMonster(22, 14, 10, { kind: 1, name: 'Khách 3' });
+};
+const shotIds = (t, count) => {
+  for (let i = 0; i < count; i++) t.step(400);
+  return t.attempts.map(([id]) => id);
+};
+
+test('Đổi mục tiêu liên tục hits a different player with each cast, in rounds that never repeat the last one', async () => {
+  let t = await hunting({ settings: { switchTargets: true }, before: crowd });
+  assert.deepEqual(shotIds(t, 7), [20, 21, 22, 20, 21, 22, 20]);
+  assert.deepEqual([t.routes, t.halts], [[], 0]);
+  // Player 20 comes nearest and is hit last in the round, so the new one starts with someone else.
+  t = await hunting({ settings: { switchTargets: true }, before: page => {
+    crowd(page);
+    page.scene.chars.get(20).tx = 16;
+  } });
+  shotIds(t, 2);
+  t.stranger.tx = 11;
+  assert.deepEqual(shotIds(t, 6), [21, 22, 20, 21, 20, 22, 20, 21]);
+});
+
+test('Đổi mục tiêu liên tục keeps the weights for a player who hit us and a low-HP one', async () => {
+  let t = await hunting({ settings: { switchTargets: true }, before: crowd });
+  t.bus.emit('combat:hit', { attackerId: 22, targetId: 3, dmg: 5 });
+  assert.deepEqual(shotIds(t, 3), [22, 20, 21]);
+  t = await hunting({ settings: { switchTargets: true }, before: page => {
+    crowd(page);
+    Object.assign(page.scene.chars.get(22), { hp: 20, maxHp: 100, tx: 12, ty: 12 });
+  } });
+  assert.deepEqual(shotIds(t, 3), [22, 20, 21]);
+});
+
+test('Đổi mục tiêu liên tục keeps attacking the only player in reach, and walks to no one else meanwhile', async () => {
+  const t = await hunting({ settings: { switchTargets: true }, before: page => {
+    page.stranger.tx = 14;
+    page.far = page.addMonster(21, 16, 10, { kind: 1, name: 'Xa' });
+  } });
+  // The far player hits us, which would put them first by weight. Ticks between casts find every attack cooling down.
+  t.bus.emit('combat:hit', { attackerId: 21, targetId: 3, dmg: 5 });
+  for (let i = 0; i < 30; i++) t.step(80);
+  assert.ok(t.attempts.length >= 4);
+  assert.ok(t.attempts.every(([id]) => id === 20));
+  assert.deepEqual(t.routes, []);
+  t.stranger.dead = true;
+  t.step(400);
+  assert.equal(t.scene.target, t.far);
+  assert.equal(t.routes.length, 1, 'with nobody in reach, chasing works as before');
+});
+
+test('a player who comes back into sight, or new in reach, is due in Đổi mục tiêu liên tục', async () => {
+  const t = await hunting({ settings: { switchTargets: true }, before: crowd });
+  // One attack, so the tick with player 20 out of sight finds nothing ready.
+  t.game.skillBar.bar[2].known.cdEnd = Infinity;
+  assert.deepEqual(shotIds(t, 2), [20, 21]);
+  t.scene.list.splice(t.scene.list.indexOf(t.stranger), 1);
+  t.scene.chars.delete(20);
+  t.step(80);
+  t.scene.list.push(t.stranger);
+  t.scene.chars.set(20, t.stranger);
+  assert.deepEqual(shotIds(t, 2), [20, 21, 20, 22]);
+});
+
+test('Đổi mục tiêu liên tục with enemies in reach alternates between them only', async () => {
+  const t = await hunting({ enemies: enemyGuild, settings: { switchTargets: true }, before: page => {
+    crowd(page);
+    for (const id of [21, 22]) page.tag(page.scene.chars.get(id), 'Huyết Minh');
+  } });
+  assert.deepEqual(shotIds(t, 5), [21, 22, 21, 22, 21]);
+  t.scene.chars.get(21).dead = true;
+  assert.deepEqual(shotIds(t, 2).slice(5), [22, 22], 'one enemy in reach is attacked every time');
+  t.scene.chars.get(22).dead = true;
+  assert.equal(shotIds(t, 1).at(-1), 20, 'then a stranger');
+});
+
+test('Đổi mục tiêu liên tục works in Di chuyển bằng chuột', async () => {
+  const t = await steering({ settings: { switchTargets: true }, before: page => {
+    page.addMonster(20, 12, 10, { kind: 1, name: 'Khách' });
+    crowd(page);
+    page.addMonster(23, 24, 10, { kind: 1, name: 'Xa' });
+  } });
+  t.fly();
+  assert.deepEqual(shotIds(t, 4), [20, 21, 22, 20]);
+  t.unmoved();
+});
+
+test('without Đổi mục tiêu liên tục, Tự PK stays on its target', async () => {
+  for (const settings of [{}, { switchTargets: false }]) {
+    const t = await hunting({ settings, before: crowd });
+    assert.deepEqual(shotIds(t, 4), [20, 20, 20, 20]);
+  }
+});
+
+test('Đổi mục tiêu liên tục blames no one for a Trạng thái hòa bình refusal after several shots, and notes it once', async () => {
+  const t = await hunting({ settings: { switchTargets: true }, before: crowd });
+  shotIds(t, 3);
+  const shared = () => t.command('status').events.filter(({ text }) => /nhiều hơn một người/.test(text));
+  t.bus.emit('notice', peaceRefusal);
+  t.bus.emit('notice', peaceRefusal);
+  assert.equal(shared().length, 1);
+  assert.equal(shared()[0].count, 1);
+  assert.deepEqual(shotIds(t, 3), [20, 21, 22, 20, 21, 22], 'nobody is skipped');
+  // With one player shot lately, the refusal is theirs, as before.
+  t.scene.chars.get(21).dead = t.scene.chars.get(22).dead = true;
+  t.stranger.dead = true;
+  t.step(6000);
+  t.stranger.dead = false;
+  shotIds(t, 1);
+  t.bus.emit('notice', peaceRefusal);
+  assert.match(t.command('status').events.at(-1).text, /^Khách đang ở Trạng thái hòa bình/);
+});
+
+test('a malformed Đổi mục tiêu liên tục, or one outside Tự PK, is refused', async () => {
+  for (const switchTargets of ['yes', 1, null]) {
+    assert.equal((await hunting({ settings: { switchTargets } })).started.message, 'Cài đặt Đổi mục tiêu liên tục không hợp lệ.');
+  }
+  for (const settings of [{ targetMode: 'monsters' }, { targetMode: 'players', playerRange: 20 }, { targetMode: 'all' }, { bossFirst: true },
+    { wholeMap: false, prey: { id: 14, name: 'x' } }]) {
+    assert.equal((await hunting({ settings: { ...settings, switchTargets: true } })).started.message, 'Đổi mục tiêu liên tục chỉ dùng cho Tự PK.', JSON.stringify(settings));
+  }
+});

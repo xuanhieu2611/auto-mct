@@ -253,6 +253,7 @@ body:not([data-view='developer']) [data-dev], body:not([data-developer]) [data-d
 .pl { padding: .5rem .75rem .75rem; border-top: 1px solid var(--line); }
 .pl .field-lbl { margin-block-end: .375rem; }
 .pl .spare-options { gap: 0; }
+.pl .input + .input { margin-block-start: .5rem; }
 .pl .chips { margin-block-end: .5rem; }
 .pl .chip span { padding-block: .3rem; font-size: .78rem; }
 .dock-note { margin-block-start: .375rem; font-size: .6875rem; color: var(--ink-3); text-align: center; }

@@ -73,7 +73,7 @@ async function mount(session, { otherBusy = () => false, holder = () => null } =
 
 test('the saved settings load, each change saves them all, and Bắt đầu starts the session', async () => {
   const session = await fakeSession({
-    settings: { wholeMap: false, range: 12, jumpToPlayers: true, pkJumpStyle: 'retreat', spare: { guild: true, party: false, spouse: false, names: ['Bạn', 'Bè'] } },
+    settings: { mouseMove: false, wholeMap: false, range: 12, jumpToPlayers: true, pkJumpStyle: 'retreat', spare: { guild: true, party: false, spouse: false, names: ['Bạn', 'Bè'] }, enemies: { names: ['Địch'], guilds: ['Bang A', 'Bang B'] }, switchTargets: true },
   });
   const { byId, options, change } = await mount(session);
   assert.equal(byId('pk-whole-map').checked, false);
@@ -84,15 +84,22 @@ test('the saved settings load, each change saves them all, and Bắt đầu star
   assert.equal(byId('pk-jump-style').value, 'retreat');
   assert.deepEqual(options.map(option => option.checked), [true, false, false]);
   assert.equal(byId('pk-spare-names').value, 'Bạn, Bè');
+  assert.equal(byId('pk-enemy-names').value, 'Địch');
+  assert.equal(byId('pk-enemy-guilds').value, 'Bang A, Bang B');
+  assert.equal(byId('pk-switch-targets').checked, true);
   assert.equal(byId('start-pk').disabled, false);
 
   byId('pk-whole-map').checked = true;
   byId('pk-jump').checked = false;
   options[1].checked = true;
   byId('pk-spare-names').value = ' Ba, Bốn ';
+  byId('pk-enemy-names').value = ' Năm,Sáu, Năm ';
+  byId('pk-enemy-guilds').value = '';
+  byId('pk-switch-targets').checked = false;
   change();
   assert.deepEqual(session.saves.at(-1), {
-    wholeMap: true, range: 12, jumpToPlayers: false, pkJumpStyle: 'retreat', spare: { guild: true, party: true, spouse: false, names: ['Ba', 'Bốn'] },
+    mouseMove: false, wholeMap: true, range: 12, jumpToPlayers: false, pkJumpStyle: 'retreat', spare: { guild: true, party: true, spouse: false, names: ['Ba', 'Bốn'] },
+    enemies: { names: ['Năm', 'Sáu'], guilds: [] }, switchTargets: false,
   });
   assert.equal(byId('pk-range-row').hidden, true);
   assert.equal(byId('pk-jump-style-row').hidden, true);
@@ -108,10 +115,46 @@ test('the saved settings load, each change saves them all, and Bắt đầu star
   assert.equal(session.starts, 1);
 });
 
+test('Di chuyển bằng chuột hides the area, keeps its saved choices, and starts past an unfinished range', async () => {
+  const session = await fakeSession({
+    settings: { mouseMove: false, wholeMap: false, range: 12, jumpToPlayers: true, pkJumpStyle: 'retreat', spare: { guild: false, party: true, spouse: false, names: [] }, enemies: { names: [], guilds: [] }, switchTargets: false },
+  });
+  const { panel, byId, copy } = await mount(session);
+  const range = byId('pk-range');
+  Object.defineProperty(range, 'validity', { get: () => ({ valid: Number(range.value) >= 1 && Number(range.value) <= 100 }) });
+  range.value = '';
+  byId('pk-quick').dispatchEvent({ type: 'input' });
+  byId('start-pk').click();
+  assert.equal(session.starts, 0, 'an unfinished range in sight still holds Bắt đầu');
+
+  byId('pk-mouse-move').checked = true;
+  byId('pk-quick').dispatchEvent({ type: 'change' });
+  assert.equal(byId('pk-whole-map-row').hidden, true);
+  assert.equal(byId('pk-range-row').hidden, true);
+  assert.equal(byId('pk-jump-style-row').hidden, false, 'Liên Đấu 3vs3 and Thích Khách still use the jump settings');
+  const { mouseMove, wholeMap, range: savedRange, jumpToPlayers } = session.saves.at(-1);
+  assert.deepEqual({ mouseMove, wholeMap, savedRange, jumpToPlayers }, { mouseMove: true, wholeMap: false, savedRange: 12, jumpToPlayers: true });
+  session.reply({ events: [event('Đánh Kẻ Thù', 3)] });
+  assert.match(await copy(), /Phạm vi: Di chuyển bằng chuột\nNgười chơi: Chừa tổ đội\n/);
+  byId('start-pk').click();
+  assert.equal(session.starts, 1);
+  await session.stop();
+
+  byId('pk-mouse-move').checked = false;
+  byId('pk-quick').dispatchEvent({ type: 'change' });
+  assert.equal(byId('pk-whole-map-row').hidden, false);
+  assert.equal(byId('pk-range-row').hidden, false);
+  assert.equal(range.value, 12);
+
+  byId('pk-mouse-move').checked = true;
+  panel.show(await fakeSession({ settings: null }));
+  assert.equal(byId('pk-mouse-move').checked, false, 'nothing carries over to another account');
+});
+
 test('the settings lock while Tự PK runs, Dừng stops it, and the status line says what it does', async () => {
   const session = await fakeSession();
   const { byId, options } = await mount(session);
-  const controls = () => [byId('pk-whole-map'), byId('pk-range'), byId('pk-jump'), byId('pk-spare-names'), ...options];
+  const controls = () => [byId('pk-mouse-move'), byId('pk-whole-map'), byId('pk-range'), byId('pk-jump'), byId('pk-enemy-names'), byId('pk-enemy-guilds'), byId('pk-spare-names'), byId('pk-switch-targets'), ...options];
   assert.ok(controls().every(control => !control.disabled));
   assert.equal(byId('stop-pk').hidden, true);
   assert.equal(byId('pk-dock-note').textContent, 'Tắt Tự Đánh của game trước khi bắt đầu.');
@@ -146,7 +189,7 @@ test('another running routine locks Tự PK and is named; settings unread keep B
   let other = false;
   const { panel, byId } = await mount(session, { otherBusy: () => other, holder: () => (other ? 'Tự Đánh' : null) });
   assert.equal(byId('start-pk').disabled, true);
-  session.reply({ settings: { wholeMap: true, range: 20, jumpToPlayers: false, pkJumpStyle: 'around', spare: { guild: false, party: true, spouse: false, names: [] } } });
+  session.reply({ settings: { wholeMap: true, range: 20, jumpToPlayers: false, pkJumpStyle: 'around', spare: { guild: false, party: true, spouse: false, names: [] }, enemies: { names: [], guilds: [] }, switchTargets: false } });
   assert.equal(byId('start-pk').disabled, false);
   other = true;
   panel.sync();
@@ -185,4 +228,33 @@ test('the Nhật ký shows the run\'s notes, copies them with the settings, and 
   assert.equal(byId('copy-pk-status').textContent, '');
   assert.equal(byId('pk-latest').textContent, 'Tài khoản B');
   assert.doesNotMatch(await copy(), /Kẻ Thù|Muộn/);
+});
+
+test('the copied log says when enemies are listed, without their names, and the lists don’t carry over to another account', async () => {
+  const session = await fakeSession({ events: [event('Bắt đầu đánh', 3)] });
+  const { panel, byId, change, copy } = await mount(session);
+  assert.match(await copy(), /\nNgười chơi: Chừa tổ đội\n/);
+  for (const id of ['pk-enemy-names', 'pk-enemy-guilds']) {
+    byId(id).value = 'Bí Mật';
+    change();
+    const report = await copy();
+    assert.match(report, /\nNgười chơi: Kẻ thù, Chừa tổ đội\n/, id);
+    assert.doesNotMatch(report, /Bí Mật/, id);
+    byId(id).value = '';
+  }
+  byId('pk-enemy-names').value = byId('pk-enemy-guilds').value = 'Bí Mật';
+  panel.show(await fakeSession({ settings: null }));
+  assert.equal(byId('pk-enemy-names').value, '');
+  assert.equal(byId('pk-enemy-guilds').value, '');
+});
+
+test('the copied log says when Đổi mục tiêu liên tục is on, and it doesn’t carry over to another account', async () => {
+  const session = await fakeSession({ events: [event('Bắt đầu đánh', 3)] });
+  const { panel, byId, change, copy } = await mount(session);
+  byId('pk-switch-targets').checked = true;
+  change();
+  assert.match(await copy(), /\nNgười chơi: Chừa tổ đội, Đổi mục tiêu\n/);
+  assert.equal(session.saves.at(-1).switchTargets, true);
+  panel.show(await fakeSession({ settings: null }));
+  assert.equal(byId('pk-switch-targets').checked, false);
 });
