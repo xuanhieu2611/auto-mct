@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { assassinPage } from '../../extension/game/assassin-page.mjs';
 import { channelPage } from '../../extension/game/channel-page.mjs';
 import {
-  CHANNEL_RETRY_MS, REROLL_LIMIT, extrasLeft, mapProblem, nextAssassinStep, normalizeAssassinSettings, preySettings, rerollProblem, serverDay,
+  REROLL_LIMIT, extrasLeft, mapProblem, nextAssassinStep, normalizeAssassinSettings, preySettings, rerollProblem, serverDay,
 } from '../../extension/routines/assassin.mjs';
 import { createAssassinSession } from '../../extension/runner/assassin-session.mjs';
 
@@ -635,8 +635,9 @@ test('Thích Khách takes a free turn, moves to the target\'s channel, defeats t
   assert.equal(fixture.refresh.clicks, 0);
 });
 
-// Channel changes the game refuses while `refuses()` holds, as within 30 s of a fight.
-function refusingChannels(t, refuses, tick = 300) {
+// Channel changes the server refuses while `refuses()` holds, as after a fight, with its notice of the seconds left, or
+// with no answer when `seconds` is null.
+function refusingChannels(t, refuses, { seconds = 17, tick = 300 } = {}) {
   const fixture = gameFixture(t, {
     state: { status: 1, taken: 1, limit: 1, target: 700 }, letters: 1,
     order: { name: 'Kẻ Thù', channel: 2, map: 'Hoa Sơn', x: 40, y: 50, online: true },
@@ -649,25 +650,36 @@ function refusingChannels(t, refuses, tick = 300) {
   bus.emit = (name, event) => {
     if (name !== 'channel:change') return emit(name, event);
     asked.push({ channel: event.id, sceneId: fixture.scene.info.id, at: Date.now() });
-    if (!refuses(fixture)) emit(name, event);
+    if (!refuses(fixture, asked)) emit(name, event);
+    else if (seconds !== null) emit('notice', { type: 1, text: `Sau khi rời trạng thái chiến đấu có thể đổi kênh, còn: ${seconds} giây` });
   };
   const session = createAssassinSession({ ...parts, assassin: fixture.assassin, channeler: fixture.channeler });
   const timer = setInterval(() => fixture.advance(tick), 20);
   t.after(() => clearInterval(timer));
   return { fixture, parts, asked, session };
 }
+const places = asked => asked.map(({ channel, sceneId }) => [channel, sceneId]);
 
-test('a channel change refused in the field is tried again from Tương Dương', async t => {
+test('a channel change refused after a fight is asked again where the character stands once the notice\'s time is up', async t => {
+  const { parts, asked, session } = refusingChannels(t, (_fixture, asked) => asked.length === 1);
+  await session.start();
+  assert.equal(session.snapshot().kills, 1, session.snapshot().message);
+  assert.deepEqual(places(asked).slice(0, 2), [[2, 20005], [2, 20005]]);
+  assert.ok(asked[1].at - asked[0].at >= 17_000);
+  assert.deepEqual(parts.walker.walks[0], [20005, 40, 50], 'no trip to Tương Dương first');
+});
+
+test('a channel change refused again in the field is tried from Tương Dương, without waiting there', async t => {
   const { parts, asked, session } = refusingChannels(t, fixture => fixture.scene.info.id !== 20002);
   await session.start();
   assert.equal(session.snapshot().kills, 1, session.snapshot().message);
-  assert.deepEqual(asked.slice(0, 2).map(({ channel, sceneId }) => [channel, sceneId]), [[2, 20005], [2, 20002]]);
-  assert.ok(asked[1].at - asked[0].at >= CHANNEL_RETRY_MS);
+  assert.deepEqual(places(asked).slice(0, 3), [[2, 20005], [2, 20005], [2, 20002]]);
+  assert.ok(asked[2].at - asked[1].at < 15_000);
   assert.deepEqual(parts.walker.walks.slice(0, 2), [1681, [20005, 40, 50]]);
 });
 
 test('channel changes refused in Tương Dương too end the run skipped after 3 tries there', async t => {
-  const { parts, asked, session } = refusingChannels(t, () => true, 2000);
+  const { parts, asked, session } = refusingChannels(t, () => true, { seconds: null, tick: 2000 });
   await session.start();
   assert.equal(session.snapshot().outcome, 'skipped');
   assert.match(session.snapshot().message, /Không đổi được sang kênh 2\. Đã thử 3 lần trong Tương Dương/);
@@ -677,12 +689,63 @@ test('channel changes refused in Tương Dương too end the run skipped after 3
 });
 
 test('stopping while waiting to change channel again ends the run without another try', async t => {
-  const { asked, session } = refusingChannels(t, () => true, 2000);
-  session.subscribe(({ message }) => { if (message.startsWith('Đang chờ trong')) session.stop(); });
+  const { asked, session } = refusingChannels(t, () => true);
+  session.subscribe(({ message }) => { if (message.startsWith('Vừa chiến đấu')) session.stop(); });
   await session.start();
   assert.equal(session.snapshot().outcome, 'stopped');
   assert.equal(asked.length, 1);
 });
+
+// A run whose target starts offline; `onWait(fixture, waits)` runs each time it starts waiting.
+function offlineTarget(t, onWait) {
+  const order = { name: 'Kẻ Thù', channel: 1, map: 'Hoa Sơn', x: 40, y: 50, online: false };
+  const fixture = gameFixture(t, { state: { status: 1, taken: 1, limit: 1, target: 700 }, letters: 1, order });
+  const parts = helpers(fixture);
+  const session = createAssassinSession({ ...parts, assassin: fixture.assassin, channeler: fixture.channeler });
+  let waits = 0;
+  session.subscribe(({ phase, message }) => { if (phase === 'offline' && message.includes('không trên mạng')) onWait({ fixture, order, session }, ++waits); });
+  const timer = setInterval(() => fixture.advance(1000), 20);
+  t.after(() => clearInterval(timer));
+  return { fixture, parts, session };
+}
+
+test('an offline target is waited for, and the one the game names instead is hunted', async t => {
+  const { fixture, parts, session } = offlineTarget(t, ({ fixture, order }, waits) => {
+    if (waits !== 3) return;
+    fixture.st.target = 701;
+    Object.assign(order, { name: 'Người Mới', online: true });
+  });
+  await session.start();
+  assert.equal(session.snapshot().kills, 1, session.snapshot().message);
+  assert.deepEqual(parts.fighter.fights.map(({ prey }) => prey), [{ id: 701, name: 'Người Mới' }]);
+  assert.equal(fixture.refresh.clicks, 0, 'no TPoint spent on it');
+});
+
+test('waiting for an offline target ends on Stop', async t => {
+  const { session } = offlineTarget(t, ({ session }) => session.stop());
+  await session.start();
+  assert.equal(session.snapshot().outcome, 'stopped');
+  assert.equal(session.snapshot().message, 'Đã dừng.');
+});
+
+test('waiting for an offline target ends when the mission runs out of time', async t => {
+  const { session } = offlineTarget(t, ({ fixture }) => { fixture.st.status = 3; });
+  await session.start();
+  assert.match(session.snapshot().message, /quá giờ/);
+});
+
+for (const [misses, ended] of [[2, 'Đã dừng.'], [9, 'Không mở được Thích Khách Mật Lệnh.']]) {
+  test(`a Mật Lệnh that does not open ${misses} times in a row is opened at most 3 times`, async t => {
+    const { fixture, session } = offlineTarget(t, ({ session }) => session.stop());
+    const { actions } = fixture.game.items;
+    const { useOne } = actions;
+    let uses = 0;
+    actions.useOne = slot => { if (++uses > misses) useOne.call(actions, slot); };
+    await session.start();
+    assert.equal(uses, 3);
+    assert.equal(session.snapshot().message, ended);
+  });
+}
 
 test('Thích Khách jumps as Tự PK\'s saved switch and style say, and revives as Tự Đánh\'s', async t => {
   const fixture = gameFixture(t, { state: { limit: 1 }, order: { name: 'Kẻ Thù', channel: 1, map: 'Hoa Sơn', x: 40, y: 50, online: true } });

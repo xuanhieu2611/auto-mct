@@ -30,7 +30,7 @@ export function escortEnd({ outcome, message = '' } = {}) {
 }
 
 // How Thích Khách ended, from the session's last snapshot: done once it handed a mission in, skipped with nothing to do
-// now, such as no turns left or the target offline.
+// now, such as no turns left or the target out of reach.
 export function assassinEnd({ outcome, message = '' } = {}) {
   return { outcome: ['done', 'skipped'].includes(outcome) ? outcome : 'stopped', message };
 }

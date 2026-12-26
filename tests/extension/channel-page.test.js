@@ -23,10 +23,19 @@ function fixture(t) {
   const game = { self: { id: 42 }, channel: { id: 6 }, loading: false };
   const scene = { main: {} };
   const events = [];
-  const bus = { emit(name, payload) {
-    events.push([name, payload]);
-    if (name === 'hud:button' && !picker.hidden) picker.hidden = true;
-  } };
+  const listeners = new Set();
+  const asked = [];
+  const bus = {
+    on: (name, listener) => { if (name === 'notice') listeners.add(listener); },
+    off: (_name, listener) => listeners.delete(listener),
+    emit(name, payload) {
+      // The picker's own change, as the client hands it out.
+      if (name === 'channel:m-noi') { payload.doi = id => asked.push(id); return; }
+      events.push([name, payload]);
+      if (name === 'hud:button' && !picker.hidden) picker.hidden = true;
+    },
+  };
+  const notice = text => { for (const listener of [...listeners]) listener({ type: 1, text, srv: true }); };
   const window = { vlcm: { game, scene, bus, socket: { open: true } } };
   const command = (name, settings) => channelPage(name, origin, 42, 'test', settings);
   let now = 1000;
@@ -41,7 +50,7 @@ function fixture(t) {
       else delete globalThis[key];
     }
   });
-  return { command, game, scene, picker, rows, events, advance: ms => { now += ms; } };
+  return { command, game, scene, picker, rows, events, asked, bus, listeners, notice, advance: ms => { now += ms; } };
 }
 
 const line = ['hud:button', { name: 'line' }];
@@ -94,10 +103,11 @@ test('confirms a channel change only when the channel and loaded map are both pr
   const result = f.command('status');
   assert.equal(result.done, true);
   assert.equal(result.current, 3);
-  assert.deepEqual(f.events, [['channel:change', { id: 3 }]]);
+  assert.deepEqual(f.asked, [3]);
+  assert.equal(f.listeners.size, 0);
 });
 
-test('a refused channel change expires after twenty seconds without resending', t => {
+test('an unanswered channel change expires after twenty seconds without resending', t => {
   const f = fixture(t);
   f.command('start', { op: 'change', channel: 3 });
   f.advance(19_999);
@@ -107,5 +117,65 @@ test('a refused channel change expires after twenty seconds without resending', 
   assert.equal(result.active, false);
   assert.equal(result.done, undefined);
   assert.match(result.message, /Không đổi được sang kênh 3/);
+  assert.equal(result.refused, true);
+  assert.deepEqual(f.asked, [3]);
+});
+
+const fighting = seconds => `Sau khi rời trạng thái chiến đấu có thể đổi kênh, còn: ${seconds} giây`;
+
+test('a change refused after a fight waits as long as the notice says, then asks once more', t => {
+  const f = fixture(t);
+  f.command('start', { op: 'change', channel: 3 });
+  f.notice('Độ luyện Hóa Công Đại Pháp đã đạt tối đa, hãy thăng cấp!');
+  f.notice(fighting(17));
+  assert.match(f.command('status').message, /Đổi sang kênh 3 sau 18 giây/);
+  f.advance(17_999);
+  assert.equal(f.command('status').active, true);
+  assert.deepEqual(f.asked, [3]);
+  f.advance(1);
+  assert.equal(f.command('status').active, true);
+  assert.deepEqual(f.asked, [3, 3]);
+  f.game.channel.id = 3;
+  assert.equal(f.command('status').done, true);
+  assert.equal(f.listeners.size, 0);
+});
+
+test('a change refused again after waiting, as when hit meanwhile, ends refused at once', t => {
+  const f = fixture(t);
+  f.command('start', { op: 'change', channel: 3 });
+  f.notice(fighting(5));
+  f.command('status');
+  f.advance(6000);
+  f.command('status');
+  f.notice(fighting(29));
+  const result = f.command('status');
+  assert.equal(result.active, false);
+  assert.equal(result.refused, true);
+  assert.match(result.message, /còn trong trạng thái chiến đấu/);
+  assert.deepEqual(f.asked, [3, 3]);
+});
+
+test('dying or stopping while waiting out a fight asks for no other change', t => {
+  const f = fixture(t);
+  f.command('start', { op: 'change', channel: 3 });
+  f.notice(fighting(5));
+  f.command('status');
+  f.scene.main.dead = true;
+  f.advance(6000);
+  assert.match(f.command('status').message, /đã chết/);
+  f.scene.main.dead = false;
+  f.command('start', { op: 'change', channel: 3 });
+  f.notice(fighting(5));
+  f.command('status');
+  assert.equal(f.command('stop').active, false);
+  assert.deepEqual(f.asked, [3, 3]);
+  assert.equal(f.listeners.size, 0);
+});
+
+test('a client without the picker\'s own change gets the bus event', t => {
+  const f = fixture(t);
+  const { emit } = f.bus;
+  f.bus.emit = (name, payload) => { if (name !== 'channel:m-noi') emit(name, payload); };
+  f.command('start', { op: 'change', channel: 3 });
   assert.deepEqual(f.events, [['channel:change', { id: 3 }]]);
 });

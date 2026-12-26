@@ -73,8 +73,9 @@ export function progressMark(name, snapshots) {
       return mark(snap.missionId, snap.phase, snap.rounds, snap.progress);
     case 'escort':
       return mark(snap.phase, snap.trips);
+    // An offline target is waited for as long as the mission lasts.
     case 'assassin':
-      return mark(snap.phase, snap.kills);
+      return snap.phase === 'offline' ? null : mark(snap.phase, snap.kills);
     case 'arena':
       return ARENA_WAITS.has(snap.phase) ? null : mark(snap.matches, ['fight', 'objective', 'leave'].includes(snap.phase));
     // The running step's own progress.

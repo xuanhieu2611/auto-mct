@@ -8,7 +8,8 @@
 // - claim: press the only button, "Nhận", on the "Thích Khách thành công" window, opening it first from the HUD's
 //   reward icon if needed, confirmed by the reward no longer waiting.
 // - order: use a Mật Lệnh from the bag, as a double-click does, read the target from the window it opens, and close it
-//   with its "Thoát". The map is looked up by name in the client's world map.
+//   with its "Thoát". The map is looked up by name in the client's world map. A window that never opened is reported as
+//   `unopened`; opening it changes nothing, so the runner may ask again.
 // - reroll: the same window's "5 tpoint tạo mới mục tiêu", pressed once, confirmed by a new target and exactly 5
 //   TPoint gone. A prompt that follows is confirmed once only if it is exactly about 5 TPoint and the target.
 // - extra: use a Mật Lệnh with no mission running, confirmed by a mission running with a target within 2 minutes, since the
@@ -289,7 +290,7 @@ export function assassinPage(command, origin, characterId, runId, settings = {})
       return pending();
     }
     const win = orderWin();
-    if (!win) return Date.now() >= deadline ? end('Không mở được Thích Khách Mật Lệnh.') : pending();
+    if (!win) return Date.now() >= deadline ? end('Không mở được Thích Khách Mật Lệnh.', { unopened: true }) : pending();
     return op === 'order' ? lookUp(win) : reroll(win);
   }
   function lookUp(win) {

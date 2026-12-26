@@ -1,7 +1,7 @@
 import { COMBAT_LEASE_MS } from '../game/combat-page.mjs';
 import {
-  CHANNEL_RETRY_MS, CHASE_LIMIT, DEATH_LIMIT, FIGHT_MS, GIVER, LOST_MS, PREY_NEAR, TOWN_CHANNEL_TRIES, assassinSummary, extrasLeft,
-  giverTrip, mapProblem, nextAssassinStep, normalizeAssassinSettings, preySettings, preyTrip, rerollProblem, serverDay,
+  CHASE_LIMIT, DEATH_LIMIT, FIGHT_MS, GIVER, LOST_MS, OFFLINE_READ_MS, ORDER_TRIES, PREY_NEAR, TOWN_CHANNEL_TRIES, assassinSummary,
+  extrasLeft, giverTrip, mapProblem, nextAssassinStep, normalizeAssassinSettings, preySettings, preyTrip, rerollProblem, serverDay,
 } from '../routines/assassin.mjs';
 import { createWalkRetry } from './walk-retry.mjs';
 import { loadPkSettings } from '../side-panel/pk-settings.mjs';
@@ -29,10 +29,10 @@ const SAME_STEP_LIMIT = 2;
 // Lệnh, and the run: claim a reward waiting, take a turn at Lục Tiểu Phụng (or, with extras on, from a Mật Lệnh in the
 // bag), read the target from the Mật Lệnh, move to their channel, walk to their map, defeat them with Tự Đánh, and hand
 // the mission in, turn after turn. A new target is bought for 5 TPoint only with the matching choice on. Each step is
-// confirmed by the assassin page before the next; none is retried, except a channel change the game refuses, which is
-// tried again from Tương Dương. A panel renders `snapshot()` and hears of changes
+// confirmed by the assassin page before the next; none is retried, except opening the Mật Lệnh's window, and a channel
+// change the game refuses, which is tried again from Tương Dương. An offline target is waited for. A panel renders `snapshot()` and hears of changes
 // through `subscribe`. The snapshot's `outcome` says how the last run ended, for Hàng ngày: `done` once it handed a
-// mission in, `skipped` with nothing to do now (no turns, the target offline or out of reach), else `stopped`. It is
+// mission in, `skipped` with nothing to do now (no turns, the target out of reach), else `stopped`. It is
 // null while running. Deaths revive or walk back as the player's Tự Đánh settings say, and fights jump as Tự PK's say.
 // A run controls the character through the travel, combat, assassin, and channel pages.
 export function createAssassinSession({ walker, fighter, assassin, channeler, storage }) {
@@ -161,10 +161,9 @@ export function createAssassinSession({ walker, fighter, assassin, channeler, st
     return { next: true };
   }
 
-  // One try at changing channel. Refused, as after a fight in the last 30 s, it goes to Tương Dương if not there yet and
-  // waits until the game may accept another request. Returns { done }, { again } to try again, or { message, outcome }.
+  // One try at changing channel, in which the channel page waits out a fight once. Refused still, as when hit meanwhile,
+  // it goes to Tương Dương if not there yet. Returns { done }, { again } to try again, or { message, outcome }.
   async function changeChannel(s, facts, channel) {
-    const sentAt = Date.now();
     const moved = await pageStep(s, { op: 'change', channel }, channeler);
     if (moved.done) {
       s.townRefusals = 0;
@@ -182,23 +181,29 @@ export function createAssassinSession({ walker, fighter, assassin, channeler, st
       if (walk.stopped) return { message: 'Đã dừng. Nhân vật đứng lại ở ô hiện tại.' };
       if (!walk.arrived) return { message: walk.message };
     }
-    notify({ phase: 'channel', message: `Đang chờ trong ${GIVER.sceneName} để đổi kênh lại…` });
-    while (!s.stopping && Date.now() - sentAt < CHANNEL_RETRY_MS) await pause(POLL_MS);
     return s.stopping ? { message: 'Đã dừng.' } : { again: true };
   }
 
   // One hunt for the target: read the Mật Lệnh, move to the target's channel, walk to where it says, and fight there.
+  // With the target offline it only waits, to read the Mật Lệnh again.
   // Returns { next } to read the game again, or { end: [message, outcome] }.
   async function hunt(s, facts) {
     const target = facts.state.target;
     const deaths = s.deaths.get(target) ?? 0;
     if (deaths > DEATH_LIMIT) return reroll(s, 'deaths', `Đã chết ${deaths} lần trước mục tiêu này.`);
     if ((s.chases.get(target) ?? 0) >= CHASE_LIMIT) return { end: [`Không đuổi kịp mục tiêu sau ${CHASE_LIMIT} lần tìm.`, 'skipped'] };
-    notify({ phase: 'read', message: 'Đang xem Thích Khách Mật Lệnh…' });
+    if (snap.phase !== 'offline') notify({ phase: 'read', message: 'Đang xem Thích Khách Mật Lệnh…' });
     const read = await pageStep(s, { op: 'order' });
+    if (read.unopened && !read.stopped && ++s.unopened < ORDER_TRIES) return { next: true };
     if (read.stopped || !read.done) return { end: [read.message] };
+    s.unopened = 0;
     const order = { ...read.order, target };
-    if (!order.online) return { end: [`${order.name} đang không trên mạng. Hãy thử lại sau.`, 'skipped'] };
+    if (!order.online) {
+      notify({ phase: 'offline', message: `${order.name} đang không trên mạng. Đang chờ họ vào lại hoặc game đổi mục tiêu…` });
+      const readAt = Date.now() + OFFLINE_READ_MS;
+      while (!s.stopping && Date.now() < readAt) await pause(POLL_MS);
+      return { next: true };
+    }
     const problem = mapProblem(order, facts.level);
     if (problem) return reroll(s, 'map', problem);
     if (facts.channel !== order.channel) {
@@ -331,8 +336,8 @@ export function createAssassinSession({ walker, fighter, assassin, channeler, st
     const s = {
       id: crypto.randomUUID(), stopping: false, target: null, page: null, settings: earlier?.settings ?? snap.settings, kills: earlier?.kills ?? 0, rerolls: earlier?.rerolls ?? 0,
       // Deaths, and walks to the target or sights of it lost, per target ID; the channel the run started on once a
-      // hunt changes it; channel changes refused in Tương Dương in a row; and how the player's Tự Đánh revives and Tự PK jumps.
-      deaths: earlier?.deaths ?? new Map(), chases: earlier?.chases ?? new Map(), home: earlier?.home ?? null, townRefusals: 0, training: null,
+      // hunt changes it; channel changes refused in Tương Dương, and failed openings of the Mật Lệnh, in a row; and how the player's Tự Đánh revives and Tự PK jumps.
+      deaths: earlier?.deaths ?? new Map(), chases: earlier?.chases ?? new Map(), home: earlier?.home ?? null, townRefusals: 0, unopened: 0, training: null,
     };
     session = last = s;
     notify({ phase: 'starting', message: 'Đang kiểm tra game…', outcome: null, kills: s.kills });

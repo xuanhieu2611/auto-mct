@@ -99,6 +99,7 @@ test('progress is kills, EXP, steps, and matches, and plain waits are not judged
   assert.equal(progressMark('training', training(null)), undefined);
   assert.equal(progressMark('training', training({ exp: 1 }, 'approval')), null);
   assert.equal(progressMark('arena', () => ({ phase: 'queue', matches: 0 })), null);
+  assert.equal(progressMark('assassin', () => ({ phase: 'offline', kills: 0 })), null, 'waiting for an offline target');
   assert.equal(progressMark('daily', name => (name === 'daily' ? { stepId: 'arena' } : { phase: 'queue', matches: 0 })), null);
   assert.ok(progressMark('daily', name => (name === 'daily' ? { stepId: 'weekly' } : { phase: 'hunt', progress: '3/10' })).includes('3/10'));
   assert.equal(endedWell('mission', { outcome: 'done' }), true);
