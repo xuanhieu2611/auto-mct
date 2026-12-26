@@ -840,6 +840,9 @@ export function combatPage(command, origin, characterId, runId, settings = {}) {
   const spacingBoss = actor => bossSpacing && !!actor && actor.hp > 0 && isElite(actor);
   // On a map being cleared, every other monster counts as normal, whatever its mobType.
   const isBoss = actor => isMonster(actor) && actor.mobType === 3;
+  // Chuột, the few low-HP monsters scattered over the field maps, are never a target in training. By name, since
+  // each map's has its own template. A mission's quarry and a map being cleared still take them.
+  const isRat = actor => isMonster(actor) && typeof actor.name === 'string' && actor.name.normalize('NFC').trim() === 'Chuột';
   // An explicit order takes precedence over the normal/boss phase filters.
   const targeted = actor => order ? isMonster(actor) && actor.hp > 0 && typeof actor.name === 'string'
       && !!order[orderIndex]?.test(normalizeName(actor.name))
@@ -848,6 +851,7 @@ export function combatPage(command, origin, characterId, runId, settings = {}) {
       && (quarry.id === undefined || (actor === quarryActor && actor.hp > 0))
     : bossFirst && isBoss(actor) ? true
     : playersOnly ? isPlayer(actor)
+    : !map && isRat(actor) ? false
     : isElite(actor) ? (map ? map.elites : elites)
     : map ? map.normals && isMonster(actor)
     : !monstersOnly || (isMonster(actor) && actor.mobType === 0);

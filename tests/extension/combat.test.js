@@ -935,6 +935,36 @@ test('Tinh Anh are monsters by default, and turning them off skips them in both 
   assert.match(t.command('start', 'other', 'monsters', undefined, 20, false, undefined, false, 'yes').message, /Tinh Anh/);
 });
 
+test('training never targets a Chuột, but a mission for them and a map being cleared do', async () => {
+  const { combatPage } = await loadPage;
+  for (const targetMode of ['monsters', 'all', 'players']) {
+    for (const oneShot of [false, true]) {
+      const t = fixture(combatPage);
+      t.addMonster(11, 11, 10, { cfgId: 5003, name: 'Chuột' });
+      t.addMonster(12, 11, 10, { cfgId: 5003, name: 'Chuột'.normalize('NFD'), mobType: 2 });
+      const monster = t.addMonster(13, 13, 10, { name: 'Sói' });
+      assert.equal(t.startWith({ targetMode, range: 20, playerRange: 20, oneShot }).active, true);
+      t.step();
+      t.step(1500);
+      assert.ok(t.attempts.length > 0, targetMode);
+      monster.dead = true;
+      t.step(1500);
+      t.step(1500);
+      assert.ok(t.attempts.every(([id]) => id === 13), `${targetMode}, oneShot ${oneShot}`);
+    }
+  }
+  const mission = fixture(combatPage);
+  mission.addMonster(11, 11, 10, { cfgId: 5003, name: 'Chuột' });
+  mission.startWith({ targetMode: 'monsters', range: 20, quarry: { cfgId: 5003, name: 'Chuột' } });
+  mission.step();
+  assert.deepEqual(mission.attempts.map(([id]) => id), [11]);
+  const clearing = fixture(combatPage);
+  clearing.addMonster(11, 12, 10, { name: 'Chuột' });
+  clearing.startMap();
+  clearing.step();
+  assert.deepEqual(clearing.attempts.map(([id]) => id), [11]);
+});
+
 test('a mission quarry is the only target, whatever its mobType', async () => {
   const { combatPage } = await loadPage;
   const t = fixture(combatPage);
